@@ -700,3 +700,75 @@ def test_too_many_references_are_reported(build_spec: Build) -> None:
 def test_empty_references_are_reported(build_spec: Build) -> None:
     with pytest.raises(SpecError, match="沒有書目"):
         build_spec(one_slide([("references", {"items": []})]))
+
+
+def test_column_gap_clears_zone_borders_around_horizontal_edge_label(build_spec: Build, theme: Theme) -> None:
+    """相鄰兩欄各自包在 zone 內時，欄距加計兩側 zone 外擴並置中於淨空區間，標籤不壓到區域邊框。"""
+    label = "主動拉取"
+    graph = {
+        "cols": 3,
+        "rows": 2,
+        "zones": [
+            {"col": 0, "row": 0, "row_span": 2, "kind": "gray"},
+            {"col": 1, "row": 0, "col_span": 2, "row_span": 2, "kind": "amber_fill"},
+        ],
+        "nodes": [
+            {"id": "a", "col": 0, "row": 0, "row_span": 2, "title": "版本鏡像"},
+            {"id": "b", "col": 1, "row": 0, "title": "測試箱", "badges": [["4b", "dark"]]},
+            {"id": "c", "col": 2, "row": 0, "title": "試點箱"},
+        ],
+        "edges": [{"from": "a", "to": "b", "kind": "green", "label": label}],
+    }
+    shapes = list(Presentation(str(build_spec(one_slide([("arch_graph", graph)])))).slides[1].shapes)
+    left_node, right_node, third_node = (
+        next(sh for sh in shapes if sh.has_text_frame and sh.text_frame.text.startswith(t))
+        for t in ("版本鏡像", "測試箱", "試點箱")
+    )
+    label_sh = next(sh for sh in shapes if sh.has_text_frame and sh.text_frame.text == label)
+    node_gap = right_node.left - (left_node.left + left_node.width)
+    plain_gap = third_node.left - (right_node.left + right_node.width)
+    min_width = Inches(text_em(label) * theme.type.label * (1 + theme.lint.bold_extra) / 72)
+    assert node_gap >= min_width + Inches(0.20 + 0.10 - 0.002)
+    assert plain_gap < node_gap  # 未夾邊標籤的欄間隙不會跟著等幅膨脹
+    label_center = label_sh.left + label_sh.width / 2
+    expected_center = (left_node.left + left_node.width + Inches(0.10) + right_node.left - Inches(0.10)) / 2
+    assert abs(label_center - expected_center) <= Inches(0.002)
+
+
+def test_cross_row_span_edge_with_single_side_zone_shifts_label_away_from_zone(build_spec: Build) -> None:
+    """跨列節點連向單側 zone 節點時，欄距納入該側 zone 並將標籤往無 zone 一側置中，避免壓框。"""
+    graph = {
+        "cols": 3,
+        "rows": 3,
+        "zones": [{"col": 1, "row": 1, "row_span": 2, "kind": "gray"}],
+        "nodes": [
+            {"id": "src", "col": 0, "row": 0, "row_span": 3, "title": "雲端倉庫"},
+            {"id": "mirror", "col": 1, "row": 1, "row_span": 2, "title": "版本鏡像"},
+            {"id": "stg", "col": 2, "row": 1, "title": "測試箱"},
+        ],
+        "edges": [{"from": "src", "to": "mirror", "kind": "green", "label": "定期拉取同步"}],
+    }
+    shapes = list(Presentation(str(build_spec(one_slide([("arch_graph", graph)])))).slides[1].shapes)
+    left_node, right_node = (
+        next(sh for sh in shapes if sh.has_text_frame and sh.text_frame.text.startswith(t))
+        for t in ("雲端倉庫", "版本鏡像")
+    )
+    label_sh = next(sh for sh in shapes if sh.has_text_frame and sh.text_frame.text == "定期拉取同步")
+    expected_center = (left_node.left + left_node.width + right_node.left - Inches(0.10)) / 2
+    assert abs((label_sh.left + label_sh.width / 2) - expected_center) <= Inches(0.002)
+
+
+def test_edge_label_crossing_zone_border_stops_the_build(build_spec: Build) -> None:
+    """跨多欄水平邊的標籤若會壓到中間 zone 邊框，停在建置時。"""
+    graph = {
+        "cols": 4,
+        "rows": 1,
+        "zones": [{"col": 1, "row": 0, "kind": "gray"}],
+        "nodes": [
+            {"id": "a", "col": 0, "row": 0, "title": "起點"},
+            {"id": "b", "col": 2, "row": 0, "title": "終點"},
+        ],
+        "edges": [{"from": "a", "to": "b", "label": "一段很長會跨越區域邊框線導致被遮擋的標籤文字"}],
+    }
+    with pytest.raises(SpecError, match=r"標籤.*壓到區域邊框"):
+        build_spec(one_slide([("arch_graph", graph)]))

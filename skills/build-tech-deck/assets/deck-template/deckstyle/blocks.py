@@ -59,6 +59,8 @@ _SAME_COLUMN = 0.35  # 兩節點中心的水平差小於此值時，連線走直
 _EDGE_INSET = 0.03  # 直向連線兩端離節點邊緣的距離
 _ARROW_ROOM = 0.1  # 「✕」徽章兩側各留給連線與箭頭的長度
 _LABEL_MARGIN = 0.05  # 橫向邊標籤兩側與節點邊框的留白
+_MIN_COL_GAP = 0.50  # 回收鬆散欄距時的最小保留寬度（英吋）
+_ZONE_PAD = 0.10  # 區域容器外擴邊距（英吋）
 #: 直向阻斷邊需要的列距：標準大小的「✕」放在連線中點，箭頭仍完整露出
 _BLOCKED_ROW_GAP = BLOCK_MARK_D + 2 * (_ARROW_ROOM + _EDGE_INSET)
 
@@ -427,14 +429,56 @@ def _span_level(
     return level if tall[1] <= level <= tall[1] + tall[3] else None
 
 
+def _is_adjacent_horizontal(a: dict[str, Any], b: dict[str, Any]) -> bool:
+    """兩節點是否為相鄰欄且以水平線相連（含跨列節點）。"""
+    r_lo = max(a["row"], b["row"])
+    r_hi = min(a["row"] + a.get("row_span", 1), b["row"] + b.get("row_span", 1))
+    if r_lo >= r_hi:
+        return False
+    left_nd, right_nd = (a, b) if a["col"] < b["col"] else (b, a)
+    if right_nd["col"] != left_nd["col"] + left_nd.get("col_span", 1):
+        return False
+    return a["row"] == b["row"] or a.get("row_span", 1) != b.get("row_span", 1)
+
+
+def _horizontal_zone_pads(
+    a: dict[str, Any],
+    b: dict[str, Any],
+    zones: Sequence[dict[str, Any]] | None,
+) -> tuple[float, float]:
+    """水平跨欄邊兩側是否緊鄰區域容器（zone）的外擴邊框：回傳 `(左擴, 右擴)`（英吋）。"""
+    r_lo = max(a["row"], b["row"])
+    r_hi = min(a["row"] + a.get("row_span", 1), b["row"] + b.get("row_span", 1))
+    if r_lo >= r_hi:
+        return 0.0, 0.0
+    left_nd, right_nd = (a, b) if a["col"] < b["col"] else (b, a)
+    left_edge = left_nd["col"] + left_nd.get("col_span", 1) - 1
+    right_edge = right_nd["col"]
+    if left_edge >= right_edge:
+        return 0.0, 0.0
+    left_pad = right_pad = 0.0
+    for z in zones or []:
+        z_r0, z_r1 = z["row"], z["row"] + z.get("row_span", 1)
+        if max(z_r0, r_lo) >= min(z_r1, r_hi):
+            continue
+        z_c0 = z["col"]
+        z_c1 = z_c0 + z.get("col_span", 1) - 1
+        if z_c1 == left_edge:
+            left_pad = _ZONE_PAD
+        if z_c0 == right_edge:
+            right_pad = _ZONE_PAD
+    return left_pad, right_pad
+
+
 def _check_edge_clear(
     ed: dict[str, Any],
     nodes: dict[str, Rect],
     titles: dict[str, str],
     segments: Sequence[tuple[tuple[float, float], tuple[float, float]]],
     label: Rect | None,
+    zones: Sequence[Rect] = (),
 ) -> None:
-    """字不能被擋住：邊的標籤不能壓到任何節點，連線不能穿過兩端以外的節點。"""
+    """字不能被擋住：邊的標籤不能壓到任何節點或區域邊框，連線不能穿過兩端以外的節點。"""
     name = f"邊 {ed['from']}→{ed['to']}"
     for node_id, node in nodes.items():
         if label is not None and _intersects(label, node):
@@ -445,6 +489,14 @@ def _check_edge_clear(
             line = (min(x1, x2), min(y1, y2), max(abs(x2 - x1), 2 * _OVERLAP_TOL), max(abs(y2 - y1), 2 * _OVERLAP_TOL))
             if _intersects(line, node):
                 raise SpecError(f"{name} 的連線穿過節點「{titles[node_id]}」：調整節點位置")
+    if label is not None:
+        lx, ly, lw, lh = label
+        for zx, zy, zw, zh in zones:
+            if ly >= zy + zh - _OVERLAP_TOL or zy >= ly + lh - _OVERLAP_TOL:
+                continue
+            for border in (zx, zx + zw):
+                if lx < border + _OVERLAP_TOL and lx + lw > border - _OVERLAP_TOL:
+                    raise SpecError(f"{name} 的標籤「{ed['label']}」會壓到區域邊框：縮短標籤或調整區域位置")
 
 
 def arch_graph(
@@ -470,25 +522,41 @@ def arch_graph(
     hdr_h = 0.42 if col_headers else 0.0
     placed = {nd["id"]: nd for nd in nodes}
     ends = [(ed, placed.get(ed["from"]), placed.get(ed["to"])) for ed in edges or []]
-    # 欄距由版面上要放的東西決定：橫向邊的標籤放在兩節點之間，不能壓到方框
-    label_gaps = [
-        text_em(str(ed["label"])) * t.type.label * (1 + t.lint.bold_extra) / 72 + 2 * _LABEL_MARGIN
-        for ed, a, b in ends
-        if ed.get("label") and a is not None and b is not None and a["row"] == b["row"]
-    ]
-    c_gap = max([0.78 if (not has_side and cols == 3) else 0.68, *label_gaps])
-    cw = (graph_w - c_gap * (cols - 1)) / cols
+    # 各欄間隙依實際經過該間隙的標籤與區域邊框決定，再從較鬆間隙回收餘裕，避免單一長標籤擠窄全圖卡片
+    base_gap = 0.78 if (not has_side and cols == 3) else 0.68
+    need = [0.0] * max(cols - 1, 0)
+    for ed, a, b in ends:
+        if ed.get("label") and a is not None and b is not None and _is_adjacent_horizontal(a, b):
+            left_nd = a if a["col"] < b["col"] else b
+            gap_idx = left_nd["col"] + left_nd.get("col_span", 1) - 1
+            lp, rp = _horizontal_zone_pads(a, b, zones)
+            w_em = text_em(str(ed["label"])) * t.type.label * (1 + t.lint.bold_extra) / 72
+            need[gap_idx] = max(need[gap_idx], w_em + 2 * _LABEL_MARGIN + lp + rp)
+    c_gaps = [max(base_gap, n) for n in need]
+    excess = sum(c_gaps) - base_gap * len(c_gaps)
+    if excess > 0:
+        for i in range(len(c_gaps)):
+            slack = c_gaps[i] - max(_MIN_COL_GAP, need[i])
+            if slack > 0:
+                take = min(slack, excess)
+                c_gaps[i] -= take
+                excess -= take
+                if excess <= 0:
+                    break
+    cw = (graph_w - sum(c_gaps)) / cols
+    col_x = [t.layout.left + c * cw + sum(c_gaps[:c]) for c in range(cols)]
     for c_idx, h_text in enumerate(col_headers or []):
-        text_box(
-            t, slide, t.layout.left + c_idx * (cw + c_gap), y, cw, 0.28, h_text, size=12.5, color=t.muted, bold=True
-        )
+        text_box(t, slide, col_x[c_idx], y, cw, 0.28, h_text, size=12.5, color=t.muted, bold=True)
 
     gy = y + hdr_h
     gh = height - hdr_h
 
+    def col_span_w(c: int, cs: int) -> float:
+        return cs * cw + sum(c_gaps[c : c + cs - 1])
+
     def center_x(nd: dict[str, Any]) -> float:
-        span = nd.get("col_span", 1)
-        return nd["col"] * (cw + c_gap) + (span * cw + (span - 1) * c_gap) / 2
+        c = nd["col"]
+        return col_x[c] + col_span_w(c, nd.get("col_span", 1)) / 2
 
     def crosses_rows_blocked(ed: dict[str, Any]) -> bool:
         a, b = placed.get(ed["from"]), placed.get(ed["to"])
@@ -503,23 +571,25 @@ def arch_graph(
     rh = (gh - r_gap * (rows - 1)) / rows
 
     def cell_rect(c: int, r: int, cs: int = 1, rs: int = 1) -> tuple[float, float, float, float]:
-        rx = t.layout.left + c * (cw + c_gap)
+        rx = col_x[c]
         ry = gy + r * (rh + r_gap)
-        rw = cs * cw + (cs - 1) * c_gap
+        rw = col_span_w(c, cs)
         r_h = rs * rh + (rs - 1) * r_gap
         return rx, ry, rw, r_h
 
     # 1. 繪製背景區域容器（zones）
+    zone_boxes: list[Rect] = []
     for z in zones or []:
         zx, zy, zw, zh = cell_rect(z["col"], z["row"], z.get("col_span", 1), z.get("row_span", 1))
-        pad = 0.10
+        zx, zy, zw, zh = zx - _ZONE_PAD, zy - _ZONE_PAD, zw + 2 * _ZONE_PAD, zh + 2 * _ZONE_PAD
+        zone_boxes.append((zx, zy, zw, zh))
         card(
             t,
             slide,
-            zx - pad,
-            zy - pad,
-            zw + 2 * pad,
-            zh + 2 * pad,
+            zx,
+            zy,
+            zw,
+            zh,
             z.get("kind", "gray"),
             z.get("title", ""),
             z.get("sub"),
@@ -627,15 +697,18 @@ def arch_graph(
         level_y = _span_level(placed[ed["from"]], node_boxes[ed["from"]], placed[ed["to"]], node_boxes[ed["to"]])
         if level_y is not None or abs((ay + ah / 2) - (by + bh / 2)) < 0.25:  # 水平連線
             my = (ay + ah / 2 + by + bh / 2) / 2 if level_y is None else level_y
+            lp, rp = _horizontal_zone_pads(placed[ed["from"]], placed[ed["to"]], zones)
             x1, x2 = (ax + aw + 0.03, bx - 0.03) if bx > ax else (ax - 0.03, bx + bw + 0.03)
+            gap_left = (ax + aw if bx > ax else bx + bw) + lp
+            gap_right = max(ax, bx) - rp
             seg(t, slide, x1, my, x2, my, color=ecolor, dash=edash, start_arrow=both)
-            text_at = (min(x1, x2) - 0.22, my - (0.34 if blocked else 0.28), abs(x2 - x1) + 0.44, 0.22)
+            text_at = (gap_left - 0.22, my - (0.34 if blocked else 0.28), (gap_right - gap_left) + 0.44, 0.22)
             edge_overlay(
                 t,
                 slide,
                 blocked,
                 ecolor,
-                ((x1 + x2) / 2, my),
+                ((gap_left + gap_right) / 2, my),
                 label,
                 text_at,
                 align=PP_ALIGN.CENTER,
@@ -679,7 +752,7 @@ def arch_graph(
             )
             segments = [((x_start, ay_m), (bx_m, ay_m)), ((bx_m, ay_m), (bx_m, y_end))]
             text_rect = _label_rect(t, label, text_at, centered=True, middle=False) if label else None
-        _check_edge_clear(ed, node_boxes, titles, segments, text_rect)
+        _check_edge_clear(ed, node_boxes, titles, segments, text_rect, zone_boxes)
 
     # 4. 右側結構化論證面板（side_thesis）
     if side_thesis:
