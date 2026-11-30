@@ -229,6 +229,109 @@ def test_home_keys_and_config_file():
         assert r["lone_tags"] == [x for x in r["lone_tags"] if "moc" not in x]  # moc 與主題名不算孤立
 
 
+GRAPH_RULES = {
+    "layout": "graph",
+    "types": ["moc", "concept", "guide", "reference", "postmortem"],
+    "statuses": ["seed", "active", "evergreen", "deprecated"],
+    "layers": ["專論", "工具", "平台"],
+    "platforms_values": ["macOS", "Windows", "Linux"],
+    "require_platforms_folders": ["20 工具", "30 平台"],
+    "allowed_keys": ["type", "topics", "platforms", "layer", "status", "updated", "aliases", "tags"],
+    "forbidden_filenames": ["庫首頁.md", "0 章首.md"],
+    "max_depth": 3,
+}
+
+
+def make_graph_vault(root: Path) -> None:
+    (root / "Index.md").write_text(
+        "---\ntype: moc\nstatus: evergreen\nupdated: 2026-11-30\n---\n[[主題A]]\n",
+        encoding="utf-8",
+    )
+    tdir = root / "10 專論" / "主題A"
+    tdir.mkdir(parents=True)
+    (tdir / "主題A.md").write_text(
+        '---\ntype: moc\ntopics:\n  - "[[Index]]"\nlayer: 專論\nstatus: evergreen\nupdated: 2026-11-30\n---\n[[概念一]]\n',
+        encoding="utf-8",
+    )
+    (tdir / "概念一.md").write_text(
+        '---\ntype: concept\ntopics:\n  - "[[主題A]]"\nstatus: evergreen\nupdated: 2026-11-30\n---\n內容\n',
+        encoding="utf-8",
+    )
+
+
+def test_graph_clean_passes_strict():
+    with tempfile.TemporaryDirectory() as d:
+        root = Path(d)
+        make_graph_vault(root)
+        assert run_audit_with(root, GRAPH_RULES, strict=True) == 0
+
+
+def test_graph_forbidden_shells_duplicate_and_depth():
+    with tempfile.TemporaryDirectory() as d:
+        root = Path(d)
+        make_graph_vault(root)
+        (root / "10 專論" / "主題A" / "庫首頁.md").write_text(
+            '---\ntype: moc\ntopics:\n  - "[[Index]]"\nstatus: active\nupdated: 2026-11-30\n---\n',
+            encoding="utf-8",
+        )
+        other = root / "20 工具" / "工具A"
+        other.mkdir(parents=True)
+        (other / "概念一.md").write_text(
+            '---\ntype: guide\ntopics:\n  - "[[主題A]]"\nplatforms: [macOS]\nstatus: active\nupdated: 2026-11-30\n---\n',
+            encoding="utf-8",
+        )
+        deep = root / "10 專論" / "主題A" / "01 子目錄"
+        deep.mkdir()
+        (deep / "深層.md").write_text(
+            '---\ntype: concept\ntopics:\n  - "[[主題A]]"\nstatus: active\nupdated: 2026-11-30\n---\n',
+            encoding="utf-8",
+        )
+        rep = diagnose(root, rules=GRAPH_RULES)
+        assert "10 專論/主題A/庫首頁.md" in rep["forbidden_shells"]
+        assert len(rep["duplicate_names"]) == 1
+        assert rep["deep_nesting"] == ["10 專論/主題A/01 子目錄/深層.md"]
+        assert run_audit_with(root, GRAPH_RULES) == 1
+
+
+def test_graph_base_validation_and_broken_links():
+    with tempfile.TemporaryDirectory() as d:
+        root = Path(d)
+        make_graph_vault(root)
+        moc = root / "10 專論" / "主題A" / "主題A.md"
+        moc.write_text(
+            moc.read_text(encoding="utf-8")
+            + "\n[[斷裂]]\n```base\nproperties:\n  type:\n    displayName: Bad\nviews:\n  - type: table\n    sort:\n      - property: file.name\n        direction: asc\n```\n",
+            encoding="utf-8",
+        )
+        rep = diagnose(root, rules=GRAPH_RULES)
+        assert [b["target"] for b in rep["broken_links"]] == ["斷裂"]
+        assert any("note./file./formula." in e for e in rep["base_errors"])
+        assert any("ASC 或 DESC" in e for e in rep["base_errors"])
+        assert run_audit_with(root, GRAPH_RULES) == 1
+
+
+def test_graph_platforms_topics_unreachable_moc_and_json():
+    with tempfile.TemporaryDirectory() as d:
+        root = Path(d)
+        make_graph_vault(root)
+        tool = root / "20 工具" / "工具A"
+        tool.mkdir(parents=True)
+        (tool / "缺欄位.md").write_text(
+            '---\ntype: guide\ntopics:\n  - "[[概念一]]"\nstatus: active\nupdated: 2026-11-30\n---\n',
+            encoding="utf-8",
+        )
+        (root / "10 專論" / "主題A" / "孤立MOC.md").write_text(
+            '---\ntype: moc\ntopics:\n  - "[[Index]]"\nstatus: active\nupdated: 2026-11-30\naliases: [概念一]\n---\n',
+            encoding="utf-8",
+        )
+        rep = diagnose(root, rules=GRAPH_RULES)
+        assert any("缺 platforms" in x for x in rep["bad_platforms"])
+        assert any("非 MOC" in x for x in rep["missing_topics"])
+        assert "10 專論/主題A/孤立MOC.md" in rep["unreachable_mocs"]
+        assert [c["alias"] for c in rep["alias_conflicts"]] == ["概念一"]
+        assert run_audit_with(root, GRAPH_RULES, strict=True) == 1
+
+
 if __name__ == "__main__":
     failed = 0
     for name, fn in list(globals().items()):
