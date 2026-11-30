@@ -3,8 +3,10 @@ name: audit-obsidian-vault
 description: >-
   唯讀稽核 Obsidian 技術知識庫：支援傳統章節模板（template）與現代平桶圖譜（graph：唯一檔名、Properties、原生 Bases 與圖譜連通），檢查斷鏈、孤兒筆記、Frontmatter 與 aliases 撞名，輸出文字或 JSON 健康報告與修復順序。
   用於檢查、診斷、修復知識庫結構，或健檢誤報 wikilink（如程式碼區塊裡的 `[[ ]]`）、搬移筆記後連結失效、驗證內嵌 Bases 語法時。
-compatibility: 需要 python3（僅標準函式庫）；搬移檔案修復時需要 git。
 license: MIT
+compatibility: 需要 python3（僅標準函式庫）；搬移檔案修復時需要 git。
+metadata:
+  author: elihu0211
 ---
 
 # 稽核 Obsidian 知識庫

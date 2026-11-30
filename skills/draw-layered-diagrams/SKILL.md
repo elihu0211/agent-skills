@@ -5,9 +5,11 @@ description: >-
   用於畫分層架構圖、有跨層與回饋關係的分層系統圖、協定堆疊（如 OSI 七層）、多套系統的分層對照或願景藍圖等文件與報告插圖，把風格不一的示意圖重畫成同一系列，或修正 draw.py 回報的 overflow、layout 後重新出圖時。
 license: MIT
 compatibility: 需要 uv（pyyaml 由腳本的 PEP 723 宣告安裝）與 Google Chrome 或 Chromium（headless 截圖）；只驗規格的 --check 不需要 Chrome。
+metadata:
+  author: elihu0211
 ---
 
-# 畫分層架構圖（draw-layered-diagrams）
+# 畫分層架構圖
 
 一張分層圖寫成一份 YAML 規格，由 `scripts/draw.py` 畫成固定風格的 PNG：色票、版面與字級都在引擎裡，任何主題畫出來都像同一系列。規格是圖的唯一來源，PNG 隨時由它重建。
 

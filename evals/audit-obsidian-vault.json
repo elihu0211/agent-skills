@@ -45,6 +45,15 @@
         "加 --strict，讓孤兒、Frontmatter 缺漏與 aliases 撞名也使結束碼為 1",
         "不直接修改檔案；依修復順序提出建議，搬移用 git mv，修復後重跑確認"
       ]
+    },
+    {
+      "id": "graph-bases-compliance",
+      "query": "幫我用 graph 模式檢查這個平桶 Obsidian 知識庫的 Properties、內嵌 Bases 語法與唯一檔名。",
+      "expected_behavior": [
+        "確認 .agents/audit.json 的 layout 為 graph 或加上 --layout graph 執行 scripts/audit.py",
+        "驗證 topics、platforms、layer 與內嵌 Bases 的 note. 前綴及大寫 ASC／DESC 排序",
+        "檢查全庫唯一檔名與從 Index.md 出發的圖譜連通性"
+      ]
     }
   ]
 }

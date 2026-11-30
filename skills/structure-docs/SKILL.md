@@ -5,6 +5,8 @@ description: >-
   撰寫維運手冊、指南、參考或決策紀錄，更新既有決策，在文件寫入版本或清單，
   或一份文件把操作步驟與背景理由混在一起時。
 license: MIT
+metadata:
+  author: elihu0211
 ---
 
 # 文件結構（Diátaxis）

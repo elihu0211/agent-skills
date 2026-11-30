@@ -8,30 +8,66 @@
   },
   "plugins": [
     {
+      "name": "audit-obsidian-vault",
+      "description": "Audit Obsidian vaults in template or flat-bucket graph/Bases mode for broken links, orphans, frontmatter, and aliases",
+      "source": "./",
+      "strict": false,
+      "skills": [
+        "./skills/audit-obsidian-vault"
+      ]
+    },
+    {
+      "name": "build-tech-deck",
+      "description": "Declarative YAML technical decks as PPTX: Quarto brand.yml palette and layered authors, real PPTX template layouts, diagram, chart and screenshot blocks, no-wrap and plain-name lints",
+      "source": "./",
+      "strict": false,
+      "skills": [
+        "./skills/build-tech-deck"
+      ]
+    },
+    {
+      "name": "clean-merged-branches",
+      "description": "Audit and delete merged branches and worktrees with a verified plan",
+      "source": "./",
+      "strict": false,
+      "skills": [
+        "./skills/clean-merged-branches"
+      ]
+    },
+    {
+      "name": "draw-layered-diagrams",
+      "description": "Draw layered architecture and layer-by-layer comparison diagrams from a YAML spec as 2x PNG in one consistent pastel-band style, stopping on text overflow",
+      "source": "./",
+      "strict": false,
+      "skills": [
+        "./skills/draw-layered-diagrams"
+      ]
+    },
+    {
+      "name": "draw-mermaid-diagrams",
+      "description": "Write and lint dark/light-adaptive Mermaid diagrams (look: neo YAML frontmatter, transparent subgraph fills with semantic borders, zero hardcoded text/background colors)",
+      "source": "./",
+      "strict": false,
+      "skills": [
+        "./skills/draw-mermaid-diagrams"
+      ]
+    },
+    {
+      "name": "guard-tikz-figures",
+      "description": "Compile each TikZ figure in .qmd/.tex on its own and block overlapping nodes, edges through nodes, labels on nodes or arrowheads, text overflow and stacked edges, with a Claude Code hook",
+      "source": "./",
+      "strict": false,
+      "skills": [
+        "./skills/guard-tikz-figures"
+      ]
+    },
+    {
       "name": "maintain-agent-context",
       "description": "Keep AGENTS.md the single baseline (no CLAUDE.md by default) and installed skills vendor-neutral and non-duplicated",
       "source": "./",
       "strict": false,
       "skills": [
         "./skills/maintain-agent-context"
-      ]
-    },
-    {
-      "name": "structure-docs",
-      "description": "Organize a repo's documentation with the Diátaxis framework",
-      "source": "./",
-      "strict": false,
-      "skills": [
-        "./skills/structure-docs"
-      ]
-    },
-    {
-      "name": "write-dsrm-technical-report",
-      "description": "Write or review a DSRM technical report, including Taiwanese master's technical reports",
-      "source": "./",
-      "strict": false,
-      "skills": [
-        "./skills/write-dsrm-technical-report"
       ]
     },
     {
@@ -53,57 +89,21 @@
       ]
     },
     {
-      "name": "clean-merged-branches",
-      "description": "Audit and delete merged branches and worktrees with a verified plan",
+      "name": "structure-docs",
+      "description": "Organize a repo's documentation with the Diátaxis framework",
       "source": "./",
       "strict": false,
       "skills": [
-        "./skills/clean-merged-branches"
+        "./skills/structure-docs"
       ]
     },
     {
-      "name": "audit-obsidian-vault",
-      "description": "Audit and repair Obsidian tech vault structure, broken links, orphans, and templates",
+      "name": "write-dsrm-technical-report",
+      "description": "Write or review a DSRM technical report, including Taiwanese master's technical reports",
       "source": "./",
       "strict": false,
       "skills": [
-        "./skills/audit-obsidian-vault"
-      ]
-    },
-    {
-      "name": "build-tech-deck",
-      "description": "Declarative YAML technical decks as PPTX: Quarto brand.yml palette and layered authors, real PPTX template layouts, diagram, chart and screenshot blocks, no-wrap and plain-name lints",
-      "source": "./",
-      "strict": false,
-      "skills": [
-        "./skills/build-tech-deck"
-      ]
-    },
-    {
-      "name": "draw-mermaid-diagrams",
-      "description": "Write and lint dark/light-adaptive Mermaid diagrams (look: neo YAML frontmatter, transparent subgraph fills with semantic borders, zero hardcoded text/background colors)",
-      "source": "./",
-      "strict": false,
-      "skills": [
-        "./skills/draw-mermaid-diagrams"
-      ]
-    },
-    {
-      "name": "draw-layered-diagrams",
-      "description": "Draw layered architecture and layer-by-layer comparison diagrams from a YAML spec as 2x PNG in one consistent pastel-band style, stopping on text overflow",
-      "source": "./",
-      "strict": false,
-      "skills": [
-        "./skills/draw-layered-diagrams"
-      ]
-    },
-    {
-      "name": "guard-tikz-figures",
-      "description": "Compile each TikZ figure in .qmd/.tex on its own and block overlapping nodes, edges through nodes, labels on nodes or arrowheads, text overflow and stacked edges, with a Claude Code hook",
-      "source": "./",
-      "strict": false,
-      "skills": [
-        "./skills/guard-tikz-figures"
+        "./skills/write-dsrm-technical-report"
       ]
     }
   ]
