@@ -6,6 +6,8 @@ description: >-
   撰寫評估章與貢獻，把章節對應到 DSRM 活動，為評估分類（FEDS，形成性或總結性），
   判斷報告能否主張目標已達成，以及學位審查或發表前的檢核。
 license: MIT
+metadata:
+  author: elihu0211
 ---
 
 # DSRM 技術報告

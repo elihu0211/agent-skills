@@ -37,7 +37,8 @@ PERSON = re.compile(r"\b(I can|I will|you can|You can)\b")
 EVALS = ROOT / "evals"
 EVALS_MIN = 3
 REFERENCE_TOC_LINES = 100
-KNOWN_FIELDS = {"name", "description", "license", "compatibility", "metadata", "allowed-tools"}
+FIELD_ORDER = ("name", "description", "license", "compatibility", "metadata", "allowed-tools")
+KNOWN_FIELDS = set(FIELD_ORDER)
 LINK = re.compile(r"\]\((?!https?://|mailto:|#)([^)\s]+)\)")
 
 errors: list[str] = []
@@ -95,19 +96,34 @@ def check_skill(skill: Path) -> None:
     if compat is not None and (not isinstance(compat, str) or not 1 <= len(compat) <= COMPATIBILITY_MAX):
         errors.append(f"{rel}: compatibility 必須是 1-{COMPATIBILITY_MAX} 字元")
 
+    lic = meta.get("license")
+    if not isinstance(lic, str) or not lic.strip():
+        errors.append(f"{rel}: 必須填寫 license")
+
     extra = meta.get("metadata")
-    if extra is not None and (
-        not isinstance(extra, dict) or not all(isinstance(k, str) and isinstance(v, str) for k, v in extra.items())
-    ):
+    if extra is None:
+        errors.append(f"{rel}: 必須填寫 metadata.author")
+    elif not isinstance(extra, dict) or not all(isinstance(k, str) and isinstance(v, str) for k, v in extra.items()):
         errors.append(f"{rel}: metadata 的鍵與值都必須是字串（數字要加引號，例如 version: \"1.0\"）")
+    elif not isinstance(extra.get("author"), str) or not extra["author"].strip():
+        errors.append(f"{rel}: metadata 必須含非空字串 author")
 
     tools = meta.get("allowed-tools")
     if tools is not None and not isinstance(tools, str):
         errors.append(f"{rel}: allowed-tools 必須是以空白分隔的字串")
 
+    actual_order = [k for k in meta if k in FIELD_ORDER]
+    expected_order = [k for k in FIELD_ORDER if k in meta]
+    if actual_order != expected_order:
+        errors.append(f"{rel}: frontmatter 欄位順序應為 {' → '.join(expected_order)}，現為 {' → '.join(actual_order)}")
+
     unknown = set(meta) - KNOWN_FIELDS
     if unknown:
         warnings.append(f"{rel}: 規格以外的欄位：{', '.join(sorted(unknown))}")
+
+    h1 = re.search(r"^# (.+)$", body, re.M)
+    if h1 and isinstance(name, str) and (f"({name})" in h1.group(1) or f"（{name}）" in h1.group(1)):
+        errors.append(f"{rel}: H1 標題不應重複附加技能代稱 ({name})")
 
     if body.count("\n") > BODY_LINES_MAX:
         warnings.append(f"{rel}: SKILL.md 本文超過 {BODY_LINES_MAX} 行；請把細節移到 references/")
@@ -122,10 +138,13 @@ def check_skill(skill: Path) -> None:
                 errors.append(f"{md.relative_to(ROOT)}: 連結失效 {target}")
 
     scripts = skill / "scripts"
-    if scripts.is_dir() and not (scripts / "test.sh").is_file():
-        tests = sorted(p.name for p in scripts.glob("test*") if p.is_file())
-        if tests:
-            errors.append(f"{rel}/scripts: 有測試檔 {', '.join(tests)} 卻沒有 test.sh；CI 只執行 scripts/test.sh")
+    if scripts.is_dir():
+        if compat is None:
+            errors.append(f"{rel}: 含 scripts/ 時必須填寫 compatibility 說明執行期相依")
+        if not (scripts / "test.sh").is_file():
+            tests = sorted(p.name for p in scripts.glob("test*") if p.is_file())
+            if tests:
+                errors.append(f"{rel}/scripts: 有測試檔 {', '.join(tests)} 卻沒有 test.sh；CI 只執行 scripts/test.sh")
 
     skill_text = manifest.read_text(encoding="utf-8")
     for ref in sorted((skill / "references").glob("*.md")) if (skill / "references").is_dir() else []:
@@ -152,14 +171,23 @@ def check_marketplace(names: set[str]) -> None:
         return
     data = json.loads(MARKETPLACE.read_text(encoding="utf-8"))
     listed: set[str] = set()
+    plugin_names: list[str] = []
     for plugin in data.get("plugins", []):
-        for entry in plugin.get("skills", []):
+        pname = plugin.get("name")
+        if isinstance(pname, str):
+            plugin_names.append(pname)
+        entries = plugin.get("skills", [])
+        for entry in entries:
             path = (ROOT / entry).resolve()
             if not (path / "SKILL.md").is_file():
-                errors.append(f"marketplace: plugin {plugin.get('name')!r} 列出 {entry}，但它沒有 SKILL.md")
+                errors.append(f"marketplace: plugin {pname!r} 列出 {entry}，但它沒有 SKILL.md")
             listed.add(path.name)
+        if len(entries) == 1 and pname != Path(entries[0]).name:
+            errors.append(f"marketplace: plugin 名稱 {pname!r} 應與技能目錄名 {Path(entries[0]).name!r} 一致")
     for missing in sorted(names - listed):
         errors.append(f"marketplace: 技能 {missing!r} 沒有列在任何 plugin")
+    if listed == names and plugin_names != sorted(names):
+        errors.append("marketplace: plugins 應依技能名稱字母排序")
 
 
 def check_readme_catalog(names: set[str]) -> None:
@@ -173,6 +201,8 @@ def check_readme_catalog(names: set[str]) -> None:
         errors.append(f"README.md: 技能表缺少 {missing!r}")
     for extra in sorted(listed - names):
         errors.append(f"README.md: 技能表列出不存在的技能 {extra!r}")
+    if listed == names and [name for name, _, _ in rows] != sorted(names):
+        errors.append("README.md: 技能表應依技能名稱字母排序")
     for name, link, summary in rows:
         if link != f"skills/{name}":
             errors.append(f"README.md: {name!r} 的連結應是 skills/{name}，現為 {link}")

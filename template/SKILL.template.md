@@ -3,6 +3,9 @@ name: skill-name
 description: >-
   一句話說明技能做什麼。用於「應該觸發它的情境、檔案類型或使用者說法」。
 license: MIT
+# compatibility: 含 scripts/ 或外部工具依賴時必填（例如：需要 python3 >= 3.11 與 git）。
+metadata:
+  author: elihu0211
 ---
 
 # 技能名稱

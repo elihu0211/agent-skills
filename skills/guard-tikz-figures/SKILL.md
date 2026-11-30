@@ -5,9 +5,11 @@ description: >-
   用於畫或修改 TikZ 的流程、架構、狀態與序列圖，修正 check.py 或 hook 回報的 node-overlap、edge-through-node、label-on-node、label-on-arrow、text-overflow 等問題，或替用 TikZ 的 LaTeX／Quarto 文件專案接上圖版面檢查時。
 license: MIT
 compatibility: 需要 uv（pymupdf、shapely 由腳本的 PEP 723 宣告安裝）與 TeX（xelatex 等，TeX Live 或 TinyTeX）；quarto 模式另需 Quarto。
+metadata:
+  author: elihu0211
 ---
 
-# TikZ 圖版面守門（guard-tikz-figures）
+# TikZ 圖版面守門
 
 `scripts/check.py` 把每張 `tikzpicture` 抽出來單獨編譯，量的是 PDF 裡真正畫出來的方框、線、箭頭和字，所以抓得到原始碼看不出的壓疊：標籤比線段長、菱形撐不住字、曲線切過別的節點。任何一條不過就以結束碼 1 擋下，訊息寫出檔案、行號、`\label{fig:…}`、相關節點的字與修法。守門是畫圖的回饋迴圈，不是畫完再補的檢查：每改一次圖就跑一次。
 

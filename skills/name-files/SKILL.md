@@ -5,6 +5,8 @@ description: >-
   用於建立、改名或搬移檔案與目錄，把含空白、大寫、版本字樣或中文的檔名改成符合慣例的名稱、統一命名慣例（含判斷 README.md、Dockerfile 等工具規定名稱能不能改），決定文件、論文或報告該放哪裡，
   把 repo 從非 ASCII 或含空白的路徑遷移出來，或在 PR 中審查命名時。
 license: MIT
+metadata:
+  author: elihu0211
 ---
 
 # 檔案與目錄命名

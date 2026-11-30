@@ -6,7 +6,7 @@
 
 ## 技能內容
 
-- **規格**：遵循 [Agent Skills 規格](https://agentskills.io/specification)；`description` 先寫做什麼，再寫「用於…」的觸發時機。
+- **規格與統一配置**：遵循 [Agent Skills 規格](https://agentskills.io/specification)；`description` 先寫做什麼，再寫「用於…」的觸發時機。Frontmatter 欄位固定順序為 `name` → `description` → `license` → `compatibility`（含 `scripts/` 時必填）→ `metadata.author`；H1 標題不重複附加技能代稱。`README.md` 技能表與 `.claude-plugin/marketplace.json` 的 `plugins` 依技能名稱字母排序，由 `scripts/validate.py` 強制檢查。
 - **漸進揭露**：`SKILL.md` 放步驟與規則；細節放 `references/`，由 `SKILL.md` 直接連結、只深一層；agent 執行的程式碼放 `scripts/`；範本與資料放 `assets/`。
 - **腳本給 agent 用**：非互動執行、提供 `--help`、失敗時 stderr 說明原因、輸出長度可控、需解析時給 `--json`；相依以 PEP 723 inline 宣告（`uv run`）。測試入口固定為 `scripts/test.sh`，CI 只跑這個檔名。
 - **通用且可公開**：指令、路徑與技術棧交給消費端 repo 的 `AGENTS.md`，技能本文只寫通用流程，不出現本 repo 名稱（消費端經 `skills-lock.json` 找到來源）。內容限於可公開的知識，不含機密、內部網址、客戶或專案細節。

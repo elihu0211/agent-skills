@@ -4,9 +4,12 @@ description: >-
   在 Markdown 文件撰寫與優化支援深／淺色主題自動切換的 Mermaid 圖表（frontmatter look: neo、subgraph 以 fill:transparent 配語意邊框、零寫死字色與背景色），並附離線 lint 腳本驗證。
   用於新增或優化 Mermaid 架構圖、時序圖（sequenceDiagram）、ER 圖（erDiagram）、狀態圖（stateDiagram）與類別圖，或修正 Mermaid 在暗黑模式紫底藍字撞色、黑字配黑底看不見與語法錯誤時。
 license: MIT
+compatibility: 需要 python3（>=3.11，僅標準函式庫，亦可用 uv run 執行）；--check-mmdc 為選用，需安裝 mmdc。
+metadata:
+  author: elihu0211
 ---
 
-# 撰寫現代 Mermaid 圖表（draw-mermaid-diagrams）
+# 撰寫現代 Mermaid 圖表
 
 產出在 GitHub、VS Code、Obsidian 與文件網站的深／淺色模式下皆清晰可讀的 Mermaid 圖表，不寫死破壞自動主題切換的色碼，並以離線腳本驗證每個圖表區塊。
 

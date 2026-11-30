@@ -6,17 +6,17 @@
 
 | 技能 | 用途 |
 |------|------|
-| [`open-pull-request`](skills/open-pull-request) | 從未提交的變更到已開啟的 GitHub PR／GitLab MR，含 squash auto-merge 與狀態查驗 |
+| [`audit-obsidian-vault`](skills/audit-obsidian-vault) | 唯讀稽核 Obsidian 知識庫（傳統章節 template 與現代平桶 graph／Bases）、斷鏈、孤兒筆記與 Frontmatter |
+| [`build-tech-deck`](skills/build-tech-deck) | 高密度技術簡報（PPTX）：YAML 規格、Quarto 品牌與作者分層、語義色票、圖表與截圖區塊、零折行與白話命名 |
 | [`clean-merged-branches`](skills/clean-merged-branches) | 稽核並刪除已合併的遠端分支、本機追蹤分支與 worktree |
+| [`draw-layered-diagrams`](skills/draw-layered-diagrams) | 以 YAML 規格畫分層架構、分層對照與分層系統流程圖（淡色層帶、圓角方塊、層間說明框或節點間直角連線），直接輸出兩倍解析度 PNG，溢字或線壓到東西即停 |
+| [`draw-mermaid-diagrams`](skills/draw-mermaid-diagrams) | 支援深／淺色自動切換的 Mermaid 圖表（`look: neo`、透明 `subgraph` 外框與語意邊框、離線 lint） |
+| [`guard-tikz-figures`](skills/guard-tikz-figures) | 逐張編譯 TikZ 圖、量出節點連線與標籤，有壓疊就擋下，附 Claude Code hook |
 | [`maintain-agent-context`](skills/maintain-agent-context) | 維護 `AGENTS.md`（預設不放 `CLAUDE.md`）、`.agents/skills` 與 `skills-lock.json` |
 | [`name-files`](skills/name-files) | 檔案與目錄命名、文件為主的 repo 結構 |
+| [`open-pull-request`](skills/open-pull-request) | 從未提交的變更到已開啟的 GitHub PR／GitLab MR，含 squash auto-merge 與狀態查驗 |
 | [`structure-docs`](skills/structure-docs) | 以 Diátaxis 組織 `docs/` |
 | [`write-dsrm-technical-report`](skills/write-dsrm-technical-report) | 撰寫與審查 DSRM 技術報告 |
-| [`audit-obsidian-vault`](skills/audit-obsidian-vault) | 稽核與維護 Obsidian 知識庫之二層章節模板、斷鏈、孤兒筆記與 Frontmatter |
-| [`build-tech-deck`](skills/build-tech-deck) | 高密度技術簡報（PPTX）：YAML 規格、Quarto 品牌與作者分層、語義色票、圖表與截圖區塊、零折行與白話命名 |
-| [`draw-mermaid-diagrams`](skills/draw-mermaid-diagrams) | 支援深／淺色自動切換的 Mermaid 圖表（`look: neo`、透明 `subgraph` 外框與語意邊框、離線 lint） |
-| [`draw-layered-diagrams`](skills/draw-layered-diagrams) | 以 YAML 規格畫分層架構、分層對照與分層系統流程圖（淡色層帶、圓角方塊、層間說明框或節點間直角連線），直接輸出兩倍解析度 PNG，溢字或線壓到東西即停 |
-| [`guard-tikz-figures`](skills/guard-tikz-figures) | 逐張編譯 TikZ 圖、量出節點連線與標籤，有壓疊就擋下，附 Claude Code hook |
 
 ## 結構
 
@@ -54,7 +54,7 @@ Claude Code 讀 `~/.claude/skills/`，讓它指向 `~/.agents/skills`（符號�
 DISABLE_TELEMETRY=1 npx skills add elihu0211/agent-skills --skill <name> -a codex -y
 ```
 
-Codex、Cursor、GitHub Copilot、Gemini CLI 讀 `.agents/skills/`。Claude Code 只掃 `.claude/skills/`，需逐一連結：`.claude/skills/<name> → ../../.agents/skills/<name>`（[官方文件](https://code.claude.com/docs/en/skills)只涵蓋技能項目的 symlink，不涵蓋整個 `skills` 目錄）。
+Codex、Cursor、GitHub Copilot、Gemini CLI、Antigravity 讀 `.agents/skills/`。Claude Code 只掃 `.claude/skills/`，需逐一連結：`.claude/skills/<name> → ../../.agents/skills/<name>`（[官方文件](https://code.claude.com/docs/en/skills)只涵蓋技能項目的 symlink，不涵蓋整個 `skills` 目錄）。
 
 ### Claude Code 全域
 
