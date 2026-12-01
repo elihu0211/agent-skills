@@ -56,6 +56,7 @@ class Brand:
     color: Mapping[str, str]  # 語義色名稱 → 六位大寫色碼
     font: str  # 中日韓文字的字型家族（typography.base 字型組的第二個；只寫一個時同 font_latin）
     font_latin: str = ""  # 英數字型（字型組的第一個）
+    font_mono: str = ""  # 層級代號與圖說的等寬字型（typography.monospace；沒寫時同 font_latin）
     path: Path | None = None
 
     def hex(self, palette_name: str) -> str:
@@ -93,6 +94,10 @@ def parse(data: Any, path: Path | None = None) -> Brand:
     # 字型組照 CSS 的 font-family：「英數字型, 中文字型」；PPTX 的 latin 與 ea 各取一個，只寫一個就共用
     stack = [f.strip().strip("'\"") for f in base.split(",") if f.strip()]
     latin, cjk = stack[0], stack[1] if len(stack) > 1 else stack[0]
+    mono = typography.get("monospace") if isinstance(typography, Mapping) else None
+    if isinstance(mono, Mapping):
+        mono = mono.get("family")
+    mono = mono.split(",")[0].strip().strip("'\"") if isinstance(mono, str) and mono.strip() else latin
     meta = data.get("meta")
     name = meta.get("name") if isinstance(meta, Mapping) else None
     return Brand(
@@ -101,6 +106,7 @@ def parse(data: Any, path: Path | None = None) -> Brand:
         color=MappingProxyType(semantic),
         font=cjk,
         font_latin=latin,
+        font_mono=mono,
         path=path,
     )
 

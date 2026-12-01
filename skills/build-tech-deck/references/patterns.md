@@ -92,7 +92,8 @@ slides:
 | `theme.py` | 品牌加設計參數組成不可變的 `Theme`（色、卡片樣式、線寬） | 新增 `kind` |
 | `draw.py` | 繪圖原語：文字、線、圓角卡片、徽章、表格框線 | 新的畫法 |
 | `blocks.py` | 區塊與其高度規劃，`BLOCKS` 把區塊名對到函式 | 新增區塊 |
-| `template.py` | 由 `Theme` 產生真正的 PPTX 範本：佈景主題、母片、六個具名版面 | 新增版面、換母片結構 |
+| `template.py` | 由 `Theme` 產生真正的 PPTX 範本：佈景主題、母片、七個具名版面 | 新增版面、換母片結構 |
+| `cover.py` | 分割封面右側的架構縮影（`cover-figure`）：驗證與依內容排版 | 縮影的層型變動 |
 | `engine.py` | 逐頁版面配置（`Deck`）與由規格產出整份簡報（`render`、`build`） | 版型變動 |
 | `spec.py`、`schema.py` | 規格的欄位表與驗證、由同一份欄位表產生 JSON Schema | 規格欄位變動 |
 | `config.py`、`yamlio.py` | 讀 `_quarto.yml`／`_metadata.yml` 的分層合併；YAML 1.2 載入 | 分層規則變動 |
@@ -107,12 +108,13 @@ slides:
 | 版面 | 佔位符 idx | 說明 |
 | :--- | :--- | :--- |
 | `Title Slide` | 標題 0、副標 1、類別 13、底部說明 14 | 封面，沒有頁尾；底部說明預設印作者 |
+| `Split Cover` | 同 `Title Slide` | 分割封面（`cover-figure`）：佔位符只佔左側，右側淡底面板是版面的一部分，架構縮影由 `cover.py` 畫 |
 | `Title Only` | 標題 0、章節標籤 13、頁尾 11、頁碼 12 | 內容頁；內容區是自由畫布，區塊畫在上面 |
 | `Section Header` | 標題 0、說明 1、章節標籤 13、頁尾與頁碼 | 章節分隔頁（`type: divider`） |
 | `Closing` | 標題 0、副標 1、底部說明 14 | 結語頁（`type: closing`） |
 | `Title and Content`、`Blank` | Office 慣例 | 名稱與 Quarto、pandoc 查的相同，範本可直接當它們的 `reference-doc`，也供在 PowerPoint 手工加頁 |
 
-- 配色與字型進佈景主題的槽（見 [declarations.md](declarations.md)「品牌」），在 PowerPoint 新增形狀與圖表也用這組色；文字不在每個 run 寫字型名稱，由佈景主題決定。
+- 配色與字型進佈景主題的槽（見 [declarations.md](declarations.md)「品牌」），在 PowerPoint 新增形狀與圖表也用這組色；文字不在每個 run 寫字型名稱，由佈景主題決定；唯一例外是架構縮影的等寬小字（佈景主題沒有等寬字型的槽，值取自品牌）。
 - 換外觀：改 `_brand.yml`（顏色與字型）或 `design.yml`（版面）；或 `uv run deckstyle template -o 範本.pptx` 匯出空範本在 PowerPoint 手工做頁面。
 - 零折行 lint 會解析佔位符從版面與母片繼承的字級、粗體與內距，標題也檢查。
 - 無障礙：每頁標題是標題佔位符；圖片、圖表與表格有替代文字；文字標 `lang`。

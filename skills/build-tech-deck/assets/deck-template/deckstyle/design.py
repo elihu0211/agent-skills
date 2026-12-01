@@ -75,6 +75,7 @@ class Frame:
     cover_subtitle_y: float
     cover_subtitle_h: float
     cover_margin: float
+    cover_split: float
     cover_subtitle_w: float
     meta_y: float
     meta_h: float

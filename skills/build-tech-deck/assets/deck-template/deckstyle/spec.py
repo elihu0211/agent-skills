@@ -248,7 +248,7 @@ BLOCK_SCHEMA: dict[str, dict[str, Any]] = {
 }
 
 TOP_REQUIRED = ("title", "subtitle", "category", "short_title", "slides")
-TOP_OPTIONAL = ("author", "date", "lang", "output_file", "meta", "notes", "lint", "facts")
+TOP_OPTIONAL = ("author", "date", "lang", "output_file", "meta", "notes", "lint", "facts", "cover_figure")
 LINT_KEYS = ("deny", "allow")
 
 
@@ -402,6 +402,10 @@ def validate(spec: Mapping[str, Any]) -> None:
     for field in ("title", "subtitle", "category", "short_title", "meta", "notes"):
         if field in spec:
             check_text("規格", field, spec[field])
+    if "cover_figure" in spec:
+        from .cover import check  # 延後匯入：cover 也匯入本檔的 SpecError
+
+        check(spec["cover_figure"])
     from .config import normalize_authors  # 延後匯入：config 也匯入本檔的 SpecError
 
     normalize_authors(spec["author"])

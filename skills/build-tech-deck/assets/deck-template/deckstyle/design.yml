@@ -37,7 +37,8 @@ frame:
   cover-subtitle-h: 1.0
   meta-y: 6.37             # 封面與結語頁左下的署名，不加分隔線
   meta-h: 0.55
-  cover-margin: 0.75       # 封面左右安全邊距
+  cover-margin: 0.75       # 封面左右安全邊距（分割封面的文字區與架構縮影區各自內縮）
+  cover-split: 0.60        # 宣告 cover-figure 時文字區占頁寬的比例，右側淡底面板放架構縮影
   cover-subtitle-w: 5.83   # 封面副標的行寬上限，長句不拉滿整頁
   divider-ref-y: 2.2
   divider-title-y: 2.65

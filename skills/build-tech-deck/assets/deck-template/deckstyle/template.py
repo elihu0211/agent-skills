@@ -4,7 +4,7 @@
 placeholder，不是漂在空白頁上的文字框。這樣 PowerPoint 的大綱檢視與輔助工具讀得到每頁標題，
 「重設版面」會回到範本，頁碼是欄位（換頁序自動更新），主題色與字型出現在 PowerPoint 的色票與字型選單。
 
-版面（沿用 Pandoc 的名稱，另加 `Closing`）：
+版面（沿用 Pandoc 的名稱，另加 `Closing` 與 `Split Cover`）：
 
 | 名稱 | 用途 | placeholder |
 | --- | --- | --- |
@@ -12,6 +12,7 @@ placeholder，不是漂在空白頁上的文字框。這樣 PowerPoint 的大綱
 | `Title and Content` | 一般內容頁 | 標題、章節標籤（idx 13）、內文（idx 1）、頁尾、頁碼 |
 | `Section Header` | 章節分隔頁 | 標題、章節標籤（idx 13）、說明（idx 1）、頁尾、頁碼 |
 | `Title Only` | 區塊圖表頁（引擎畫在上面） | 標題、章節標籤（idx 13）、頁尾、頁碼 |
+| `Split Cover` | 分割封面（`cover-figure`） | 同封面，佔位符只佔左側 `cover-split`；右側淡底面板是版面的一部分 |
 | `Closing` | 結語頁 | 標題、副標、底部說明（idx 14） |
 | `Blank` | 空白 | 頁尾、頁碼 |
 
@@ -46,6 +47,7 @@ _SOURCES = {
     "Title Only": 5,
     "Blank": 6,
     "Closing": 7,
+    "Split Cover": 8,
 }
 IDX_REF = 13  # 章節標籤（內容頁、分隔頁）／封面的類別
 IDX_META = 14  # 封面與結語頁底部的說明（作者、聯絡方式）
@@ -141,6 +143,15 @@ def _sp(
         f'<p:sp><p:nvSpPr><p:cNvPr id="{ids()}" name="{name}"/><p:cNvSpPr><a:spLocks noGrp="1"/></p:cNvSpPr>'
         f"<p:nvPr><p:ph {ph}/></p:nvPr></p:nvSpPr>{sp_pr}"
         f'<p:txBody>{body_pr}<a:lstStyle>{lst}</a:lstStyle><a:p>{text}<a:endParaRPr lang="{t.lang}"/></a:p></p:txBody></p:sp>'
+    )
+
+
+def _panel(ids: _Ids, name: str, x: float, y: float, w: float, h: float, color: str) -> str:
+    """版面上的無框色塊（分割封面的右側面板）。"""
+    return (
+        f'<p:sp><p:nvSpPr><p:cNvPr id="{ids()}" name="{name}"/><p:cNvSpPr/><p:nvPr userDrawn="1"/></p:nvSpPr>'
+        f'<p:spPr>{_xfrm(x, y, w, h)}<a:prstGeom prst="rect"><a:avLst/></a:prstGeom>'
+        f'<a:solidFill><a:srgbClr val="{color}"/></a:solidFill><a:ln><a:noFill/></a:ln></p:spPr></p:sp>'
     )
 
 
@@ -370,21 +381,28 @@ def _layout_trees(t: Theme) -> dict[str, tuple[str, str, bool]]:
     def ink_title(size: float) -> str:
         return _lvl(1, size, bold=True, line=_pct(t, ty.title_line), font="mj", spc=ty.title_tracking * size)
 
-    ids = _Ids()  # 封面：眉標、靠下對齊的標題、限寬副標，左右留 cover-margin
-    m = fr.cover_margin
-    w = lay.slide_w - 2 * m
-    out["Title Slide"] = (
-        "title",
-        "".join([
+    def cover(text_w: float) -> str:
+        """封面：眉標、靠下對齊的標題、限寬副標與左下署名都靠左，排在 0～text_w 之間；text_w 小於頁寬時右側是淡底面板。"""
+        ids = _Ids()
+        m = fr.cover_margin
+        w = text_w - 2 * m
+        panel = (
+            _panel(ids, "右側面板", text_w, 0, lay.slide_w - text_w, lay.slide_h, _hex(t, "slate-lite"))
+            if text_w < lay.slide_w
+            else ""
+        )
+        return "".join([
+            panel,
             _sp(t, ids, "標題", 'type="ctrTitle"', "按一下以編輯標題",
                 geom=(m, fr.cover_title_y, w, fr.cover_title_h), lst=ink_title(ty.cover_title), anchor="b"),
             _sub_ph(t, ids, "subTitle", fr.cover_subtitle_y, fr.cover_subtitle_h, ty.cover_subtitle, "按一下以編輯副標",
                     min(fr.cover_subtitle_w, w), m, ty.subtitle_line),
             _ref_ph(t, ids, fr.cover_category_y, ty.cover_category, w, "眉標", m),
             _meta_ph(t, ids, "作者與單位", m, w),
-        ]),
-        False,
-    )  # fmt: skip
+        ])  # fmt: skip
+
+    out["Title Slide"] = ("title", cover(lay.slide_w), False)
+    out["Split Cover"] = ("cust", cover(lay.slide_w * fr.cover_split), False)
 
     ids = _Ids()  # 結語
     out["Closing"] = (
@@ -461,7 +479,7 @@ def _layouts(t: Theme, prs: PresentationType) -> None:
 
 
 def build(t: Theme) -> PresentationType:
-    """全新的空簡報：16:9、品牌主題、母片與六個具名版面。"""
+    """全新的空簡報：16:9、品牌主題、母片與七個具名版面。"""
     prs = Presentation()
     prs.slide_width, prs.slide_height = Inches(t.layout.slide_w), Inches(t.layout.slide_h)
     theme_part = prs.slide_master.part.part_related_by(RT.THEME)

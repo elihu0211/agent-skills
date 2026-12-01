@@ -17,7 +17,7 @@ from deckstyle import design, engine, template
 from deckstyle.theme import Theme
 
 Build = Callable[..., Path]
-LAYOUTS = ["Title Slide", "Title and Content", "Section Header", "Title Only", "Blank", "Closing"]
+LAYOUTS = ["Title Slide", "Title and Content", "Section Header", "Title Only", "Blank", "Closing", "Split Cover"]
 
 
 def _slides(path: Path) -> list[Any]:
@@ -143,7 +143,7 @@ def test_title_comes_first_in_reading_order(template_pptx: Path) -> None:
 
 def test_layout_by_page_type(template_pptx: Path) -> None:
     slides = _slides(template_pptx)
-    assert slides[0].slide_layout.name == "Title Slide"
+    assert slides[0].slide_layout.name == "Split Cover"  # 範例宣告了 cover-figure
     assert slides[-1].slide_layout.name == "Closing"
     assert "Section Header" in {s.slide_layout.name for s in slides}
     assert {s.slide_layout.name for s in slides[1:-1]} <= {"Title Only", "Section Header"}
@@ -210,10 +210,14 @@ def test_runs_carry_the_document_language(template_pptx: Path) -> None:
     assert Presentation(str(template_pptx)).core_properties.language == "zh-TW"
 
 
-def test_runs_do_not_hardcode_a_font(template_pptx: Path) -> None:
-    """字型繼承主題，不在每個 run 寫死；改 _brand.yml 的字型就全份跟著變。"""
+def test_runs_do_not_hardcode_a_font(template_pptx: Path, theme: Theme) -> None:
+    """字型繼承主題，不在每個 run 寫死；改 _brand.yml 的字型就全份跟著變。
+
+    唯一的例外是封面架構縮影的等寬小字：佈景主題只有標題與內文兩種字型，等寬字型只能寫在 run 上，值取自品牌。
+    """
     for slide in _slides(template_pptx):
-        assert not slide._element.xpath(".//a:rPr/a:latin"), "run 寫死了字型"
+        faces = {el.get("typeface") for el in slide._element.xpath(".//a:rPr/a:latin")}
+        assert faces <= {theme.font_mono}, f"run 寫死了字型：{faces}"
 
 
 def test_pictures_charts_and_tables_have_alt_text(template_pptx: Path) -> None:

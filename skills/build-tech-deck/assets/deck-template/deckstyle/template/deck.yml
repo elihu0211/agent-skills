@@ -17,6 +17,22 @@ short-title: 現場雙碼掃描 · 技術提案
 output-file: D01_現場雙碼掃描技術提案_v1.0
 # 封面左下的署名（meta）：不寫就印作者姓名（粗體）與單位（輔助灰）兩行；要加指導或日期就整段改寫，例如
 #   meta: "{{< meta author-names >}}\n指導教授　{{< meta advisor >}}"
+# 分割封面（cover-figure）：文字留在左側，右側淡底面板畫由上而下的架構縮影；刪掉這段就是全寬封面。
+# 有 note 或 sub 的層分上下兩排，只有 tag 與 title 的層壓成一列；style: focus 是焦點層（可帶 items），
+# style: boundary 是虛線斜紋的邊界（只放 title）。
+cover-figure:
+  caption: FIG. 01 — SCAN TOPOLOGY
+  layers:
+  - {tag: L4 · CLOUD, note: RULES / MASTER, title: 雲端判定與主檔, sub: 規則只在雲端一份}
+  - {title: 內外網隔離, style: boundary}
+  - tag: L3 · EDGE
+    note: STORE & FORWARD
+    title: 邊緣過站服務
+    style: focus
+    items:
+    - {title: 斷網暫存, sub: Offline Buffer}
+    - {title: 掃碼終端, sub: Scanner}
+  - {tag: L2 / L1, title: PLC 與產線設備}
 lint:
   deny: []
   allow: []

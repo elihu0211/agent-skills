@@ -40,5 +40,9 @@ typography:
   fonts:
     - family: "PingFang TC"
       source: system
+    - family: "JetBrains Mono"
+      source: system
+  # 字型組照 CSS font-family：「英數字型, 中文字型」（如 "IBM Plex Sans, Noto Sans TC"）；只寫一個就英數與中文共用
   base: "PingFang TC"
   headings: "PingFang TC"
+  monospace: "JetBrains Mono"   # 封面架構縮影的層級代號與圖說；沒寫就用英數字型

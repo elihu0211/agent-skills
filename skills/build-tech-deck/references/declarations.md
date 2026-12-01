@@ -29,7 +29,7 @@
 
 - `color.palette`：`ink`、`white`；色族 `slate`（另需 `-lite`、`-mute`、`-rule`、`-wash`）；色族 `blue`、`green`、`amber`、`rose`（各需 `-lite`、`-text`）。值寫 `"#RRGGBB"`。
 - 語義色（`background` 是投影片底色）：`foreground`、`background`、`primary`、`secondary`、`tertiary`、`success`、`warning`、`danger`、`light`、`dark`、`link`，寫色票名稱或 `#RRGGBB`。
-- `typography.base`：字型家族，照 CSS 的 font-family 寫「英數字型, 中文字型」（如 `IBM Plex Sans, Noto Sans TC`），佈景主題的 latin 與 ea 各取一個；只寫一個就共用。PPTX 只能引用檢視端已安裝的字型（macOS 用 PingFang TC，Windows 改 Microsoft JhengHei）。
+- `typography.base`：字型家族，照 CSS 的 font-family 寫「英數字型, 中文字型」（如 `IBM Plex Sans, Noto Sans TC`），佈景主題的 latin 與 ea 各取一個；只寫一個就共用。`typography.monospace` 是封面架構縮影的等寬字型，沒寫就用英數字型。PPTX 只能引用檢視端已安裝的字型（macOS 用 PingFang TC，Windows 改 Microsoft JhengHei）。
 
 品牌同時寫進 PPTX 的佈景主題：`dk1`＝foreground、`lt1`＝background、`accent1`＝primary、`accent2`＝success、`accent3`＝warning、`accent4`＝danger、`accent5`＝secondary、`accent6`＝tertiary，PowerPoint 的色票與字型選單就是品牌色與品牌字型。`deckstyle template -o brand.pptx` 輸出空的品牌範本，在 PowerPoint 裡手工做頁面時用同一套主題、母片與版面。
 
@@ -78,12 +78,36 @@ category: "{{< meta course-name >}}｜期末報告"
 
 鍵用 kebab-case（`short-title`、`col-w`），讀進來後換成內部的 snake_case；只有一種寫法，沒有別名與相容形式。
 
-- 最上層：`title`、`subtitle`、`category`、`short-title`、`slides` 必填；`output-file`、`meta`（封面左下署名，每行一段：第一行粗體墨色、其後輔助灰；預設印作者姓名與單位兩行）、`notes`（封面講稿）、`facts`（佔位符的供值函式）選填；`author`、`date`、`lang`、`lint` 可來自分層設定。
+- 最上層：`title`、`subtitle`、`category`、`short-title`、`slides` 必填；`output-file`、`meta`（封面左下署名，每行一段：第一行粗體墨色、其後輔助灰；預設印作者姓名與單位兩行）、`notes`（封面講稿）、`facts`（佔位符的供值函式）、`cover-figure`（分割封面的架構縮影，見下）選填；`author`、`date`、`lang`、`lint` 可來自分層設定。
 - 每頁是一個 mapping：`type`（`content` 預設、`divider`、`closing`）、`ref`、`title`、`sub`、`meta`、`notes`，內容頁另有 `blocks`；每個區塊是 `{block: 名稱, ...欄位}`，表格儲存格的語義高亮寫成 `[文字, green]`。
 - YAML 的布林只認 `true`／`false`（YAML 1.2，同 Quarto）：`no`、`on` 不會被吃成布林。
 - 由程式算的數字寫成 `{名稱}` 佔位，最上層宣告 `facts: 套件.模組:函式`（從建置環境匯入）或 `facts: 路徑.py:函式`（相對簡報目錄）。函式不帶參數、回傳 `{名稱: 文字}`；引擎解析 YAML 前把佔位符換成文字（可以是一段 YAML，如接在表頭後的一串表格列），規格用到卻沒供應、供應了卻沒用到都停下。數字只有一個來源，不另寫腳本產生或改寫 `deck.yml`。`{名稱}` 只認小寫英數與底線，`{block: x}` 這類流式對應不受影響。
 - 編輯器補全與即時驗證：`uv run deckstyle schema spec -o spec.schema.json`，在 `deck.yml` 檔頭加 `# yaml-language-server: $schema=spec.schema.json`。schema 與建置時的驗證出自同一份欄位表。
 - 圖片路徑相對於簡報目錄，缺檔就停，不留空框。
+
+### 分割封面：`cover-figure`
+
+宣告 `cover-figure` 時封面改用 `Split Cover` 版面：眉標、標題、副標與署名留在左側 `frame.cover-split`（預設 60%），右側淡底面板（品牌的 `slate-lite`）畫一張由上而下的架構縮影；不宣告就是全寬封面。
+
+```yaml
+cover-figure:
+  caption: FIG. 01 — ISA-95 TOPOLOGY          # 右下的等寬圖說，選填
+  layers:                                      # 由上而下，至少兩層
+    - {tag: L4 · CLOUD, note: ERP / Global KPI, title: 雲端集中管理, sub: 跨廠派工與主檔同步}
+    - {title: IDMZ · 工業安全隔離區, style: boundary}
+    - tag: L3 / L2 · EDGE
+      note: CORE AUTONOMY
+      title: 邊緣自治執行層
+      style: focus
+      items: [{title: 斷網過站引擎, sub: Store & Forward}, {title: .NET + ABP 外掛層, sub: Modular Plugins}]
+    - {tag: L1 / L0, title: PLC / OPC UA / 產線設備}
+```
+
+- 層的長相由內容決定，沒有尺寸參數：有 `note` 或 `sub` 的層分兩排（上排等寬小字左 `tag` 右 `note`，下排標題與靠右的 `sub`，放不下同一行就換到標題下一行）；只有 `tag` 與 `title` 的層壓成一列。
+- `style: focus` 是焦點層：上排墨色實底反白，可帶 `items` 子方塊（`{title, sub}`），往下一層的箭頭對齊各子方塊；`style: boundary` 是虛線框加斜線底紋的邊界，只放 `title`。
+- 相鄰兩層之間自動畫雙向細箭頭；顏色只用品牌的墨色與中性灰，不用語義色。
+- 代號、說明與圖說用品牌 `typography.monospace`（沒寫就用英數字型），其餘文字用主題字型。
+- 左側欄寬只有 60%：標題與副標更容易超過一行，照零折行 lint 改寫或用明確換行斷句。
 
 ## 設計參數：`design.yml`
 

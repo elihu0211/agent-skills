@@ -20,6 +20,7 @@ from pptx.oxml import parse_xml
 from pptx.util import Inches
 
 from . import config, template
+from . import cover as cover_figure
 from .blocks import BLOCKS, planned_height
 from .spec import SpecError, slides_of, validate
 from .theme import Theme
@@ -173,12 +174,26 @@ class Deck:
 
     # ---- 頁面 ----
 
-    def cover(self, title: str, subtitle: str, category: str, meta: str = "", notes: str = "") -> None:
-        """封面：眉標、靠下對齊的大標題、限寬副標，左下署名；不畫分隔線。"""
-        s = self._new("Title Slide", title, notes)
-        _fill(self.t, s, template.IDX_SUB, subtitle)
-        _fill(self.t, s, template.IDX_REF, category)
-        _fill_meta(self.t, s, meta)
+    def cover(
+        self,
+        title: str,
+        subtitle: str,
+        category: str,
+        meta: str = "",
+        notes: str = "",
+        figure: Mapping[str, Any] | None = None,
+    ) -> None:
+        """封面：眉標、靠下對齊的大標題、限寬副標，左下署名；不畫分隔線。
+
+        宣告 `cover-figure` 時用分割封面版面：文字留在左側 `frame.cover-split`，右側淡底面板畫架構縮影。
+        """
+        t, lay = self.t, self.t.layout
+        s = self._new("Split Cover" if figure else "Title Slide", title, notes)
+        _fill(t, s, template.IDX_SUB, subtitle)
+        _fill(t, s, template.IDX_REF, category)
+        _fill_meta(t, s, meta)
+        if figure:
+            cover_figure.draw(t, s, lay.slide_w * t.frame.cover_split, lay.slide_w, figure)
 
     def divider(self, title: str, sub: str = "", ref: str = "", notes: str = "") -> None:
         """章節分隔頁：章號小標、章名大字、一句說明。"""
@@ -246,6 +261,7 @@ def render(spec: Mapping[str, Any], base_dir: Path | None = None, theme: Theme |
         category=spec["category"],
         meta=spec.get("meta", config.signature(authors)),  # 封面預設署名：姓名一行、單位一行；日期放文件屬性
         notes=spec.get("notes", ""),
+        figure=spec.get("cover_figure"),
     )
     for page in slides_of(spec):
         match page["type"]:
