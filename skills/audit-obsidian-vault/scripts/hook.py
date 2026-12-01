@@ -31,6 +31,7 @@ def _relevant_change(p: Path) -> bool:
 
 
 def main(argv: list[str] | None = None) -> int:
+    hr.utf8_stdio()
     ap = argparse.ArgumentParser(description="跨宿主 Obsidian 知識庫稽核 Hook（Stop / pre-commit）")
     ap.add_argument("--stop", action="store_true", help="Stop 事件：僅在工作樹改過 .md/.base 時檢查知識庫")
     ap.add_argument("--strict", action="store_true", help="以 --strict 模式執行 audit.py")

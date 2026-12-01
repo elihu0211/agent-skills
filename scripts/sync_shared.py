@@ -72,7 +72,17 @@ def sync_all() -> int:
     return changed
 
 
+def _utf8_stdio() -> None:
+    for stream in (sys.stdin, sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            try:
+                stream.reconfigure(encoding="utf-8")
+            except (OSError, ValueError):
+                pass
+
+
 def main(argv: list[str] | None = None) -> int:
+    _utf8_stdio()
     ap = argparse.ArgumentParser(description="同步 lib/ 共用模組到各技能目錄")
     ap.add_argument("--check", action="store_true", help="只驗證是否與 lib/ 位元組一致，不寫檔")
     args = ap.parse_args(argv)

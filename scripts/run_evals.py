@@ -194,7 +194,17 @@ def run_once(
         return _extract_skills_from_text(proc.stdout + "\n" + proc.stderr)
 
 
+def _utf8_stdio() -> None:
+    for stream in (sys.stdin, sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            try:
+                stream.reconfigure(encoding="utf-8")
+            except (OSError, ValueError):
+                pass
+
+
 def main() -> None:
+    _utf8_stdio()
     ap = argparse.ArgumentParser(description="量測各技能在指定 agent CLI runner 的實際觸發率")
     ap.add_argument("--runner", choices=("claude", "gemini", "codex", "cmd"), default="claude", help="執行的 CLI runner（預設 claude）")
     ap.add_argument("--runner-cmd", default=None, help="當 --runner=cmd 時的命令樣板（支援 {query}、{cwd}、{model}）")

@@ -49,7 +49,7 @@ warnings: list[str] = []
 
 
 def frontmatter(path: Path) -> tuple[dict, str]:
-    text = path.read_text(encoding="utf-8")
+    text = path.read_text(encoding="utf-8").replace("\r\n", "\n")
     if not text.startswith("---\n"):
         raise ValueError("missing YAML frontmatter")
     head, sep, body = text[4:].partition("\n---\n")
@@ -169,7 +169,7 @@ def check_skill(skill: Path) -> None:
     for ref in sorted((skill / "references").glob("*.md")) if (skill / "references").is_dir() else []:
         if f"references/{ref.name}" not in skill_text:
             errors.append(f"{ref.relative_to(ROOT)}: 沒有被 SKILL.md 連結")
-        text = ref.read_text(encoding="utf-8")
+        text = ref.read_text(encoding="utf-8").replace("\r\n", "\n")
         if text.count("\n") > REFERENCE_TOC_LINES and not re.search(r"^#+\s*(contents|目錄)", text, re.I | re.M):
             warnings.append(f"{ref.relative_to(ROOT)}: 超過 {REFERENCE_TOC_LINES} 行卻沒有「目錄」段落")
 
@@ -214,7 +214,7 @@ def check_readme_catalog(names: set[str]) -> None:
 
     細節只在各技能的 SKILL.md 與 references/；這裡再寫長就會與它們各自漂移。
     """
-    rows = CATALOG_ROW.findall(README.read_text(encoding="utf-8"))
+    rows = CATALOG_ROW.findall(README.read_text(encoding="utf-8").replace("\r\n", "\n"))
     listed = {name for name, _, _ in rows}
     for missing in sorted(names - listed):
         errors.append(f"README.md: 技能表缺少 {missing!r}")
@@ -244,7 +244,17 @@ def check_shared_sync() -> None:
         )
 
 
+def _utf8_stdio() -> None:
+    for stream in (sys.stdin, sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            try:
+                stream.reconfigure(encoding="utf-8")
+            except (OSError, ValueError):
+                pass
+
+
 def main() -> int:
+    _utf8_stdio()
     skills = sorted(p for p in SKILLS.iterdir() if p.is_dir())
     for skill in skills:
         check_skill(skill)

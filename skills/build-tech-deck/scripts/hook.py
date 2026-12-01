@@ -296,6 +296,7 @@ def stop(ctx: hr.HookContext, timeout: float) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
+    hr.utf8_stdio()
     ap = argparse.ArgumentParser(description="跨宿主簡報 Hook（PostToolUse / Stop）")
     ap.add_argument("--stop", action="store_true", help="Stop 事件：檢查工作樹裡改過、還沒提交的規格")
     ap.add_argument("--adapter", choices=hr.ADAPTERS, default="auto", help="宿主協議（預設 auto）")

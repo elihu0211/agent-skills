@@ -107,6 +107,7 @@ def _handle(ctx: hr.HookContext, targets: list[Path], args: argparse.Namespace, 
 
 
 def main(argv: list[str] | None = None) -> int:
+    hr.utf8_stdio()
     raw_argv = sys.argv[1:] if argv is None else argv
     own, extra = (
         (raw_argv[: raw_argv.index("--")], raw_argv[raw_argv.index("--") + 1 :])
