@@ -35,7 +35,9 @@ def font_dirs(
     """作業系統的字型目錄（系統與使用者兩層）；不存在的目錄由掃描時略過。"""
     home = home or Path.home()
     if platform == "darwin":
-        return [Path("/System/Library/Fonts"), Path("/Library/Fonts"), home / "Library" / "Fonts"]
+        # 系統按需下載的字型（如蘋方）不在 /System/Library/Fonts，而在 AssetsV2 底下各資產目錄
+        assets = sorted(Path("/System/Library/AssetsV2").glob("com_apple_MobileAsset_Font*"))
+        return [Path("/System/Library/Fonts"), Path("/Library/Fonts"), home / "Library" / "Fonts", *assets]
     if platform == "win32":
         dirs = []
         if windir := env.get("WINDIR"):

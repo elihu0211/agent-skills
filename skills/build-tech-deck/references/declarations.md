@@ -43,7 +43,7 @@
 - 標題與內文都照 CSS 的 font-family 寫「英數字型, 中文字型」（如 `Source Sans 3, Noto Sans CJK TC`）：佈景主題的 latin（與 cs）取第一個、ea 取第二個，只寫一個就英數與中文共用。也可照 brand.yml 寫成 `{family: ..., weight: ...}`，沒有 `family`（例如只設顏色）就當沒寫。等寬只取第一個家族。
 - `typography.fonts` 列出用到的家族（系統安裝的寫 `source: system`）；Quarto 文件據此載入字型，`deckstyle doctor` 也一併檢查。
 - **PPTX 不內嵌字型**：引擎產出的 .pptx 只記字型家族名稱，檢視、投影與匯出 PDF 的機器都要裝同一套字型；沒裝的由 PowerPoint 換成替代字型，字寬一變，版面與零折行檢查的結論都失準。要給沒裝字型的人看，給匯出的 PDF（字型內嵌在 PDF 裡）。
-- 換一台機器第一次建置前跑 `uv run deckstyle doctor`：從目前目錄（或給的簡報目錄）往上找品牌，掃作業系統的字型目錄（macOS 的系統與使用者字型目錄、Windows 的 `%WINDIR%\Fonts` 與 `%LOCALAPPDATA%\Microsoft\Windows\Fonts`、Linux 的 `/usr/share/fonts`、`~/.local/share/fonts` 等），以字型檔名稱表的家族名（含 .ttc 集合）比對上面每個角色與 `typography.fonts` 的每個家族，並回報能不能匯出 PDF、預覽。缺字型時列出要裝什麼並以結束碼 1 結束；`--json` 給程式讀。
+- 換一台機器第一次建置前跑 `uv run deckstyle doctor`：從目前目錄（或給的簡報目錄）往上找品牌，掃作業系統的字型目錄（macOS 的系統與使用者字型目錄及系統按需下載字型的 `AssetsV2`、Windows 的 `%WINDIR%\Fonts` 與 `%LOCALAPPDATA%\Microsoft\Windows\Fonts`、Linux 的 `/usr/share/fonts`、`~/.local/share/fonts` 等），以字型檔名稱表的家族名（含 .ttc 集合）比對上面每個角色與 `typography.fonts` 的每個家族，並回報能不能匯出 PDF、預覽。缺字型時列出要裝什麼並以結束碼 1 結束；`--json` 給程式讀。
 
 品牌同時寫進 PPTX 的佈景主題：`dk1`＝foreground、`lt1`＝background、`accent1`＝primary、`accent2`＝success、`accent3`＝warning、`accent4`＝danger、`accent5`＝secondary、`accent6`＝tertiary，標題字型＝headings、內文字型＝base，PowerPoint 的色票與字型選單就是品牌色與品牌字型。`deckstyle template -o brand.pptx` 輸出空的品牌範本，在 PowerPoint 裡手工做頁面時用同一套主題、母片與版面。
 
