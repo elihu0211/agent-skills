@@ -137,6 +137,7 @@ cover-figure:
 | Windows | Windows PowerShell 的 COM 自動化（`PowerPoint.Application`，另存格式 32＝PDF） | 桌面版 PowerPoint（Microsoft 365 或 Office）；網頁版不能自動化 |
 | 其他 | 無 | 只出 `.pptx`；加 `--pdf` 會在 `.pptx` 建好後以結束碼 2 停下並說明 |
 
+- 另存後引擎就地瘦身 PDF 的內嵌字型：PowerPoint for Mac 把 OpenType（CFF）字型的子集連同整套共用字形程式一起嵌入、每頁各一份，中文字型每份約 1 MB，十幾頁就十幾 MB；展開共用程式（desubroutinize）後只留用到字形的輪廓，畫面逐點相同，檔案通常小一兩個數量級。TrueType 與讀不了的字型原樣保留。
 - 失敗或逾時就停，訊息帶 PowerPoint 的錯誤（AppleScript 錯誤碼或 COM 的 HRESULT）；卡在對話框、PowerPoint 忙碌或沒裝桌面版這幾類附處置。
 - `preview` 另需 poppler 的 `pdftoppm` 轉逐頁 PNG：macOS `brew install poppler`、Windows `winget install oschwartz10612.Poppler`、Linux 裝套件庫的 `poppler-utils`。`deckstyle doctor` 會回報兩者在這台裝了沒。
 - Windows 這條路徑以單元測試鎖住送出的 PowerShell 腳本與參數，於 2026-12-01 尚未在 Windows 實機上跑過。

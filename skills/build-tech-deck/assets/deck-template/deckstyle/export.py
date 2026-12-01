@@ -236,3 +236,6 @@ def export_pdf(pptx: Path, pdf: Path, *, platform: str = sys.platform) -> None:
         )
     if not pdf.is_file() or pdf.stat().st_size == 0:
         raise ExportError(f"PowerPoint 回報成功，但沒有產出 {pdf}。")
+    from . import pdffonts  # 用到才載入：命令列的 lint 入口（scripts/lint.py）不帶 fontTools 與 pikepdf
+
+    pdffonts.compact(pdf)  # PowerPoint for Mac 每頁各嵌一份帶整套字形程式的 CFF 子集，展開後小一兩個數量級

@@ -97,7 +97,7 @@ slides:
 | `engine.py` | 逐頁版面配置（`Deck`）與由規格產出整份簡報（`render`、`build`） | 版型變動 |
 | `spec.py`、`schema.py` | 規格的欄位表與驗證、由同一份欄位表產生 JSON Schema | 規格欄位變動 |
 | `config.py`、`yamlio.py` | 讀 `_quarto.yml`／`_metadata.yml` 的分層合併；YAML 1.2 載入 | 分層規則變動 |
-| `lint.py`、`outline.py`、`preview.py`、`export.py`、`cli.py` | 零折行與白話命名、規格轉 Markdown 大綱、逐頁預覽與監看、PDF 匯出、命令列 | 工具變動 |
+| `lint.py`、`outline.py`、`preview.py`、`export.py`、`pdffonts.py`、`cli.py` | 零折行與白話命名、規格轉 Markdown 大綱、逐頁預覽與監看、PDF 匯出、PDF 內嵌字型瘦身、命令列 | 工具變動 |
 
 `spec.py`、`design.py`、`config.py`、`outline.py`、`schema.py`、`yamlio.py` 不匯入 python-pptx，沒有簡報套件的環境（守門）也載得進來；測試會檢查。
 

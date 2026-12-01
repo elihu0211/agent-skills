@@ -13,9 +13,17 @@ from typing import Any
 
 import pytest
 
-from deckstyle import export
+from deckstyle import export, pdffonts
 
 PLATFORMS = ("darwin", "win32")
+
+
+@pytest.fixture(autouse=True)
+def compacted(monkeypatch: pytest.MonkeyPatch) -> list[Path]:
+    """假的 subprocess 寫出的不是真 PDF；字型瘦身另有測試（test_pdffonts），這裡只記下對哪個檔做。"""
+    calls: list[Path] = []
+    monkeypatch.setattr(pdffonts, "compact", calls.append)
+    return calls
 
 
 def _deck(folder: Path) -> Path:
@@ -61,7 +69,9 @@ def test_other_errors_are_reported_as_is(monkeypatch: pytest.MonkeyPatch, tmp_pa
     assert "-600" in str(e.value)
 
 
-def test_powerpoint_only_sees_a_uniquely_named_copy(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+def test_powerpoint_only_sees_a_uniquely_named_copy(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, compacted: list[Path]
+) -> None:
     """使用者開著同名簡報時，PowerPoint 以檔名找簡報會抓錯；交給它的必須是同資料夾、唯一檔名的副本。"""
     deck, pdf = _deck(tmp_path), tmp_path / "a.pdf"
     seen: dict[str, Path | str | bytes] = {}
@@ -75,6 +85,7 @@ def test_powerpoint_only_sees_a_uniquely_named_copy(monkeypatch: pytest.MonkeyPa
 
     monkeypatch.setattr(export.subprocess, "run", fake_run)
     export.export_pdf(deck, pdf, platform="darwin")
+    assert compacted == [pdf]  # 匯出成功後瘦身內嵌字型
     opened = seen["opened"]
     assert isinstance(opened, Path)
     assert opened.parent == deck.parent
