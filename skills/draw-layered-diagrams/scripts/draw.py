@@ -6,7 +6,8 @@
 """把宣告式 YAML 規格畫成「淡色層帶＋白色圓角方塊」風格的分層圖，直接輸出兩倍解析度 PNG。
 
 規格寫法見 ../references/spec.md。兩種模式：層帶模式（本檔，每層一列等寬方塊、層間說明框）與節點圖模式
-（graph.py，規格含 rows 或 edges：節點照格線擺放、節點之間有連線）。先在記憶體組 SVG，再以 headless Chrome
+（graph.py，規格含 rows 或 edges：節點照格線擺放、節點之間有連線，走線、標籤與間距由引擎排）。
+畫布寬沒寫時取放得下所有文字的最小寬。先在記憶體組 SVG，再以 headless Chrome
 截圖成 PNG；規格有誤、文字溢出或版面不乾淨，就逐條列出並停下，不輸出有問題的圖。
 
 用法：
@@ -62,6 +63,8 @@ from base import (
 )
 
 ARROWS = ("none", "down", "up", "both")
+# 畫布寬：省略時從 WIDTH 起、每次加 WIDTH_STEP，找放得下所有文字的最小寬，最多到 WIDTH_MAX
+WIDTH, WIDTH_STEP, WIDTH_MAX = 2000, 100, 3000
 
 COL_GAP = 34
 ROW_H, ROW_GAP, BOX_H, BOX_GAP = 132, 16, 104, 14
@@ -104,8 +107,8 @@ def validate(spec) -> tuple[dict, list[Issue]]:
     for key in ("subtitle", "footer", "label"):
         if key in spec and not _str(spec[key]):
             issues.append(Issue("schema", key, "要是非空字串"))
-    w = spec.get("width", 2000)
-    if not isinstance(w, int) or not 1200 <= w <= 4000:
+    w = spec.get("width")
+    if w is not None and (not isinstance(w, int) or not 1200 <= w <= 4000):
         issues.append(Issue("schema", "width", "要是 1200–4000 的整數（畫布寬，像素；PNG 再乘倍率）"))
 
     columns = []
@@ -185,7 +188,8 @@ def validate(spec) -> tuple[dict, list[Issue]]:
         "title": spec.get("title", ""),
         "subtitle": spec.get("subtitle", ""),
         "footer": spec.get("footer", ""),
-        "width": w if isinstance(w, int) else 2000,
+        # 覆寫：省略（None）時取放得下所有文字的最小寬
+        "width": w if isinstance(w, int) else None,
         "label": spec.get("label", "分層"),
         "columns": columns,
         "bands": bands,
@@ -292,7 +296,18 @@ def draw_bridge(c: Canvas, g: Grid, top: float, band: dict) -> None:
 
 
 def render(m: dict) -> tuple[str, list[Issue], tuple[int, int]]:
-    g = Grid.of(m["width"], max(1, len(m["columns"])))
+    """有 width 就照寫的畫；沒有就從預設寬起每次加 WIDTH_STEP，取第一個放得下所有文字的寬（最多 WIDTH_MAX）。"""
+    if m["width"] is not None:
+        return draw(m, m["width"])
+    for w in range(WIDTH, WIDTH_MAX + 1, WIDTH_STEP):
+        result = draw(m, w)
+        if not result[1]:
+            return result
+    return draw(m, WIDTH)
+
+
+def draw(m: dict, w: int) -> tuple[str, list[Issue], tuple[int, int]]:
+    g = Grid.of(w, max(1, len(m["columns"])))
     c = Canvas()
     y = draw_header(c, g, m)
     for i, band in enumerate(m["bands"], 1):

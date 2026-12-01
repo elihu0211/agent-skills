@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# draw-layered-diagrams 測試：--help、每個範例 --check 通過、目錄與多檔的規格探索與結束碼、PNG 內容指紋、溢字與規格錯誤以結束碼 1 擋下並回報規則、
-# 節點圖的版面守門逐條擋得下、交叉畫跳線弧、--json 可解析、--svg 是合法 XML；有 Chrome 時另驗 PNG 尺寸為畫布兩倍，沒有就略過這一段。
+# draw-layered-diagrams 測試：--help、每個範例 --check 通過且不寫版面數字、目錄與多檔的規格探索與結束碼、PNG 內容指紋、溢字與規格錯誤以結束碼 1 擋下並回報規則、
+# 畫布寬自動放寬（寫了 width 就照寫的）、節點圖的自動版面（中段、回路、標籤、留白、長標題斷行）放得乾淨、版面守門逐條擋得下、
+# 交叉畫跳線弧、--json 可解析、--svg 是合法 XML；有 Chrome 時另驗 PNG 尺寸為畫布兩倍，沒有就略過這一段。
 set -euo pipefail
 cd "$(dirname "$0")/.."
 DRAW=scripts/draw.py
@@ -10,19 +11,24 @@ trap 'rm -rf "$tmp"' EXIT
 uvx ruff check scripts
 uv run "$DRAW" --help > /dev/null
 
-# 1. 範例規格都要通過
+# 1. 範例規格都要通過，而且不寫版面數字（中段、回路深度、標籤位置、留白、間距、畫布寬都交給引擎；
+#    側欄接到整層的線也不寫 @，引擎自己對齊那一層）
 for spec in assets/examples/*.yml; do
   uv run "$DRAW" "$spec" --check > /dev/null
 done
+if grep -nE '\b(label_at|shift|channel|depth):|^\s*(pad|gap|row_gap|width):|(ops|sec)\.(left|right)@' assets/examples/*.yml; then
+  echo "FAIL: 範例不該寫版面數字" >&2
+  exit 1
+fi
 
-# 2. 溢字：四個方塊平分一欄，標題故意寫長，要以 overflow 擋下
+# 2. 溢字：四個方塊平分一欄，標題長到畫布放到最寬也放不下，要以 overflow 擋下
 cat > "$tmp/overflow.yml" <<'EOF'
 title: 溢字測試
 bands:
   - color: blue
     name: 一層
     boxes:
-      - [這個方塊的標題故意寫得非常非常長一定放不下]
+      - [這個方塊的標題故意寫得非常非常非常非常非常非常長，長到畫布放到最寬也一定放不下]
       - [短]
       - [短]
       - [短]
@@ -31,6 +37,21 @@ if uv run "$DRAW" "$tmp/overflow.yml" --check --json > "$tmp/overflow.json"; the
   echo "FAIL: overflow.yml 應被擋下" >&2
   exit 1
 fi
+
+# 畫布寬：沒寫 width 時放寬到放得下為止；寫了就照寫的，放不下照樣擋
+sed 's/這個方塊.*放不下/這個方塊的標題比預設寬度能放的長一些/' "$tmp/overflow.yml" > "$tmp/wide.yml"
+uv run "$DRAW" "$tmp/wide.yml" --check --json > "$tmp/wide.json" || { echo "FAIL: wide.yml 應自動放寬後通過" >&2; exit 1; }
+printf 'width: 2000\n' | cat - "$tmp/wide.yml" > "$tmp/narrow.yml"
+if uv run "$DRAW" "$tmp/narrow.yml" --check > /dev/null 2>&1; then
+  echo "FAIL: 寫了 width: 2000 就不該再放寬" >&2
+  exit 1
+fi
+python3 - "$tmp/wide.json" <<'PY'
+import json, sys
+w, _ = json.load(open(sys.argv[1], encoding="utf-8"))["size"]
+assert 2000 < w <= 3000 and w % 100 == 0, w
+print("auto width OK:", w)
+PY
 
 # 3. 規格錯誤：不認得的色票、cells 格數不符、最後一層放說明框、方塊超過三行
 cat > "$tmp/schema.yml" <<'EOF'
@@ -84,6 +105,12 @@ two_rows = [[node("a", 1)], [node("b", 31)]]
 def two_bands(**edge):
     bands = [{"color": c, "name": n, "rows": [[node(i, 1)]]} for c, n, i in (("blue", "一層", "a"), ("teal", "二層", "b"))]
     return {"title": "守門測試", "bands": bands, "edges": [{"from": "a", "to": "b", "label": "跨層", **edge}]}
+def crowded(**band):
+    """兩層之間一條帶標籤的線；band 寫死空間時標籤沒地方放。"""
+    body = two_bands()
+    for b in body["bands"]:
+        b.update(band)
+    return body
 def near_tip(dx):
     """兩個相鄰節點之間的雙字標籤，中心放在箭尖左方 -dx 像素。"""
     return spec([[node("a", 1), node("b", 10)]],
@@ -92,13 +119,21 @@ cases = {
     # 版面
     "through-node": (spec([row], [{"from": "a", "to": "c"}]), "layout", "穿過或貼到節點 b"),
     "node-overlap": (spec([[node("a", 1, 8), node("b", 8)]]), "layout", "重疊"),
-    "label-on-node": (spec([row], [{"from": "a", "to": "b", "label": "這個標籤比兩個節點之間的空隙寬很多很多"}]),
+    # 標籤寬到畫布放寬幾級也塞不進兩個節點之間；寫了 width 時連放寬都不做
+    "label-on-node": (spec([row], [{"from": "a", "to": "b", "label": "這個標籤比兩個節點之間的空隙寬很多很多，放寬畫布也塞不下"}]),
                       "layout", "壓到節點"),
+    "label-on-node-fixed-width": ({**spec([row], [{"from": "a", "to": "b", "label": "這個標籤比兩個節點之間的空隙寬很多很多"}]),
+                                   "width": 2200}, "layout", "壓到節點"),
     "short-arrow": (spec([[node("a", 1), node("b", 7.3)]], [{"from": "a", "to": "b"}]), "layout", "線段太短"),
-    "stacked-lines": (spec(two_rows, [{"from": "a.bottom@0.3", "to": "b.top@0.3"},
-                                      {"from": "a.bottom@0.7", "to": "b.top@0.7"}], row_gap=90),
+    # 寫死的 channel、depth、pad、gap 是覆寫，引擎不再調整，守門照樣擋
+    "stacked-lines": (spec(two_rows, [{"from": "a.bottom@0.3", "to": "b.top@0.3", "channel": 0.5},
+                                      {"from": "a.bottom@0.7", "to": "b.top@0.7", "channel": 0.5}], row_gap=90),
                       "layout", "疊在一起"),
-    "leaves-bands": (spec([row], [{"from": "a.top", "to": "c.top", "depth": 120}]), "layout", "跑出層帶區域"),
+    "leaves-bands": (spec([row], [{"from": "a.top", "to": "c.top", "depth": 120}], pad=[24, 24]), "layout",
+                     "跑出層帶區域"),
+    "crowded-fixed-space": (crowded(pad=[24, 24], gap=20), "layout", "標籤「跨層」"),
+    "twin-edges": (spec(two_rows, [{"from": "a.bottom", "to": "b.top"}, {"from": "b.top", "to": "a.bottom"}]),
+                   "layout", "整條疊成一條線"),
     "into-panel": (spec([row], [{"from": "a.left", "to": "c.left", "depth": 60}]), "layout", "左側層名面板"),
     "label-on-frame": (two_bands(shift=[0, 22]), "layout", "層框邊線"),
     "label-on-arrowhead": (near_tip(-40), "layout", "蓋住自己的箭頭"),
@@ -120,11 +155,21 @@ cases = {
                           "schema", "id 重複"),
     "bad-bullets": (spec([[node("a", 1, bullets=[["重點", "說明", "pink"]])]]), "schema", "1–6 個條目"),
     "block-with-text": (spec([[node("a", 1, block="down")]]), "schema", "不放文字"),
-    "header-on-node": ({**spec([row]), "labels": "top"}, "layout", "重疊"),
+    "header-on-node": ({**spec([row], pad=[24, 24]), "labels": "top"}, "layout", "重疊"),
     "bridge-in-graph": (spec([row], bridge="節點圖模式沒有層間說明框"), "schema", "不認得的鍵"),
 }
-# 對照組：同樣的圖把標籤放開就要通過，守門才不是一律擋下
-for name, body in {"pass-between-bands": two_bands(), "pass-clear-of-arrowhead": near_tip(-60)}.items():
+# 對照組：同樣的圖把標籤放開、或不寫死版面數字交給引擎，就要通過，守門才不是一律擋下
+passes = {
+    "pass-between-bands": two_bands(),
+    "pass-clear-of-arrowhead": near_tip(-60),
+    "pass-auto-channels": spec(two_rows, [{"from": "a.bottom@0.3", "to": "b.top@0.3"},
+                                          {"from": "a.bottom@0.7", "to": "b.top@0.7"}]),
+    "pass-auto-pad": spec([row], [{"from": "a.top", "to": "c.top", "label": "回頭調整"}]),
+    "pass-auto-header": {**spec([row]), "labels": "top"},
+    "pass-auto-gap": crowded(gap=20),
+    "pass-auto-widen": spec([row], [{"from": "a", "to": "b", "label": "這個標籤比兩個節點之間的空隙寬很多很多"}]),
+}
+for name, body in passes.items():
     (tmp / f"{name}.yml").write_text(json.dumps(body, ensure_ascii=False), encoding="utf-8")
 with open(tmp / "cases.tsv", "w", encoding="utf-8") as index:
     for name, (body, rule, needle) in cases.items():
@@ -169,6 +214,53 @@ import graph
 longest = max(head for _, head, _ in graph.WEIGHTS.values())
 assert graph.GROUP_PAD >= longest + 8, (graph.GROUP_PAD, longest)
 '
+
+# 自動版面回歸：多條帶標籤的跨層折線搶同一個層間距、首層上方與末層下方的ㄩ字回路、群組、層內置中標題、
+# 長標題與長說明（要斷行、要放寬畫布），全部不寫版面數字也要通過，而且畫布寬與標題斷行照預期
+cat > "$tmp/auto.yml" <<'EOF'
+title: 自動版面回歸
+labels: top
+bands:
+  - color: blue
+    name: 計畫層（層名置中）
+    title_align: center
+    rows:
+      - - {id: a, at: [1, 8], text: [主生產排程, 依訂單與預測排出最終產品的數量、交期與優先順序]}
+        - {id: b, at: [13, 6], text: [物料需求規劃、淨需求計算與計畫訂單發放, 展開用量算淨需求]}
+        - {id: c, at: [25, 8], text: [產能檢查, 檢核關鍵資源負荷]}
+        - {id: d, at: [37, 8], text: [發布, 下達指令]}
+  - color: yellow
+    name: 指令層
+    rows:
+      - - {id: p, at: [2, 8], text: [採購單, 對外]}
+        - {id: q, at: [13, 8], text: [出貨單, 揀貨]}
+        - {id: r, at: [25, 8], text: [製令, 對內]}
+    groups: [{id: g, title: 對外與出貨, wraps: [p, q]}]
+  - color: green
+    name: 現場層
+    rows:
+      - - {id: x, at: [1, 20], text: [倉儲, 收料與庫存]}
+        - {id: y, at: [25, 20], text: [製造執行, 派工與追蹤]}
+edges:
+  - {from: a.top, to: c.top, label: 確定訂單直接進排程}
+  - {from: b.bottom, to: p.top, label: 計畫訂單發放（外購）}
+  - {from: p.top@0.8, to: b.bottom@0.2, style: dashed, label: 預定接收量}
+  - {from: c.bottom, to: r.top, label: [製令下達, 連同途程]}
+  - {from: d.left, to: c.right}
+  - {from: r.bottom, to: y.top, weight: thick, label: 工單}
+  - {from: q.bottom, to: x.top, label: 揀貨指示}
+  - {from: y.bottom, to: x.bottom, label: 完工入庫}
+EOF
+uv run "$DRAW" "$tmp/auto.yml" --check --json --svg "$tmp/auto.svg" > "$tmp/auto.json" \
+  || { cat "$tmp/auto.json" >&2; echo "FAIL: 自動版面回歸規格應通過" >&2; exit 1; }
+python3 - "$tmp/auto.json" "$tmp/auto.svg" <<'PY'
+import json, sys
+w, _ = json.load(open(sys.argv[1], encoding="utf-8"))["size"]
+svg = open(sys.argv[2], encoding="utf-8").read()
+assert w > 2200, ("長說明要讓畫布放寬", w)
+assert ">物料需求規劃、</text>" in svg and ">淨需求計算與計畫訂單發放</text>" in svg, "長標題要斷在標點後"
+print("auto layout OK:", w)
+PY
 
 # 5. 交叉的線畫跳線弧；從同一點分岔的線不算交叉
 uv run "$DRAW" assets/examples/order-fulfilment-graph.yml --check --svg "$tmp/graph.svg" > /dev/null
