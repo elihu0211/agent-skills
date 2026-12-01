@@ -1,6 +1,6 @@
 """執行環境：在這台機器找截圖用的瀏覽器、掃已安裝的字型，以及 --doctor 的報告。
 
-各作業系統要找的位置寫在 ../assets/platforms.yml，這裡只有找法：環境變數 CHROME → PATH → 標準安裝位置。
+各作業系統要找的位置（與指定執行檔的環境變數名稱）寫在 ../assets/platforms.yml，這裡只有找法：環境變數 → PATH → 標準安裝位置。
 Windows、macOS、Linux 走同一套程式，只差資料檔裡那一段。
 """
 
@@ -17,7 +17,6 @@ from pathlib import Path
 import yaml
 
 PLATFORMS = Path(__file__).resolve().parent.parent / "assets" / "platforms.yml"
-BROWSER_ENV = "CHROME"
 FONT_SUFFIXES = (".ttf", ".otf", ".ttc", ".otc")
 # 字型 name 表裡的家族名稱：1 家族、16 排版家族、21 WWS 家族（CSS font-family 比對的就是這幾個）
 FAMILY_NAME_IDS = (1, 16, 21)
@@ -54,14 +53,15 @@ class Browser:
 
 
 def find_browser() -> Browser:
-    """CHROME 指定的執行檔 → PATH 上的名稱 → 這個作業系統的標準安裝位置。"""
-    if env := os.environ.get(BROWSER_ENV):
-        return Browser(env, f"環境變數 {BROWSER_ENV}", [])
+    """環境變數（資料檔的 browser.env）指定的執行檔 → PATH 上的名稱 → 這個作業系統的標準安裝位置。"""
     table = _table()["browser"]
+    var = table["env"]
+    if env := os.environ.get(var):
+        return Browser(env, f"環境變數 {var}", [])
     for name in table["names"]:
         if found := shutil.which(name):
             return Browser(found, f"PATH 上的 {name}", [])
-    searched = [f"環境變數 {BROWSER_ENV}", f"PATH：{', '.join(table['names'])}"]
+    searched = [f"環境變數 {var}", f"PATH：{', '.join(table['names'])}"]
     for pattern in table["locations"].get(system(), []):
         path = expand(pattern)
         if path is None:
@@ -77,7 +77,7 @@ def browser_error(found: Browser) -> str:
     lines = "\n".join(f"  - {where}" for where in found.searched)
     return (
         f"找不到 Chrome、Chromium 或 Edge；找過：\n{lines}\n"
-        f"安裝其中一個後重跑，或以環境變數 {BROWSER_ENV} 指定執行檔"
+        f"安裝其中一個後重跑，或以環境變數 {_table()['browser']['env']} 指定執行檔"
     )
 
 

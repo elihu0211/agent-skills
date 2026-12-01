@@ -3,7 +3,9 @@
 # 變數沒有設定的那一條略過；含 * 的是 glob。鍵是 Python platform.system() 的小寫：darwin、windows、linux。
 
 browser:
-  # 找的順序：環境變數 CHROME 指定的執行檔 → PATH 上的這些名稱 → 下面各平台的標準安裝位置
+  # 找的順序：環境變數（指定執行檔）→ PATH 上的這些名稱 → 下面各平台的標準安裝位置。
+  # 環境變數用 CHROME_PATH：Google 的 chrome-launcher、Lighthouse 等工具共用的名稱，設一次各工具都認得
+  env: CHROME_PATH
   names:
     - google-chrome
     - google-chrome-stable
