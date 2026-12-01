@@ -1,0 +1,86 @@
+#!/usr/bin/env bash
+# build-quarto-docs 測試：腳本的 lint 與 pytest（文件檢查、環境檢查）。這台機器有 Quarto、XeLaTeX 與品牌字型時，
+# 再實際編一份文件：驗品牌濾鏡（色票、字型、中文粗體指名 Bold）與 TikZ 樣式（取品牌色、缺色票時點名停下）。
+set -euo pipefail
+SKILL="$(cd "$(dirname "$0")/.." && pwd)"
+cd "$SKILL"
+
+uvx ruff check scripts
+uv run --isolated --with pytest --with pyyaml --with fonttools pytest -q tests
+uv run --quiet scripts/doclint.py --help > /dev/null
+uv run --quiet scripts/doctor.py --help > /dev/null
+
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+proj="$tmp/proj"
+mkdir -p "$proj/.agents/skills" "$proj/docs"
+ln -s "$SKILL" "$proj/.agents/skills/build-quarto-docs"
+cat > "$proj/_quarto.yml" <<'EOF'
+project:
+  type: default
+  output-dir: _output
+filters:
+  - .agents/skills/build-quarto-docs/assets/filters/brand-latex.lua
+csl: .agents/skills/build-quarto-docs/assets/csl/chicago-author-date.csl
+format:
+  pdf:
+    pdf-engine: xelatex
+    keep-tex: true
+    include-in-header:
+      - file: .agents/skills/build-quarto-docs/assets/latex/tikz-styles.tex
+      - file: .agents/skills/build-quarto-docs/assets/latex/tikz-layout.tex
+EOF
+cat > "$proj/_brand.yml" <<'EOF'
+color:
+  palette:
+    ink: "#0F172A"
+    slate: "#475569"
+    blue: "#1E3A5F"
+    indigo: "#4F46E5"
+    green: "#059669"
+    amber: "#D97706"
+    rose: "#E11D48"
+typography:
+  base: "Noto Sans CJK TC"
+EOF
+printf 'doc-lint:\n  types: [spec]\n' > "$proj/docs/_metadata.yml"
+cat > "$proj/docs/a.qmd" <<'EOF'
+---
+title: 品牌測試
+type: spec
+---
+
+## 1. 範圍
+
+本篇**粗體**測試。
+
+```{=latex}
+\begin{tikzpicture}[diagram/layout]
+\node[box-system] (a) {系統};
+\node[box-warn, right=of a] (b) {警示};
+\DiagramFit{r}{diagram/region-auth}{(a)(b)}
+\end{tikzpicture}
+```
+EOF
+uv run --quiet scripts/doclint.py "$proj" > /dev/null || { echo "FAIL: 範例專案的來源層檢查應通過" >&2; exit 1; }
+
+if ! command -v quarto > /dev/null; then
+  echo "略過實際編譯：這台機器沒有 quarto"
+elif ! uv run --quiet scripts/doctor.py "$proj" > "$tmp/doctor.out" 2>&1; then
+  echo "略過實際編譯：這台機器缺 XeLaTeX 或品牌字型（doctor 的報告如下）"
+  cat "$tmp/doctor.out"
+else
+  (cd "$proj" && quarto render docs/a.qmd --quiet)
+  tex="$proj/docs/a.tex"
+  grep -q 'definecolor{brand-indigo}{HTML}{4F46E5}' "$tex" || { echo "FAIL: 濾鏡沒有寫出品牌色" >&2; exit 1; }
+  grep -q 'setCJKmainfont\[BoldFont=\* Bold\]{Noto Sans CJK TC}' "$tex" || { echo "FAIL: 中文字型沒有指名粗體" >&2; exit 1; }
+  [ -s "$proj/_output/docs/a.pdf" ] || { echo "FAIL: 沒有產出 PDF" >&2; exit 1; }
+  sed -i.bak '/^    indigo:/d' "$proj/_brand.yml"
+  if (cd "$proj" && quarto render docs/a.qmd) > "$tmp/missing.out" 2>&1; then
+    echo "FAIL: 品牌缺 TikZ 樣式要的色票時應停下" >&2; exit 1
+  fi
+  grep -q "缺 indigo" "$tmp/missing.out" || { echo "FAIL: 缺色票的訊息沒有點名 indigo" >&2; cat "$tmp/missing.out" >&2; exit 1; }
+  echo "實際編譯 OK"
+fi
+
+echo "build-quarto-docs tests passed"

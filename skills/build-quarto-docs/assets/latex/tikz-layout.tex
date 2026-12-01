@@ -1,0 +1,67 @@
+% =============================================================================
+% 圖的佈局約定（build-quarto-docs 技能）
+% -----------------------------------------------------------------------------
+% 契約（由技能的 tikz-layout 檢查守門）：
+%   1. 每個 tikzpicture 掛 diagram/layout（或 tight／loose 變體）
+%   2. 禁止數值絕對座標：at (1.2, 3)／at (-1,0) 等
+%   3. 節點用 positioning：right=of／below=of／below left=… of
+%      密拓樸可 \coordinate (O); 後用 at ([xshift=..,yshift=..]O)（相對原點，非頁面絕對座標）
+%   4. 外框用 \DiagramFit{…}，不要手畫大框再對座標
+%   5. 跨欄底條用 \DiagramSpanBelow{…}（calc 中點 + west/east 寬度）；
+%      禁止 minimum width=Ncm + below=of 單點假裝跨欄
+%   6. \resizebox{\linewidth}{!}{…} 只做最後縮放，不拿來救重疊
+%
+% 載入順序：tikz-styles.tex（色票／box-*／flow）→ 本檔。
+% =============================================================================
+
+\tikzset{
+  % 預設間距；不夠只改這裡或改用 tight／loose，不要改成 at (x,y)。
+  diagram/layout/.style={
+    node distance=1.4cm and 1.6cm,
+  },
+  diagram/layout/tight/.style={
+    diagram/layout,
+    node distance=0.9cm and 1.1cm,
+  },
+  diagram/layout/loose/.style={
+    diagram/layout,
+    node distance=1.8cm and 2.0cm,
+  },
+  % 背景區域（配合 \DiagramFit）；虛線外框，半透明填色不蓋住節點字。
+  diagram/region/.style={
+    draw=cSlate, line width=0.6pt, densely dashed,
+    fill=cSlateLite, fill opacity=0.45,
+    inner sep=10pt, rounded corners=4pt,
+  },
+  diagram/region-system/.style={diagram/region, draw=cBlue, fill=cBlueLite},
+  diagram/region-auth/.style={diagram/region, draw=cIndigo, fill=cIndigoLite},
+  diagram/region-internal/.style={diagram/region, draw=cGreen, fill=cGreenLite},
+  diagram/region-external/.style={diagram/region, draw=cAmber, fill=cAmberLite},
+  diagram/region-warn/.style={diagram/region, draw=cRose, fill=cRoseLite},
+}
+
+% 在既有節點後方自動撐開一層區域。呼叫時機：那些節點都已宣告之後。
+% 用法：\DiagramFit{layer-orch}{diagram/region-system}{(a)(b)(c)}
+\newcommand{\DiagramFit}[3]{%
+  \begin{scope}[on background layer]
+    \node[#2, fit=#3] (#1) {};
+  \end{scope}%
+}
+
+% 跨欄內容節點：置於 left..right 下方，寬度 = 兩端外緣（中間欄距自動留白）。
+% 用法：\DiagramSpanBelow{r2}{box-warn}{k}{c}{\textbf{RQ2} 確定性接地}
+% 禁止：minimum width=Ncm + below=of 單點假裝跨欄。
+\newcommand{\DiagramSpanBelow}[5]{%
+  \coordinate (#1-span-anchor) at ($(#3.south)!0.5!(#4.south)$);%
+  \path let
+    \p1=(#3.west),
+    \p2=(#4.east),
+    \n1={abs(\x2-\x1)}
+  in
+    node[
+      #2,
+      minimum width=\n1,
+      align=center,
+      below=of #1-span-anchor
+    ] (#1) {#5};%
+}
