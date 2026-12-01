@@ -171,7 +171,9 @@ def _bare_width(cols: list[str], body: str) -> int:
         if len(cells) != len(cols):
             continue
         for k, cell in enumerate(cells):
-            widths[k] = max(widths[k], display_width(_clean(cell)))
+            # 儲存格裡以 \newline 疊成多行的（如幾個提交雜湊），寬度取最長的一行
+            lines = re.split(r"\\newline\b", cell)
+            widths[k] = max(widths[k], *(display_width(_clean(line)) for line in lines))
     return sum(w for c, w in zip(cols, widths, strict=True) if c in "lcr")
 
 

@@ -204,6 +204,12 @@ def test_rotated_headers_count_as_one_line_not_their_length(repo: Path, lib: Pat
     assert lint(repo, "check_table_columns.py", doc).returncode == 0
 
 
+def test_stacked_lines_in_a_cell_count_their_longest_line(repo: Path, lib: Path):
+    stacked = "\\texttt{e39ed6d22e}\\newline\\texttt{d4ef292041}\\newline\\texttt{b9bb71d043}"
+    doc = write(lib / "01-a.qmd", _xtable("說明 & 提交 & 日期 & 代號", f"x & {stacked} & 09-10 & R1"))
+    assert lint(repo, "check_table_columns.py", doc).returncode == 0  # 每行 10 字，不是 30
+
+
 def test_a_smaller_table_font_leaves_more_room(repo: Path, lib: Path):
     cells = "x & 二十四顯示寬的長說明文字 & 十二寬的字樣 & 十二寬的字樣"  # 24＋12＋12＝48：正文字級超過 44
     assert lint(repo, "check_table_columns.py", write(lib / "01-a.qmd", _xtable("說明 & 甲 & 乙 & 丙", cells))).returncode == 1
