@@ -94,13 +94,13 @@ local function set_fonts(meta)
   end
   local head = stack("headings") or base
   local mono = stack("monospace")
-  -- 字型組只寫一個時，英數與中文共用它（同 deckstyle 的讀法）
+  -- 字型組只寫一個時，英數與中文共用它（同 deckstyle 的讀法）；等寬的中文寫在 monospace 的第二個，沒寫就跟正文
   local fill = {
     mainfont = base[1],
     CJKmainfont = base[2] or base[1],
     sansfont = head[1],
     CJKsansfont = head[2] or head[1],
-    CJKmonofont = base[2] or base[1],
+    CJKmonofont = mono and mono[2] or base[2] or base[1],
     monofont = mono and mono[1] or nil,
   }
   local filled_cjk = false

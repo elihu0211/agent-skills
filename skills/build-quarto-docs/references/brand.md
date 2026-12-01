@@ -13,14 +13,14 @@ typography:
       source: system
   base: "Source Serif 4, Noto Serif CJK TC"      # 正文
   headings: "Source Sans 3, Noto Sans CJK TC"    # 標題（KOMA-Script 的標題用 sans）
-  monospace: "JetBrains Mono"
+  monospace: "JetBrains Mono, Noto Sans CJK TC"   # 程式碼裡的中文用無襯線
 ```
 
 | 品牌 | 填入的 Pandoc 欄位 |
 | --- | --- |
-| `base` | `mainfont`（第一個）、`CJKmainfont` 與 `CJKmonofont`（第二個，只寫一個就是它） |
+| `base` | `mainfont`（第一個）、`CJKmainfont`（第二個，只寫一個就是它） |
 | `headings` | `sansfont`、`CJKsansfont`（同上；沒寫就沿用 `base`） |
-| `monospace` | `monofont` |
+| `monospace` | `monofont`（第一個）、`CJKmonofont`（第二個；沒寫就用 `base` 的中文字型） |
 
 - 文件或設定自己寫了某個欄位，就照它的；濾鏡只填沒寫的欄位。
 - **中文粗體**：濾鏡填中文字型時，也把 `CJKoptions` 設為 `BoldFont=* Bold`。fontspec 會把 `*` 換成各自的家族名稱。不指名時，XeTeX 由作業系統挑粗體字重，同一套 Noto Sans CJK 在 macOS 會挑到 Black，在其他系統可能又不同。字型沒有「<家族> Bold」這個字重時，`doctor.py` 會點名；這時在 `_quarto.yml` 自己寫 `CJKoptions`。

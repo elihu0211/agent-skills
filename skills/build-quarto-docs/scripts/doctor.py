@@ -103,13 +103,16 @@ def _families(value) -> list[str]:
 
 
 def cjk_families(path: Path) -> set[str]:
-    """brand-latex 填進中文欄位的家族：base 與 headings 字型組的第二個，只寫一個時就是它；這些要有「<家族> Bold」。"""
+    """brand-latex 填進中文欄位的家族：base 與 headings 字型組的第二個（只寫一個時就是它）與 monospace 的第二個；這些要有「<家族> Bold」。"""
     typography = (yaml.safe_load(path.read_text(encoding="utf-8")) or {}).get("typography") or {}
     out = set()
     for role in ("base", "headings"):
         names = _families(typography.get(role))
         if names:
             out.add(names[1] if len(names) > 1 else names[0])
+    mono = _families(typography.get("monospace"))
+    if len(mono) > 1:  # 等寬字型組的第二個填進 CJKmonofont
+        out.add(mono[1])
     return out
 
 
