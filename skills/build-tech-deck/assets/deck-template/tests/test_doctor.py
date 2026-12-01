@@ -6,9 +6,8 @@
 from __future__ import annotations
 
 import json
-import subprocess
+from dataclasses import replace
 from pathlib import Path
-from typing import Any
 
 import pytest
 from conftest import write
@@ -16,7 +15,7 @@ from fontTools.fontBuilder import FontBuilder
 from fontTools.pens.ttGlyphPen import TTGlyphPen
 from fontTools.ttLib import TTCollection, TTFont
 
-from deckstyle import brand, cli, doctor
+from deckstyle import brand, cli, doctor, export, platforms
 
 BRAND_FONTS = ("Source Sans 3", "Noto Sans CJK TC", "JetBrains Mono")
 
@@ -52,11 +51,11 @@ def _collection(path: Path, *families: str) -> Path:
 
 @pytest.fixture
 def fonts_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    """doctor 只掃這個暫存目錄，不看測試機器的系統字型；PowerPoint 與 pdftoppm 的探測固定成有。"""
+    """doctor 只掃這個暫存目錄，不看測試機器的系統字型；PDF 匯出與 pdftoppm 的探測固定成有。"""
     d = tmp_path / "fonts"
     d.mkdir()
-    monkeypatch.setattr(doctor, "font_dirs", lambda *_a, **_k: [d])
-    monkeypatch.setattr(doctor, "powerpoint", lambda *_a, **_k: doctor.Tool(True, "PowerPoint"))
+    monkeypatch.setattr(platforms, "font_dirs", lambda *_a, **_k: [d])
+    monkeypatch.setattr(doctor, "pdf_export", lambda *_a, **_k: doctor.Tool(True, "PowerPoint"))
     monkeypatch.setattr(doctor, "pdftoppm", lambda *_a, **_k: doctor.Tool(True, "pdftoppm"))
     return d
 
@@ -88,78 +87,42 @@ def test_broken_files_and_missing_dirs_are_skipped(tmp_path: Path) -> None:
     assert doctor.installed_families([tmp_path, tmp_path / "missing"]) == {"source sans 3"}
 
 
-# ---- 字型目錄與外部工具 ----
+# ---- PDF 匯出與預覽工具（位置與探測本身在 test_platforms、test_export） ----
 
 
-def test_platform_data_covers_every_platform() -> None:
-    data = doctor._platforms()
-    for key in ("fonts", "font_install"):
-        assert set(data[key]) == {"darwin", "windows", "linux"}, key
-    assert doctor.platform_key("win32") == "windows" and doctor.platform_key("freebsd14") == "linux"
-    assert "fc-cache" in doctor.install_hint("linux") and "字體簿" in doctor.install_hint("darwin")
+@pytest.fixture
+def no_tools(monkeypatch: pytest.MonkeyPatch) -> None:
+    """測試機器裝了什麼不影響結果：PowerPoint 探測與工具查找都先當成沒有。"""
+    for key, driver in list(export._DRIVERS.items()):
+        monkeypatch.setitem(export._DRIVERS, key, replace(driver, probe=lambda: False))
+    monkeypatch.setattr(platforms, "find", lambda *_a, **_k: None)
+    monkeypatch.delenv(export.BACKEND_ENV, raising=False)
 
 
-def test_font_dirs_expand_globs_to_existing_directories_only(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    (tmp_path / "assets" / "Font7").mkdir(parents=True)
-    (tmp_path / "assets" / "Font8").mkdir()
-    data = {"fonts": {"linux": [f"{tmp_path}/assets/Font*", f"{tmp_path}/missing/Font*", "${NOPE}/x"]}}
-    monkeypatch.setattr(doctor, "_platforms", lambda: data)
-    assert doctor.font_dirs("linux", {}, tmp_path) == [tmp_path / "assets" / "Font7", tmp_path / "assets" / "Font8"]
+@pytest.mark.usefixtures("no_tools")
+def test_pdf_export_on_linux_without_libreoffice_says_what_to_install() -> None:
+    tool = doctor.pdf_export("linux")
+    assert not tool.ok
+    assert "linux" in tool.detail and platforms.install_hint("libreoffice", "linux") in tool.detail
+    assert ".pptx 照常產出" in tool.detail
 
 
-def test_font_dirs_cover_system_and_user_on_each_platform(tmp_path: Path) -> None:
-    home = tmp_path / "home"
-    mac = doctor.font_dirs("darwin", {}, home)
-    assert Path("/System/Library/Fonts") in mac and Path("/Library/Fonts") in mac and home / "Library" / "Fonts" in mac
-    win = doctor.font_dirs("win32", {"WINDIR": r"C:\Windows", "LOCALAPPDATA": r"C:\Users\u\AppData\Local"}, home)
-    assert win == [Path(r"C:\Windows") / "Fonts", Path(r"C:\Users\u\AppData\Local") / "Microsoft" / "Windows" / "Fonts"]
-    assert doctor.font_dirs("win32", {}, home) == []
-    linux = doctor.font_dirs("linux", {}, home)
-    assert (
-        Path("/usr/share/fonts") in linux and home / ".local" / "share" / "fonts" in linux and home / ".fonts" in linux
-    )
+@pytest.mark.usefixtures("no_tools")
+def test_pdf_export_reports_the_backend_export_would_choose(monkeypatch: pytest.MonkeyPatch) -> None:
+    assert "PowerPoint" in doctor.pdf_export("win32").detail and not doctor.pdf_export("win32").ok
+    monkeypatch.setattr(platforms, "find", lambda tool, *_a, **_k: "/opt/lo/soffice" if tool == "libreoffice" else None)
+    tool = doctor.pdf_export("win32")
+    assert tool.ok and "LibreOffice（/opt/lo/soffice）" in tool.detail
+    monkeypatch.setitem(export._DRIVERS, "win32", replace(export._DRIVERS["win32"], probe=lambda: True))
+    tool = doctor.pdf_export("win32")
+    assert tool.ok and tool.detail.startswith("Microsoft PowerPoint") and "--pdf" in tool.detail
 
 
-def test_powerpoint_on_other_platforms_is_not_available(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(doctor.export, "has_libreoffice", lambda: None)
-    tool = doctor.powerpoint("linux")
-    assert not tool.ok and "linux" in tool.detail and ".pptx 照常產出" in tool.detail
-
-
-@pytest.mark.parametrize(("found", "ok"), [(True, True), (False, False)])
-def test_powerpoint_uses_the_platform_probe(monkeypatch: pytest.MonkeyPatch, found: bool, ok: bool) -> None:
-    monkeypatch.setattr(doctor.export, "has_libreoffice", lambda: None)
-    monkeypatch.setitem(doctor._PROBES, "win32", lambda: found)
-    tool = doctor.powerpoint("win32")
-    assert tool.ok is ok
-    assert ("--pdf" in tool.detail) and (ok or "桌面版" in tool.detail)
-
-
-def test_macos_probe_asks_launch_services_without_launching(monkeypatch: pytest.MonkeyPatch) -> None:
-    seen: list[list[str]] = []
-
-    def fake_run(cmd: list[str], **_kwargs: Any) -> subprocess.CompletedProcess[str]:
-        seen.append(cmd)
-        return subprocess.CompletedProcess(args=cmd, returncode=0, stdout="com.microsoft.Powerpoint\n", stderr="")
-
-    monkeypatch.setattr(doctor.subprocess, "run", fake_run)
-    assert doctor.powerpoint("darwin").ok
-    assert seen == [["osascript", "-e", 'id of application "Microsoft PowerPoint"']]
-
-
-def test_macos_probe_without_osascript(monkeypatch: pytest.MonkeyPatch) -> None:
-    def fake_run(*_args: Any, **_kwargs: Any) -> subprocess.CompletedProcess[str]:
-        raise FileNotFoundError("osascript")
-
-    monkeypatch.setattr(doctor.subprocess, "run", fake_run)
-    assert not doctor.powerpoint("darwin").ok
-
-
-def test_pdftoppm_hint_follows_the_platform(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(doctor.shutil, "which", lambda _name: None)
-    assert "brew install poppler" in doctor.pdftoppm("darwin").detail
-    assert "winget install" in doctor.pdftoppm("win32").detail
-    assert "poppler-utils" in doctor.pdftoppm("linux").detail
+@pytest.mark.usefixtures("no_tools")
+@pytest.mark.parametrize("platform", ["darwin", "win32", "linux"])
+def test_pdftoppm_hint_comes_from_the_data_file(platform: str) -> None:
+    tool = doctor.pdftoppm(platform)
+    assert not tool.ok and platforms.install_hint("pdftoppm", platform) in tool.detail
 
 
 # ---- 整份品牌與命令列 ----
@@ -216,7 +179,7 @@ def test_cli_json(repo: Path, fonts_dir: Path, capsys: pytest.CaptureFixture[str
         "JetBrains Mono": True,
     }
     assert data["font_dirs"] == [str(fonts_dir)]
-    assert data["powerpoint"]["available"] is True
+    assert data["pdf"]["available"] is True
 
 
 def test_cli_without_brand_says_where_to_put_it(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:

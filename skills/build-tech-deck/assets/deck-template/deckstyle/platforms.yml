@@ -1,26 +1,71 @@
-# deckstyle doctor 在各作業系統掃描字型的位置，以及缺字型時怎麼裝。程式碼不寫死任何路徑，要加位置改這裡。
-# 路徑一律用 /（Windows 也認得）；~ 是使用者家目錄，${VAR} 是環境變數，變數沒有設定的那一條略過；
-# 含 * 的是 glob，只收實際存在的目錄。平台鍵：darwin、windows、linux（其他類 Unix 系統同 linux）。
+# deckstyle 依作業系統而異的事：字型在哪裡掃、外部工具去哪裡找、缺了怎麼裝。程式碼不寫死任何路徑與安裝指令，
+# 要加位置或換安裝方式改這裡。平台鍵：darwin、windows、linux（其他類 Unix 系統同 linux）。
+# 路徑一律用 /（Windows 也認得）；~ 是使用者家目錄，${VAR} 是環境變數，變數沒有設定的那一條略過；含 * 的是 glob，
+# 只收實際存在的路徑。
 
 fonts:
-  darwin:
-    - /System/Library/Fonts
-    - /Library/Fonts
-    - ~/Library/Fonts
-    # 系統按需下載的字型（如蘋方）不在 /System/Library/Fonts，而在 AssetsV2 底下各資產目錄
-    - /System/Library/AssetsV2/com_apple_MobileAsset_Font*
-  windows:
-    - ${WINDIR}/Fonts
-    # 不需系統管理員權限的「為我安裝」
-    - ${LOCALAPPDATA}/Microsoft/Windows/Fonts
-  linux:
-    - /usr/share/fonts
-    - /usr/local/share/fonts
-    - ~/.local/share/fonts
-    - ~/.fonts
+  # 字型目錄：系統與使用者兩層
+  dirs:
+    darwin:
+      - /System/Library/Fonts
+      - /Library/Fonts
+      - ~/Library/Fonts
+      # 系統按需下載的字型（如蘋方）不在 /System/Library/Fonts，而在 AssetsV2 底下各資產目錄
+      - /System/Library/AssetsV2/com_apple_MobileAsset_Font*
+    windows:
+      - ${WINDIR}/Fonts
+      # 不需系統管理員權限的「為我安裝」
+      - ${LOCALAPPDATA}/Microsoft/Windows/Fonts
+    linux:
+      - /usr/share/fonts
+      - /usr/local/share/fonts
+      - ~/.local/share/fonts
+      - ~/.fonts
+  install:
+    darwin: 在字型檔上按兩下用「字體簿」安裝，或把字型檔放進 ~/Library/Fonts
+    windows: 在字型檔上按右鍵選「安裝」（或「為所有使用者安裝」）
+    linux: 把字型檔放進 ~/.local/share/fonts 後執行 fc-cache -f
 
-# 缺字型時的安裝方式（裝到上面掃描的目錄）
-font_install:
-  darwin: 在字型檔上按兩下用「字體簿」安裝，或把字型檔放進 ~/Library/Fonts
-  windows: 在字型檔上按右鍵選「安裝」（或「為所有使用者安裝」）
-  linux: 把字型檔放進 ~/.local/share/fonts 後執行 fc-cache -f
+# 外部工具：先依序在 PATH 找 names，再看 locations（安裝程式的預設位置，常不在 PATH 上，例如從 Finder 或
+# 開始功能表啟動的編輯器繼承到的 PATH）。PowerPoint 不是執行檔，由平台自己的機制探測，這裡只寫怎麼裝。
+
+powerpoint:
+  install:
+    darwin: 安裝 Microsoft 365 或 Office 的 PowerPoint for Mac
+    windows: 安裝 Microsoft 365 或 Office 的桌面版 PowerPoint（網頁版不能自動化）
+    linux: 這個平台沒有桌面版 PowerPoint，改裝 LibreOffice
+
+libreoffice:
+  names: [soffice, libreoffice]
+  locations:
+    darwin:
+      - /Applications/LibreOffice.app/Contents/MacOS/soffice
+      - ~/Applications/LibreOffice.app/Contents/MacOS/soffice
+    windows:
+      - ${ProgramFiles}/LibreOffice/program/soffice.exe
+      - ${ProgramFiles(x86)}/LibreOffice/program/soffice.exe
+    linux:
+      # The Document Foundation 官方的 .deb／.rpm 裝在帶版本號的目錄，不放進 PATH
+      - /opt/libreoffice*/program/soffice
+      - /snap/bin/libreoffice
+  install:
+    darwin: brew install --cask libreoffice
+    windows: winget install TheDocumentFoundation.LibreOffice
+    linux: 用系統的套件管理員安裝 libreoffice
+
+pdftoppm:
+  names: [pdftoppm]
+  locations:
+    darwin:
+      # Homebrew 的兩個前綴（Apple 晶片、Intel）
+      - /opt/homebrew/bin/pdftoppm
+      - /usr/local/bin/pdftoppm
+    windows:
+      # winget 的 portable 套件把指令連到 Links（使用者與全機兩種安裝範圍）；剛裝好、還沒重開的終端機 PATH 看不到
+      - ${LOCALAPPDATA}/Microsoft/WinGet/Links/pdftoppm.exe
+      - ${ProgramFiles}/WinGet/Links/pdftoppm.exe
+    linux: []
+  install:
+    darwin: brew install poppler
+    windows: winget install oschwartz10612.Poppler
+    linux: 用系統的套件管理員安裝 poppler（套件多半叫 poppler-utils）

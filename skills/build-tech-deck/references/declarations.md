@@ -127,17 +127,18 @@ cover-figure:
 
 版面（版心、區塊間距、頁尾）、頁框幾何（各種頁面的標題、副標與署名位置）、字級與行高、區塊高度上限、轉場、頁尾開關（`page.footer`）、線寬與圓角、lint 門檻。載入時逐項驗證：缺鍵、未知鍵、型別與版面關係（`left < right`、`side-w + side-gap` 小於內容寬…）不合就停下並指出位置。改這裡就改全部簡報，改完重建要交付的簡報，並重測字數上限（見 [patterns.md](patterns.md)）。
 
-## 匯出 PDF：macOS 與 Windows
+## 匯出 PDF：PowerPoint 優先，其次 LibreOffice
 
-`deckstyle build --pdf` 與 `deckstyle preview` 由桌面版 Microsoft PowerPoint 另存 PDF（向量、字型內嵌，與投影所見一致）。兩個平台做法相同：在簡報旁複製一份唯一檔名的副本，不開視窗地開啟、另存 PDF、關閉，再刪掉副本；使用者開著的簡報（含同名的）不受影響。整個匯出上限 180 秒，同時匯出的行程以檔案鎖輪流。
+`deckstyle build --pdf` 與 `deckstyle preview` 先選定一個匯出程式，只跑它一次。桌面版 Microsoft PowerPoint 另存的 PDF 與投影所見一致（向量、字型內嵌、圓角形狀照原樣），有裝就用它；沒有 PowerPoint 的機器（含 Linux）才用 LibreOffice。環境變數 `DECKSTYLE_PDF_BACKEND`（`auto`｜`powerpoint`｜`libreoffice`，預設 `auto`）可指定，寫錯值就停。兩者都在簡報旁複製一份唯一檔名的副本，只開、只轉這份副本，再刪掉；使用者開著的簡報（含同名的）不受影響。整個匯出上限 180 秒，同時匯出的行程以檔案鎖輪流。
 
-| 平台 | 驅動方式 | 需要 |
+| 匯出程式 | 平台與驅動方式 | 怎麼判斷有裝 |
 | :--- | :--- | :--- |
-| macOS | AppleScript（`osascript`） | PowerPoint for Mac；第一次執行時系統會詢問是否允許控制 PowerPoint |
-| Windows | Windows PowerShell 的 COM 自動化（`PowerPoint.Application`，另存格式 32＝PDF） | 桌面版 PowerPoint（Microsoft 365 或 Office）；網頁版不能自動化 |
-| 其他 | 無 | 只出 `.pptx`；加 `--pdf` 會在 `.pptx` 建好後以結束碼 2 停下並說明 |
+| PowerPoint | macOS：AppleScript（`osascript`）；第一次執行時系統會詢問是否允許控制 PowerPoint | 問 Launch Services（不啟動它） |
+| PowerPoint | Windows：Windows PowerShell 的 COM 自動化（`PowerPoint.Application`，另存格式 32＝PDF）；網頁版不能自動化 | 登錄檔有沒有這個 COM 類別 |
+| LibreOffice | 任何平台：`soffice --headless --convert-to pdf`，另用一份暫存的使用者設定檔，使用者開著 LibreOffice 也不受影響 | 先找 PATH，再找安裝程式的預設位置 |
 
+- PowerPoint 裝了卻匯出失敗（卡在對話框、檔案壞掉）就照實停下，訊息帶它的錯誤（AppleScript 錯誤碼或 COM 的 HRESULT），卡在對話框、PowerPoint 忙碌或沒裝桌面版這幾類附處置；不改用 LibreOffice，免得默默產出字型與形狀都不同的 PDF。兩個都沒有時以結束碼 2 停下，說明這個平台要裝什麼，`.pptx` 照常產出。
 - 另存後引擎就地瘦身 PDF 的內嵌字型：PowerPoint for Mac 把 OpenType（CFF）字型的子集連同整套共用字形程式一起嵌入、每頁各一份，中文字型每份約 1 MB，十幾頁就十幾 MB；展開共用程式（desubroutinize）後只留用到字形的輪廓，畫面逐點相同，檔案通常小一兩個數量級。TrueType 與讀不了的字型原樣保留。
-- 失敗或逾時就停，訊息帶 PowerPoint 的錯誤（AppleScript 錯誤碼或 COM 的 HRESULT）；卡在對話框、PowerPoint 忙碌或沒裝桌面版這幾類附處置。
-- `preview` 另需 poppler 的 `pdftoppm` 轉逐頁 PNG：macOS `brew install poppler`、Windows `winget install oschwartz10612.Poppler`、Linux 裝套件庫的 `poppler-utils`。`deckstyle doctor` 會回報兩者在這台裝了沒。
+- `preview` 另需 poppler 的 `pdftoppm` 轉逐頁 PNG。`deckstyle doctor` 回報這台會用哪個匯出程式、`pdftoppm` 在哪裡。
+- LibreOffice 與 `pdftoppm` 去哪裡找（PATH 上的名稱、各平台安裝程式的預設位置，如 macOS 的 `LibreOffice.app`、Windows 的 Program Files 與 winget 的 Links）以及缺了怎麼裝，都寫在引擎的資料檔 `deckstyle/platforms.yml`，與字型目錄同一份；程式碼不寫死路徑與安裝指令，要多找一個位置改這份資料檔。
 - Windows 這條路徑以單元測試鎖住送出的 PowerShell 腳本與參數，於 2026-12-01 尚未在 Windows 實機上跑過。

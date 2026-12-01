@@ -1,8 +1,10 @@
-"""匯出 PDF：以 Microsoft PowerPoint 把 `.pptx` 轉成向量 PDF（內嵌字型，與投影所見一致）。
+"""匯出 PDF：把 `.pptx` 轉成向量 PDF（內嵌字型）。後端先選定再執行，失敗就照實回報，不偷換另一個後端。
 
-PowerPoint 開檔再另存是唯一能忠實呈現品牌字型與圓角形狀的路徑。macOS 以 AppleScript（`osascript`）、Windows 以
-PowerShell 的 COM 自動化驅動它，兩條路徑做的事相同；其他平台沒有 PowerPoint，以 `ExportError` 停下，`.pptx` 照常產出。
-匯出失敗或逾時以 `ExportError` 停下，不是警告後繼續。多個行程同時匯出時以檔案鎖串行，不會互相關掉對方的文件。
+PowerPoint 開檔再另存是唯一能忠實呈現品牌字型與圓角形狀的路徑，有裝就用它：macOS 以 AppleScript（`osascript`）、
+Windows 以 PowerShell 的 COM 自動化驅動，兩條路徑做的事相同。沒有 PowerPoint 的機器（含 Linux）才用 LibreOffice
+（`soffice --headless --convert-to pdf`）。`DECKSTYLE_PDF_BACKEND`（auto｜powerpoint｜libreoffice）可指定後端。
+PowerPoint 裝了卻匯出失敗（卡在對話框、檔案壞掉）時照實停下並附處置，不改用 LibreOffice 產出另一種樣子的 PDF。
+找工具的位置與安裝方式在資料檔 `platforms.yml`。多個行程同時匯出時以檔案鎖串行，不會互相關掉對方的文件。
 
 PowerPoint 以檔名辨認開著的簡報：使用者若開著同名的 `.pptx`（同一份或別的資料夾），`open` 不會重讀磁碟上的
 新內容，`presentation 名稱` 也會指到使用者那份，結果匯出舊內容，還把使用者的簡報不存檔關掉。所以匯出前先在同一個
@@ -19,12 +21,18 @@ import subprocess
 import sys
 import tempfile
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
+from dataclasses import dataclass
 from pathlib import Path
 from typing import IO
 
-EXPORT_TIMEOUT_S = 180  # 一次匯出的上限：等檔案鎖與驅動 PowerPoint 各自不超過它；開檔的輪詢上限（20 秒）在腳本內
+from . import platforms
+
+EXPORT_TIMEOUT_S = 180  # 一次匯出的上限：等檔案鎖與驅動匯出程式各自不超過它；PowerPoint 開檔的輪詢上限（20 秒）在腳本內
+_PROBE_TIMEOUT_S = 30
+BACKEND_ENV = "DECKSTYLE_PDF_BACKEND"
+CHOICES = ("auto", "powerpoint", "libreoffice")
 
 # macOS：路徑與檔名以 argv 傳入，不拼進腳本字串（路徑含引號或空白也安全）。只關自己開的那份：
 # 以副本的唯一檔名取得 presentation，使用者已開著的簡報（含同名的）不受影響。
@@ -103,17 +111,17 @@ _NOT_REGISTERED = "0x80040154"  # REGDB_E_CLASSNOTREG：沒有註冊 PowerPoint.
 
 
 def _hint(platform: str, stderr: str) -> str:
-    """錯誤碼屬於已知的一類時附上處置；其餘錯誤原樣，不猜原因。"""
+    """PowerPoint 的錯誤碼屬於已知的一類時附上處置；其餘錯誤原樣，不猜原因。"""
     if platform == "win32" and _NOT_REGISTERED in stderr:
-        return "\n處置：這台 Windows 沒有可供自動化的桌面版 PowerPoint；安裝 Microsoft 365 或 Office 的桌面版後重跑。"
+        return f"\n處置：這台 Windows 沒有可供自動化的桌面版 PowerPoint；{platforms.install_hint('powerpoint', platform)}後重跑。"
     if any(code in stderr for code in _STUCK.get(platform, ())):
         return f"\n處置：{_REMEDY[platform]}"
     return ""
 
 
-def _run_macos(copy: Path, pdf: Path) -> subprocess.CompletedProcess[str]:
+def _run_macos(exe: str, copy: Path, pdf: Path) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
-        ["osascript", "-", str(copy), str(pdf), copy.name],
+        [exe, "-", str(copy), str(pdf), copy.name],
         input=_APPLESCRIPT,
         capture_output=True,
         encoding="utf-8",
@@ -123,10 +131,10 @@ def _run_macos(copy: Path, pdf: Path) -> subprocess.CompletedProcess[str]:
     )
 
 
-def _run_windows(copy: Path, pdf: Path) -> subprocess.CompletedProcess[str]:
+def _run_windows(exe: str, copy: Path, pdf: Path) -> subprocess.CompletedProcess[str]:
     script = base64.b64encode(_POWERSHELL.encode("utf-16-le")).decode("ascii")  # -EncodedCommand 收 UTF-16LE 的 Base64
     return subprocess.run(
-        ["powershell", "-NoProfile", "-NonInteractive", "-EncodedCommand", script],
+        [exe, "-NoProfile", "-NonInteractive", "-EncodedCommand", script],
         env={**os.environ, _ENV_PPTX: str(copy), _ENV_PDF: str(pdf)},
         stdin=subprocess.DEVNULL,
         capture_output=True,
@@ -137,39 +145,122 @@ def _run_windows(copy: Path, pdf: Path) -> subprocess.CompletedProcess[str]:
     )
 
 
-def _run_libreoffice(copy: Path, pdf: Path) -> subprocess.CompletedProcess[str]:
-    exe = shutil.which("soffice") or shutil.which("libreoffice")
-    if not exe:
-        raise FileNotFoundError("soffice")
-    out_dir = copy.parent
-    r = subprocess.run(
-        [exe, "--headless", "--norestore", "--convert-to", "pdf", "--outdir", str(out_dir), str(copy)],
-        capture_output=True,
-        encoding="utf-8",
-        errors="replace",
-        timeout=EXPORT_TIMEOUT_S,
-        check=False,
-    )
-    produced = out_dir / f"{copy.stem}.pdf"
-    if r.returncode == 0 and produced.is_file():
-        produced.replace(pdf)
-    return r
+def _run_libreoffice(exe: str, copy: Path, pdf: Path) -> subprocess.CompletedProcess[str]:
+    """`soffice --headless --convert-to pdf`，另用一份暫存的使用者設定檔：使用者開著 LibreOffice 時，共用設定檔的
+    無頭轉檔會把工作交給那個行程、自己不轉檔就以 0 結束。輸出依副本檔名落在同資料夾，再搬到目標檔名。"""
+    produced = copy.with_suffix(".pdf")
+    with tempfile.TemporaryDirectory(prefix="deckstyle-soffice-") as profile:
+        run = subprocess.run(
+            [
+                exe,
+                f"-env:UserInstallation={Path(profile).as_uri()}",
+                "--headless",
+                "--norestore",
+                "--convert-to",
+                "pdf",
+                "--outdir",
+                str(copy.parent),
+                str(copy),
+            ],
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=EXPORT_TIMEOUT_S,
+            check=False,
+        )
+    if produced.is_file():
+        if run.returncode == 0:
+            produced.replace(pdf)
+        else:
+            produced.unlink()
+    return run
 
 
-# 平台 → (驅動 PowerPoint 的函式, 執行檔, 找不到執行檔時的說明)
+def _probe_macos() -> bool:
+    # 查應用程式的 id 不會啟動它，也不靠固定的安裝路徑：Launch Services 找得到就有裝
+    try:
+        r = subprocess.run(
+            ["osascript", "-e", 'id of application "Microsoft PowerPoint"'],
+            capture_output=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=_PROBE_TIMEOUT_S,
+            check=False,
+        )
+    except (FileNotFoundError, subprocess.TimeoutExpired):
+        return False
+    return r.returncode == 0
+
+
+def _probe_windows() -> bool:
+    # PowerShell 以 COM 的 PowerPoint.Application 驅動它；登錄檔有這個類別才建得出來
+    if sys.platform != "win32":
+        return False
+    import winreg
+
+    try:
+        with winreg.OpenKey(winreg.HKEY_CLASSES_ROOT, r"PowerPoint.Application\CLSID"):
+            return True
+    except OSError:
+        return False
+
+
+@dataclass(frozen=True)
+class _Driver:
+    run: Callable[[str, Path, Path], subprocess.CompletedProcess[str]]
+    exe: str  # 作業系統內建的自動化入口，以名稱從 PATH 執行
+    missing: str  # 找不到 exe 時的說明
+    probe: Callable[[], bool]  # 這台有沒有裝 PowerPoint（不啟動它）
+
+
+# PowerPoint 只有 macOS 與 Windows 的桌面版能自動化；驅動方式綁著各自的腳本，所以寫在程式裡
 _DRIVERS = {
-    "darwin": (_run_macos, "osascript", "macOS 內建的 osascript 不在 PATH 上"),
-    "win32": (_run_windows, "powershell", "Windows 內建的 PowerShell（powershell.exe）不在 PATH 上"),
+    "darwin": _Driver(_run_macos, "osascript", "macOS 內建的 osascript 不在 PATH 上", _probe_macos),
+    "win32": _Driver(
+        _run_windows, "powershell", "Windows 內建的 PowerShell（powershell.exe）不在 PATH 上", _probe_windows
+    ),
 }
 
 
-def has_libreoffice() -> str | None:
-    return shutil.which("soffice") or shutil.which("libreoffice")
+@dataclass(frozen=True)
+class Backend:
+    """選定的匯出後端。"""
+
+    name: str  # powerpoint｜libreoffice
+    exe: str  # 執行的程式：osascript、powershell 或 soffice 的路徑
+    label: str  # 給人看的名稱
+
+    @property
+    def detail(self) -> str:
+        """名稱，LibreOffice 另附找到的位置（可能不在 PATH 上）。"""
+        return self.label if self.name == "powerpoint" else f"{self.label}（{self.exe}）"
+
+    def run(self, platform: str, copy: Path, pdf: Path) -> subprocess.CompletedProcess[str]:
+        runner = _run_libreoffice if self.name == "libreoffice" else _DRIVERS[platform].run
+        return runner(self.exe, copy, pdf)
 
 
-def supported(platform: str = sys.platform) -> bool:
-    """這個平台有沒有匯出 PDF 的原生 PowerPoint 路徑（macOS 與 Windows）；其他平台可選 LibreOffice 後備。"""
-    return platform in _DRIVERS
+def choose(platform: str = sys.platform, choice: str | None = None) -> Backend:
+    """選匯出後端：`choice`（預設讀 `DECKSTYLE_PDF_BACKEND`，再預設 auto）。auto 時 PowerPoint 優先、其次 LibreOffice；
+    指定了就只看那一個。都沒有就丟 `ExportError`，說明這個平台要裝什麼。"""
+    chosen = (choice or os.environ.get(BACKEND_ENV) or "auto").strip().lower()
+    if chosen not in CHOICES:
+        raise ExportError(f"{BACKEND_ENV}={chosen} 不是可用的後端（{'、'.join(CHOICES)}）。")
+    missing: list[str] = []
+    if chosen in ("auto", "powerpoint"):
+        if (driver := _DRIVERS.get(platform)) is None:
+            missing.append(f"這個平台（{platform}）沒有 Microsoft PowerPoint")
+        elif chosen == "powerpoint" or driver.probe():
+            return Backend("powerpoint", driver.exe, "Microsoft PowerPoint")
+        else:
+            missing.append(f"沒有 Microsoft PowerPoint（{platforms.install_hint('powerpoint', platform)}）")
+    if chosen in ("auto", "libreoffice"):
+        if exe := platforms.find("libreoffice", platform):
+            return Backend("libreoffice", exe, "LibreOffice")
+        missing.append(f"沒有 LibreOffice（{platforms.install_hint('libreoffice', platform)}）")
+    via = "" if chosen == "auto" else f"（{BACKEND_ENV}={chosen}）"
+    raise ExportError(f"找不到能匯出 PDF 的程式{via}：{'；'.join(missing)}。")
 
 
 def _try_lock(fh: IO[str]) -> None:
@@ -198,8 +289,8 @@ def _unlock(fh: IO[str]) -> None:
 
 @contextmanager
 def _exclusive(timeout: float) -> Iterator[None]:
-    """跨行程的檔案鎖：同時匯出的行程輪流用 PowerPoint；等太久就停，不無限期卡住。"""
-    lock = Path(tempfile.gettempdir()) / "deckstyle-powerpoint-export.lock"
+    """跨行程的檔案鎖：同時匯出的行程輪流用匯出程式；等太久就停，不無限期卡住。"""
+    lock = Path(tempfile.gettempdir()) / "deckstyle-pdf-export.lock"
     deadline = time.monotonic() + timeout
     with lock.open("w") as fh:
         while True:
@@ -209,7 +300,7 @@ def _exclusive(timeout: float) -> Iterator[None]:
             except OSError:
                 if time.monotonic() >= deadline:
                     raise ExportError(
-                        f"等了 {timeout:g} 秒，另一個 deckstyle 行程還在用 PowerPoint 匯出：等它結束再重跑。"
+                        f"等了 {timeout:g} 秒，另一個 deckstyle 行程還在匯出 PDF：等它結束再重跑。"
                     ) from None
                 time.sleep(0.5)
         try:
@@ -228,42 +319,22 @@ def _discard(path: Path) -> None:
             time.sleep(0.5)
 
 
-def export_pdf(
-    pptx: Path,
-    pdf: Path,
-    *,
-    platform: str = sys.platform,
-    backend: str | None = None,
-) -> None:
-    """匯出向量 PDF：依 `backend`（`auto`|`powerpoint`|`libreoffice`，預設讀 `DECKSTYLE_PDF_BACKEND` 或 `auto`）驅動；失敗丟 `ExportError`。"""
-    chosen = (backend or os.environ.get("DECKSTYLE_PDF_BACKEND") or "auto").lower()
-    use_lo = chosen == "libreoffice" or (chosen == "auto" and platform not in _DRIVERS and has_libreoffice())
-    if not use_lo and platform not in _DRIVERS:
-        raise ExportError(
-            f"PDF 匯出需要 macOS 或 Windows 上的 Microsoft PowerPoint，或安裝 LibreOffice（soffice），這個平台（{platform}）沒有；"
-            f"{pptx.name} 已照常產出，要 PDF 就在裝有 PowerPoint 或 LibreOffice 的機器重跑。"
-        )
-    if use_lo:
-        run_driver, exe, missing = _run_libreoffice, "soffice", "請安裝 LibreOffice（soffice 不在 PATH 上）"
-    else:
-        run_driver, exe, missing = _DRIVERS[platform]
+def export_pdf(pptx: Path, pdf: Path, *, platform: str = sys.platform, backend: str | None = None) -> None:
+    """匯出向量 PDF：以 `choose` 選定的後端跑一次；失敗或逾時丟 `ExportError`，`.pptx` 不受影響。"""
+    try:
+        chosen = choose(platform, backend)
+    except ExportError as e:
+        raise ExportError(f"{e}{pptx.name} 已照常產出，不加 --pdf 就不需要它。") from None
     pdf.unlink(missing_ok=True)
     pptx = pptx.resolve()
     copy = pptx.with_name(f"deckstyle-export-{secrets.token_hex(6)}{pptx.suffix}")
     shutil.copyfile(pptx, copy)
     try:
         with _exclusive(EXPORT_TIMEOUT_S):
-            run = run_driver(copy, pdf.resolve())
+            run = chosen.run(platform, copy, pdf.resolve())
     except FileNotFoundError:
-        if chosen == "auto" and not use_lo and has_libreoffice():
-            try:
-                with _exclusive(EXPORT_TIMEOUT_S):
-                    run = _run_libreoffice(copy, pdf.resolve())
-                exe = "soffice"
-            except FileNotFoundError:
-                raise ExportError(f"找不到 {exe}：{missing}；.pptx 已照常產出，不加 --pdf 就不需要它。") from None
-        else:
-            raise ExportError(f"找不到 {exe}：{missing}；.pptx 已照常產出，不加 --pdf 就不需要它。") from None
+        missing = _DRIVERS[platform].missing if chosen.name == "powerpoint" else "LibreOffice 已不在原位置"
+        raise ExportError(f"找不到 {chosen.exe}：{missing}；{pptx.name} 已照常產出，不加 --pdf 就不需要它。") from None
     except subprocess.TimeoutExpired:
         raise ExportError(
             f"PDF 匯出 {pptx.name} 逾時（{EXPORT_TIMEOUT_S} 秒）：確認沒有對話框卡住，"
@@ -273,16 +344,9 @@ def export_pdf(
         _discard(copy)
     if run.returncode != 0:
         stderr = run.stderr.strip()
-        if chosen == "auto" and not use_lo and has_libreoffice():
-            with _exclusive(EXPORT_TIMEOUT_S):
-                lo_run = _run_libreoffice(pptx, pdf.resolve())
-            if lo_run.returncode == 0 and pdf.is_file() and pdf.stat().st_size > 0:
-                from . import pdffonts
-
-                pdffonts.compact(pdf)
-                return
+        hint = _hint(platform, stderr) if chosen.name == "powerpoint" else ""
         raise ExportError(
-            f"PowerPoint 匯出 {pptx.name} 失敗（{exe} 結束碼 {run.returncode}）：{stderr}{_hint(platform, stderr)}"
+            f"{chosen.label} 匯出 {pptx.name} 失敗（{Path(chosen.exe).name} 結束碼 {run.returncode}）：{stderr}{hint}"
         )
     if not pdf.is_file() or pdf.stat().st_size == 0:
         raise ExportError(f"PDF 匯出回報成功，但沒有產出 {pdf}。")
