@@ -107,13 +107,14 @@
 % 節點文字一律用 cInk 而非純黑：純黑與 0.7pt 彩色框線並置時對比過硬，
 % 且同一張圖裡「框線是灰藍、文字是純黑」會讓文字看起來浮在框外。
 \tikzset{
-  every node/.style={font=\small, text=cInk},
+  every node/.style={font=\small, text=cInk, execute at begin node={\ifdefined\xeCJKsetup\xeCJKsetup{CJKglue={\hskip 0pt}}\fi}},
 }
 
 % ---------- Reusable node styles ----------
-% 置中一律用 flush center 而非 center：center 以有限伸縮量（plus 2em）做平衡斷行，
-% xeCJK 的字間 glue 也可伸縮，兩者競爭時被自動斷行或 \\ 換行的中文行會被整行
-% 撐開（「開 採 毛 石」）。flush center 用無限伸縮量，字距維持原樣。
+% 節點文字置中用 align=center（有限伸縮，TeX 會平衡各行，不會只剩一兩個字掛在末行），並把節點內中文字之間的
+% glue（xeCJK 的 CJKglue）設成不可伸縮：否則兩者一起分攤多出的寬度，被自動斷行或 \\ 換行的中文行會整行
+% 撐開（「開 採 毛 石」）。改用 flush center 雖然字距正常，卻失去平衡斷行，常留下「叫）」「／」這種孤字。
+% 只在節點裡生效，正文的中文斷行不受影響。
 \tikzset{
   % Standard rounded box (services/components)
   box/.style={
@@ -121,7 +122,7 @@
     draw=cSlate, line width=0.7pt,
     fill=cSlateLite,
     minimum height=0.9cm, minimum width=2.5cm,
-    align=flush center, inner sep=5pt,
+    align=center, inner sep=5pt,
   },
   % System / primary
   box-system/.style={
@@ -152,21 +153,21 @@
     draw=cSlate, line width=0.7pt,
     fill=cSlateLite,
     minimum height=1.0cm, minimum width=2.2cm,
-    align=flush center, inner sep=3pt,
+    align=center, inner sep=3pt,
   },
   % Database (cylinder approximation via rectangle with rounded ends)
   db-node/.style={
     cylinder, shape border rotate=90, aspect=0.3,
     draw=cSlate, line width=0.7pt, fill=cSlateLite,
     minimum height=1cm, minimum width=2cm,
-    align=flush center, inner sep=5pt,
+    align=center, inner sep=5pt,
   },
   % Cloud (external service)
   cloud-node/.style={
     shape=cloud, cloud puffs=12,
     draw=cSlate, line width=0.7pt, fill=cSlateLite,
     minimum height=1cm, minimum width=2.5cm,
-    align=flush center,
+    align=center,
   },
   % Terminal / 起訖節點（膠囊）
   terminal/.style={
@@ -190,7 +191,7 @@
     rectangle, rounded corners=3pt,
     draw=cSlate, dashed, line width=0.5pt,
     fill=white,
-    align=flush center, inner sep=4pt,
+    align=center, inner sep=4pt,
     font=\footnotesize, text=cSlate,
   },
   annot-warn/.style={
@@ -202,7 +203,7 @@
     draw=cSlate, line width=0.7pt,
     fill=cSlateLite,
     minimum height=0.85cm,
-    align=flush center, inner sep=5pt,
+    align=center, inner sep=5pt,
     font=\small,
   },
 }
