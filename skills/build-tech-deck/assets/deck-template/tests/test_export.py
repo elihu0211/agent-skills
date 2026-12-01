@@ -1,6 +1,7 @@
-"""PDF 匯出：PowerPoint 只碰唯一檔名的副本（不撞使用者開著的同名簡報）；卡住類錯誤碼附處置，其餘錯誤原樣。
+"""PDF 匯出：先選定後端（PowerPoint 優先、其次 LibreOffice）只跑一次；匯出程式只碰唯一檔名的副本（不撞使用者開著的
+同名簡報）；PowerPoint 卡住類錯誤碼附處置，其餘錯誤原樣，也不偷換 LibreOffice 產出另一種樣子的 PDF。
 
-macOS（osascript）與 Windows（PowerShell 的 COM 自動化）兩條路徑都以假的 subprocess 驗證送出的指令；
+macOS（osascript）、Windows（PowerShell 的 COM 自動化）與 LibreOffice 都以假的 subprocess 驗證送出的指令；
 Windows 這條沒有在真的 Windows 上跑過，這裡只鎖住腳本與參數。
 """
 
@@ -8,12 +9,13 @@ from __future__ import annotations
 
 import base64
 import subprocess
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-from deckstyle import export, pdffonts
+from deckstyle import export, pdffonts, platforms
 
 PLATFORMS = ("darwin", "win32")
 
@@ -24,6 +26,23 @@ def compacted(monkeypatch: pytest.MonkeyPatch) -> list[Path]:
     calls: list[Path] = []
     monkeypatch.setattr(pdffonts, "compact", calls.append)
     return calls
+
+
+@pytest.fixture(autouse=True)
+def powerpoint_only(monkeypatch: pytest.MonkeyPatch) -> None:
+    """預設是裝了 PowerPoint、沒有 LibreOffice 的機器，不看測試機器實際裝了什麼。"""
+    _powerpoint(monkeypatch, installed=True)
+    monkeypatch.setattr(platforms, "find", lambda *_a, **_k: None)
+    monkeypatch.delenv(export.BACKEND_ENV, raising=False)
+
+
+def _powerpoint(monkeypatch: pytest.MonkeyPatch, *, installed: bool) -> None:
+    for key, driver in list(export._DRIVERS.items()):
+        monkeypatch.setitem(export._DRIVERS, key, replace(driver, probe=lambda: installed))
+
+
+def _libreoffice(monkeypatch: pytest.MonkeyPatch, exe: str = "/opt/lo/program/soffice") -> None:
+    monkeypatch.setattr(platforms, "find", lambda tool, *_a, **_k: exe if tool == "libreoffice" else None)
 
 
 def _deck(folder: Path) -> Path:
@@ -200,29 +219,135 @@ def test_success_without_a_pdf_is_an_error(monkeypatch: pytest.MonkeyPatch, tmp_
 
 
 def test_other_platforms_stop_and_keep_the_pptx(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    """沒有 PowerPoint 與 LibreOffice 的平台不碰 subprocess、不留副本，訊息說明 .pptx 已照常產出。"""
-    monkeypatch.setattr(export, "has_libreoffice", lambda: None)
+    """沒有 PowerPoint 與 LibreOffice 的平台不碰 subprocess、不留副本，訊息說明要裝什麼、.pptx 已照常產出。"""
     _raise(monkeypatch, AssertionError("不該呼叫 subprocess"))
-    with pytest.raises(export.ExportError, match=r"macOS 或 Windows.*linux.*a\.pptx 已照常產出"):
+    with pytest.raises(export.ExportError, match=r"這個平台（linux）沒有 Microsoft PowerPoint；沒有 LibreOffice") as e:
         export.export_pdf(_deck(tmp_path), tmp_path / "a.pdf", platform="linux")
+    assert platforms.install_hint("libreoffice", "linux") in str(e.value) and "a.pptx 已照常產出" in str(e.value)
     assert sorted(p.name for p in tmp_path.iterdir()) == ["a.pptx"]
-    assert export.supported("darwin") and export.supported("win32") and not export.supported("linux")
 
 
-def test_libreoffice_fallback_runs_on_linux(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, compacted: list[Path]
-) -> None:
-    deck, pdf = _deck(tmp_path), tmp_path / "a.pdf"
-    monkeypatch.setattr(export.shutil, "which", lambda name: "/usr/bin/soffice" if name == "soffice" else None)
+# ---- 選後端 ----
+
+
+@pytest.mark.parametrize("platform", ["darwin", "win32"])
+def test_powerpoint_wins_when_installed(monkeypatch: pytest.MonkeyPatch, platform: str) -> None:
+    _libreoffice(monkeypatch)
+    assert export.choose(platform).name == "powerpoint"
+
+
+@pytest.mark.parametrize("platform", ["darwin", "win32", "linux"])
+def test_libreoffice_when_powerpoint_is_missing(monkeypatch: pytest.MonkeyPatch, platform: str) -> None:
+    _powerpoint(monkeypatch, installed=False)
+    _libreoffice(monkeypatch)
+    backend = export.choose(platform)
+    assert (backend.name, backend.exe) == ("libreoffice", "/opt/lo/program/soffice")
+
+
+def test_missing_powerpoint_names_what_to_install(monkeypatch: pytest.MonkeyPatch) -> None:
+    _powerpoint(monkeypatch, installed=False)
+    with pytest.raises(export.ExportError) as e:
+        export.choose("darwin")
+    assert platforms.install_hint("powerpoint", "darwin") in str(e.value)
+    assert platforms.install_hint("libreoffice", "darwin") in str(e.value)
+
+
+def test_the_environment_variable_picks_the_backend(monkeypatch: pytest.MonkeyPatch) -> None:
+    _libreoffice(monkeypatch)
+    monkeypatch.setenv(export.BACKEND_ENV, "LibreOffice")
+    assert export.choose("darwin").name == "libreoffice"
+    _powerpoint(monkeypatch, installed=False)
+    assert export.choose("darwin", "powerpoint").name == "powerpoint"  # 指定了就不探測，讓 PowerPoint 自己報錯
+
+
+def test_an_unknown_backend_stops(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.setenv(export.BACKEND_ENV, "keynote")
+    _raise(monkeypatch, AssertionError("不該呼叫 subprocess"))
+    with pytest.raises(export.ExportError, match="DECKSTYLE_PDF_BACKEND=keynote 不是可用的後端"):
+        export.export_pdf(_deck(tmp_path), tmp_path / "a.pdf", platform="darwin")
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["a.pptx"]
+
+
+def test_a_requested_backend_that_is_missing_says_so(monkeypatch: pytest.MonkeyPatch) -> None:
+    with pytest.raises(export.ExportError, match=r"（DECKSTYLE_PDF_BACKEND=libreoffice）：沒有 LibreOffice"):
+        export.choose("darwin", "libreoffice")
+    with pytest.raises(export.ExportError, match=r"這個平台（linux）沒有 Microsoft PowerPoint。"):
+        export.choose("linux", "powerpoint")
+
+
+def test_a_failing_powerpoint_is_not_swapped_for_libreoffice(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """PowerPoint 卡在對話框是要處理的事；改用 LibreOffice 會默默產出字型與形狀都不同的 PDF。"""
+    _libreoffice(monkeypatch)
+    calls: list[list[str]] = []
 
     def fake_run(cmd: list[str], **_kwargs: Any) -> subprocess.CompletedProcess[str]:
-        assert "--convert-to" in cmd and "pdf" in cmd
-        out_dir = Path(cmd[cmd.index("--outdir") + 1])
+        calls.append(cmd)
+        return subprocess.CompletedProcess(args=cmd, returncode=1, stdout="", stderr="執行錯誤 (-9074)")
+
+    monkeypatch.setattr(export.subprocess, "run", fake_run)
+    with pytest.raises(export.ExportError, match="處置：PowerPoint 可能停在儲存對話框"):
+        export.export_pdf(_deck(tmp_path), tmp_path / "a.pdf", platform="darwin")
+    assert [c[0] for c in calls] == ["osascript"]
+
+
+# ---- LibreOffice ----
+
+
+def test_libreoffice_converts_the_copy_with_its_own_profile(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, compacted: list[Path]
+) -> None:
+    _powerpoint(monkeypatch, installed=False)
+    _libreoffice(monkeypatch)
+    deck, pdf = _deck(tmp_path), tmp_path / "out" / "a.pdf"
+    pdf.parent.mkdir()
+    seen: dict[str, Any] = {}
+
+    def fake_run(cmd: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
         src = Path(cmd[-1])
-        (out_dir / f"{src.stem}.pdf").write_bytes(b"%PDF")
+        seen.update(cmd=cmd, kwargs=kwargs, src=src, bytes=src.read_bytes())
+        (Path(cmd[cmd.index("--outdir") + 1]) / f"{src.stem}.pdf").write_bytes(b"%PDF")
         return subprocess.CompletedProcess(args=cmd, returncode=0, stdout="", stderr="")
 
     monkeypatch.setattr(export.subprocess, "run", fake_run)
     export.export_pdf(deck, pdf, platform="linux")
-    assert compacted == [pdf]
-    assert pdf.read_bytes() == b"%PDF"
+    cmd, src = seen["cmd"], seen["src"]
+    assert cmd[0] == "/opt/lo/program/soffice"
+    assert cmd[1].startswith("-env:UserInstallation=file://")  # 不共用使用者開著的 LibreOffice 的設定檔
+    assert {"--headless", "--norestore", "--convert-to", "pdf"} <= set(cmd)
+    assert src.parent == deck.parent.resolve() and src.name.startswith("deckstyle-export-")
+    assert seen["bytes"] == deck.read_bytes() and seen["kwargs"]["stdin"] is subprocess.DEVNULL
+    assert compacted == [pdf] and pdf.read_bytes() == b"%PDF"
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["a.pptx", "out"]
+
+
+def test_libreoffice_failure_keeps_nothing_behind(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    _libreoffice(monkeypatch)
+
+    def fake_run(cmd: list[str], **_kwargs: Any) -> subprocess.CompletedProcess[str]:
+        (Path(cmd[cmd.index("--outdir") + 1]) / f"{Path(cmd[-1]).stem}.pdf").write_bytes(b"half")
+        return subprocess.CompletedProcess(args=cmd, returncode=81, stdout="", stderr="source file could not be loaded")
+
+    monkeypatch.setattr(export.subprocess, "run", fake_run)
+    with pytest.raises(export.ExportError, match=r"LibreOffice 匯出 a\.pptx 失敗（soffice 結束碼 81）"):
+        export.export_pdf(_deck(tmp_path), tmp_path / "a.pdf", platform="linux")
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["a.pptx"]
+
+
+# ---- PowerPoint 探測 ----
+
+
+def test_macos_probe_asks_launch_services_without_launching(monkeypatch: pytest.MonkeyPatch) -> None:
+    seen: list[list[str]] = []
+
+    def fake_run(cmd: list[str], **_kwargs: Any) -> subprocess.CompletedProcess[str]:
+        seen.append(cmd)
+        return subprocess.CompletedProcess(args=cmd, returncode=0, stdout="com.microsoft.Powerpoint\n", stderr="")
+
+    monkeypatch.setattr(export.subprocess, "run", fake_run)
+    assert export._probe_macos()
+    assert seen == [["osascript", "-e", 'id of application "Microsoft PowerPoint"']]
+
+
+def test_macos_probe_without_osascript(monkeypatch: pytest.MonkeyPatch) -> None:
+    _raise(monkeypatch, FileNotFoundError("osascript"))
+    assert not export._probe_macos()

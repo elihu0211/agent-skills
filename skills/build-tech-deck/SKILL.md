@@ -18,11 +18,11 @@ metadata:
 ## 流程
 
 1. **安裝範本**：把 [`assets/deck-template/`](assets/deck-template) 整個複製到專案（例如 `tools/deckstyle/`），再把其中的 `_brand.yml`（品牌）與 `_quarto.yml`（作者）複製到專案根（含 `.git` 的目錄）改成自己的。在要寫簡報的專案以 path 依賴引用並同步：`deckstyle = { path = "tools/deckstyle", editable = true }`，`uv sync`。三份宣告各管什麼、品牌的色票名稱約定見 [references/declarations.md](references/declarations.md)。
-2. **檢查環境**（換一台機器第一次建置前）：`uv run deckstyle doctor`（從目前目錄往上找品牌，同建置）逐一確認品牌（`_brand.yml`）用到的字型都已安裝，並回報這台能不能以 PowerPoint 匯出 PDF。缺字型時結束碼 1 並列出要裝什麼：先裝好再建置，PPTX 不內嵌字型，沒裝的字型會被換掉、字寬一變版面就走樣。
+2. **檢查環境**（換一台機器第一次建置前）：`uv run deckstyle doctor`（從目前目錄往上找品牌，同建置）逐一確認品牌（`_brand.yml`）用到的字型都已安裝，並回報這台會用哪個程式匯出 PDF（PowerPoint 優先，其次 LibreOffice）。缺字型時結束碼 1 並列出要裝什麼：先裝好再建置，PPTX 不內嵌字型，沒裝的字型會被換掉、字寬一變版面就走樣。
 3. **建簡報**：`uv run deckstyle new deck/` 複製範例（`deck.yml` 與 `screens/`），只改 `deck.yml`：封面欄位加每頁一筆 `{ref, title, blocks, notes}`，範例涵蓋全部區塊與分隔頁、結語頁，替換內容、刪掉不用的頁。要改顏色與字型改 `_brand.yml`，要改作者改 `_quarto.yml`，不在 `deck.yml` 重複寫。
-4. **建置**：`uv run deckstyle build deck/`（`--pdf` 另以 macOS 或 Windows 的 PowerPoint 匯出向量 PDF）。建置先驗證整份規格，欄位寫錯會指出頁碼與區塊，再自動跑零折行與白話命名檢查。
+4. **建置**：`uv run deckstyle build deck/`（`--pdf` 另匯出向量 PDF：有 PowerPoint 用它，沒有才用 LibreOffice）。建置先驗證整份規格，欄位寫錯會指出頁碼與區塊，再自動跑零折行與白話命名檢查。
 5. **lint**：有違規就改寫該行文字，不是調字級，重跑到通過。檢查既有的 .pptx（不限引擎建的）：`uv run <技能路徑>/scripts/lint.py x.pptx --deny 倉庫名,服務代號`。
-6. **目視**：`uv run deckstyle preview deck/`（`--watch` 邊改邊看）轉成逐頁 PNG 與接觸表，逐頁看；沒有 PowerPoint 就自己轉 PDF 或圖片。lint 以字寬估算，字型與應用程式不同會有差異。
+6. **目視**：`uv run deckstyle preview deck/`（`--watch` 邊改邊看）轉成逐頁 PNG 與接觸表，逐頁看；PowerPoint 與 LibreOffice 都沒有就自己轉 PDF 或圖片。lint 以字寬估算，字型與應用程式不同會有差異。
 
 規格是單一真值源；不在 PowerPoint 裡手動拖曳。要用程式算的數字寫成 `{名稱}` 佔位，在 `deck.yml` 宣告 `facts: 模組:函式`，引擎建置時呼叫它填值，多一個、少一個都停（見 [references/declarations.md](references/declarations.md)）；不另寫腳本產生或改寫 `deck.yml`。
 

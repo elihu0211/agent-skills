@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-import shutil
+import re
 from pathlib import Path
 from typing import Any
 
@@ -13,7 +13,7 @@ from conftest import TEMPLATE, write
 from PIL import Image
 from pptx import Presentation
 
-from deckstyle import cli, preview, schema, spec
+from deckstyle import cli, platforms, preview, schema, spec
 
 # ---- JSON Schema ----
 
@@ -145,8 +145,8 @@ def test_contact_sheets_remove_stale_sheets(tmp_path: Path) -> None:
 
 
 def test_render_pages_needs_pdftoppm(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    monkeypatch.setattr(shutil, "which", lambda _name: None)
-    with pytest.raises(preview.PreviewError, match="poppler"):
+    monkeypatch.setattr(platforms, "find", lambda *_a, **_k: None)
+    with pytest.raises(preview.PreviewError, match=re.escape(platforms.install_hint("pdftoppm"))):
         preview.render_pages(tmp_path / "x.pdf", tmp_path)
 
 

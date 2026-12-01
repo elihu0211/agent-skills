@@ -1,7 +1,7 @@
 """命令列入口：`deckstyle new | build | preview | lint | outline | inspect | schema | template | theme | doctor`。
 
     uv run deckstyle new deck/                       # 從範本建一份簡報（deck.yml 與 screens/）
-    uv run deckstyle build deck/                     # 建置並跑 lint；加 --pdf 另以 PowerPoint 匯出向量 PDF
+    uv run deckstyle build deck/                     # 建置並跑 lint；加 --pdf 另匯出向量 PDF（PowerPoint，沒有才用 LibreOffice）
     uv run deckstyle preview deck/ --watch           # 建置、轉成逐頁 PNG 與接觸表，來源一變就重建
     uv run deckstyle lint out.pptx --deny shop-api   # 只檢查既有的 .pptx
     uv run deckstyle outline deck/                   # 規格 → Markdown 大綱（供 diff 與審稿）
@@ -342,7 +342,7 @@ def cmd_theme(args: argparse.Namespace) -> int:
 
 
 def cmd_doctor(args: argparse.Namespace) -> int:
-    from . import doctor
+    from . import doctor, platforms
 
     start: Path = (args.start or Path.cwd()).resolve()
     report = doctor.check(brand.discover(start.parent if start.is_file() else start))
@@ -353,7 +353,7 @@ def cmd_doctor(args: argparse.Namespace) -> int:
     if missing := report.missing:
         print(
             f"缺 {len(missing)} 個品牌字型：{'、'.join(missing)}。PPTX 不內嵌字型，沒裝的會被換成別的字型、版面跟著走樣；"
-            f"{doctor.install_hint(report.platform)}，裝好後重跑 deckstyle doctor。",
+            f"{platforms.install_hint('fonts', report.platform)}，裝好後重跑 deckstyle doctor。",
             file=sys.stderr,
         )
         return 1
@@ -371,7 +371,11 @@ def parser() -> argparse.ArgumentParser:
     b.add_argument("spec", type=Path, help="deck.yml，或含它的目錄")
     b.add_argument("-o", "--output", type=Path, help="輸出 .pptx（預設：<簡報目錄>/_output/<output-file>.pptx）")
     only = b.add_mutually_exclusive_group()
-    only.add_argument("--pdf", action="store_true", help="另以 PowerPoint 匯出同名向量 PDF（macOS 或 Windows）")
+    only.add_argument(
+        "--pdf",
+        action="store_true",
+        help="另匯出同名向量 PDF（PowerPoint，沒有才用 LibreOffice；DECKSTYLE_PDF_BACKEND 可指定）",
+    )
     only.add_argument(
         "--check", action="store_true", help="不寫檔：重建到暫存檔，-o 指的簡報過期或不存在就以 1 結束（守門用）"
     )
@@ -380,7 +384,7 @@ def parser() -> argparse.ArgumentParser:
     b.add_argument("--json", action="store_true", help="以 JSON 輸出建置與檢查結果")
     b.set_defaults(fn=cmd_build)
 
-    pv = sub.add_parser("preview", help="建置並轉成逐頁 PNG 與接觸表（需 macOS 或 Windows 的 PowerPoint 與 pdftoppm）")
+    pv = sub.add_parser("preview", help="建置並轉成逐頁 PNG 與接觸表（需 PowerPoint 或 LibreOffice，以及 pdftoppm）")
     pv.add_argument("spec", type=Path)
     pv.add_argument("-o", "--output", type=Path, help="輸出 .pptx（預設同 build）；PNG 在它旁邊的 preview/")
     pv.add_argument("--watch", action="store_true", help="來源（規格、圖片、品牌、設計參數）一變就重建，Ctrl-C 結束")
@@ -425,7 +429,7 @@ def parser() -> argparse.ArgumentParser:
     th.add_argument("start", type=Path, nargs="?", help="從哪個目錄往上找 _brand.yml（預設目前目錄）")
     th.set_defaults(fn=cmd_theme)
 
-    dr = sub.add_parser("doctor", help="檢查品牌字型是否已安裝、能否以 PowerPoint 匯出 PDF；缺字型時結束碼 1")
+    dr = sub.add_parser("doctor", help="檢查品牌字型是否已安裝、會用哪個程式匯出 PDF；缺字型時結束碼 1")
     dr.add_argument("start", type=Path, nargs="?", help="簡報目錄或 deck.yml，從這裡往上找 _brand.yml（預設目前目錄）")
     dr.add_argument("--json", action="store_true", help="以 JSON 輸出檢查結果")
     dr.set_defaults(fn=cmd_doctor)
