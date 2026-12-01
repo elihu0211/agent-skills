@@ -9,6 +9,7 @@
 3. [作者與中繼資料：`_quarto.yml`、`_metadata.yml`](#作者與中繼資料_quartoyml_metadatayml)
 4. [簡報內容：`deck.yml`](#簡報內容deckyml)
 5. [設計參數：`design.yml`](#設計參數designyml)
+6. [匯出 PDF：macOS 與 Windows](#匯出-pdfmacos-與-windows)
 
 ## 四份宣告
 
@@ -29,9 +30,22 @@
 
 - `color.palette`：`ink`、`white`、`paper`（投影片底色）；色族 `slate`（另需 `-lite`、`-mute`、`-rule`、`-wash`）；色族 `blue`、`green`、`amber`、`rose`（各需 `-lite`、`-text`）。值寫 `"#RRGGBB"`。
 - 語義色（`background` 是 Quarto 文件的紙張底色，Typst 拿它填整頁；投影片另用色票 `paper`）：`foreground`、`background`、`primary`、`secondary`、`tertiary`、`success`、`warning`、`danger`、`light`、`dark`、`link`，寫色票名稱或 `#RRGGBB`。
-- `typography.base`：字型家族，照 CSS 的 font-family 寫「英數字型, 中文字型」（如 `IBM Plex Sans, Noto Sans TC`），佈景主題的 latin 與 ea 各取一個；只寫一個就共用。`typography.monospace` 是封面架構縮影的等寬字型，沒寫就用英數字型。PPTX 只能引用檢視端已安裝的字型（macOS 用 PingFang TC，Windows 改 Microsoft JhengHei）。
+- `typography`：字型分角色宣告，見下方〈字型角色〉。
 
-品牌同時寫進 PPTX 的佈景主題：`dk1`＝foreground、`lt1`＝background、`accent1`＝primary、`accent2`＝success、`accent3`＝warning、`accent4`＝danger、`accent5`＝secondary、`accent6`＝tertiary，PowerPoint 的色票與字型選單就是品牌色與品牌字型。`deckstyle template -o brand.pptx` 輸出空的品牌範本，在 PowerPoint 裡手工做頁面時用同一套主題、母片與版面。
+### 字型角色
+
+| 角色 | 鍵 | 用在哪裡 | 沒寫時 |
+| :--- | :--- | :--- | :--- |
+| 標題 | `typography.headings` | 佈景主題的 major 字型：投影片標題、封面、分隔頁與結語頁的大標 | 同 `base` |
+| 內文 | `typography.base`（必填） | minor 字型：其餘所有文字，含表格與圖表 | 載入時報錯 |
+| 等寬 | `typography.monospace` | 封面架構縮影的層級代號與圖說（佈景主題沒有等寬字型，寫在文字上） | 內文的英數字型 |
+
+- 標題與內文都照 CSS 的 font-family 寫「英數字型, 中文字型」（如 `Source Sans 3, Noto Sans CJK TC`）：佈景主題的 latin（與 cs）取第一個、ea 取第二個，只寫一個就英數與中文共用。也可照 brand.yml 寫成 `{family: ..., weight: ...}`，沒有 `family`（例如只設顏色）就當沒寫。等寬只取第一個家族。
+- `typography.fonts` 列出用到的家族（系統安裝的寫 `source: system`）；Quarto 文件據此載入字型，`deckstyle doctor` 也一併檢查。
+- **PPTX 不內嵌字型**：引擎產出的 .pptx 只記字型家族名稱，檢視、投影與匯出 PDF 的機器都要裝同一套字型；沒裝的由 PowerPoint 換成替代字型，字寬一變，版面與零折行檢查的結論都失準。要給沒裝字型的人看，給匯出的 PDF（字型內嵌在 PDF 裡）。
+- 換一台機器第一次建置前跑 `uv run deckstyle doctor`：從目前目錄（或給的簡報目錄）往上找品牌，掃作業系統的字型目錄（macOS 的系統與使用者字型目錄、Windows 的 `%WINDIR%\Fonts` 與 `%LOCALAPPDATA%\Microsoft\Windows\Fonts`、Linux 的 `/usr/share/fonts`、`~/.local/share/fonts` 等），以字型檔名稱表的家族名（含 .ttc 集合）比對上面每個角色與 `typography.fonts` 的每個家族，並回報能不能匯出 PDF、預覽。缺字型時列出要裝什麼並以結束碼 1 結束；`--json` 給程式讀。
+
+品牌同時寫進 PPTX 的佈景主題：`dk1`＝foreground、`lt1`＝background、`accent1`＝primary、`accent2`＝success、`accent3`＝warning、`accent4`＝danger、`accent5`＝secondary、`accent6`＝tertiary，標題字型＝headings、內文字型＝base，PowerPoint 的色票與字型選單就是品牌色與品牌字型。`deckstyle template -o brand.pptx` 輸出空的品牌範本，在 PowerPoint 裡手工做頁面時用同一套主題、母片與版面。
 
 ## 作者與中繼資料：`_quarto.yml`、`_metadata.yml`
 
@@ -106,9 +120,23 @@ cover-figure:
 - 層的長相由內容決定，沒有尺寸參數：有 `note` 或 `sub` 的層分兩排（上排等寬小字左 `tag` 右 `note`，下排標題與靠右的 `sub`，放不下同一行就換到標題下一行）；只有 `tag` 與 `title` 的層壓成一列。
 - `style: focus` 是焦點層：上排墨色實底反白，可帶 `items` 子方塊（`{title, sub}`），往下一層的箭頭對齊各子方塊；`style: boundary` 是虛線框加斜線底紋的邊界，只放 `title`。
 - 相鄰兩層之間自動畫雙向細箭頭；顏色只用品牌的墨色與中性灰，不用語義色。
-- 代號、說明與圖說用品牌 `typography.monospace`（沒寫就用英數字型），其餘文字用主題字型。
+- 代號、說明與圖說用品牌 `typography.monospace`（沒寫就用內文的英數字型），中文與其餘文字用主題字型。
 - 左側欄寬只有 60%：標題與副標更容易超過一行，照零折行 lint 改寫或用明確換行斷句。
 
 ## 設計參數：`design.yml`
 
 版面（版心、區塊間距、頁尾）、頁框幾何（各種頁面的標題、副標與署名位置）、字級與行高、區塊高度上限、轉場、頁尾開關（`page.footer`）、線寬與圓角、lint 門檻。載入時逐項驗證：缺鍵、未知鍵、型別與版面關係（`left < right`、`side-w + side-gap` 小於內容寬…）不合就停下並指出位置。改這裡就改全部簡報，改完重建要交付的簡報，並重測字數上限（見 [patterns.md](patterns.md)）。
+
+## 匯出 PDF：macOS 與 Windows
+
+`deckstyle build --pdf` 與 `deckstyle preview` 由桌面版 Microsoft PowerPoint 另存 PDF（向量、字型內嵌，與投影所見一致）。兩個平台做法相同：在簡報旁複製一份唯一檔名的副本，不開視窗地開啟、另存 PDF、關閉，再刪掉副本；使用者開著的簡報（含同名的）不受影響。整個匯出上限 180 秒，同時匯出的行程以檔案鎖輪流。
+
+| 平台 | 驅動方式 | 需要 |
+| :--- | :--- | :--- |
+| macOS | AppleScript（`osascript`） | PowerPoint for Mac；第一次執行時系統會詢問是否允許控制 PowerPoint |
+| Windows | Windows PowerShell 的 COM 自動化（`PowerPoint.Application`，另存格式 32＝PDF） | 桌面版 PowerPoint（Microsoft 365 或 Office）；網頁版不能自動化 |
+| 其他 | 無 | 只出 `.pptx`；加 `--pdf` 會在 `.pptx` 建好後以結束碼 2 停下並說明 |
+
+- 失敗或逾時就停，訊息帶 PowerPoint 的錯誤（AppleScript 錯誤碼或 COM 的 HRESULT）；卡在對話框、PowerPoint 忙碌或沒裝桌面版這幾類附處置。
+- `preview` 另需 poppler 的 `pdftoppm` 轉逐頁 PNG：macOS `brew install poppler`、Windows `winget install oschwartz10612.Poppler`、Linux 裝套件庫的 `poppler-utils`。`deckstyle doctor` 會回報兩者在這台裝了沒。
+- Windows 這條路徑以單元測試鎖住送出的 PowerShell 腳本與參數，於 2026-12-01 尚未在 Windows 實機上跑過。
