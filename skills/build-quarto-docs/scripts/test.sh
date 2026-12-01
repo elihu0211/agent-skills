@@ -76,6 +76,7 @@ else
   grep -q 'definecolor{brand-indigo}{HTML}{4F46E5}' "$tex" || { echo "FAIL: 濾鏡沒有寫出品牌色" >&2; exit 1; }
   grep -q 'setCJKmainfont\[BoldFont=\* Bold\]{Noto Serif CJK TC}' "$tex" || { echo "FAIL: 中文字型沒有指名粗體" >&2; exit 1; }
   grep -q 'setCJKmonofont\[BoldFont=\* Bold\]{Noto Sans CJK TC}' "$tex" || { echo "FAIL: 等寬的中文沒有取 monospace 的第二個" >&2; exit 1; }
+  grep -q 'setmainfont\[BoldFont=\* Bold\]{Noto Serif CJK TC}' "$tex" || { echo "FAIL: 單一字型組的英數粗體沒有指名 Bold" >&2; exit 1; }
   [ -s "$proj/_output/docs/a.pdf" ] || { echo "FAIL: 沒有產出 PDF" >&2; exit 1; }
   # 沒有中文字型（不載 xeCJK）的文件也要編得過：節點的中文字距設定只在有 xeCJK 時生效
   printf -- '---\ntitle: Latin\nformat:\n  pdf:\n    CJKmainfont: ""\n    CJKsansfont: ""\n    CJKmonofont: ""\n---\n\n```{=latex}\n\\begin{tikzpicture}[diagram/layout]\\node[box-system] {System};\\end{tikzpicture}\n```\n' > "$proj/docs/latin.qmd"
