@@ -16,6 +16,7 @@ import shutil
 import subprocess
 from pathlib import Path
 
+from lint import thresholds
 from lint.finding import (
     CJK_START,
     Finding,
@@ -41,9 +42,7 @@ HINT = """  [欄位被壓成一兩字寬] 同一張表裡的 l / c / r 欄裝了
     → 過寬的數學式：行內式改行間式，並排式改用 aligned 拆行。
     → 下緣溢出通常是前一項的連帶結果：欄被壓窄使列變高，整表撐破版心。"""
 
-#: 連續 N 行、每行 ≤W 顯示寬且純中文即判定為壓扁。限定純中文是為了排開演算法
-#: 環境的行號與數學式的單符號行——那些本來就一行一個字元。
-CRUSH_RUN, CRUSH_W = 4, 4
+# 壓扁的判定（連續幾行、每行多寬）是門檻（thresholds.yml 的 layout）。
 #: 不同步清單印幾筆就夠交代，其餘只報數量。
 STALE_PREVIEW = 5
 PAGE = re.compile(r'<page width="([\d.]+)" height="([\d.]+)"')
@@ -63,21 +62,23 @@ def _pdftotext(*args: str) -> str:
     ).stdout
 
 
-def _crushed(pdf: Path, text: str) -> list[Finding]:
+def _crushed(pdf: Path, text: str, limits: dict | None = None) -> list[Finding]:
     """欄被壓成一兩字寬：逐字直排在 pdftotext 下就是連續的單字行。"""
+    limits = limits or thresholds.defaults()[NAME]
+    min_run, width = limits["crush-run"], limits["crush-width"]
     run_len = worst = 0
     cur: list[str] = []
     sample: list[str] = []
     for line in text.split("\n"):
         s = line.strip()
-        if _cjk_only(s) and display_width(s.replace(" ", "")) <= CRUSH_W:
+        if _cjk_only(s) and display_width(s.replace(" ", "")) <= width:
             run_len += 1
             cur.append(s)
             if run_len > worst:
                 worst, sample = run_len, cur[-run_len:]
         else:
             run_len, cur = 0, []
-    if worst >= CRUSH_RUN:
+    if worst >= min_run:
         return [Finding(f"欄被壓成一兩字寬：連續 {worst} 行 {sample[:6]}", pdf)]
     return []
 
@@ -119,10 +120,11 @@ def run(root: Path, _args=None) -> Result:
         res.blocked = f"PDF 與原始碼不同步，先 render 再驗：{head}{more}"
         return res
 
+    limits = thresholds.of(root, NAME)
     # 只驗現有來源對應的 PDF：來源已改名或刪除而留在輸出目錄的舊 PDF 不是這個庫的產物
     pdfs = sorted({pdf_for(doc) for docs in printed.values() for doc in docs})
     for pdf in pdfs:
-        res.findings += _crushed(pdf, _pdftotext(str(pdf), "-"))
+        res.findings += _crushed(pdf, _pdftotext(str(pdf), "-"), limits)
         res.findings += _offpage(pdf, _pdftotext("-bbox", str(pdf), "-"))
     res.summary = f"{len(pdfs)} 份無壓扁欄位、無內容印到紙外"
     return res

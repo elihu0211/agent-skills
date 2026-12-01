@@ -23,9 +23,9 @@ def write(path: Path, text: str) -> Path:
 @pytest.fixture(autouse=True)
 def _fresh_caches():
     """finding 以 functools.cache 記住專案與庫的設定；每個測試用新的暫存專案，快取要清掉。"""
-    from lint import finding
+    from lint import finding, thresholds
 
-    for fn in (finding.project_root, finding.library_root, finding.project_config, finding.config):
+    for fn in (finding.project_root, finding.library_root, finding.project_config, finding.config, thresholds.of):
         fn.cache_clear()
     yield
 

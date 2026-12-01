@@ -10,6 +10,7 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+from lint import thresholds
 from lint.finding import (
     NUMBERED_SECTION,
     Finding,
@@ -39,11 +40,11 @@ CITE = re.compile(
 # pandoc 引用鍵：[@key]、[@a; @b]、@key。本庫規範一律走 references.bib（見 AGENTS.md），
 # 只認純文字作者年份會把整庫判成零引用。@tbl-／@fig-／@sec- 是 Quarto 交叉引用，不算文獻。
 PANDOC_CITE = re.compile(r"(?<![\w.])@(?!(?:tbl|fig|sec|eq|lst)-)[A-Za-z][\w:-]*")
-MIN_CITES = 3
 
 
 def run(root: Path, _args=None) -> Result:
     res = Result(NAME, label(root))
+    limits = thresholds.of(root, NAME)
     cfg = config(root)
     allowed = cfg.types
     if not allowed:
@@ -67,8 +68,8 @@ def run(root: Path, _args=None) -> Result:
             continue
         body = text[fm.end() :] if fm else text  # frontmatter 的 nocite 等不是正文引用
         cites = CITE.findall(body) + PANDOC_CITE.findall(body)
-        if len(cites) < MIN_CITES:
-            res.findings.append(Finding(f"宣稱為 {t} 但文獻引用僅 {len(cites)} 處（至少 {MIN_CITES}）", path))
+        if len(cites) < limits["min-citations"]:
+            res.findings.append(Finding(f"宣稱為 {t} 但文獻引用僅 {len(cites)} 處（至少 {limits['min-citations']}）", path))
         if not NUMBERED_SECTION.search(body):
             res.findings.append(Finding(f"宣稱為 {t} 但沒有編號章節（## N.）", path))
     res.summary = f"{n} 份標注與內容相符"

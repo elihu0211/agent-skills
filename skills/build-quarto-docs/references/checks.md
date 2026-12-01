@@ -38,8 +38,27 @@ PDF 的位置是 `project.output-dir`（沒寫就在來源旁）加上來源相�
 | | `link-ignore` | 連結例外清單檔：一行一個目標，結尾 `/` 的是前綴，`#` 起是註解 |
 | | `exclude-dirs` | 再加的非內容目錄名稱（預設已有 `references`、`assets`、`_assets`、`scripts`、`_output` 與各種快取） |
 | | `short-code` | 文件短代號的正規表示式，預設 `\d{2}-(?:\d{2}|A\d)` |
+| 專案 `_quarto.yml` 或文件庫 `_metadata.yml` 的 `doc-lint` | `thresholds` | 覆寫檢查門檻（見下節）；文件庫的蓋過專案的 |
 
-設定以 YAML 讀取。寫了未知的鍵、型別錯、或同一層有重複的鍵，都回 2，不猜測。`bibliography` 與 `pdf-engine` 是 Quarto 自己的鍵，依 Quarto 的規則從上層繼承，近的優先。
+設定以 YAML 讀取。寫了未知的鍵、型別錯、或同一層有重複的鍵，都回 2，不猜測。
+
+## 門檻
+
+各檢查的判定門檻（表格欄寬上限、字級換算比例、tabularx 列數上限、文獻至少幾處、壓扁的判定、浮動體指紋長度與頁差）
+寫在技能的 `scripts/lint/thresholds.yml`，每個值的校準理由寫在同一份檔案裡，程式碼不寫死數字。預設值以 13pt 字級、A4
+公文版心校準；字級或版心不同的庫在自己的 `_metadata.yml` 覆寫，整個專案都不同時寫在 `_quarto.yml`：
+
+```yaml
+doc-lint:
+  thresholds:
+    table-columns:
+      bare-columns-max: 52        # 12pt、版心較寬：l/c/r 欄放得下更多字
+      font-size-ratio:
+        small: 0.92               # 對照表逐鍵合併，沒寫的沿用預設
+```
+
+- 只能覆寫預設檔列出的檢查與鍵，型別要相同；寫錯鍵名或型別回 2，不默默沿用預設。
+- 門檻是校準值，不是放行違規的開關：違規先改內容；只有版心或字級不同、預設值確實不適用時才覆寫，並在同一行註解寫理由。`bibliography` 與 `pdf-engine` 是 Quarto 自己的鍵，依 Quarto 的規則從上層繼承，近的優先。
 
 ## 專案自己的檢查
 

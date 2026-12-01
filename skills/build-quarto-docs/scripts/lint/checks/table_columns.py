@@ -9,6 +9,7 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+from lint import thresholds
 from lint.finding import (
     Finding,
     Result,
@@ -40,21 +41,12 @@ TABLE_BEGIN = re.compile(rf"\\begin\{{(tabularx|xltabular)\}}{OPT}\{{[^}}]*\}}{O
 XTABLE = re.compile(rf"\\begin\{{(?:xltabular|tabularx)\}}{OPT}\{{[^}}]*\}}{OPT}\{{(.*?)\}}\s*\n", re.DOTALL)
 REPEAT = re.compile(r"\*\{(\d+)\}\{")
 HSIZE = re.compile(r"\\hsize=([\d.]+)\\hsize")
-#: 純 tabular 的儲存格顯示寬上限。l/c/r 欄不換行，超過版心就印到紙外。
-PLAIN_CELL_MAX = 30
-#: hsize 係數和與 X 欄數的容差；浮點相加本來就對不齊。
-HSIZE_TOLERANCE = 0.01
-#: tabularx／xltabular 中 l/c/r 欄各欄最寬儲存格的顯示寬合計上限。這些欄依內容撐寬、不換行，
-#: 合計太寬就把 X 欄擠到只剩約一個字寬。校準：全庫 X 欄尚可的表最高 38，逐字直排的表 50 以上
-#: （2026-09-29 的 CronJob 表 58）。
-BARE_COLUMNS_MAX = 44
 
 
 #: 直排的儲存格（\rotatebox{90}{…}）在欄寬上只佔一行高，不是它的字長
 ROTATED = re.compile(r"\\rotatebox(?:\[[^\]]*\])?\{[^{}]*\}\{(?:[^{}]|\{[^{}]*\})*\}")
-#: 表格前的字級命令 → 相對正文的字寬比例；字小，同樣的字數佔的版面就窄
-SIZES = {"scriptsize": 0.7, "footnotesize": 0.8, "small": 0.9}
-SIZE_CMD = re.compile(r"\\(scriptsize|footnotesize|small)\b")
+#: 表格前的字級命令（比例在門檻 font-size-ratio）
+SIZE_CMD = re.compile(r"\\([a-z]+)\b")
 
 
 def _clean(cell: str) -> str:
@@ -62,11 +54,11 @@ def _clean(cell: str) -> str:
     return re.sub(r"\\[a-zA-Z]+\s?|[{}$]", "", cell).strip()
 
 
-def _size_ratio(text: str, begin: int) -> float:
+def _size_ratio(text: str, begin: int, sizes: dict[str, float]) -> float:
     """表格開頭之前、同一段 raw LaTeX 裡最後一個字級命令的字寬比例；沒有就是 1。"""
     start = max(text.rfind("```", 0, begin), text.rfind("\\end{", 0, begin), 0)
-    found = SIZE_CMD.findall(text, start, begin)
-    return SIZES[found[-1]] if found else 1.0
+    found = [c for c in SIZE_CMD.findall(text, start, begin) if c in sizes]
+    return sizes[found[-1]] if found else 1.0
 
 
 def _expand_repeats(spec: str) -> str:
@@ -180,10 +172,11 @@ def _bare_width(cols: list[str], body: str) -> int:
 def run(root: Path, _args=None) -> Result:
     res = Result(NAME, label(root))
     n = 0
+    limits = thresholds.of(root, NAME)
     for path in sources(root):
         text = read_text(path)
         n += 1
-        _check(text, path, res)
+        _check(text, path, res, limits)
     res.summary = f"{n} 份無 p{{}} 欄、係數平衡、l/c/r 欄不擠壓 X 欄"
     return res
 
@@ -195,7 +188,7 @@ def _fixed_width(text: str, path: Path, res: Result) -> None:
             res.findings.append(Finding("p{固定寬度} 欄，文字較長時會溢出", path, line_of(text, pos)))
 
 
-def _check(text: str, path: Path, res: Result) -> None:
+def _check(text: str, path: Path, res: Result, limits: dict) -> None:
     """一份來源檔的欄寬問題：固定寬度欄、純 tabular 長字、hsize 係數和、l/c/r 欄擠壓 X 欄。"""
     _fixed_width(text, path, res)
 
@@ -207,7 +200,7 @@ def _check(text: str, path: Path, res: Result) -> None:
         if not rows:
             continue
         mx = max((display_width(_clean(c)) for r in rows for c in r.split("&")), default=0)
-        if mx > PLAIN_CELL_MAX:
+        if mx > limits["plain-cell-max"]:
             res.findings.append(
                 Finding(f"純 tabular 的儲存格達 {mx} 顯示寬，而 l/c/r 欄不換行", path, line_of(text, m.start()))
             )
@@ -219,7 +212,7 @@ def _check(text: str, path: Path, res: Result) -> None:
         if not hs:
             continue
         total = sum(hs) + (nx - len(hs))
-        if abs(total - nx) > HSIZE_TOLERANCE:
+        if abs(total - nx) > limits["hsize-tolerance"]:
             res.findings.append(
                 Finding(f"{nx} 個 X 欄，但 hsize 係數和為 {total:.2f}（應為 {nx}）", path, line_of(text, m.start()))
             )
@@ -234,11 +227,12 @@ def _check(text: str, path: Path, res: Result) -> None:
         end = text.find("\\end{" + m.group(1) + "}", spec_close)
         if end < 0:
             continue
-        bare = round(_bare_width(cols, text[spec_close + 1 : end]) * _size_ratio(text, m.start()))
-        if bare > BARE_COLUMNS_MAX:
+        ratio = _size_ratio(text, m.start(), limits["font-size-ratio"])
+        bare = round(_bare_width(cols, text[spec_close + 1 : end]) * ratio)
+        if bare > limits["bare-columns-max"]:
             res.findings.append(
                 Finding(
-                    f"l/c/r 欄（不換行）的內容合計 {bare} 顯示寬（已依表格字級換算），超過 {BARE_COLUMNS_MAX}，X 欄會被擠成逐字直排",
+                    f"l/c/r 欄（不換行）的內容合計 {bare} 顯示寬（已依表格字級換算），超過 {limits['bare-columns-max']}，X 欄會被擠成逐字直排",
                     path,
                     line_of(text, m.start()),
                 )
