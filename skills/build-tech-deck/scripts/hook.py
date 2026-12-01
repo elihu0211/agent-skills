@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import io
 import json
 import os
 import re
@@ -84,7 +85,8 @@ def check(spec: Path, root: Path, timeout: float) -> tuple[str, str]:
                 check=False,
                 cwd=proj,
                 capture_output=True,
-                text=True,
+                encoding="utf-8",  # deckstyle 一律輸出 UTF-8；不用地區編碼，Windows 上才不會解碼失敗
+                errors="replace",
                 timeout=timeout,
             )
         except FileNotFoundError:
@@ -109,7 +111,8 @@ def changed_files(root: Path) -> list[Path]:
             ["git", "status", "--porcelain=v1", "-z", "--untracked-files=all"],
             cwd=root,
             capture_output=True,
-            text=True,
+            encoding="utf-8",
+            errors="replace",
             check=True,
         )
     except (FileNotFoundError, subprocess.CalledProcessError):
@@ -198,7 +201,15 @@ def stop(root: Path, timeout: float) -> int:
     return emit_env("；".join(warnings)) if warnings else 0
 
 
+def _utf8_stdio() -> None:
+    """hook 的 JSON 與訊息一律 UTF-8：Windows 的管線預設用地區編碼（如 cp950），中文路徑與訊息會亂碼。"""
+    for stream in (sys.stdin, sys.stdout, sys.stderr):
+        if isinstance(stream, io.TextIOWrapper):
+            stream.reconfigure(encoding="utf-8")
+
+
 def main(argv: list[str] | None = None) -> int:
+    _utf8_stdio()
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument(
         "--stop",

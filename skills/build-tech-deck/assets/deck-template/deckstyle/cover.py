@@ -104,12 +104,12 @@ def _mono_width(text: str, size: float, tracking: float) -> float:
 
 
 def _mono(t: Theme, shape: Any, size: float, tracking: float) -> None:
-    """文字框改用品牌的等寬字型（英數）、中文沿用文字字型，加字距。"""
+    """文字框改用品牌的等寬字型（英數）、中文沿用內文的中文字型，加字距。"""
     for par in shape.text_frame.paragraphs:
         for r in par.runs:
             rpr = r.font._rPr
             rpr.set("spc", str(round(tracking * size * 100)))
-            for tag, face in (("a:latin", t.font_mono), ("a:ea", t.font), ("a:cs", t.font_mono)):
+            for tag, face in (("a:latin", t.font_mono), ("a:ea", t.font_base.ea), ("a:cs", t.font_mono)):
                 el = rpr.find(qn(tag))
                 if el is None:
                     el = rpr.makeelement(qn(tag), {})

@@ -5,7 +5,11 @@
 
 引擎對色票名稱有約定（缺了簡報畫不出來，載入時就擋）：`ink`、`white`、`paper`（投影片底色），與每個色族 `slate`（另需 `-lite`、`-mute`、
 `-rule`、`-wash`）、`blue`、`green`、`amber`、`rose`（各需 `-lite`、`-text`）。語義色（`foreground`、`primary`…）
-可寫色票名稱或 `#RRGGBB`；字型取 `typography.base`。
+可寫色票名稱或 `#RRGGBB`。
+
+字型分三個角色，都照 CSS 的 font-family 寫「英數字型, 中文字型」：`typography.headings` 是標題（佈景主題的
+major 字型，沒寫就同 base）、`typography.base` 是內文（minor 字型）、`typography.monospace` 是封面架構縮影的
+等寬小字（沒寫就用內文的英數字型）。`typography.fonts` 宣告的家族一併記下，`deckstyle doctor` 逐一檢查有沒有裝。
 """
 
 from __future__ import annotations
@@ -51,23 +55,66 @@ class BrandError(ValueError):
 
 
 @dataclass(frozen=True)
+class Typeface:
+    """一個字型角色：英數（佈景主題的 latin 與 cs）與中日韓文字（ea）各一個家族；只寫一個時兩者相同。"""
+
+    latin: str
+    ea: str
+
+
+@dataclass(frozen=True)
 class Brand:
     name: str
     palette: Mapping[str, str]  # 色票名稱 → 六位大寫色碼（不含 #）
     color: Mapping[str, str]  # 語義色名稱 → 六位大寫色碼
-    font: str  # 中日韓文字的字型家族（typography.base 字型組的第二個；只寫一個時同 font_latin）
-    font_latin: str = ""  # 英數字型（字型組的第一個）
-    font_mono: str = ""  # 層級代號與圖說的等寬字型（typography.monospace；沒寫時同 font_latin）
+    base: Typeface  # 內文（typography.base）
+    headings: Typeface  # 標題（typography.headings；沒寫時同 base）
+    monospace: str  # 層級代號與圖說的等寬字型（typography.monospace；沒寫時同內文英數）
+    fonts: tuple[str, ...] = ()  # typography.fonts 宣告的家族
     path: Path | None = None
 
     def hex(self, palette_name: str) -> str:
         return self.palette[palette_name]
+
+    def families(self) -> dict[str, list[str]]:
+        """品牌用到的每個字型家族 → 用在哪些角色（依宣告順序，同名合併）；`deckstyle doctor` 據此檢查安裝。"""
+        roles = (
+            (self.headings.latin, "標題英數"),
+            (self.headings.ea, "標題中文"),
+            (self.base.latin, "內文英數"),
+            (self.base.ea, "內文中文"),
+            (self.monospace, "等寬"),
+            *((f, "typography.fonts") for f in self.fonts),
+        )
+        out: dict[str, list[str]] = {}
+        for family, role in roles:
+            if role not in (used := out.setdefault(family, [])):
+                used.append(role)
+        return out
 
 
 def _hex(value: Any, where: str) -> str:
     if not isinstance(value, str) or not _HEX.match(value):
         raise BrandError(f"{where} 須為 #RRGGBB：{value!r}")
     return value[1:].upper()
+
+
+def _family(name: Any) -> str:
+    """CSS 的單一家族名稱去掉空白與引號；不是字串就回空字串。"""
+    return name.strip().strip("'\"").strip() if isinstance(name, str) else ""
+
+
+def _stack(value: Any) -> Typeface | None:
+    """一個字型角色：照 CSS 的 font-family 寫「英數字型, 中文字型」，PPTX 的 latin 與 ea 各取一個，只寫一個就共用。
+
+    brand.yml 也允許寫成 `{family: ..., weight: ...}`；沒有 family（例如只設顏色）就當沒寫。
+    """
+    if isinstance(value, Mapping):
+        value = value.get("family")
+    stack = [f for f in (_family(x) for x in value.split(",")) if f] if isinstance(value, str) else []
+    if not stack:
+        return None
+    return Typeface(stack[0], stack[1] if len(stack) > 1 else stack[0])
 
 
 def parse(data: Any, path: Path | None = None) -> Brand:
@@ -87,27 +134,25 @@ def parse(data: Any, path: Path | None = None) -> Brand:
         ref = color[key]
         semantic[key] = palette[ref] if isinstance(ref, str) and ref in palette else _hex(ref, f"color.{key}")
     typography = data.get("typography")
-    base = typography.get("base") if isinstance(typography, Mapping) else None
-    if isinstance(base, Mapping):  # brand.yml 的 base 可寫成 {family: ..., size: ...}
-        base = base.get("family")
-    if not isinstance(base, str) or not base:
+    typography = typography if isinstance(typography, Mapping) else {}
+    base = _stack(typography.get("base"))
+    if base is None:
         raise BrandError("缺 typography.base（字型家族）")
-    # 字型組照 CSS 的 font-family：「英數字型, 中文字型」；PPTX 的 latin 與 ea 各取一個，只寫一個就共用
-    stack = [f.strip().strip("'\"") for f in base.split(",") if f.strip()]
-    latin, cjk = stack[0], stack[1] if len(stack) > 1 else stack[0]
-    mono = typography.get("monospace") if isinstance(typography, Mapping) else None
-    if isinstance(mono, Mapping):
-        mono = mono.get("family")
-    mono = mono.split(",")[0].strip().strip("'\"") if isinstance(mono, str) and mono.strip() else latin
+    headings = _stack(typography.get("headings")) or base
+    mono = _stack(typography.get("monospace"))
+    fonts = typography.get("fonts", [])
+    if not isinstance(fonts, list) or any(not isinstance(f, Mapping) or not _family(f.get("family")) for f in fonts):
+        raise BrandError("typography.fonts 須為清單，每項有 family（如 {family: Noto Sans CJK TC, source: system}）")
     meta = data.get("meta")
     name = meta.get("name") if isinstance(meta, Mapping) else None
     return Brand(
         name=str(name or "brand"),
         palette=MappingProxyType(palette),
         color=MappingProxyType(semantic),
-        font=cjk,
-        font_latin=latin,
-        font_mono=mono,
+        base=base,
+        headings=headings,
+        monospace=mono.latin if mono else base.latin,
+        fonts=tuple(dict.fromkeys(_family(f["family"]) for f in fonts)),
         path=path,
     )
 

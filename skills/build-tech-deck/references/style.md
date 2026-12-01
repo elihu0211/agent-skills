@@ -83,4 +83,4 @@
 
 1. `uv run deckstyle build deck/`：先驗證規格，再建置並自動跑零折行與白話命名檢查；有違規就改寫文字重跑。
 2. `uv run <技能路徑>/scripts/lint.py out.pptx [--deny 倉庫名,服務代號]`：單獨檢查既有的 .pptx。
-3. `uv run deckstyle preview deck/`（需 PowerPoint 與 poppler）或自己轉 PDF 與圖片，**逐頁**看：文字不溢出、不折行、不被截斷、不重疊；lint 以字寬估算，字型不同會有差異。
+3. `uv run deckstyle preview deck/`（需 macOS 或 Windows 的 PowerPoint 與 poppler）或自己轉 PDF 與圖片，**逐頁**看：文字不溢出、不折行、不被截斷、不重疊；lint 以字寬估算，字型不同會有差異。
