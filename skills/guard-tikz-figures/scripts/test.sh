@@ -133,6 +133,23 @@ set -e
   || { echo "FAIL: 找不到 TeX 應以 systemMessage 警告並放行" >&2; cat "$tmp/hook.out" "$tmp/hook.err" >&2; exit 1; }
 echo "hook pass-through OK"
 
+# 找工具（不需要 TeX，CI 也跑）：PATH 沒有時找 Windows 的安裝位置（%APPDATA%\TinyTeX、PATHEXT 的副檔名）；在任何系統上以假的目錄模擬
+mkdir -p "$tmp/win/AppData/TinyTeX/bin/windows"
+touch "$tmp/win/AppData/TinyTeX/bin/windows/xelatex.exe"
+APPDATA="$tmp/win/AppData" PATHEXT=".COM;.EXE;.BAT;.CMD" \
+  uv run -q --with 'pymupdf>=1.24' --with 'shapely>=2' python3 - <<'PY'
+import sys
+sys.path.insert(0, "scripts")
+import check
+check.shutil.which = lambda name: None  # PATH 上沒有
+# 只留靠環境變數定位的 Windows 位置：開發機上真的裝了 MacTeX、TeX Live 也不影響結果
+check.TEX_HOMES = tuple(p for p in check.TEX_HOMES if p.startswith("${"))
+found = check.find_tool("xelatex")
+assert found and found.endswith("xelatex.exe") and "TinyTeX" in found, found
+assert check.find_tool("lualatex") is None
+print("tool lookup OK")
+PY
+
 if [ "$have_tex" -eq 0 ]; then
   echo "guard-tikz-figures tests passed（無 TeX：略過編譯、快取、目錄掃描與 quarto 模式）"
   exit 0
@@ -208,20 +225,4 @@ else
   echo "略過 quarto 模式：這台機器沒有 quarto"
 fi
 
-# 9. 找工具：PATH 沒有時找 Windows 的安裝位置（%APPDATA%\TinyTeX、PATHEXT 的副檔名）；在任何系統上以假的目錄模擬
-mkdir -p "$tmp/win/AppData/TinyTeX/bin/windows"
-touch "$tmp/win/AppData/TinyTeX/bin/windows/xelatex.exe"
-APPDATA="$tmp/win/AppData" PATHEXT=".COM;.EXE;.BAT;.CMD" \
-  uv run -q --with 'pymupdf>=1.24' --with 'shapely>=2' python3 - <<'PY'
-import sys
-sys.path.insert(0, "scripts")
-import check
-check.shutil.which = lambda name: None  # PATH 上沒有
-# 只留靠環境變數定位的 Windows 位置：開發機上真的裝了 MacTeX、TeX Live 也不影響結果
-check.TEX_HOMES = tuple(p for p in check.TEX_HOMES if p.startswith("${"))
-found = check.find_tool("xelatex")
-assert found and found.endswith("xelatex.exe") and "TinyTeX" in found, found
-assert check.find_tool("lualatex") is None
-print("tool lookup OK")
-PY
 echo "guard-tikz-figures tests passed"
