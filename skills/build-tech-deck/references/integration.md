@@ -55,3 +55,22 @@
 ## 驗證接上了
 
 故意把一頁標題改得很長，存檔時 agent 應收到「折行」的回饋；改回來後 `Stop` 通過。`scripts/test.sh` 以範本簡報驗同樣三種情況（通過、違規、不是簡報規格）與 `Stop` 的 git 篩選。
+
+
+## 守門接法：交付簡報過期（pre-commit／pre-push）
+
+上面的 hook 只建到暫存檔，不保證版控裡交付的 `.pptx` 跟著更新：引擎、品牌或資料改了，舊檔仍原樣留著。引擎的輸出可重現，用 `build --check` 重建到暫存檔比對，過期或不存在以 `1` 結束、不寫任何檔：
+
+```bash
+uv run deckstyle build deck/ -o report/deck.pptx --check
+```
+
+接在消費端的 `repo: local` hook 或簡報測試裡。規格由程式組出、不是 `deck.yml` 時，測試建到暫存檔後呼叫同一套比對：
+
+```python
+from deckstyle.verify import stale_reason
+
+assert stale_reason(built, delivered) is None
+```
+
+比對依版面量測用的字型與鎖定依賴；守門要在建置交付檔的同一套環境跑。

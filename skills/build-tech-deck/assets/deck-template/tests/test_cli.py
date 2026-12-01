@@ -63,6 +63,33 @@ def test_build_returns_1_when_lint_fails(project: Path) -> None:
     assert cli.main(["build", str(path), "-o", str(out), "--no-lint"]) == 0
 
 
+def test_check_passes_on_a_fresh_deck_and_writes_nothing(project: Path) -> None:
+    path = _deck(project / "d", one_slide([("note", {"lines": ["第一版"]})]))
+    out = project / "o.pptx"
+    assert cli.main(["build", str(path), "-o", str(out)]) == 0
+    before = out.read_bytes()
+    assert cli.main(["build", str(path), "-o", str(out), "--check"]) == 0
+    assert out.read_bytes() == before
+
+
+def test_check_fails_when_the_spec_moved_on(project: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    out = project / "o.pptx"
+    old = _deck(project / "a", one_slide([("note", {"lines": ["第一版"]})]))
+    assert cli.main(["build", str(old), "-o", str(out)]) == 0
+    new = _deck(project / "b", one_slide([("note", {"lines": ["第二版"]})]))
+    before = out.read_bytes()
+    assert cli.main(["build", str(new), "-o", str(out), "--check"]) == 1
+    assert "不是由目前的規格與引擎建出" in capsys.readouterr().err
+    assert out.read_bytes() == before
+
+
+def test_check_fails_when_the_deck_was_never_built(project: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    path = _deck(project / "d", one_slide([("note", {"lines": ["x"]})]))
+    assert cli.main(["build", str(path), "-o", str(project / "none.pptx"), "--check"]) == 1
+    assert "沒有這份簡報" in capsys.readouterr().err
+    assert not (project / "none.pptx").exists()
+
+
 def test_build_uses_spec_deny_list(project: Path) -> None:
     spec = one_slide([("note", {"lines": ["連到 shop-api 服務"]})])
     assert cli.main(["build", str(_deck(project / "a", spec)), "-o", str(project / "a.pptx")]) == 0

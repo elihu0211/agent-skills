@@ -23,6 +23,7 @@ import io
 import json
 import shutil
 import sys
+import tempfile
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
@@ -98,21 +99,40 @@ def _default_out(spec: dict[str, Any], base: Path) -> Path:
     return base / "_output" / f"{spec.get('output_file') or base.name}.pptx"
 
 
+def _lint_built(spec: dict[str, Any], pptx: Path) -> int:
+    cfg = spec.get("lint", {})
+    return _lint_file(pptx, cfg.get("deny", ()), cfg.get("allow", ()), None, True, False)
+
+
+def _check(spec: dict[str, Any], base: Path, out: Path, *, lint: bool) -> int:
+    """建到暫存檔跑同樣的檢查，再比對 `out`；不寫入 `out`。"""
+    from . import engine, verify
+
+    with tempfile.TemporaryDirectory(prefix="deck-check-") as tmp:
+        built = Path(tmp) / "check.pptx"
+        engine.build(spec, built, base, Theme.load(base, spec["lang"]))
+        status = _lint_built(spec, built) if lint else 0
+        if reason := verify.stale_reason(built, out):
+            print(f"✗ {out}：{reason}；重建後一起提交", file=sys.stderr)
+            return 1
+    print(f"✓ {out} 是最新的", file=sys.stderr)
+    return status
+
+
 def cmd_build(args: argparse.Namespace) -> int:
     from . import engine
     from .outline import export
 
     spec, base = load_spec(args.spec)
     out = args.output or _default_out(spec, base)
+    if args.check:
+        return _check(spec, base, out, lint=not args.no_lint)
     pages = engine.build(spec, out, base, Theme.load(base, spec["lang"]))
     print(f"✓ {out}（{pages} 頁）", file=sys.stderr)
     if args.outline:
         args.outline.write_text(export(spec), encoding="utf-8")
         print(f"✓ {args.outline}", file=sys.stderr)
-    status = 0
-    if not args.no_lint:
-        cfg = spec.get("lint", {})
-        status = _lint_file(out, cfg.get("deny", ()), cfg.get("allow", ()), None, True, False)
+    status = 0 if args.no_lint else _lint_built(spec, out)
     if args.pdf:
         from .export import export_pdf
 
@@ -295,7 +315,11 @@ def parser() -> argparse.ArgumentParser:
     b = sub.add_parser("build", help="由規格產出 .pptx 並跑 lint")
     b.add_argument("spec", type=Path, help="deck.yml，或含它的目錄")
     b.add_argument("-o", "--output", type=Path, help="輸出 .pptx（預設：<簡報目錄>/_output/<output-file>.pptx）")
-    b.add_argument("--pdf", action="store_true", help="另以 PowerPoint 匯出同名向量 PDF（macOS 或 Windows）")
+    only = b.add_mutually_exclusive_group()
+    only.add_argument("--pdf", action="store_true", help="另以 PowerPoint 匯出同名向量 PDF（macOS 或 Windows）")
+    only.add_argument(
+        "--check", action="store_true", help="不寫檔：重建到暫存檔，-o 指的簡報過期或不存在就以 1 結束（守門用）"
+    )
     b.add_argument("--no-lint", action="store_true", help="不跑折行與白話命名檢查")
     b.add_argument("--outline", type=Path, metavar="FILE", help="另把 Markdown 大綱寫到 FILE")
     b.set_defaults(fn=cmd_build)
