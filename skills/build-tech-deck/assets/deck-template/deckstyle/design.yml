@@ -75,7 +75,7 @@ type:
 # 區塊高度上限（英吋）：flow、cards 的方框依內容取高度、最高到這裡；其餘區塊再怎麼有空間也不畫得比這高，避免被拉成大方塊。
 limits:
   card-max-h: 4.20
-  row-max-h: 1.20
+  row-max-h: 0.72    # 表格內容列：一行字的列最高到這裡，字少的表不拉成稀疏的大格子
   steps-max-h: 3.20
   columns-max-h: 3.00
   kpi-max-h: 2.20

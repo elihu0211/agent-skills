@@ -543,6 +543,29 @@ def _check_edge_clear(
                     raise SpecError(f"{name} 的標籤「{ed['label']}」會壓到區域邊框：縮短標籤或調整區域位置")
 
 
+def _node_row_h(t: Theme, nodes: Sequence[dict[str, Any]], cw: float, has_side: bool) -> float:
+    """架構圖一列該有的高度：字最多的單列節點的文字高加上下留白（跨列節點不算，它本來就有多列的高度）。"""
+    need = 0.0
+    for nd in nodes:
+        if nd.get("row_span", 1) > 1:
+            continue
+        need = max(
+            need,
+            card_text_height(
+                t,
+                cw * nd.get("col_span", 1) - (0.16 if nd.get("inset") else 0.0),
+                title=nd["title"],
+                body=nd.get("sub"),
+                tfs=nd.get("tfs", 14.5 if not has_side else 13.5),
+                bfs=nd.get("bfs", 11.8 if not has_side else 11.2),
+                bullet=nd.get("bullet", False),
+                pad_x=0.10,
+                en=nd.get("en"),
+            ),
+        )
+    return need + 2 * _BOX_AIR
+
+
 def arch_graph(
     t: Theme,
     slide: Any,
@@ -613,6 +636,9 @@ def arch_graph(
     if any(crosses_rows_blocked(ed) for ed in edges or []):
         r_gap = max(r_gap, _BLOCKED_ROW_GAP)
     rh = (gh - r_gap * (rows - 1)) / rows
+    # 節點依字最多的那格取高度（加上下留白與徽章），字少的圖不把節點撐成大方塊；省下的高度交給頁面置中
+    rh = min(rh, _node_row_h(t, nodes, cw, has_side))
+    used = hdr_h + rows * rh + r_gap * (rows - 1)
 
     def cell_rect(c: int, r: int, cs: int = 1, rs: int = 1) -> tuple[float, float, float, float]:
         rx = col_x[c]
@@ -800,9 +826,9 @@ def arch_graph(
 
     # 4. 右側結構化論證面板（side_thesis）
     if side_thesis:
-        card_stack(t, slide, t.layout.left + graph_w + side_gap, y, side_w, height, side_thesis, bullet=True)
+        card_stack(t, slide, t.layout.left + graph_w + side_gap, y, side_w, used, side_thesis, bullet=True)
 
-    return height
+    return used
 
 
 def _bar_color(t: Theme, kind: str) -> Any:
