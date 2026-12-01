@@ -3,7 +3,7 @@
 `_brand.yml` 是品牌的唯一真值：Quarto 文件（HTML、Typst、reveal.js）與簡報讀同一份，不再各維護一套。
 搜尋規則同 Quarto：從簡報目錄往上，找到的第一份 `_brand.yml`（或 `_brand/_brand.yml`）；上到專案根為止。
 
-引擎對色票名稱有約定（缺了簡報畫不出來，載入時就擋）：`ink`、`white`，與每個色族 `slate`（另需 `-lite`、`-mute`、
+引擎對色票名稱有約定（缺了簡報畫不出來，載入時就擋）：`ink`、`white`、`paper`（投影片底色），與每個色族 `slate`（另需 `-lite`、`-mute`、
 `-rule`、`-wash`）、`blue`、`green`、`amber`、`rose`（各需 `-lite`、`-text`）。語義色（`foreground`、`primary`…）
 可寫色票名稱或 `#RRGGBB`；字型取 `typography.base`。
 """
@@ -23,6 +23,7 @@ _HEX = re.compile(r"^#[0-9A-Fa-f]{6}$")
 REQUIRED_PALETTE = (
     "ink",
     "white",
+    "paper",
     "slate",
     "slate-lite",
     "slate-mute",

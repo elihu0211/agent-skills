@@ -27,8 +27,8 @@
 
 引擎對色票名稱有約定，缺了簡報畫不出來，載入時就擋（`deckstyle/brand.py`）：
 
-- `color.palette`：`ink`、`white`；色族 `slate`（另需 `-lite`、`-mute`、`-rule`、`-wash`）；色族 `blue`、`green`、`amber`、`rose`（各需 `-lite`、`-text`）。值寫 `"#RRGGBB"`。
-- 語義色（`background` 是投影片底色）：`foreground`、`background`、`primary`、`secondary`、`tertiary`、`success`、`warning`、`danger`、`light`、`dark`、`link`，寫色票名稱或 `#RRGGBB`。
+- `color.palette`：`ink`、`white`、`paper`（投影片底色）；色族 `slate`（另需 `-lite`、`-mute`、`-rule`、`-wash`）；色族 `blue`、`green`、`amber`、`rose`（各需 `-lite`、`-text`）。值寫 `"#RRGGBB"`。
+- 語義色（`background` 是 Quarto 文件的紙張底色，Typst 拿它填整頁；投影片另用色票 `paper`）：`foreground`、`background`、`primary`、`secondary`、`tertiary`、`success`、`warning`、`danger`、`light`、`dark`、`link`，寫色票名稱或 `#RRGGBB`。
 - `typography.base`：字型家族，照 CSS 的 font-family 寫「英數字型, 中文字型」（如 `IBM Plex Sans, Noto Sans TC`），佈景主題的 latin 與 ea 各取一個；只寫一個就共用。`typography.monospace` 是封面架構縮影的等寬字型，沒寫就用英數字型。PPTX 只能引用檢視端已安裝的字型（macOS 用 PingFang TC，Windows 改 Microsoft JhengHei）。
 
 品牌同時寫進 PPTX 的佈景主題：`dk1`＝foreground、`lt1`＝background、`accent1`＝primary、`accent2`＝success、`accent3`＝warning、`accent4`＝danger、`accent5`＝secondary、`accent6`＝tertiary，PowerPoint 的色票與字型選單就是品牌色與品牌字型。`deckstyle template -o brand.pptx` 輸出空的品牌範本，在 PowerPoint 裡手工做頁面時用同一套主題、母片與版面。

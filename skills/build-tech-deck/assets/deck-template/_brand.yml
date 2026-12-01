@@ -25,7 +25,7 @@ color:
     white: "#FFFFFF"
     paper: "#F9F8F5"
   foreground: ink
-  background: paper     # 頁面底色：紙感暖白，卡片與方塊維持白底
+  background: white     # Quarto 文件的紙張底色；投影片底色是色票的 paper
   primary: blue
   secondary: slate
   tertiary: slate-lite

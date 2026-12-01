@@ -302,12 +302,12 @@ def _master(t: Theme, prs: PresentationType) -> None:
     parts = [title, body, _footer_phs(t, ids, with_geom=True)]
     tree = master._element.find("p:cSld/p:spTree", NS)
     _replace_tree(tree, "".join(parts))
-    # 投影片底色取品牌的語義色 background（Quarto brand 的頁面底色），版面沿用母片背景
+    # 投影片底色取色票的 paper；語義色 background 留給 Quarto 文件（Typst 以它當紙張底色，文件要白紙）
     c_sld = master._element.find("p:cSld", NS)
     assert c_sld is not None
     for old_bg in c_sld.findall("p:bg", NS):
         c_sld.remove(old_bg)
-    bg_hex = t.brand.color["background"]
+    bg_hex = t.brand.hex("paper")
     fill = f'<a:solidFill><a:srgbClr val="{bg_hex}"/></a:solidFill><a:effectLst/>'
     c_sld.insert(0, _parse(f"<p:bg><p:bgPr>{fill}</p:bgPr></p:bg>")[0])
     old = master._element.find("p:txStyles", NS)

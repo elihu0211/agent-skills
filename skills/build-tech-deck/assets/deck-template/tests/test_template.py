@@ -111,9 +111,10 @@ def test_theme_format_scheme_is_flat(theme: Theme) -> None:
     assert widths == [round(w * 12700) for w in (theme.line_hair, theme.line_normal, theme.line_strong)]
 
 
-def test_slide_background_is_the_brand_background(theme: Theme) -> None:
+def test_slide_background_is_the_paper_swatch(theme: Theme) -> None:
+    """投影片底色取色票 paper；語義色 background 是 Quarto 文件的紙張底色，兩者分開。"""
     bg = template.build(theme).slide_master._element.find(".//p:bg//a:srgbClr", {**A, "p": template.NS["p"]})
-    assert bg.get("val") == theme.brand.color["background"]
+    assert bg.get("val") == theme.brand.hex("paper")
 
 
 def test_cover_layouts_hide_master_decoration(theme: Theme) -> None:
