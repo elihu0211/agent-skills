@@ -347,7 +347,7 @@ class ProjectConfig:
     short_code: str = r"\d{2}-(?:\d{2}|A\d)"
 
 
-PROJECT_KEYS = {"extra-checks", "exclude-dirs", "link-ignore", "short-code"}
+PROJECT_KEYS = {"extra-checks", "exclude-dirs", "link-ignore", "short-code", "thresholds"}
 
 
 @functools.cache
@@ -390,7 +390,7 @@ class LibraryConfig:
     xelatex: bool = False
 
 
-LIBRARY_KEYS = {"types", "paper-type", "skip"}
+LIBRARY_KEYS = {"types", "paper-type", "skip", "thresholds"}
 
 
 def _quarto_settings(root: Path) -> list[tuple[Path, dict]]:

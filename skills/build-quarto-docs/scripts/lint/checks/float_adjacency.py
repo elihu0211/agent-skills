@@ -26,6 +26,7 @@ import shutil
 import subprocess
 from pathlib import Path
 
+from lint import thresholds
 from lint.finding import (
     Finding,
     Result,
@@ -46,23 +47,7 @@ HINT = """  [浮動體與其導入段落不同頁，且無交叉引用] 讀者�
     → 或縮短前一段、調整浮動體位置，使兩者回到同一頁。
     兩者擇一即可，不必兩者兼備。"""
 
-#: caption 與導入段落各取幾個字作為指紋。**必須短到能落在同一個排版行內**——
-#: 指紋一旦跨行，pdftotext 會把頁面裝飾插進中間。實測 00-01 表 1 的 caption 被
-#: 頁尾的「第」字插成「核心功能。BC第代碼為全卷」，20 字指紋因此永遠比不到。
-FINGERPRINT = 12
-#: 指紋短於此即視為無法判定。可以訂得很短，是因為導入段落的比對**帶頁序上界**——
-#: [H] 之下浮動體不會離開宣告位置，故其錨點必在 caption 那一頁或更前面。取「不超過
-#: caption 頁、且最靠近它」的那一次命中，前面偶然撞到的同樣字串就不影響結果。
-#: 舊值 8 使 44 個短標題（如「資料流向」「利害關係人清冊」）整批無法判定。
-MIN_FINGERPRINT = 4
-#: 差距達此頁數才報。實測全庫 64 筆跨頁中 61 筆恰好差一頁——那多半只是導入段落
-#: 收在頁底、浮動體被推到次頁，讀者翻頁即見，並非讀者找不回去。全報會讓這道守門
-#: 有 95% 是噪音，而噪音守門沒有人會理（同 rendered_layout 記載之 22 對 5 前例）。
-#: 負向頁差不會出現:錨點以 caption 頁為上界解析（見 `_page_of`），故 gap 恆非負。
-#: 早期版本曾把負值報成缺陷，那其實是指紋撞到文件他處的同樣字串——`preamble.tex`
-#: 已把 figure/table 全域改寫為 [H]，浮動體不離開宣告位置，caption 不可能排在其前
-#: 文之前。上界一加，該類誤報即由「事後過濾」變成「結構上不產生」。
-MIN_PAGE_GAP = 2
+# 指紋長度、最短指紋與要報的頁差是門檻（thresholds.yml 的 float-adjacency），校準理由寫在那裡。
 
 FLOAT_OPEN = re.compile(r"\\begin\{(figure|table)\}|\\begin\{xltabular\}")
 LABEL = re.compile(r"\\label\{((?:fig|tbl|alg|prop):[^}]+)\}")
@@ -106,7 +91,7 @@ TOC_LEADER = re.compile(r"(?:\.\s*){4,}")
 TOKEN = re.compile(r"[0-9A-Za-z._-]+")
 
 
-def _cut(s: str, n: int, *, tail: bool = False) -> str:
+def _cut(s: str, n: int, *, tail: bool = False, min_len: int) -> str:
     """取 `s` 的前 n 字（或後 n 字），切點退到 token 邊界。"""
     piece = s[-n:] if tail else s[:n]
     if not piece or len(s) <= n:
@@ -117,7 +102,7 @@ def _cut(s: str, n: int, *, tail: bool = False) -> str:
             m = TOKEN.match(piece)
             trimmed = piece[m.end() :] if m else piece
             # 退完若太短，改往前吃完整個 token，而不是交出一個沒用的短片段。
-            if len(trimmed) >= MIN_FINGERPRINT:
+            if len(trimmed) >= min_len:
                 piece = trimmed
             else:
                 start = len(s) - n
@@ -132,7 +117,7 @@ def _cut(s: str, n: int, *, tail: bool = False) -> str:
                 trimmed = piece[: m[-1].start()]
                 # 同理:整段都是一個 token 時退到起點會變空字串（實測 5 筆 caption
                 # 因此無法判定），此時改往後補完整個 token。
-                if len(trimmed) >= MIN_FINGERPRINT:
+                if len(trimmed) >= min_len:
                     piece = trimmed
                 else:
                     end = n
@@ -156,9 +141,9 @@ def _pages(pdf: Path) -> list[str]:
     return out
 
 
-def _page_of(pages: list[str | None], needle: str, not_after: int | None = None) -> int | None:
+def _page_of(pages: list[str | None], needle: str, min_len: int, not_after: int | None = None) -> int | None:
     """`needle` 所在頁。給了 `not_after` 就取不超過該頁、且最靠近它的一次命中。"""
-    if len(needle) < MIN_FINGERPRINT:
+    if len(needle) < min_len:
         return None
     hits = [i for i, p in enumerate(pages) if p is not None and needle in p]
     if not hits:
@@ -169,13 +154,15 @@ def _page_of(pages: list[str | None], needle: str, not_after: int | None = None)
     return bounded[-1] if bounded else None
 
 
-def _floats(text: str) -> list[tuple[int, str, str, tuple[str, ...]]]:
+def _floats(text: str, limits: dict | None = None) -> list[tuple[int, str, str, tuple[str, ...]]]:
     """(行號, label, caption 指紋, 導入錨點之候選指紋)。無 label 或無 caption 者不納入。
 
     錨點給多個候選而非一個:行尾若收在數學式（`$I_q$` 之類），pdftotext 的呈現與
     原始碼差距最大，末段指紋因此常比不到——實測 6 筆屬此。改為末段優先、首段次之，
     任一命中即採用。
     """
+    limits = limits or thresholds.defaults()[NAME]
+    size, min_len = limits["fingerprint"], limits["min-fingerprint"]
     lines = text.splitlines()
     out = []
     for i, ln in enumerate(lines):
@@ -191,7 +178,7 @@ def _floats(text: str) -> list[tuple[int, str, str, tuple[str, ...]]]:
         cap_m = CAPTION.search(block) or CAPTION_LOOSE.search(block)
         if not cap_m:
             continue
-        cap = _cut(_plain(cap_m.group(1)), FINGERPRINT)
+        cap = _cut(_plain(cap_m.group(1)), size, min_len=min_len)
         # 導入段落：往上找最近一個「讀者會認為它在介紹這個浮動體」的錨點。
         #
         # **標題算數。** 浮動體緊接小節標題時，標題就是它的導入處;把標題跳過會讓
@@ -214,10 +201,10 @@ def _floats(text: str) -> list[tuple[int, str, str, tuple[str, ...]]]:
             # 05-01 的 `fig:data-flow` 正上方是四字標題「資料流向」，短於指紋下限，
             # 舊寫法因此退到兩頁前的段落，把它誤報為相隔兩頁。
             plain = _plain(s)
-            if len(plain) >= MIN_FINGERPRINT:
-                cands = [_cut(plain, FINGERPRINT, tail=True)]
-                if len(plain) > FINGERPRINT:
-                    cands.append(_cut(plain, FINGERPRINT))
+            if len(plain) >= min_len:
+                cands = [_cut(plain, size, tail=True, min_len=min_len)]
+                if len(plain) > size:
+                    cands.append(_cut(plain, size, min_len=min_len))
                 lead = tuple(dict.fromkeys(cands))
             break
         out.append((i + 1, lab.group(1), cap, lead))
@@ -243,6 +230,8 @@ def run(root: Path, _args=None) -> Result:
     texts = {src: read_text(src) for src in printed}
     referenced = set().union(*(cross_refs(t) for t in texts.values()))
 
+    limits = thresholds.of(root, NAME)
+    min_len, min_gap = limits["min-fingerprint"], limits["min-page-gap"]
     page_cache: dict[Path, list[str | None]] = {}
     checked = undecided = 0
     for src, doc in ((src, doc) for src, docs in printed.items() for doc in docs):
@@ -250,18 +239,18 @@ def run(root: Path, _args=None) -> Result:
         if pdf not in page_cache:
             page_cache[pdf] = _pages(pdf)
         pages = page_cache[pdf]
-        for line, label, cap, leads in _floats(texts[src]):
+        for line, label, cap, leads in _floats(texts[src], limits):
             if label in referenced:
                 continue
-            cp = _page_of(pages, cap)
+            cp = _page_of(pages, cap, min_len)
             # 錨點以 caption 頁為上界解析：[H] 之下錨點不可能排在浮動體之後。
-            lp = next((q for c in leads if (q := _page_of(pages, c, not_after=cp)) is not None), None)
+            lp = next((q for c in leads if (q := _page_of(pages, c, min_len, not_after=cp)) is not None), None)
             if cp is None or lp is None:
                 undecided += 1
                 continue
             checked += 1
             gap = cp - lp
-            if gap >= MIN_PAGE_GAP:
+            if gap >= min_gap:
                 res.findings.append(
                     Finding(
                         f"{label} 之 caption 排在導入段落之後 {gap} 頁"
@@ -271,7 +260,7 @@ def run(root: Path, _args=None) -> Result:
                     )
                 )
     res.summary = (
-        f"未引用之浮動體 {checked} 個，其 caption 與導入段落相隔未達 {MIN_PAGE_GAP} 頁"
+        f"未引用之浮動體 {checked} 個，其 caption 與導入段落相隔未達 {min_gap} 頁"
         f"（另 {undecided} 個指紋比對不到，未判定）"
     )
     return res

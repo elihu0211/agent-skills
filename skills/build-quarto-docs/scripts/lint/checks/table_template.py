@@ -28,6 +28,7 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+from lint import thresholds
 from lint.finding import Finding, Result, label, read_text, sources
 
 NAME = "table-template"
@@ -37,8 +38,7 @@ HINT = (
     "  短表 tabularx 的 caption 須在 \\begin{tabularx} 之前；xltabular 需有 endhead 與 endlastfoot。"
 )
 
-#: 超過這個列數的表一定會跨頁，`tabularx` 撐不住。
-MAX_TABULARX_ROWS = 8
+# tabularx 撐得住的列數上限是門檻（thresholds.yml 的 table-template）。
 
 ENV = re.compile(r"\\begin\{(xltabular|tabularx)\}(.*?)\\end\{\1\}", re.DOTALL)
 FLOAT_OPEN = re.compile(r"\\begin\{table\}(?:\[[^\]]*\])?")
@@ -73,6 +73,7 @@ def _float_scope(text: str, start: int, end: int) -> tuple[str, str]:
 
 def run(root: Path, _args=None) -> Result:
     res = Result(NAME, label(root))
+    limits = thresholds.of(root, NAME)
     n = 0
     for path in sources(root):
         text = read_text(path)
@@ -100,7 +101,7 @@ def run(root: Path, _args=None) -> Result:
                     if f"\\{cmd}" not in body:
                         lack = "續頁沒有表頭" if cmd == "endhead" else "表尾沒有 bottomrule"
                         res.findings.append(Finding(f"xltabular 缺 \\{cmd}，跨頁時{lack}", path, line))
-            elif rows > MAX_TABULARX_ROWS:
+            elif rows > limits["max-tabularx-rows"]:
                 res.findings.append(
                     Finding(
                         f"{rows} 列的表用 tabularx（浮動體不可分割，會整張衝出版心）；改用 xltabular",
