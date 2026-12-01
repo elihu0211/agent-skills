@@ -12,9 +12,11 @@ title: |-
   把人為紀律
   變成可驗證的結構
 subtitle: 雙碼掃描讓工時、防錯與追溯都落在系統裡
-category: 技術提案 · 範例
+category: 製造工程處｜技術提案
 short-title: 現場雙碼掃描 · 技術提案
 output-file: D01_現場雙碼掃描技術提案_v1.0
+# 封面左下的署名（meta）：不寫就印作者姓名（粗體）與單位（輔助灰）兩行；要加指導或日期就整段改寫，例如
+#   meta: "{{< meta author-names >}}\n指導教授　{{< meta advisor >}}"
 lint:
   deny: []
   allow: []

@@ -237,3 +237,19 @@ def test_meta_author_is_the_formatted_cover_author_line(repo: Path) -> None:
 def test_meta_author_without_any_author_is_an_error(repo: Path) -> None:
     with pytest.raises(SpecError, match="找不到這個鍵"):
         config.resolve({"meta": "{{< meta author >}}"}, repo)
+
+
+def test_signature_is_names_then_affiliations() -> None:
+    """封面預設署名：姓名一行，單位一行（去重、依出現順序）。"""
+    authors = config.normalize_authors(
+        [{"name": "作者甲", "affiliation": "單位甲"}, {"name": "作者乙", "affiliation": ["單位甲", "單位乙"]}]
+    )
+    assert config.signature(authors) == "作者甲　作者乙\n單位甲、單位乙"
+    assert config.signature(config.normalize_authors({"name": "作者甲"})) == "作者甲"
+
+
+def test_meta_author_names_lists_only_names(repo: Path) -> None:
+    write(repo / "_quarto.yml", AUTHOR)
+    write(repo / "c" / "_metadata.yml", "advisor: 教授甲\n")
+    spec = {"meta": "{{< meta author-names >}}\n指導教授　{{< meta advisor >}}"}
+    assert config.resolve(spec, repo / "c")["meta"] == "作者甲\n指導教授　教授甲"

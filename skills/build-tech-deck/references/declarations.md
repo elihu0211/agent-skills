@@ -28,8 +28,8 @@
 引擎對色票名稱有約定，缺了簡報畫不出來，載入時就擋（`deckstyle/brand.py`）：
 
 - `color.palette`：`ink`、`white`；色族 `slate`（另需 `-lite`、`-mute`、`-rule`、`-wash`）；色族 `blue`、`green`、`amber`、`rose`（各需 `-lite`、`-text`）。值寫 `"#RRGGBB"`。
-- 語義色：`foreground`、`background`、`primary`、`secondary`、`tertiary`、`success`、`warning`、`danger`、`light`、`dark`、`link`，寫色票名稱或 `#RRGGBB`。
-- `typography.base`：字型家族（PPTX 只能引用檢視端已安裝的字型；macOS 用 PingFang TC，Windows 改 Microsoft JhengHei）。
+- 語義色（`background` 是投影片底色）：`foreground`、`background`、`primary`、`secondary`、`tertiary`、`success`、`warning`、`danger`、`light`、`dark`、`link`，寫色票名稱或 `#RRGGBB`。
+- `typography.base`：字型家族，照 CSS 的 font-family 寫「英數字型, 中文字型」（如 `IBM Plex Sans, Noto Sans TC`），佈景主題的 latin 與 ea 各取一個；只寫一個就共用。PPTX 只能引用檢視端已安裝的字型（macOS 用 PingFang TC，Windows 改 Microsoft JhengHei）。
 
 品牌同時寫進 PPTX 的佈景主題：`dk1`＝foreground、`lt1`＝background、`accent1`＝primary、`accent2`＝success、`accent3`＝warning、`accent4`＝danger、`accent5`＝secondary、`accent6`＝tertiary，PowerPoint 的色票與字型選單就是品牌色與品牌字型。`deckstyle template -o brand.pptx` 輸出空的品牌範本，在 PowerPoint 裡手工做頁面時用同一套主題、母片與版面。
 
@@ -71,14 +71,14 @@ category: "{{< meta course-name >}}｜期末報告"
 
 - 取的是 `_quarto.yml`／`_metadata.yml` 分層合併後的任一個鍵（不限上面四個），鍵照 YAML 原樣，`a.b` 取巢狀鍵；deck.yml 自己的鍵不是來源。
 - 任何字串欄位都可用（`category`、頁面的 `ref`、區塊文字…），建置、大綱、預覽與 lint 看到的都是換好的文字。
-- `{{< meta author >}}` 是例外：作者是清單，取用時排成封面預設的作者行（「單位 姓名」，含 deck.yml 自己加的作者）。要在封面底部接上其他文字時用它，作者就不必在 `meta` 重寫一次：`meta: "{{< meta author >}}；指導教授 {{< meta advisor >}}"`。
+- `{{< meta author >}}` 與 `{{< meta author-names >}}` 是例外：作者是清單，前者排成「單位 姓名」一行，後者只列姓名（都含 deck.yml 自己加的作者）。封面署名要接指導教授時用後者，作者就不必在 `meta` 重寫一次：`meta: "{{< meta author-names >}}\n指導教授　{{< meta advisor >}}"`。
 - 找不到鍵或值不是字串、數字就報錯，不會把佔位字原樣印上投影片。
 
 ## 簡報內容：`deck.yml`
 
 鍵用 kebab-case（`short-title`、`col-w`），讀進來後換成內部的 snake_case；只有一種寫法，沒有別名與相容形式。
 
-- 最上層：`title`、`subtitle`、`category`、`short-title`、`slides` 必填；`output-file`、`meta`（封面底部，預設印作者）、`notes`（封面講稿）、`facts`（佔位符的供值函式）選填；`author`、`date`、`lang`、`lint` 可來自分層設定。
+- 最上層：`title`、`subtitle`、`category`、`short-title`、`slides` 必填；`output-file`、`meta`（封面左下署名，每行一段：第一行粗體墨色、其後輔助灰；預設印作者姓名與單位兩行）、`notes`（封面講稿）、`facts`（佔位符的供值函式）選填；`author`、`date`、`lang`、`lint` 可來自分層設定。
 - 每頁是一個 mapping：`type`（`content` 預設、`divider`、`closing`）、`ref`、`title`、`sub`、`meta`、`notes`，內容頁另有 `blocks`；每個區塊是 `{block: 名稱, ...欄位}`，表格儲存格的語義高亮寫成 `[文字, green]`。
 - YAML 的布林只認 `true`／`false`（YAML 1.2，同 Quarto）：`no`、`on` 不會被吃成布林。
 - 由程式算的數字寫成 `{名稱}` 佔位，最上層宣告 `facts: 套件.模組:函式`（從建置環境匯入）或 `facts: 路徑.py:函式`（相對簡報目錄）。函式不帶參數、回傳 `{名稱: 文字}`；引擎解析 YAML 前把佔位符換成文字（可以是一段 YAML，如接在表頭後的一串表格列），規格用到卻沒供應、供應了卻沒用到都停下。數字只有一個來源，不另寫腳本產生或改寫 `deck.yml`。`{名稱}` 只認小寫英數與底線，`{block: x}` 這類流式對應不受影響。
@@ -87,4 +87,4 @@ category: "{{< meta course-name >}}｜期末報告"
 
 ## 設計參數：`design.yml`
 
-版面（版心、區塊間距、頁尾）、頁框幾何（各種頁面的標題與裝飾線位置）、字級、區塊高度上限、轉場、頁尾開關、線寬與圓角、lint 門檻。載入時逐項驗證：缺鍵、未知鍵、型別與版面關係（`left < right`、`side-w + side-gap` 小於內容寬…）不合就停下並指出位置。改這裡就改全部簡報，改完重建要交付的簡報，並重測字數上限（見 [patterns.md](patterns.md)）。
+版面（版心、區塊間距、頁尾）、頁框幾何（各種頁面的標題、副標與署名位置）、字級與行高、區塊高度上限、轉場、頁尾開關（`page.footer`）、線寬與圓角、lint 門檻。載入時逐項驗證：缺鍵、未知鍵、型別與版面關係（`left < right`、`side-w + side-gap` 小於內容寬…）不合就停下並指出位置。改這裡就改全部簡報，改完重建要交付的簡報，並重測字數上限（見 [patterns.md](patterns.md)）。

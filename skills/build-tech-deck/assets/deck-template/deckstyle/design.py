@@ -41,7 +41,6 @@ class Layout:
     right: float
     top: float
     bottom: float
-    footer_rule: float
     footer_text: float
     note_h: float
     gap: float
@@ -52,8 +51,8 @@ class Layout:
     def __post_init__(self) -> None:
         if not 0 <= self.left < self.right <= self.slide_w:
             raise DesignError("layout：須滿足 0 <= left < right <= slide-w")
-        if not 0 <= self.top < self.bottom <= self.footer_rule < self.footer_text < self.slide_h:
-            raise DesignError("layout：須滿足 0 <= top < bottom <= footer-rule < footer-text < slide-h")
+        if not 0 <= self.top < self.bottom < self.footer_text < self.slide_h:
+            raise DesignError("layout：須滿足 0 <= top < bottom < footer-text < slide-h")
         if self.side_w + self.side_gap >= self.right - self.left:
             raise DesignError("layout：side-w + side-gap 須小於內容寬")
 
@@ -70,16 +69,13 @@ class Frame:
     ref_y: float
     title_y: float
     title_h: float
-    header_rule_y: float
     cover_category_y: float
     cover_title_y: float
     cover_title_h: float
-    accent_y: float
-    accent_w: float
-    accent_weight_pt: float
     cover_subtitle_y: float
     cover_subtitle_h: float
-    meta_rule_y: float
+    cover_margin: float
+    cover_subtitle_w: float
     meta_y: float
     meta_h: float
     divider_ref_y: float
@@ -99,6 +95,7 @@ class Type:
     cover_category: float
     cover_title: float
     cover_subtitle: float
+    cover_author: float
     cover_meta: float
     divider_title: float
     divider_sub: float
@@ -112,6 +109,9 @@ class Type:
     label: float
     kpi_value: float
     body: float
+    title_line: float
+    title_tracking: float
+    subtitle_line: float
     line_em: float  # PowerPoint 的單倍行高（em），不是字級
 
 
@@ -210,8 +210,8 @@ def parse(data: Any) -> Design:
         lint=_build(Lint, data.get("lint"), "lint"),
     )
     fr = design.frame
-    if not (fr.ref_y < fr.title_y and fr.title_y + fr.title_h <= fr.header_rule_y < design.layout.top):
-        raise DesignError("frame：須滿足 ref-y < title-y，且 title-y + title-h <= header-rule-y < layout 的 top")
+    if not (fr.ref_y < fr.title_y and fr.title_y + fr.title_h < design.layout.top):
+        raise DesignError("frame：須滿足 ref-y < title-y，且 title-y + title-h < layout 的 top")
     return design
 
 

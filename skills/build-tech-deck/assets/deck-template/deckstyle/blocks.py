@@ -999,9 +999,8 @@ def timeline_diagram(
 
 
 def note(t: Theme, slide: Any, y: float, lines: Sequence[str], size: float | None = None, bold: bool = False) -> float:
-    """底部細線分隔重點總結列。"""
+    """頁底的重點總結列：輔助灰一行，和上方內容只靠留白分開。"""
     size = t.type.note if size is None else size
-    line(t, slide, t.layout.left, y, t.layout.width)
     tb = slide.shapes.add_textbox(
         Inches(t.layout.left), Inches(y + 0.08), Inches(t.layout.width), Inches(t.layout.note_h - 0.08)
     )

@@ -53,8 +53,11 @@ def test_footer_has_short_title_and_page_number(template_pptx: Path) -> None:
     assert "3" in text
 
 
-def test_cover_prints_affiliation_then_name(template_pptx: Path) -> None:
-    assert "範例單位 範例作者" in _texts(template_pptx, 1)
+def test_cover_signs_name_then_affiliation(template_pptx: Path) -> None:
+    """封面左下預設署名：姓名一段（版面第一層），單位一段（第二層）。"""
+    assert "範例作者\n範例單位" in _texts(template_pptx, 1)
+    meta = next(ph for ph in Presentation(str(template_pptx)).slides[0].placeholders if ph.placeholder_format.idx == 14)
+    assert [p.level for p in meta.text_frame.paragraphs] == [0, 1]
 
 
 def test_cover_meta_can_be_overridden(build_spec: Build) -> None:
@@ -882,3 +885,20 @@ def test_figure_shorter_than_the_page_is_centered(build_spec: Build, theme: Them
     top_gap = pic.top - Inches(lay.top)
     bottom_gap = Inches(lay.bottom) - (pic.top + pic.height)
     assert top_gap > Inches(0.05) and abs(top_gap - bottom_gap) < Inches(0.02)
+
+
+def test_cover_and_closing_draw_no_lines(build_spec: Build) -> None:
+    """封面與結語頁只有文字：沒有標題下的主色短線，也沒有署名上方的分隔線。"""
+    spec = one_slide([("note", {"lines": ["x"]})])
+    spec["meta"] = "作者甲\n指導教授　教授甲"
+    spec["slides"].append({"type": "closing", "title": "謝謝", "sub": "下一步", "meta": "作者甲\n聯絡方式"})
+    prs = Presentation(str(build_spec(spec)))
+    for slide in (prs.slides[0], prs.slides[-1]):
+        shapes = [*slide.shapes, *slide.slide_layout.shapes]
+        assert [s.name for s in shapes if s.shape_type == MSO_SHAPE_TYPE.LINE] == []
+
+
+def test_note_draws_no_rule(build_spec: Build) -> None:
+    """頁底總結列和上方內容只靠留白分開。"""
+    slide = Presentation(str(build_spec(one_slide([("note", {"lines": ["總結"]})])))).slides[1]
+    assert [s for s in slide.shapes if s.shape_type == MSO_SHAPE_TYPE.LINE] == []

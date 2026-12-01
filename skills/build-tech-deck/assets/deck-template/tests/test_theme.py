@@ -30,10 +30,10 @@ def test_theme_is_immutable(theme: Theme) -> None:
 
 def test_two_brands_make_two_themes(repo: Path) -> None:
     """品牌由目錄往上搜尋，不同目錄的簡報可以有不同品牌，互不影響。"""
-    other = (repo / "_brand.yml").read_text(encoding="utf-8").replace('blue: "#2563EB"', 'blue: "#0000FF"')
+    other = (repo / "_brand.yml").read_text(encoding="utf-8").replace('blue: "#1E3A5F"', 'blue: "#0000FF"')
     write(repo / "course" / "_brand.yml", other)
     a, b = Theme.load(repo), Theme.load(repo / "course")
-    assert str(a.accent) == "2563EB"
+    assert str(a.accent) == "1E3A5F"
     assert str(b.accent) == "0000FF"
 
 

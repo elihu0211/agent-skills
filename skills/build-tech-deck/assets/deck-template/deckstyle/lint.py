@@ -191,6 +191,8 @@ _RULES: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("識別字（snake_case）", re.compile(r"(?<![A-Za-z0-9_])[a-z][a-z0-9]*(?:_[a-z0-9]+)+(?![A-Za-z0-9_])")),
     ("檔案名", re.compile(r"(?<![A-Za-z0-9_-])[\w-]+\.(?:py|toml|ya?ml|sql|env|sh|json|md|ipynb)(?![A-Za-z0-9_])")),
     ("路徑或端點", re.compile(r"(?<![A-Za-z0-9_)）/])/[a-z][a-z0-9_-]*(?:/[A-Za-z0-9_{}.-]+)*")),
+    # 生成式文案的口號用語：改寫成具體的工程與架構陳述（style.md〈文案〉）
+    ("口號用語", re.compile(r"賦能|全面升級|一站式|無縫接軌|降本增效")),
 )
 
 

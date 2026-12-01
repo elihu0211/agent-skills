@@ -147,6 +147,13 @@ def author_names(authors: Sequence[Mapping[str, Any]]) -> str:
     return "、".join(a["name"] for a in authors)
 
 
+def signature(authors: Sequence[Mapping[str, Any]]) -> str:
+    """封面左下的預設署名：第一行姓名（全形空白隔開），第二行各作者的單位（去重、依序）。"""
+    names = "　".join(a["name"] for a in authors)
+    affs = list(dict.fromkeys(aff for a in authors for aff in a["affiliations"]))
+    return names + ("\n" + "、".join(affs) if affs else "")
+
+
 # ---- 分層讀取與合併 ----
 
 
@@ -186,8 +193,8 @@ def resolve(spec: Mapping[str, Any], deck_dir: Path, stop: Path | None = None) -
     merged.setdefault("lang", DEFAULT_LANG)
     meta = metadata(deck_dir, stop)
     if "author" in merged:
-        # 作者是清單，取用時排成封面預設的作者行，才能在 meta 等欄位接上其他文字
-        meta = {**meta, "author": format_author(merged["author"])}
+        # 作者是清單，取用時排成文字才能在 meta 等欄位接上其他文字：author 是「單位 姓名」一行，author-names 只列姓名
+        meta = {**meta, "author": format_author(merged["author"]), "author-names": author_names(merged["author"])}
     return expand({**spec, **merged}, meta)
 
 

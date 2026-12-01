@@ -33,11 +33,6 @@ def _theme_xml(prs: Any) -> Any:
 A = {"a": "http://schemas.openxmlformats.org/drawingml/2006/main"}
 
 
-def _footer_off(theme: Theme) -> Theme:
-    d = design.load()
-    return Theme.build(theme.brand, dataclasses.replace(d, page=dataclasses.replace(d.page, footer=False)))
-
-
 # ---- 範本本身 ----
 
 
@@ -89,28 +84,36 @@ def test_master_geometry_follows_the_design(theme: Theme) -> None:
     assert prs.slide_width == pytest.approx(theme.layout.slide_w * 914400, abs=2)
 
 
-def test_master_draws_footer_rule_only_when_footer_is_on(theme: Theme) -> None:
-    def rules(prs: Any) -> list[str]:
-        return [s.name for s in prs.slide_master.shapes if s.shape_type == MSO_SHAPE_TYPE.LINE]
-
-    assert rules(template.build(theme)) == ["頁尾細線"]
-    assert rules(template.build(_footer_off(theme))) == []
+def _page(theme: Theme, **changes: Any) -> Theme:
+    d = design.load()
+    return Theme.build(theme.brand, dataclasses.replace(d, page=dataclasses.replace(d.page, **changes)))
 
 
-def test_content_layouts_draw_the_header_rule(theme: Theme) -> None:
-    """標題區與內容區之間有分隔線，位置取自 frame.header-rule-y；封面、分隔頁、結語頁沒有。"""
+def _lines(shapes: Any) -> list[str]:
+    return [s.name for s in shapes if s.shape_type == MSO_SHAPE_TYPE.LINE]
+
+
+def test_pages_have_no_separator_rules(theme: Theme) -> None:
+    """母片與每個版面都沒有線：標題、內容與頁尾只靠留白分區。"""
     prs = template.build(theme)
+    assert _lines(prs.slide_master.shapes) == []
+    for layout in prs.slide_layouts:
+        assert _lines(layout.shapes) == [], layout.name
 
-    def rules(name: str) -> list[Any]:
-        layout = next(la for la in prs.slide_layouts if la.name == name)
-        return [s for s in layout.shapes if s.shape_type == MSO_SHAPE_TYPE.LINE and s.name == "標題分隔線"]
 
-    for name in ("Title Only", "Title and Content"):
-        (rule,) = rules(name)
-        assert rule.top == pytest.approx(theme.frame.header_rule_y * 914400, abs=2)
-        assert rule.width == pytest.approx(theme.layout.width * 914400, abs=2)
-    for name in ("Title Slide", "Section Header", "Closing", "Blank"):
-        assert rules(name) == []
+def test_theme_format_scheme_is_flat(theme: Theme) -> None:
+    """主題的效果樣式全空、填滿與背景只有純色：python-pptx 的連線引用 effectRef 1，不會被加上陰影。"""
+    fmt = _theme_xml(template.build(theme)).find(".//a:fmtScheme", A)
+    effects = fmt.findall("a:effectStyleLst/a:effectStyle/a:effectLst", A)
+    assert len(effects) == 3 and all(len(e) == 0 for e in effects)
+    assert fmt.findall(".//a:gradFill", A) == []
+    widths = [int(ln.get("w")) for ln in fmt.findall("a:lnStyleLst/a:ln", A)]
+    assert widths == [round(w * 12700) for w in (theme.line_hair, theme.line_normal, theme.line_strong)]
+
+
+def test_slide_background_is_the_brand_background(theme: Theme) -> None:
+    bg = template.build(theme).slide_master._element.find(".//p:bg//a:srgbClr", {**A, "p": template.NS["p"]})
+    assert bg.get("val") == theme.brand.color["background"]
 
 
 def test_cover_layouts_hide_master_decoration(theme: Theme) -> None:
@@ -176,7 +179,7 @@ def test_cover_and_closing_have_no_footer(template_pptx: Path) -> None:
 
 
 def test_footer_off_adds_no_footer_placeholders(theme: Theme, build_spec: Build) -> None:
-    slide = _slides(build_spec(one_slide([("note", {"lines": ["x"]})]), _footer_off(theme)))[1]
+    slide = _slides(build_spec(one_slide([("note", {"lines": ["x"]})]), _page(theme, footer=False)))[1]
     assert PP_PLACEHOLDER.FOOTER not in {p.placeholder_format.type for p in slide.placeholders}
 
 

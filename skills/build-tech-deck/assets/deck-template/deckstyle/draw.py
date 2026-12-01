@@ -224,7 +224,7 @@ def badge(
 def pill(
     t: Theme, slide: Any, x: float, y: float, w: float, h: float, text: str, kind: str = "green_fill", fs: float = 11.5
 ) -> Any:
-    """繪製膠囊狀態標籤。"""
+    """繪製狀態標籤：圓角取 geometry.radius-pt（2px 以內），不做膠囊形。"""
     spec = t.cards.get(kind, t.cards["gray"])
     sh = _rounded(t, slide, x, y, w, h, spec.fill, spec.line, t.line_normal)
     tf = sh.text_frame
