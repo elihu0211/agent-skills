@@ -33,7 +33,7 @@
 
 ## 區塊欄位速查
 
-鍵用 kebab-case（`col-w`、`arch-graph`）。每頁的區塊是 `{block: 名稱, ...欄位}`。`kind` 只用語義名稱（`gray`、`white`、`blue`、`green`、`amber`、`red`、`dark`、`solid_dark`，語義色另有 `_fill` 淡底版），不寫色碼。帶 `h`（英吋）的區塊固定高度，其餘均分剩餘高度；`note` 釘在底部，單一區塊的頁面垂直置中。
+鍵用 kebab-case（`col-w`、`arch-graph`）。每頁的區塊是 `{block: 名稱, ...欄位}`。`kind` 只用語義名稱（`gray`、`white`、`blue`、`green`、`amber`、`red`、`dark`、`solid_dark`，語義色另有 `_fill` 淡底版），不寫色碼。高度由引擎依內容決定，一般不寫 `h`：`flow`、`cards` 的方框依字最多的那格取高度（上限 `flow-max-h`、`card-max-h`），表格依列數，`kpi`、`steps`、`columns`、`chart` 到各自的上限；這些區塊拿走需要的量後，剩下的高度給會撐滿配額的區塊（`arch-graph`、`timeline-diagram`、`swimlane`、`shots`）。整頁內容畫完比可用高度矮時，整組垂直置中；`note` 釘在底部。帶 `h`（英吋）的區塊固定高度，只在要刻意壓縮或拉高時寫。
 
 | 區塊 | 用在 | 主要欄位 |
 | :--- | :--- | :--- |

@@ -54,6 +54,7 @@ _ALIGN = {"left": PP_ALIGN.LEFT, "center": PP_ALIGN.CENTER, "right": PP_ALIGN.RI
 _BADGE_GAP = 0.02  # 徽章與卡片文字之間至少留的空白（英吋）
 _PILL_H = 0.22  # 跨在卡片上緣的膠囊徽章高，一半壓進卡片
 _DOT_D = 0.25  # 圓形序號徽章直徑
+_BOX_AIR = 0.36  # 英吋：流程與卡片方框裡文字上下各留的空白；方框依字數取高度，字少不撐到上限
 _BADGE_ROW_GAP = 0.04  # 同一張卡片上並排的圓形徽章之間的間距
 _SAME_COLUMN = 0.35  # 兩節點中心的水平差小於此值時，連線走直向
 _EDGE_INSET = 0.03  # 直向連線兩端離節點邊緣的距離
@@ -102,6 +103,48 @@ def banner(
     return box_h
 
 
+def _content_box_h(t: Theme, items: Sequence[dict[str, Any]], w: float, tfs: float, bfs: float, **text: Any) -> float:
+    """一排等寬方框依字最多的那格取高度：文字高加上下留白。`text` 是 `card_text_height` 的其餘參數。"""
+    bullet = text.pop("bullet", False)
+    need = max(
+        card_text_height(
+            t, w, title=it["title"], body=it.get("body"), tfs=tfs, bfs=bfs, bullet=it.get("bullet", bullet), **text
+        )
+        for it in items
+    )
+    return need + 2 * _BOX_AIR
+
+
+def _cards_fonts(n: int, small: bool) -> tuple[float, float]:
+    if small:
+        return (15.5, 12.5) if n <= 3 else (14.0, 11.5)
+    return (18.5, 14.5) if n <= 3 else (15.5, 12.5)
+
+
+def cards_box_h(t: Theme, items: Sequence[dict[str, Any]], bullet: bool = True) -> float:
+    """`cards` 沒寫 `h` 時方框的高度：依內容，最高到 `card-max-h`。"""
+    n = len(items)
+    tfs, bfs = _cards_fonts(n, small=False)
+    cw = split(t.layout.left, t.layout.width, n, 0.24)[0][1]
+    return min(t.limits.card_max_h, _content_box_h(t, items, cw, tfs, bfs, bullet=bullet))
+
+
+def _flow_layout(n: int, edge_labels: Sequence[str] | None) -> tuple[float, float, float]:
+    """flow 的方框間距與標題、內文字級：依步驟數與有無邊標籤。"""
+    gap = (0.68 if n <= 4 else 0.42) if edge_labels else 0.28
+    tfs = 16.0 if n <= 4 else (14.5 if n == 5 else 13.5)
+    bfs = 12.5 if n <= 4 else (11.5 if n == 5 else 11.0)
+    return gap, tfs, bfs
+
+
+def flow_box_h(t: Theme, items: Sequence[dict[str, Any]], edge_labels: Sequence[str] | None = None) -> float:
+    """`flow` 沒寫 `h` 時方框的高度：依內容，最高到 `flow-max-h`。"""
+    n = len(items)
+    gap, tfs, bfs = _flow_layout(n, edge_labels)
+    cw = split(t.layout.left, t.layout.width, n, gap)[0][1]
+    return min(t.limits.flow_max_h, _content_box_h(t, items, cw, tfs, bfs, pad_x=0.10))
+
+
 def cards(
     t: Theme,
     slide: Any,
@@ -112,10 +155,13 @@ def cards(
     bullet: bool = True,
 ) -> float:
     n = len(items)
-    box_h = h if h is not None else min(height, t.limits.card_max_h)
-    tfs, bfs = (18.5, 14.5) if n <= 3 else (15.5, 12.5)
-    if box_h < 2.2:
-        tfs, bfs = (15.5, 12.5) if n <= 3 else (14.0, 11.5)
+    if h is not None:  # 作者指定高度：矮框改小字，照舊
+        box_h, small = h, h < 2.2
+    else:  # 依內容取高度；配到的高度比內容需要的還矮才改小字
+        need = cards_box_h(t, items, bullet)
+        box_h = min(height, need)
+        small = box_h < need - 1e-6 and box_h < 2.2
+    tfs, bfs = _cards_fonts(n, small)
     for (x, cw), it in zip(split(t.layout.left, t.layout.width, n, 0.24), items, strict=True):
         card(
             t,
@@ -152,11 +198,9 @@ def flow(
     if caption:
         text_box(t, slide, t.layout.left, y, t.layout.width, 0.26, caption, size=13, color=t.gray, bold=True)
     n = len(items)
-    gap = (0.68 if n <= 4 else 0.42) if edge_labels else 0.28
-    box_h = h if h is not None else min(height - cap_h, t.limits.flow_max_h)
+    gap, tfs, bfs = _flow_layout(n, edge_labels)
+    box_h = h if h is not None else min(height - cap_h, flow_box_h(t, items, edge_labels))
     by = y + cap_h
-    tfs = 16.0 if n <= 4 else (14.5 if n == 5 else 13.5)
-    bfs = 12.5 if n <= 4 else (11.5 if n == 5 else 11.0)
     for i, ((x, cw), it) in enumerate(zip(split(t.layout.left, t.layout.width, n, gap), items, strict=True)):
         pad_top = None
         if numbered:  # 序號圓點壓在方塊左上角，往下伸進方塊
@@ -1633,9 +1677,10 @@ def planned_height(t: Theme, kind: str, kw: dict[str, Any], share: float) -> flo
     if kind == "banner":
         return float(kw.get("h", 0.68))
     if kind == "flow":
-        return min(share, t.limits.flow_max_h + (t.limits.caption_h if kw.get("caption") else 0.0))
+        cap = t.limits.caption_h if kw.get("caption") else 0.0
+        return min(share, flow_box_h(t, kw["items"], kw.get("edge_labels")) + cap)
     if kind == "cards":
-        return min(share, t.limits.card_max_h)
+        return min(share, cards_box_h(t, kw["items"], kw.get("bullet", True)))
     if kind == "steps":
         return min(share, t.limits.steps_max_h)
     if kind == "columns":

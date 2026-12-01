@@ -41,7 +41,6 @@ slides:
   blocks:
   - {block: banner, kind: red, h: 0.8, title: 核心問題：資料靠事後補登，無法即時防錯與追溯}
   - block: cards
-    h: 2.6
     items:
     - kind: red
       title: 工時失真
@@ -84,7 +83,6 @@ slides:
   - block: flow
     caption: 進站流程
     numbered: true
-    h: 1.8
     items:
     - {kind: dark, title: 掃機台碼, body: 確認機台與班別}
     - {kind: dark, title: 掃工單碼, body: 取得工序與前站}
