@@ -3,6 +3,7 @@
 # .qmd 抽圖（raw block、行號、\label 與 #fig- 標籤、略過註解與程式碼區塊）、結束碼、hook 的放行／回饋／警告。
 # 有 TeX（xelatex）時重新編譯 fixture，並確認夾帶的 fixture PDF 沒有過期，另驗快取、目錄掃描；有 Quarto 時另驗 quarto 模式不留暫存檔。
 # 沒有 TeX 的機器（CI）改量測夾帶的 fixture PDF（--from-pdf），規則判斷照樣全部驗到。
+# 找工具的 Windows 安裝位置（%APPDATA%\TinyTeX、PATHEXT）以假目錄在任何系統上模擬。
 # fixture 改了就重產 PDF：uv run scripts/check.py assets/fixtures/<名稱> --mode latex --no-cache --keep-pdf assets/fixtures/<名稱去副檔名>.pdf
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -131,6 +132,23 @@ set -e
   && python3 -c 'import json,sys; assert "找不到" in json.load(open(sys.argv[1]))["systemMessage"]' "$tmp/hook.out" \
   || { echo "FAIL: 找不到 TeX 應以 systemMessage 警告並放行" >&2; cat "$tmp/hook.out" "$tmp/hook.err" >&2; exit 1; }
 echo "hook pass-through OK"
+
+# 找工具（不需要 TeX，CI 也跑）：PATH 沒有時找 Windows 的安裝位置（%APPDATA%\TinyTeX、PATHEXT 的副檔名）；在任何系統上以假的目錄模擬
+mkdir -p "$tmp/win/AppData/TinyTeX/bin/windows"
+touch "$tmp/win/AppData/TinyTeX/bin/windows/xelatex.exe"
+APPDATA="$tmp/win/AppData" PATHEXT=".COM;.EXE;.BAT;.CMD" \
+  uv run -q --with 'pymupdf>=1.24' --with 'shapely>=2' python3 - <<'PY'
+import sys
+sys.path.insert(0, "scripts")
+import check
+check.shutil.which = lambda name: None  # PATH 上沒有
+# 只留靠環境變數定位的 Windows 位置：開發機上真的裝了 MacTeX、TeX Live 也不影響結果
+check.TEX_HOMES = tuple(p for p in check.TEX_HOMES if p.startswith("${"))
+found = check.find_tool("xelatex")
+assert found and found.endswith("xelatex.exe") and "TinyTeX" in found, found
+assert check.find_tool("lualatex") is None
+print("tool lookup OK")
+PY
 
 if [ "$have_tex" -eq 0 ]; then
   echo "guard-tikz-figures tests passed（無 TeX：略過編譯、快取、目錄掃描與 quarto 模式）"

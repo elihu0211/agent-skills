@@ -21,7 +21,7 @@ uv run <技能目錄>/scripts/check.py FILE_OR_DIR... [--mode auto|quarto|latex]
 | `FILE_OR_DIR` | `.qmd`（只抽 `{=latex}`／`{=tex}` raw block 裡的圖）或 `.tex`；目錄遞迴找含 `tikzpicture` 的檔案，略過 `.` 與 `_` 開頭的目錄、`node_modules`、`*_files`。底線開頭的 `_*.qmd` 片段照常檢查 |
 | `--mode` | `auto`（預設）：上層有 `_quarto.yml` 用 `quarto`，否則 `latex` |
 | `--preamble` | `latex` 模式的前置檔，可重複；也可給完整文件（取 `\begin{document}` 之前）。沒給時，來源本身是完整文件就用它的前置，否則只載入 `tikz` 與常用函式庫 |
-| `--engine` | TeX 引擎名稱或路徑；預設 `quarto` 模式沿用專案設定（由 Quarto 產出的 PDF 判斷），`latex` 模式 `xelatex`。PATH 找不到時另找 TinyTeX 與 TeX Live 的常見位置 |
+| `--engine` | TeX 引擎名稱或路徑；預設 `quarto` 模式沿用專案設定（由 Quarto 產出的 PDF 判斷），`latex` 模式 `xelatex`。PATH 找不到時另找 TinyTeX、TeX Live、MiKTeX 與 Quarto 在 macOS、Linux、Windows 的常見安裝位置（Windows 的 TinyTeX 在 `%APPDATA%\TinyTeX`） |
 | `--min-gap` | 節點最小間距，預設 `2pt`；單位 `pt`、`bp`、`mm`、`cm`、`in` |
 | `--max-width` | 圖寬上限，例如 `16cm`；不給就不檢查 |
 | `--json` | 單一 JSON 物件（欄位見下） |

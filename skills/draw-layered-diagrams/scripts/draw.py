@@ -1,24 +1,27 @@
 #!/usr/bin/env -S uv run --script
 # /// script
 # requires-python = ">=3.11"
-# dependencies = ["pyyaml>=6"]
+# dependencies = ["pyyaml>=6", "fonttools>=4.50"]
 # ///
 """把宣告式 YAML 規格畫成「淡色層帶＋白色圓角方塊」風格的分層圖，直接輸出兩倍解析度 PNG。
 
 規格寫法見 ../references/spec.md。兩種模式：層帶模式（本檔，每層一列等寬方塊、層間說明框）與節點圖模式
 （graph.py，規格含 rows 或 edges：節點照格線擺放、節點之間有連線，走線、標籤與間距由引擎排）。
-畫布寬由引擎取放得下所有文字的最小寬。先在記憶體組 SVG，再以 headless Chrome
-截圖成 PNG；規格有誤、文字溢出或版面不乾淨，就逐條列出並停下，不輸出有問題的圖。
+畫布寬由引擎取放得下所有文字的最小寬。顏色與字型讀專案的 _brand.yml（見 ../references/brand.md）。
+先在記憶體組 SVG，再以 headless Chrome（或 Chromium、Edge）截圖成 PNG；規格有誤、品牌缺色族、文字溢出或版面不乾淨，
+就逐條列出並停下，不輸出有問題的圖。
 
 用法：
   uv run draw.py SPEC.yml                  輸出與 SPEC 同名的 .png
   uv run draw.py --check DIR               驗目錄下的每一份規格（可混著給多個檔案與目錄；不加 --check 就全部重畫）
-  uv run draw.py --check --verify-png DIR  另驗每份規格旁的 PNG 是目前的規格與引擎畫出來的（守門用）
+  uv run draw.py --check --verify-png DIR  另驗每份規格旁的 PNG 是目前的規格、品牌與引擎畫出來的（守門用）
   uv run draw.py SPEC.yml -o OUT.png       指定輸出路徑
-  uv run draw.py SPEC.yml --check [--json] 只驗規格與文字寬度，不需要 Chrome
+  uv run draw.py SPEC.yml --check [--json] 只驗規格、品牌色族與文字寬度，不需要瀏覽器
   uv run draw.py SPEC.yml --svg OUT.svg    另存中間 SVG（除錯用）
+  uv run draw.py --doctor [PATH]           檢查這台機器：用哪份品牌、找得到哪個瀏覽器、品牌的字型裝了沒
 
-結束碼：0 成功｜1 規格有誤、文字溢出、版面不乾淨或 PNG 過期｜2 執行環境問題（讀不到檔、找不到 Chrome、截圖失敗）。
+結束碼：0 成功｜1 規格有誤、品牌缺色族、文字溢出、版面不乾淨或 PNG 過期（--doctor：缺瀏覽器或字型）｜
+2 執行環境問題（讀不到檔、找不到瀏覽器、截圖失敗）。
 """
 
 from __future__ import annotations
@@ -29,7 +32,6 @@ import json
 import os
 import platform
 import re
-import shutil
 import struct
 import subprocess
 import sys
@@ -39,22 +41,22 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from xml.sax.saxutils import escape
 
+import brand
 import graph
+import host
 import yaml
 from base import (
     HEAD_Y,
-    INK,
     LABEL_GAP,
     LABEL_W,
     LINE_STYLE,
     MARGIN,
-    MUTE,
-    PALETTE,
     Canvas,
     Issue,
     draw_band_frame,
     draw_footer,
     draw_title,
+    family_issue,
     unknown_key,
     width,
     wrap_svg,
@@ -121,8 +123,8 @@ def validate(spec) -> tuple[dict, list[Issue]]:
                     issues.append(Issue("schema", where, "每欄要有 title"))
                     continue
                 color = col.get("color", "blue")
-                if color not in PALETTE:
-                    issues.append(Issue("schema", f"{where}.color", f"色票只有：{', '.join(PALETTE)}"))
+                if color not in brand.FAMILIES:
+                    issues.append(family_issue(f"{where}.color"))
                 if "note" in col and not _str(col["note"]):
                     issues.append(Issue("schema", f"{where}.note", "要是非空字串"))
                 columns.append({"title": col["title"], "note": col.get("note", ""), "color": color})
@@ -140,8 +142,8 @@ def validate(spec) -> tuple[dict, list[Issue]]:
             continue
         for key in band.keys() - band_keys:
             issues.append(Issue("schema", f"{where}.{key}", unknown_key(key, band_keys)))
-        if band.get("color") not in PALETTE:
-            issues.append(Issue("schema", f"{where}.color", f"必填，色票只有：{', '.join(PALETTE)}"))
+        if band.get("color") not in brand.FAMILIES:
+            issues.append(family_issue(f"{where}.color", required=True))
         if not _str(band.get("name")):
             issues.append(Issue("schema", f"{where}.name", "必填：層名"))
         for key in ("en", "note"):
@@ -219,12 +221,12 @@ def draw_header(c: Canvas, g: Grid, m: dict) -> float:
     draw_title(c, g.w, m)
     if not m["columns"]:
         return HEAD_Y
-    y = HEAD_Y
-    c.rect(g.x0, y, LABEL_W, HEAD_H, 16, "#FFFFFF", PALETTE["gray"][2])
-    c.text(g.x0 + LABEL_W / 2, y + 44, m["label"], 26, INK, 800, "label", LABEL_W - 20)
+    t, y = c.theme, HEAD_Y
+    c.rect(g.x0, y, LABEL_W, HEAD_H, 16, t.white, t.tone("gray").border)
+    c.text(g.x0 + LABEL_W / 2, y + 44, m["label"], 26, t.ink, 800, "label", LABEL_W - 20)
     for i, col in enumerate(m["columns"]):
-        cx, color = g.col_x(i), PALETTE[col["color"]][3]
-        c.rect(cx, y, g.col_w, HEAD_H, 16, "#FFFFFF", color, 2.5)
+        cx, color = g.col_x(i), t.tone(col["color"]).text
+        c.rect(cx, y, g.col_w, HEAD_H, 16, t.white, color, 2.5)
         need = width(col["title"], 27, True) + (8 + width(col["note"], 21, True) if col["note"] else 0)
         if need > g.col_w - 20:
             c.issues.append(Issue("overflow", f"columns[{i + 1}]", f"欄標題估 {need:.0f}px，可用 {g.col_w - 20:.0f}px"))
@@ -235,19 +237,20 @@ def draw_header(c: Canvas, g: Grid, m: dict) -> float:
         )
         c.parts.append(
             f'<text x="{cx + g.col_w / 2:.1f}" y="{y + 45:.1f}" text-anchor="middle">'
-            f'<tspan font-size="27" font-weight="800" fill="{INK}">{escape(col["title"])}</tspan>{note}</text>'
+            f'<tspan font-size="27" font-weight="800" fill="{t.ink}">{escape(col["title"])}</tspan>{note}</text>'
         )
     return y + HEAD_H + 22
 
 
 def draw_band(c: Canvas, g: Grid, y: float, band: dict, idx: int) -> None:
-    ink, box_line = PALETTE[band["color"]][3:]
+    t, tone = c.theme, c.theme.tone(band["color"])
+    ink, box_line = tone.text, tone.line
     dash = "10 7" if band["dashed"] else None
     x0 = g.x0
     draw_band_frame(c, x0, g.x1, y, ROW_H, band["color"], band["dashed"])
     lx, where = x0 + LABEL_W / 2, f"bands[{idx}]"
-    label = [(band["name"], 29, ink, 800), (band["en"], 20, ink, 700), (band["note"], 17, MUTE, 600)]
-    label = [t for t in label if t[0]]
+    label = [(band["name"], 29, ink, 800), (band["en"], 20, ink, 700), (band["note"], 17, t.mute, 600)]
+    label = [line for line in label if line[0]]
     for (s, size, color, weight), ly in zip(label, LABEL_Y[len(label)], strict=True):
         c.text(lx, y + ly, s, size, color, weight, f"{where}.label", LABEL_W - 20)
     for col, boxes in enumerate(band["cells"]):
@@ -258,8 +261,8 @@ def draw_band(c: Canvas, g: Grid, y: float, band: dict, idx: int) -> None:
         by = y + (ROW_H - BOX_H) / 2
         for j, lines in enumerate(boxes):
             bx = cx + j * (bw + BOX_GAP)
-            c.rect(bx, by, bw, BOX_H, 12, "#FFFFFF", box_line, 2.5, "8 6" if dash else None)
-            colors = (INK, ink, MUTE)
+            c.rect(bx, by, bw, BOX_H, 12, t.white, box_line, 2.5, "8 6" if dash else None)
+            colors = (t.ink, ink, t.mute)
             for k, (s, ly) in enumerate(zip(lines, LINE_Y[len(lines)], strict=True)):
                 size, weight = LINE_STYLE[k]
                 c.text(bx + bw / 2, by + ly, s, size, colors[k], weight, f"{where}.box", bw - 20)
@@ -272,7 +275,8 @@ def bridge_gap(band: dict) -> float:
 
 def draw_bridge(c: Canvas, g: Grid, top: float, band: dict) -> None:
     """層間說明框：置於兩層間隙正中，虛線貫穿，可加方向箭頭（尖端頂到層帶邊緣）。"""
-    border, ink = PALETTE[band["color"]][2], PALETTE[band["color"]][3]
+    tone = c.theme.tone(band["color"])
+    border, ink = tone.border, tone.text
     text, arrow = band["bridge"]["text"], band["bridge"]["arrow"]
     span = ROW_GAP + bridge_gap(band)
     bottom, mid, cx = top + span, top + span / 2, g.w / 2
@@ -287,22 +291,22 @@ def draw_bridge(c: Canvas, g: Grid, top: float, band: dict) -> None:
             )
     pw = width(text, 19, True) + 56
     c.check("bridge", text, 19, True, g.w - 2 * MARGIN - 40)
-    c.rect(cx - pw / 2, mid - 19, pw, 38, 19, "#FFFFFF", border)
+    c.rect(cx - pw / 2, mid - 19, pw, 38, 19, c.theme.white, border)
     c.text(cx, mid + 7, text, 19, ink, 700)
 
 
-def render(m: dict) -> tuple[str, list[Issue], tuple[int, int]]:
+def render(m: dict, theme: brand.Theme) -> tuple[str, list[Issue], tuple[int, int]]:
     """從預設寬起每次加 WIDTH_STEP，取第一個放得下所有文字的寬（最多 WIDTH_MAX）。"""
     for w in range(WIDTH, WIDTH_MAX + 1, WIDTH_STEP):
-        result = draw(m, w)
+        result = draw(m, w, theme)
         if not result[1]:
             return result
-    return draw(m, WIDTH)
+    return draw(m, WIDTH, theme)
 
 
-def draw(m: dict, w: int) -> tuple[str, list[Issue], tuple[int, int]]:
+def draw(m: dict, w: int, theme: brand.Theme) -> tuple[str, list[Issue], tuple[int, int]]:
     g = Grid.of(w, max(1, len(m["columns"])))
-    c = Canvas()
+    c = Canvas(theme)
     y = draw_header(c, g, m)
     for i, band in enumerate(m["bands"], 1):
         draw_band(c, g, y, band, i)
@@ -323,11 +327,12 @@ FINGERPRINT_KEY = b"draw-layered-diagrams\0"
 
 
 def page_html(svg: str) -> str:
-    return f'<html><body style="margin:0;background:#FFFFFF">{svg}</body></html>'
+    """送進瀏覽器的整頁：SVG 自己鋪滿底色，頁面只去掉留白。"""
+    return f'<html><body style="margin:0">{svg}</body></html>'
 
 
 def fingerprint(svg: str) -> str:
-    """圖的內容指紋：送進 Chrome 的整頁。只由規格與引擎決定，和哪台機器、哪個倍率截圖無關。"""
+    """圖的內容指紋：送進瀏覽器的整頁。只由規格、品牌與引擎決定，和哪台機器、哪個瀏覽器、哪個倍率截圖無關。"""
     return hashlib.sha256(page_html(svg).encode("utf-8")).hexdigest()
 
 
@@ -366,30 +371,19 @@ def stale_reason(out: Path, digest: str) -> str | None:
 # ---------- 輸出 ----------
 
 
-def find_chrome() -> str | None:
-    if env := os.environ.get("CHROME"):
-        return env
-    mac = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
-    if Path(mac).exists():
-        return mac
-    for name in ("google-chrome", "google-chrome-stable", "chromium", "chromium-browser", "chrome"):
-        if found := shutil.which(name):
-            return found
-    return None
-
-
 def to_png(svg: str, size: tuple[int, int], scale: int, out: Path) -> None:
-    chrome = find_chrome()
-    if not chrome:
-        raise RuntimeError("找不到 Chrome／Chromium；安裝後重跑，或以環境變數 CHROME 指定執行檔")
+    browser = host.find_browser()
+    if not browser.path:
+        raise RuntimeError(host.browser_error(browser))
     w, h = size
-    with tempfile.TemporaryDirectory() as tmp:
+    # Windows 上瀏覽器的子行程可能還握著設定檔，暫存目錄刪不乾淨不該讓已截好的圖失敗
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
         page = Path(tmp) / "page.html"
         page.write_text(page_html(svg), encoding="utf-8")
-        # 先截到暫存檔：Chrome 沒寫出圖卻回 0 時，舊 PNG 不能蓋上新指紋被當成最新
+        # 先截到暫存檔：瀏覽器沒寫出圖卻回 0 時，舊 PNG 不能蓋上新指紋被當成最新
         shot = Path(tmp) / "shot.png"
         cmd = [
-            chrome,
+            browser.path,
             "--headless=new",
             "--disable-gpu",
             "--hide-scrollbars",
@@ -400,9 +394,12 @@ def to_png(svg: str, size: tuple[int, int], scale: int, out: Path) -> None:
         ]
         if platform.system() == "Linux":
             cmd.append("--no-sandbox")
-        result = subprocess.run([*cmd, page.as_uri()], check=False, capture_output=True, text=True)
+        result = subprocess.run(
+            [*cmd, page.as_uri()], check=False, capture_output=True, text=True, encoding="utf-8", errors="replace"
+        )
         if result.returncode != 0 or not shot.is_file():
-            raise RuntimeError(f"Chrome 截圖失敗（結束碼 {result.returncode}）：{result.stderr.strip()[-500:]}")
+            name = Path(browser.path).name
+            raise RuntimeError(f"{name} 截圖失敗（結束碼 {result.returncode}）：{result.stderr.strip()[-500:]}")
         out.write_bytes(stamp(shot.read_bytes(), fingerprint(svg)))
 
 
@@ -455,7 +452,15 @@ def run(path: Path, args: argparse.Namespace, many: bool) -> int:
     if issues:
         report(False, issues)
         return 1
-    svg, issues, size = (mode.render if mode else render)(model)
+    try:
+        theme = brand.discover(path.parent)
+    except brand.BrandError as e:
+        report(False, [Issue("brand", "_brand.yml", str(e))])
+        return 1
+    if absent := brand.missing(theme, model):
+        report(False, [Issue("brand", where, message) for where, message in absent])
+        return 1
+    svg, issues, size = (mode.render if mode else render)(model, theme)
     if issues:
         report(False, issues, list(size))
         return 1
@@ -485,22 +490,76 @@ def run(path: Path, args: argparse.Namespace, many: bool) -> int:
     return 0
 
 
+def doctor(start: Path, as_json: bool) -> int:
+    """這台機器畫得出一致的圖嗎：用哪份品牌、找得到哪個瀏覽器、品牌指名的字型裝了沒。缺瀏覽器或字型結束碼 1。"""
+    try:
+        theme = brand.discover(start if start.is_dir() else start.parent)
+    except brand.BrandError as e:
+        print(f"✗ {e}", file=sys.stderr)
+        return 1
+    browser = host.find_browser()
+    fonts = host.installed(list(theme.fonts)) if theme.fonts else {}
+    ok = bool(browser.path) and all(fonts.values())
+    if as_json:
+        print(json.dumps({
+            "ok": ok,
+            "brand": str(theme.path),
+            "fallback": theme.fallback,
+            "absent_families": dict(theme.absent),
+            "browser": browser.path,
+            "browser_found_by": browser.how if browser.path else None,
+            "browser_searched": browser.searched,
+            "fonts": fonts,
+        }, ensure_ascii=False))
+        return 0 if ok else 1
+    note = "（備用品牌：往上到專案根都沒有 _brand.yml）" if theme.fallback else ""
+    print(f"品牌：{theme.path}{note}")
+    if theme.absent:
+        need = "、".join(f"{family}（補 {entry}）" for family, entry in theme.absent.items())
+        print(f"  品牌沒有的色族：{need}；規格用到時會擋下")
+    if browser.path:
+        print(f"✓ 瀏覽器：{browser.path}（{browser.how}）")
+    else:
+        print(f"✗ {host.browser_error(browser)}")
+    for family, found in fonts.items():
+        if found:
+            print(f"✓ 字型：{family}")
+        else:
+            print(f"✗ 字型：{family} 沒有安裝；瀏覽器會改用別的字型，畫出的 PNG 和別台機器不同")
+    if not theme.fonts:
+        print("  品牌沒有指名字型（typography.base、headings、monospace），用瀏覽器預設的 sans-serif")
+    return 0 if ok else 1
+
+
 def main(argv: list[str] | None = None) -> int:
+    # Windows 的管線預設用系統字碼頁（如 cp950），印不出 ✓、✗；hook 也以 UTF-8 讀這裡的輸出
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8", errors="replace")
     ap = argparse.ArgumentParser(
-        description="把 YAML 規格畫成淡色層帶風格的分層圖，直接輸出兩倍解析度 PNG。",
-        epilog="結束碼：0 成功｜1 規格有誤、文字溢出、版面不乾淨或 PNG 過期｜2 執行環境問題。",
+        description="把 YAML 規格畫成淡色層帶風格的分層圖，直接輸出兩倍解析度 PNG；顏色與字型讀專案的 _brand.yml。",
+        epilog="結束碼：0 成功｜1 規格有誤、品牌缺色族、文字溢出、版面不乾淨或 PNG 過期（--doctor：缺瀏覽器或字型）｜"
+        "2 執行環境問題。",
     )
-    ap.add_argument("paths", type=Path, nargs="+", metavar="PATH",
+    ap.add_argument("paths", type=Path, nargs="*", metavar="PATH",
                     help="YAML 規格檔或目錄；目錄會遞迴找頂層有 bands 的 .yml／.yaml（寫法見 references/spec.md）")
+    ap.add_argument("--doctor", action="store_true",
+                    help="檢查這台機器：PATH（預設目前目錄）用哪份品牌、找得到哪個瀏覽器、品牌的字型裝了沒")
     ap.add_argument("-o", "--output", type=Path, help="輸出 PNG（預設與規格同名、副檔名 .png；只能配一個規格檔）")
     ap.add_argument("--scale", type=int, default=2, choices=(1, 2, 3), help="PNG 倍率（預設 2）")
     ap.add_argument("--svg", type=Path, help="另存中間 SVG（除錯用；只能配一個規格檔）")
-    ap.add_argument("--check", action="store_true", help="只驗規格與文字寬度，不輸出 PNG、不需要 Chrome")
+    ap.add_argument("--check", action="store_true", help="只驗規格、品牌色族與文字寬度，不輸出 PNG、不需要瀏覽器")
     ap.add_argument("--verify-png", action="store_true",
-                    help="配 --check：另驗 PNG（預設與規格同名）是目前的規格與引擎畫出來的，不需要 Chrome")
+                    help="配 --check：另驗 PNG（預設與規格同名）是目前的規格、品牌與引擎畫出來的，不需要瀏覽器")
     ap.add_argument("--json", action="store_true", help="以 JSON 輸出結果，每份規格一行（spec、ok、issues、size、output）")
     args = ap.parse_args(argv)
 
+    if args.doctor:
+        if len(args.paths) > 1 or args.output or args.svg or args.check or args.verify_png:
+            ap.error("--doctor 只配 --json 與至多一個 PATH")
+        return doctor(args.paths[0] if args.paths else Path.cwd(), args.json)
+    if not args.paths:
+        ap.error("要給至少一個規格檔或目錄")
     many = len(args.paths) > 1 or args.paths[0].is_dir()
     if many and (args.output or args.svg):
         ap.error("-o 與 --svg 只能配一個規格檔")

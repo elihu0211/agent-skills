@@ -1,24 +1,12 @@
-"""兩種繪圖模式共用的基礎：色票與字型、估字寬、SVG 畫布、標題與結論。系列圖的一致風格由這裡界定。"""
+"""兩種繪圖模式共用的基礎：估字寬、SVG 畫布、標題與結論。系列圖的一致風格由這裡界定；
+顏色與字型不在程式裡，由畫布帶著的品牌（brand.py 從專案的 _brand.yml 換算）決定。"""
 
 from __future__ import annotations
 
 from dataclasses import dataclass
-from xml.sax.saxutils import escape
+from xml.sax.saxutils import escape, quoteattr
 
-FONT = "'PingFang TC','Noto Sans TC','Microsoft JhengHei','Heiti TC',sans-serif"
-INK, MUTE, SUBTLE = "#1B2433", "#5B6577", "#4A5568"
-
-# 色票：層帶底色、標籤面板底色、層帶框線、層名字色、方塊框線
-PALETTE = {
-    "rose": ("#FDF3F5", "#F7E3E8", "#EBA3B1", "#C2334A", "#E58A9C"),
-    "blue": ("#EFF5FE", "#E1ECFC", "#AECBF2", "#1D5FC4", "#8DB4EE"),
-    "purple": ("#F6F1FD", "#ECE2FB", "#CDB2F0", "#7438BF", "#B58BE6"),
-    "teal": ("#ECF8F8", "#DBF1F2", "#A0D8DB", "#0F7780", "#7CC7CC"),
-    "yellow": ("#FFF9E7", "#FDF0C7", "#F1D48A", "#946300", "#E8C25E"),
-    "orange": ("#FFF5EC", "#FDE7D3", "#F4C29A", "#B9520B", "#EFA673"),
-    "green": ("#EBF8F1", "#D7F2E3", "#9EDBBA", "#11804A", "#79CC9E"),
-    "gray": ("#F2F4F7", "#E4E8EE", "#CBD2DC", "#3D4A5C", "#AEB8C6"),
-}
+from brand import FAMILIES, Theme
 
 MARGIN, LABEL_W, LABEL_GAP = 30, 300, 20
 HEAD_Y = 165
@@ -28,7 +16,7 @@ LINE_STYLE = ((22, 800), (18, 700), (16, 500))
 
 @dataclass
 class Issue:
-    rule: str  # schema｜overflow｜layout｜png
+    rule: str  # schema｜brand｜overflow｜layout｜png
     where: str
     message: str
 
@@ -53,12 +41,19 @@ def unknown_key(key: str, known) -> str:
     return f"不認得的鍵；可用：{', '.join(sorted(known))}"
 
 
+def family_issue(where: str, required: bool = False) -> Issue:
+    """色族名稱不認得：色族是規格的固定用語，實際顏色由品牌換算（見 brand.py）。"""
+    prefix = "必填，" if required else ""
+    return Issue("schema", where, f"{prefix}色族只有：{', '.join(FAMILIES)}")
+
+
 def is_text(v) -> bool:
     return isinstance(v, str) and v.strip() != ""
 
 
 def width(text: str, size: float, bold: bool = False) -> float:
-    """估字串顯示寬：中日文與全形符號一字寬，英數依大小寫與粗細折算（偏保守，寧可多報溢出）。"""
+    """估字串顯示寬：中日文與全形符號一字寬，英數依大小寫與粗細折算（偏保守，寧可多報溢出）。
+    只看字元類別、不看字型名稱：品牌換字型時版面與溢字守門照舊，比例要涵蓋常見的無襯線字型。"""
     total = 0.0
     for ch in text:
         if ord(ch) >= 0x2E80:
@@ -73,9 +68,10 @@ def width(text: str, size: float, bold: bool = False) -> float:
 
 
 class Canvas:
-    """累積 SVG 片段，順手記下估寬超出可用空間的字串。"""
+    """累積 SVG 片段，順手記下估寬超出可用空間的字串；theme 是這張圖的品牌色與字型。"""
 
-    def __init__(self) -> None:
+    def __init__(self, theme: Theme) -> None:
+        self.theme = theme
         self.parts: list[str] = []
         self.issues: list[Issue] = []
 
@@ -101,9 +97,12 @@ class Canvas:
 
 
 def draw_title(c: Canvas, w: int, m: dict) -> None:
-    c.text(w / 2, 78, m["title"], 50, INK, 800, "title", w - 60, ' letter-spacing="3"')
+    """標題與副標用品牌的標題字型，其餘的字跟著整張圖的內文字型。"""
+    t = c.theme
+    heading = f" font-family={quoteattr(t.heading)}" if t.heading != t.body else ""
+    c.text(w / 2, 78, m["title"], 50, t.ink, 800, "title", w - 60, f' letter-spacing="3"{heading}')
     if m["subtitle"]:
-        c.text(w / 2, 128, m["subtitle"], 23, SUBTLE, 600, "subtitle", w - 60, ' letter-spacing="1"')
+        c.text(w / 2, 128, m["subtitle"], 23, t.subtle, 600, "subtitle", w - 60, f' letter-spacing="1"{heading}')
 
 
 def draw_footer(c: Canvas, w: int, bottom: float, footer: str) -> int:
@@ -111,13 +110,14 @@ def draw_footer(c: Canvas, w: int, bottom: float, footer: str) -> int:
     if not footer:
         return int(bottom + 40)
     text = footer if footer.startswith("★") else f"★ {footer}"
-    c.text(w / 2, bottom + 62, text, 27, INK, 800, "footer", w - 60, ' letter-spacing="1"')
+    c.text(w / 2, bottom + 62, text, 27, c.theme.ink, 800, "footer", w - 60, ' letter-spacing="1"')
     return int(bottom + 100)
 
 
 def draw_band_frame(c: Canvas, x0: float, x1: float, y: float, height: float, color: str, dashed: bool) -> None:
     """淡色層帶加左側較深的層名面板。"""
-    fill, label_fill, border = PALETTE[color][:3]
+    tone = c.theme.tone(color)
+    fill, label_fill, border = tone.fill, tone.panel, tone.border
     dash = "10 7" if dashed else None
     c.rect(x0, y, x1 - x0, height, 18, fill, border, 2, dash)
     c.parts.append(
@@ -135,6 +135,6 @@ def draw_band_frame(c: Canvas, x0: float, x1: float, y: float, height: float, co
 def wrap_svg(c: Canvas, w: int, h: int, title: str) -> str:
     return (
         f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {w} {h}" width="{w}" height="{h}" '
-        f'font-family="{FONT}"><title>{escape(title)}</title>'
-        f'<rect width="{w}" height="{h}" fill="#FFFFFF"/>' + "".join(c.parts) + "</svg>"
+        f"font-family={quoteattr(c.theme.body)}><title>{escape(title)}</title>"
+        f'<rect width="{w}" height="{h}" fill="{c.theme.white}"/>' + "".join(c.parts) + "</svg>"
     )
