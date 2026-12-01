@@ -67,6 +67,14 @@ class Theme:
         return self.brand.font
 
     @property
+    def font_latin(self) -> str:
+        return self.brand.font_latin or self.brand.font
+
+    @property
+    def font_mono(self) -> str:
+        return self.brand.font_mono or self.font_latin
+
+    @property
     def layout(self) -> Layout:
         return self.design.layout
 

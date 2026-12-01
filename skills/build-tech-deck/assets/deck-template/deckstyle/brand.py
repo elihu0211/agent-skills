@@ -3,7 +3,7 @@
 `_brand.yml` 是品牌的唯一真值：Quarto 文件（HTML、Typst、reveal.js）與簡報讀同一份，不再各維護一套。
 搜尋規則同 Quarto：從簡報目錄往上，找到的第一份 `_brand.yml`（或 `_brand/_brand.yml`）；上到專案根為止。
 
-引擎對色票名稱有約定（缺了簡報畫不出來，載入時就擋）：`ink`、`white`，與每個色族 `slate`（另需 `-lite`、`-mute`、
+引擎對色票名稱有約定（缺了簡報畫不出來，載入時就擋）：`ink`、`white`、`paper`（投影片底色），與每個色族 `slate`（另需 `-lite`、`-mute`、
 `-rule`、`-wash`）、`blue`、`green`、`amber`、`rose`（各需 `-lite`、`-text`）。語義色（`foreground`、`primary`…）
 可寫色票名稱或 `#RRGGBB`；字型取 `typography.base`。
 """
@@ -23,6 +23,7 @@ _HEX = re.compile(r"^#[0-9A-Fa-f]{6}$")
 REQUIRED_PALETTE = (
     "ink",
     "white",
+    "paper",
     "slate",
     "slate-lite",
     "slate-mute",
@@ -54,7 +55,9 @@ class Brand:
     name: str
     palette: Mapping[str, str]  # 色票名稱 → 六位大寫色碼（不含 #）
     color: Mapping[str, str]  # 語義色名稱 → 六位大寫色碼
-    font: str  # typography.base 的字型家族
+    font: str  # 中日韓文字的字型家族（typography.base 字型組的第二個；只寫一個時同 font_latin）
+    font_latin: str = ""  # 英數字型（字型組的第一個）
+    font_mono: str = ""  # 層級代號與圖說的等寬字型（typography.monospace；沒寫時同 font_latin）
     path: Path | None = None
 
     def hex(self, palette_name: str) -> str:
@@ -89,13 +92,22 @@ def parse(data: Any, path: Path | None = None) -> Brand:
         base = base.get("family")
     if not isinstance(base, str) or not base:
         raise BrandError("缺 typography.base（字型家族）")
+    # 字型組照 CSS 的 font-family：「英數字型, 中文字型」；PPTX 的 latin 與 ea 各取一個，只寫一個就共用
+    stack = [f.strip().strip("'\"") for f in base.split(",") if f.strip()]
+    latin, cjk = stack[0], stack[1] if len(stack) > 1 else stack[0]
+    mono = typography.get("monospace") if isinstance(typography, Mapping) else None
+    if isinstance(mono, Mapping):
+        mono = mono.get("family")
+    mono = mono.split(",")[0].strip().strip("'\"") if isinstance(mono, str) and mono.strip() else latin
     meta = data.get("meta")
     name = meta.get("name") if isinstance(meta, Mapping) else None
     return Brand(
         name=str(name or "brand"),
         palette=MappingProxyType(palette),
         color=MappingProxyType(semantic),
-        font=base,
+        font=cjk,
+        font_latin=latin,
+        font_mono=mono,
         path=path,
     )
 

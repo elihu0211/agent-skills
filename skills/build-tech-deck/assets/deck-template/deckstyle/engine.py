@@ -20,8 +20,8 @@ from pptx.oxml import parse_xml
 from pptx.util import Inches
 
 from . import config, template
+from . import cover as cover_figure
 from .blocks import BLOCKS, planned_height
-from .draw import line
 from .spec import SpecError, slides_of, validate
 from .theme import Theme
 
@@ -108,6 +108,22 @@ def _fill(t: Theme, slide: Any, idx: int, text: str) -> None:
         ph._element.getparent().remove(ph._element)
 
 
+def _fill_meta(t: Theme, slide: Any, meta: str) -> None:
+    """底部說明：每行一段，第一行是署名（版面第一層樣式），其餘行用第二層樣式。"""
+    ph = _placeholder(slide, template.IDX_META)
+    lines = [ln for ln in meta.split("\n") if ln.strip()]
+    if ph is None or not lines:
+        _fill(t, slide, template.IDX_META, "")
+        return
+    tf = ph.text_frame
+    for i, text in enumerate(lines):
+        par = tf.paragraphs[0] if i == 0 else tf.add_paragraph()
+        par.level = min(i, 1)
+        run = par.add_run()
+        run.text = text
+        run._r.get_or_add_rPr().set("lang", t.lang)
+
+
 class Deck:
     def __init__(self, t: Theme, short_title: str, assets: Path | None = None) -> None:
         """`assets` 是簡報目錄：規格裡的圖片路徑相對於它（省略則用目前目錄）。"""
@@ -156,22 +172,31 @@ class Deck:
             )
         )
 
-    def _bottom_rule(self, s: Any, meta: str) -> None:
-        """封面與結語頁：有底部說明才畫它上方的細線。"""
-        if meta:
-            line(self.t, s, self.t.layout.left, self.t.frame.meta_rule_y, self.t.layout.width)
-
     # ---- 頁面 ----
 
-    def cover(self, title: str, subtitle: str, category: str, meta: str = "", notes: str = "") -> None:
-        s = self._new("Title Slide", title, notes)
-        _fill(self.t, s, template.IDX_SUB, subtitle)
-        _fill(self.t, s, template.IDX_REF, category)
-        _fill(self.t, s, template.IDX_META, meta)
-        self._bottom_rule(s, meta)
+    def cover(
+        self,
+        title: str,
+        subtitle: str,
+        category: str,
+        meta: str = "",
+        notes: str = "",
+        figure: Mapping[str, Any] | None = None,
+    ) -> None:
+        """封面：眉標、靠下對齊的大標題、限寬副標，左下署名；不畫分隔線。
+
+        宣告 `cover-figure` 時用分割封面版面：文字留在左側 `frame.cover-split`，右側淡底面板畫架構縮影。
+        """
+        t, lay = self.t, self.t.layout
+        s = self._new("Split Cover" if figure else "Title Slide", title, notes)
+        _fill(t, s, template.IDX_SUB, subtitle)
+        _fill(t, s, template.IDX_REF, category)
+        _fill_meta(t, s, meta)
+        if figure:
+            cover_figure.draw(t, s, lay.slide_w * t.frame.cover_split, lay.slide_w, figure)
 
     def divider(self, title: str, sub: str = "", ref: str = "", notes: str = "") -> None:
-        """章節分隔頁：章號小標、章名大字、一句說明，與封面共用主色細線。"""
+        """章節分隔頁：章號小標、章名大字、一句說明。"""
         s = self._new("Section Header", title, notes)
         _fill(self.t, s, template.IDX_SUB, sub)
         _fill(self.t, s, template.IDX_REF, ref)
@@ -181,8 +206,7 @@ class Deck:
         """結語頁：一句話（謝謝、歡迎提問）加聯絡資訊，版型同封面。"""
         s = self._new("Closing", title, notes)
         _fill(self.t, s, template.IDX_SUB, sub)
-        _fill(self.t, s, template.IDX_META, meta)
-        self._bottom_rule(s, meta)
+        _fill_meta(self.t, s, meta)
 
     def slide(self, ref: str, title: str, blocks: Sequence[tuple[str, dict[str, Any]]], notes: str = "") -> None:
         t, lay = self.t, self.t.layout
@@ -235,8 +259,9 @@ def render(spec: Mapping[str, Any], base_dir: Path | None = None, theme: Theme |
         title=spec["title"],
         subtitle=spec["subtitle"],
         category=spec["category"],
-        meta=spec.get("meta", config.format_author(authors)),  # 封面預設印「單位 姓名」；日期放文件屬性，不印在封面
+        meta=spec.get("meta", config.signature(authors)),  # 封面預設署名：姓名一行、單位一行；日期放文件屬性
         notes=spec.get("notes", ""),
+        figure=spec.get("cover_figure"),
     )
     for page in slides_of(spec):
         match page["type"]:

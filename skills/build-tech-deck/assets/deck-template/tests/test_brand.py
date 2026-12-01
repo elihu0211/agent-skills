@@ -94,3 +94,24 @@ def test_load_error_names_the_file(tmp_path: Path) -> None:
     path = write(tmp_path / "_brand.yml", "color: {}\n")
     with pytest.raises(brand.BrandError, match="_brand.yml"):
         brand.load(path)
+
+
+def test_font_stack_splits_latin_and_cjk() -> None:
+    """typography.base 照 CSS font-family 寫「英數字型, 中文字型」：主題的 latin 取第一個、ea 取第二個。"""
+    data = _data()
+    data["typography"]["base"] = "IBM Plex Sans, 'Noto Sans TC'"
+    b = brand.parse(data)
+    assert (b.font_latin, b.font) == ("IBM Plex Sans", "Noto Sans TC")
+    data["typography"]["base"] = "PingFang TC"
+    b = brand.parse(data)
+    assert b.font_latin == b.font == "PingFang TC"
+
+
+def test_monospace_falls_back_to_the_latin_font() -> None:
+    """typography.monospace 給封面架構縮影的代號與圖說；沒寫就用英數字型。"""
+    data = _data()
+    data["typography"]["monospace"] = "JetBrains Mono, monospace"
+    assert brand.parse(data).font_mono == "JetBrains Mono"
+    del data["typography"]["monospace"]
+    data["typography"]["base"] = "IBM Plex Sans, Noto Sans TC"
+    assert brand.parse(data).font_mono == "IBM Plex Sans"

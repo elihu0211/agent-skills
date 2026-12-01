@@ -4,7 +4,7 @@
 placeholder，不是漂在空白頁上的文字框。這樣 PowerPoint 的大綱檢視與輔助工具讀得到每頁標題，
 「重設版面」會回到範本，頁碼是欄位（換頁序自動更新），主題色與字型出現在 PowerPoint 的色票與字型選單。
 
-版面（沿用 Pandoc 的名稱，另加 `Closing`）：
+版面（沿用 Pandoc 的名稱，另加 `Closing` 與 `Split Cover`）：
 
 | 名稱 | 用途 | placeholder |
 | --- | --- | --- |
@@ -12,6 +12,7 @@ placeholder，不是漂在空白頁上的文字框。這樣 PowerPoint 的大綱
 | `Title and Content` | 一般內容頁 | 標題、章節標籤（idx 13）、內文（idx 1）、頁尾、頁碼 |
 | `Section Header` | 章節分隔頁 | 標題、章節標籤（idx 13）、說明（idx 1）、頁尾、頁碼 |
 | `Title Only` | 區塊圖表頁（引擎畫在上面） | 標題、章節標籤（idx 13）、頁尾、頁碼 |
+| `Split Cover` | 分割封面（`cover-figure`） | 同封面，佔位符只佔左側 `cover-split`；右側淡底面板是版面的一部分 |
 | `Closing` | 結語頁 | 標題、副標、底部說明（idx 14） |
 | `Blank` | 空白 | 頁尾、頁碼 |
 
@@ -46,6 +47,7 @@ _SOURCES = {
     "Title Only": 5,
     "Blank": 6,
     "Closing": 7,
+    "Split Cover": 8,
 }
 IDX_REF = 13  # 章節標籤（內容頁、分隔頁）／封面的類別
 IDX_META = 14  # 封面與結語頁底部的說明（作者、聯絡方式）
@@ -77,17 +79,24 @@ def _lvl(
     indent_in: float = 0.0,
     font: str = "mn",
     before_pt: float = 0,
+    spc: float = 0,
 ) -> str:
     """一個層級的段落與字元預設（`a:lvlNpPr`）。bullet 是項目符號字元，None 表示無符號。"""
     lnspc = f'<a:lnSpc><a:spcPct val="{int(line * 1000)}"/></a:lnSpc>' if line else ""
     bu = f'<a:buFont typeface="+mj-lt"/><a:buChar char="{bullet}"/>' if bullet else "<a:buNone/>"
     marl = _emu(indent_in) if bullet else 0
+    extra = f' spc="{int(spc * 100)}"' if spc else ""
     return (
         f'<a:lvl{n}pPr marL="{marl}" indent="{-marl}" algn="{algn}">{lnspc}'
         f'<a:spcBef><a:spcPts val="{int(before_pt * 100)}"/></a:spcBef>{bu}'
-        f'<a:defRPr sz="{int(sz * 100)}" b="{int(bold)}" kern="1200">{_fill(color)}'
+        f'<a:defRPr sz="{int(sz * 100)}" b="{int(bold)}" kern="1200"{extra}>{_fill(color)}'
         f'<a:latin typeface="+{font}-lt"/><a:ea typeface="+{font}-ea"/><a:cs typeface="+{font}-cs"/></a:defRPr></a:lvl{n}pPr>'
     )
+
+
+def _pct(t: Theme, line_height: float) -> int:
+    """CSS 式行高倍數（相對字級）→ PowerPoint 的行距百分比（相對單倍行高 line-em）。"""
+    return round(line_height / t.type.line_em * 100)
 
 
 def _xfrm(x: float, y: float, w: float, h: float) -> str:
@@ -137,12 +146,12 @@ def _sp(
     )
 
 
-def _line(ids: _Ids, name: str, x: float, y: float, w: float, color: str, weight_pt: float) -> str:
+def _panel(ids: _Ids, name: str, x: float, y: float, w: float, h: float, color: str) -> str:
+    """版面上的無框色塊（分割封面的右側面板）。"""
     return (
-        f'<p:cxnSp><p:nvCxnSpPr><p:cNvPr id="{ids()}" name="{name}"/><p:cNvCxnSpPr/><p:nvPr userDrawn="1"/></p:nvCxnSpPr>'
-        f'<p:spPr><a:xfrm><a:off x="{_emu(x)}" y="{_emu(y)}"/><a:ext cx="{_emu(w)}" cy="0"/></a:xfrm>'
-        f'<a:prstGeom prst="line"><a:avLst/></a:prstGeom><a:ln w="{int(weight_pt * 12700)}"><a:solidFill><a:srgbClr val="{color}"/></a:solidFill>'
-        f"</a:ln></p:spPr></p:cxnSp>"
+        f'<p:sp><p:nvSpPr><p:cNvPr id="{ids()}" name="{name}"/><p:cNvSpPr/><p:nvPr userDrawn="1"/></p:nvSpPr>'
+        f'<p:spPr>{_xfrm(x, y, w, h)}<a:prstGeom prst="rect"><a:avLst/></a:prstGeom>'
+        f'<a:solidFill><a:srgbClr val="{color}"/></a:solidFill><a:ln><a:noFill/></a:ln></p:spPr></p:sp>'
     )
 
 
@@ -165,6 +174,24 @@ def _hex(t: Theme, palette_name: str) -> str:
 # ---- 主題 ----
 
 
+def _fmt_scheme(t: Theme, name: str) -> str:
+    """主題的格式樣式：填滿與背景只用純色，線寬取 design.yml 的三級線寬，效果一律留空。
+
+    Office 預設主題的效果樣式帶外陰影、背景樣式帶漸層；python-pptx 畫的連線以 `effectRef idx="1"` 引用它，
+    PowerPoint 就替每條線加陰影。在主題這一層換成扁平樣式，引擎畫的線、手工加的形狀都不會再帶陰影或漸層。
+    """
+    solid = '<a:solidFill><a:schemeClr val="phClr"/></a:solidFill>'
+    lines = "".join(
+        f'<a:ln w="{int(w * 12700)}" cap="flat" cmpd="sng" algn="ctr">{solid}<a:prstDash val="solid"/></a:ln>'
+        for w in (t.line_hair, t.line_normal, t.line_strong)
+    )
+    flat = "<a:effectStyle><a:effectLst/></a:effectStyle>"
+    return (
+        f'<a:fmtScheme name="{name}"><a:fillStyleLst>{solid * 3}</a:fillStyleLst><a:lnStyleLst>{lines}</a:lnStyleLst>'
+        f"<a:effectStyleLst>{flat * 3}</a:effectStyleLst><a:bgFillStyleLst>{solid * 3}</a:bgFillStyleLst></a:fmtScheme>"
+    )
+
+
 def _theme_xml(t: Theme, blob: bytes) -> bytes:
     """把品牌語義色與字型寫進主題：dk1=foreground、lt1=background、accent1~6=primary、success、warning、danger、secondary、tertiary。"""
     c = t.brand.color
@@ -183,7 +210,7 @@ def _theme_xml(t: Theme, blob: bytes) -> bytes:
         ("folHlink", c["secondary"]),
     )
     clr = "".join(f'<a:{k}><a:srgbClr val="{v}"/></a:{k}>' for k, v in slots)
-    face = f'<a:latin typeface="{t.font}"/><a:ea typeface="{t.font}"/><a:cs typeface="{t.font}"/>'
+    face = f'<a:latin typeface="{t.font_latin}"/><a:ea typeface="{t.font}"/><a:cs typeface="{t.font_latin}"/>'
     root = etree.fromstring(blob)
     name = t.brand.name
     root.set("name", name)
@@ -193,6 +220,7 @@ def _theme_xml(t: Theme, blob: bytes) -> bytes:
             "fontScheme",
             f'<a:fontScheme name="{name}"><a:majorFont>{face}</a:majorFont><a:minorFont>{face}</a:minorFont></a:fontScheme>',
         ),
+        ("fmtScheme", _fmt_scheme(t, name)),
     ):
         old = root.find(f".//a:{tag}", NS)
         assert old is not None, f"預設主題缺 {tag}"
@@ -272,10 +300,16 @@ def _master(t: Theme, prs: PresentationType) -> None:
         anchor="t",
     )
     parts = [title, body, _footer_phs(t, ids, with_geom=True)]
-    if t.page.footer:
-        parts.append(_line(ids, "頁尾細線", lay.left, lay.footer_rule, lay.width, _hex(t, "slate-rule"), t.line_hair))
     tree = master._element.find("p:cSld/p:spTree", NS)
     _replace_tree(tree, "".join(parts))
+    # 投影片底色取色票的 paper；語義色 background 留給 Quarto 文件（Typst 以它當紙張底色，文件要白紙）
+    c_sld = master._element.find("p:cSld", NS)
+    assert c_sld is not None
+    for old_bg in c_sld.findall("p:bg", NS):
+        c_sld.remove(old_bg)
+    bg_hex = t.brand.hex("paper")
+    fill = f'<a:solidFill><a:srgbClr val="{bg_hex}"/></a:solidFill><a:effectLst/>'
+    c_sld.insert(0, _parse(f"<p:bg><p:bgPr>{fill}</p:bgPr></p:bg>")[0])
     old = master._element.find("p:txStyles", NS)
     assert old is not None
     master._element.replace(old, _parse(_tx_styles(t))[0])
@@ -284,8 +318,10 @@ def _master(t: Theme, prs: PresentationType) -> None:
 # ---- 版面 ----
 
 
-def _ref_ph(t: Theme, ids: _Ids, y: float, size: float, w: float = 9.5, prompt: str = "章節標籤") -> str:
-    """章節標籤：主色粗體小字，內容頁在標題上方。"""
+def _ref_ph(
+    t: Theme, ids: _Ids, y: float, size: float, w: float = 9.5, prompt: str = "章節標籤", x: float | None = None
+) -> str:
+    """章節標籤與封面眉標：主色粗體小字，內容頁在標題上方。"""
     lst = _lvl(1, size, _hex(t, "blue-text"), bold=True)
     return _sp(
         t,
@@ -293,68 +329,80 @@ def _ref_ph(t: Theme, ids: _Ids, y: float, size: float, w: float = 9.5, prompt: 
         "章節標籤",
         f'type="body" sz="quarter" idx="{IDX_REF}"',
         prompt,
-        geom=(t.layout.left, y, w, 0.25),
+        geom=(t.layout.left if x is None else x, y, w, 0.25),
         lst=lst,
         anchor="t",
     )
 
 
-def _sub_ph(t: Theme, ids: _Ids, ptype: str, y: float, h: float, size: float, prompt: str) -> str:
-    lst = _lvl(1, size, _hex(t, "slate"))
+def _sub_ph(
+    t: Theme,
+    ids: _Ids,
+    ptype: str,
+    y: float,
+    h: float,
+    size: float,
+    prompt: str,
+    w: float = 0.0,
+    x: float | None = None,
+    line: float = 0.0,
+) -> str:
+    lst = _lvl(1, size, _hex(t, "slate"), line=_pct(t, line) if line else None)
     return _sp(
         t,
         ids,
         "副標",
         f'type="{ptype}" idx="{IDX_SUB}"',
         prompt,
-        geom=(t.layout.left, y, t.layout.width, h),
+        geom=(t.layout.left if x is None else x, y, w or t.layout.width, h),
         lst=lst,
         anchor="t",
     )
 
 
-def _meta_ph(t: Theme, ids: _Ids, prompt: str) -> str:
-    fr = t.frame
-    lst = _lvl(1, t.type.cover_meta, _hex(t, "slate-mute"))
+def _meta_ph(t: Theme, ids: _Ids, prompt: str, x: float | None = None, w: float | None = None) -> str:
+    """封面與結語頁底部：第一層是署名（墨色粗體），第二層起是單位、指導與日期（輔助灰），不畫分隔線。"""
+    fr, ty = t.frame, t.type
+    lst = _lvl(1, ty.cover_author, bold=True) + _lvl(
+        2, ty.cover_meta, _hex(t, "slate-mute"), before_pt=ty.cover_meta / 3
+    )
     return _sp(
         t, ids, "底部說明", f'type="body" sz="quarter" idx="{IDX_META}"', prompt,
-        geom=(t.layout.left, fr.meta_y, t.layout.width, fr.meta_h), lst=lst, anchor="t",
+        geom=(t.layout.left if x is None else x, fr.meta_y, t.layout.width if w is None else w, fr.meta_h),
+        lst=lst, anchor="t",
     )  # fmt: skip
 
 
-def _header_rule(t: Theme, ids: _Ids) -> str:
-    """內容頁的標題區分隔線：把章節標籤與標題（上）同內容區（下）明確分開。"""
-    return _line(
-        ids, "標題分隔線", t.layout.left, t.frame.header_rule_y, t.layout.width, _hex(t, "slate-rule"), t.line_hair
-    )
-
-
-def _accent(t: Theme, ids: _Ids) -> str:
-    fr = t.frame
-    return _line(ids, "主色細線", t.layout.left, fr.accent_y, fr.accent_w, _hex(t, "blue"), fr.accent_weight_pt)
-
-
 def _layout_trees(t: Theme) -> dict[str, tuple[str, str, bool]]:
-    """版面名稱 → (type 屬性, spTree 內容, 是否顯示母片的頁尾細線與裝飾)。"""
+    """版面名稱 → (type 屬性, spTree 內容, 是否顯示母片的頁尾)。"""
     lay, fr, ty = t.layout, t.frame, t.type
     out: dict[str, tuple[str, str, bool]] = {}
 
     def ink_title(size: float) -> str:
-        return _lvl(1, size, bold=True, line=105, font="mj")
+        return _lvl(1, size, bold=True, line=_pct(t, ty.title_line), font="mj", spc=ty.title_tracking * size)
 
-    ids = _Ids()  # 封面
-    out["Title Slide"] = (
-        "title",
-        "".join([
+    def cover(text_w: float) -> str:
+        """封面：眉標、靠下對齊的標題、限寬副標與左下署名都靠左，排在 0～text_w 之間；text_w 小於頁寬時右側是淡底面板。"""
+        ids = _Ids()
+        m = fr.cover_margin
+        w = text_w - 2 * m
+        panel = (
+            _panel(ids, "右側面板", text_w, 0, lay.slide_w - text_w, lay.slide_h, _hex(t, "slate-lite"))
+            if text_w < lay.slide_w
+            else ""
+        )
+        return "".join([
+            panel,
             _sp(t, ids, "標題", 'type="ctrTitle"', "按一下以編輯標題",
-                geom=(lay.left, fr.cover_title_y, lay.width, fr.cover_title_h), lst=ink_title(ty.cover_title), anchor="t"),
-            _sub_ph(t, ids, "subTitle", fr.cover_subtitle_y, fr.cover_subtitle_h, ty.cover_subtitle, "按一下以編輯副標"),
-            _ref_ph(t, ids, fr.cover_category_y, ty.cover_category, 8, "類別"),
-            _meta_ph(t, ids, "作者與單位"),
-            _accent(t, ids),
-        ]),
-        False,
-    )  # fmt: skip
+                geom=(m, fr.cover_title_y, w, fr.cover_title_h), lst=ink_title(ty.cover_title), anchor="b"),
+            _sub_ph(t, ids, "subTitle", fr.cover_subtitle_y, fr.cover_subtitle_h, ty.cover_subtitle, "按一下以編輯副標",
+                    min(fr.cover_subtitle_w, w), m, ty.subtitle_line),
+            _ref_ph(t, ids, fr.cover_category_y, ty.cover_category, w, "眉標", m),
+            _meta_ph(t, ids, "作者與單位", m, w),
+        ])  # fmt: skip
+
+    out["Title Slide"] = ("title", cover(lay.slide_w), False)
+    out["Split Cover"] = ("cust", cover(lay.slide_w * fr.cover_split), False)
 
     ids = _Ids()  # 結語
     out["Closing"] = (
@@ -364,7 +412,6 @@ def _layout_trees(t: Theme) -> dict[str, tuple[str, str, bool]]:
                 geom=(lay.left, fr.closing_title_y, lay.width, fr.closing_title_h), lst=ink_title(ty.closing_title), anchor="t"),
             _sub_ph(t, ids, "subTitle", fr.cover_subtitle_y, fr.closing_sub_h, ty.cover_subtitle, "下一步或聯絡方式"),
             _meta_ph(t, ids, "單位與聯絡資訊"),
-            _accent(t, ids),
         ]),
         False,
     )  # fmt: skip
@@ -377,7 +424,6 @@ def _layout_trees(t: Theme) -> dict[str, tuple[str, str, bool]]:
                 geom=(lay.left, fr.divider_title_y, lay.width, fr.divider_title_h), lst=ink_title(ty.divider_title), anchor="t"),
             _sub_ph(t, ids, "body", fr.divider_sub_y, fr.divider_sub_h, ty.divider_sub, "一句說明"),
             _ref_ph(t, ids, fr.divider_ref_y, ty.slide_ref + 1, 8, "章節標籤"),
-            _accent(t, ids),
             _footer_phs(t, ids, with_geom=False),
         ]),
         True,
@@ -390,7 +436,6 @@ def _layout_trees(t: Theme) -> dict[str, tuple[str, str, bool]]:
             [
                 _sp(t, ids, "標題", 'type="title"', "按一下以編輯標題"),
                 _ref_ph(t, ids, fr.ref_y, ty.slide_ref),
-                _header_rule(t, ids),
                 _footer_phs(t, ids, with_geom=False),
             ]
         ),
@@ -404,7 +449,6 @@ def _layout_trees(t: Theme) -> dict[str, tuple[str, str, bool]]:
             [
                 _sp(t, ids, "標題", 'type="title"', "按一下以編輯標題"),
                 _ref_ph(t, ids, fr.ref_y, ty.slide_ref),
-                _header_rule(t, ids),
                 _sp(t, ids, "內容", f'idx="{IDX_BODY}"', "按一下以編輯文字"),
                 _footer_phs(t, ids, with_geom=False),
             ]
@@ -435,7 +479,7 @@ def _layouts(t: Theme, prs: PresentationType) -> None:
 
 
 def build(t: Theme) -> PresentationType:
-    """全新的空簡報：16:9、品牌主題、母片與六個具名版面。"""
+    """全新的空簡報：16:9、品牌主題、母片與七個具名版面。"""
     prs = Presentation()
     prs.slide_width, prs.slide_height = Inches(t.layout.slide_w), Inches(t.layout.slide_h)
     theme_part = prs.slide_master.part.part_related_by(RT.THEME)

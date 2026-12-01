@@ -5,7 +5,7 @@ schema: 1
 
 # 幾何：圓角與線寬（pt）。投影要較粗，所以線寬取 0.75／1.0／1.5。
 geometry:
-  radius-pt: 3
+  radius-pt: 1.5      # 2px 以內：方框幾近直角，不做大圓角卡片或膠囊標籤
   hair-pt: 0.75
   normal-pt: 1.0
   strong-pt: 1.5
@@ -17,8 +17,7 @@ layout:
   left: 0.80          # 內容區左緣
   right: 12.53        # 內容區右緣（x 座標；寬度 = right - left）
   top: 1.70           # 內容區上緣，標題之下
-  bottom: 6.85        # 內容區下緣，頁尾細線之上
-  footer-rule: 7.00   # 頁尾細線的 y
+  bottom: 6.85        # 內容區下緣，頁尾文字之上
   footer-text: 7.08   # 頁尾文字（簡報短名、頁碼）的 y
   note-h: 0.56        # 底部結論列的高度
   gap: 0.18           # 區塊與區塊之間
@@ -26,23 +25,21 @@ layout:
   side-gap: 0.28      # 主圖與右側欄之間
   stack-gap: 0.16     # 疊放的卡片之間
 
-# 頁框幾何（英吋）：各種頁面的標題、標籤與裝飾線位置。
+# 頁框幾何（英吋）：各種頁面的標題、標籤、副標與署名位置。
 frame:
   ref-y: 0.38              # 內容頁章節標籤
   title-y: 0.70            # 內容頁標題
   title-h: 0.80
-  header-rule-y: 1.56      # 內容頁標題區與內容區之間的分隔線
-  cover-category-y: 0.6    # 封面類別
-  cover-title-y: 2.3
-  cover-title-h: 1.6
-  accent-y: 3.95           # 主色細線（封面、分隔頁、結語頁）
-  accent-w: 1.5
-  accent-weight-pt: 3
-  cover-subtitle-y: 4.25
-  cover-subtitle-h: 0.5
-  meta-rule-y: 6.0         # 封面與結語頁底部細線
-  meta-y: 6.15
-  meta-h: 0.4
+  cover-category-y: 0.70   # 封面眉標（主色粗體小字）：頂部安全邊距
+  cover-title-y: 2.25      # 標題框（靠下對齊：一行或兩行都緊貼副標，標題與副標合起來落在頁面中段）
+  cover-title-h: 1.55
+  cover-subtitle-y: 4.02
+  cover-subtitle-h: 1.0
+  meta-y: 6.37             # 封面與結語頁左下的署名，不加分隔線
+  meta-h: 0.55
+  cover-margin: 0.75       # 封面左右安全邊距（分割封面的文字區與架構縮影區各自內縮）
+  cover-split: 0.60        # 宣告 cover-figure 時文字區占頁寬的比例，右側淡底面板放架構縮影
+  cover-subtitle-w: 5.83   # 封面副標的行寬上限，長句不拉滿整頁
   divider-ref-y: 2.2
   divider-title-y: 2.65
   divider-title-h: 1.2
@@ -54,10 +51,11 @@ frame:
 
 # 字級（pt）：頁面框架與跨區塊共用的幾階；區塊內的局部字級留在引擎。line-em 是行高倍數，不是字級。
 type:
-  cover-category: 12
-  cover-title: 40
-  cover-subtitle: 19
-  cover-meta: 13.5
+  cover-category: 11     # 眉標（單位｜場合）
+  cover-title: 38        # 封面標題（50 px），最多兩行
+  cover-subtitle: 15     # 封面副標（20 px）
+  cover-author: 11.5     # 封面與結語頁左下的署名（粗體墨色）
+  cover-meta: 10.5       # 署名下的單位、指導與日期（輔助灰）
   divider-title: 34
   divider-sub: 18
   closing-title: 40
@@ -70,6 +68,9 @@ type:
   label: 10.0         # 連線標籤與序號徽章的小字
   kpi-value: 40       # kpi 區塊的大數字
   body: 18            # 範本「標題與內容」版面的內文第一層；往下每層遞減
+  title-line: 1.22     # 封面、分隔頁、結語頁大標題的行高倍數
+  title-tracking: 0.02 # 大標題的字距（em）：中文字距微調 +2%
+  subtitle-line: 1.55  # 封面副標的行高倍數
   line-em: 1.2        # PowerPoint 的單倍行高（em）；表格列高與參考文獻依它估高度。實測 12.5 pt、1.15 倍行距的儲存格每多一行高 0.24 吋
 
 # 區塊高度上限（英吋）：flow、cards 的方框依內容取高度、最高到這裡；其餘區塊再怎麼有空間也不畫得比這高，避免被拉成大方塊。
@@ -84,6 +85,7 @@ limits:
   caption-h: 0.30     # flow 的圖說列
 
 # 頁面行為。transition：fade 或 none；footer：每頁下方是否印簡報短名與頁碼。
+# 頁面沒有裝飾線：標題、內容與頁尾只靠留白分區，線條只出現在圖表與區塊自己的語義上。
 page:
   transition: fade
   footer: true

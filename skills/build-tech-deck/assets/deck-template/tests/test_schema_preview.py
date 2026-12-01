@@ -113,7 +113,7 @@ def test_template_cli_writes_empty_branded_deck(tmp_path: Path) -> None:
     assert cli.main(["template", "-o", str(out), "--brand-from", str(TEMPLATE)]) == 0
     prs = Presentation(str(out))
     assert len(prs.slides) == 0
-    assert len(prs.slide_layouts) == 6
+    assert len(prs.slide_layouts) == 7
 
 
 # ---- 預覽與監看 ----

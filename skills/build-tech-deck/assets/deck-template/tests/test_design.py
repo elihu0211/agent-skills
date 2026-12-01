@@ -23,8 +23,8 @@ def test_default_design_loads() -> None:
 def test_kebab_keys_become_snake_fields() -> None:
     d = design.load()
     assert d.layout.slide_w == 13.333
-    assert d.geometry.radius_pt == 3
-    assert d.frame.accent_weight_pt == 3
+    assert d.geometry.radius_pt == 1.5
+    assert d.frame.cover_subtitle_w == 5.83
 
 
 @pytest.mark.parametrize(
@@ -34,7 +34,7 @@ def test_kebab_keys_become_snake_fields() -> None:
         (lambda d: d.update(extra={}), "未知的區段"),
         (lambda d: d.pop("layout"), "layout"),
         (lambda d: d["layout"].update(left=13.0), "left < right"),
-        (lambda d: d["layout"].update(bottom=7.2), "footer-rule"),
+        (lambda d: d["layout"].update(bottom=7.2), "footer-text"),
         (lambda d: d["layout"].update(**{"side-w": 11.5}), "side-w"),
         (lambda d: d["layout"].pop("gap"), "缺 gap"),
         (lambda d: d["type"].update(extra=1), "未知 extra"),
@@ -43,9 +43,9 @@ def test_kebab_keys_become_snake_fields() -> None:
         (lambda d: d["page"].update(footer="yes"), "true 或 false"),
         (lambda d: d["lint"].update(safety=1.5), "safety"),
         (lambda d: d["frame"].pop("ref-y"), "缺 ref_y"),
-        (lambda d: d["frame"].pop("header-rule-y"), "缺 header_rule_y"),
-        (lambda d: d["frame"].update(**{"header-rule-y": 1.2}), "header-rule-y"),
-        (lambda d: d["frame"].update(**{"header-rule-y": 1.8}), "header-rule-y"),
+        (lambda d: d["frame"].update(**{"title-h": 1.2}), "layout 的 top"),
+        (lambda d: d["frame"].update(**{"accent-y": 3.95}), "未知 accent_y"),
+        (lambda d: d["page"].update(rules=False), "未知 rules"),
     ],
 )
 def test_invalid_design_is_rejected(edit: Any, message: str) -> None:

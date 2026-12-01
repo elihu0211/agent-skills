@@ -155,6 +155,14 @@ def spec_schema() -> dict[str, Any]:
             "author": author_schema(),
             "lint": _lint_schema(),
             "notes": _TEXT,
+            "cover-figure": {
+                "type": "object",
+                "required": ["layers"],
+                "properties": {
+                    "caption": _STR,
+                    "layers": {"type": "array", "minItems": 2, "items": {"type": "object"}},
+                },
+            },
             "slides": {
                 "type": "array",
                 "minItems": 1,

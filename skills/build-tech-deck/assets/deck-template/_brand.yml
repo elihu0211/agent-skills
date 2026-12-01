@@ -4,15 +4,15 @@ meta:
   name: "example-brand"
 color:
   palette:
-    ink: "#1E293B"
+    ink: "#0F172A"
     slate: "#475569"
     slate-lite: "#F1F5F9"
     slate-mute: "#64748B"
-    slate-rule: "#E2E8F0"
-    slate-wash: "#F8FAFC"
-    blue: "#2563EB"
-    blue-lite: "#DBEAFE"
-    blue-text: "#1D4ED8"
+    slate-rule: "#CBD5E1"
+    slate-wash: "#F8F9FA"
+    blue: "#1E3A5F"
+    blue-lite: "#E3E9F1"
+    blue-text: "#1E3A5F"
     green: "#059669"
     green-lite: "#D1FAE5"
     green-text: "#047857"
@@ -23,8 +23,9 @@ color:
     rose-lite: "#FFE4E6"
     rose-text: "#BE123C"
     white: "#FFFFFF"
+    paper: "#F9F8F5"
   foreground: ink
-  background: white
+  background: white     # Quarto 文件的紙張底色；投影片底色是色票的 paper
   primary: blue
   secondary: slate
   tertiary: slate-lite
@@ -39,5 +40,9 @@ typography:
   fonts:
     - family: "PingFang TC"
       source: system
+    - family: "JetBrains Mono"
+      source: system
+  # 字型組照 CSS font-family：「英數字型, 中文字型」（如 "IBM Plex Sans, Noto Sans TC"）；只寫一個就英數與中文共用
   base: "PingFang TC"
   headings: "PingFang TC"
+  monospace: "JetBrains Mono"   # 封面架構縮影的層級代號與圖說；沒寫就用英數字型
