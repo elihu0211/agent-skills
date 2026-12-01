@@ -52,12 +52,12 @@ slides:
     - num: 全程
       title: 歷程事件流水
       body: [只增不改, 異常可溯源]
-  - {block: banner, kind: green, h: 1.0, title: 核心主張：把規則寫進系統，現場只管掃碼, body: 規則集中在雲端判定，終端不留判斷邏輯。}
+  - {block: banner, kind: green, title: 核心主張：把規則寫進系統，現場只管掃碼, body: 規則集中在雲端判定，終端不留判斷邏輯。}
   notes: 講稿：先講一個真實事故，再帶出三個結論；頁面只留骨架與數據。
 - ref: 01 現況 · Problem
   title: 現場三大結構性問題：工時失真、防錯真空、追溯斷鏈
   blocks:
-  - {block: banner, kind: red, h: 0.8, title: 核心問題：資料靠事後補登，無法即時防錯與追溯}
+  - {block: banner, kind: red, title: 核心問題：資料靠事後補登，無法即時防錯與追溯}
   - block: cards
     items:
     - kind: red
@@ -160,7 +160,6 @@ slides:
   - block: shots
     items:
     - {image: screens/sample.png, title: 工單清單, body: 換成實際程式的截圖。}
-    side-w: 4.2
     side:
     - {kind: blue, title: 怎麼看, body: 每列一張工單，狀態一目了然。}
     - {kind: amber, title: 怎麼處理, body: 異常列由主管在同一頁裁決。}

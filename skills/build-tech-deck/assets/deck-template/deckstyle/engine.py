@@ -38,23 +38,19 @@ _NSDECL = (
 
 
 def _draw_block(t: Theme, slide: Any, kind: str, kw: Mapping[str, Any], y: float, share: float, assets: Path) -> float:
-    """畫一個區塊並回傳實際佔用的高度。沒有自己 `h` 欄位的區塊，規格的 `h` 就是配給它的高度；`shots` 另帶簡報目錄。"""
+    """畫一個區塊並回傳實際佔用的高度；`shots` 另帶簡報目錄。"""
     fn = BLOCKS[kind]
     params = inspect.signature(fn).parameters
     kw = dict(kw)
-    if "h" not in params:
-        fixed = kw.pop("h", None)
-        if fixed is not None:
-            share = float(fixed)
     if "assets" in params:
         kw["assets"] = assets
     return fn(t, slide, y, height=share, **kw)
 
 
 def _shares(t: Theme, main: Sequence[tuple[str, dict[str, Any]]], avail: float, gap: float) -> list[float]:
-    """各區塊配到的高度：帶 h 的（與 banner）照自己的高度；其餘先讓依內容取高度的區塊（流程、卡片、表格…）
+    """各區塊配到的高度：banner 照自己的內容高度；其餘先讓依內容取高度的區塊（流程、卡片、表格…）
     拿走自己需要的量，用不完的再均分給會撐滿配額的區塊（架構圖、時間軸、截圖…）。"""
-    fixed = {i: planned_height(t, k, kw, avail) for i, (k, kw) in enumerate(main) if "h" in kw or k == "banner"}
+    fixed = {i: planned_height(t, k, kw, avail) for i, (k, kw) in enumerate(main) if k == "banner"}
     rem = max(0.5, avail - sum(fixed.values()) - gap * max(0, len(main) - 1))
     out = dict(fixed)
     pending = [i for i in range(len(main)) if i not in fixed]
