@@ -41,7 +41,8 @@ color:
     amber: "#D97706"
     rose: "#E11D48"
 typography:
-  base: "Noto Sans CJK TC"
+  base: "Noto Serif CJK TC"
+  monospace: "JetBrains Mono, Noto Sans CJK TC"   # 程式碼裡的中文用無襯線
 EOF
 printf 'doc-lint:\n  types: [spec]\n' > "$proj/docs/_metadata.yml"
 cat > "$proj/docs/a.qmd" <<'EOF'
@@ -73,7 +74,8 @@ else
   (cd "$proj" && quarto render docs/a.qmd --quiet)
   tex="$proj/docs/a.tex"
   grep -q 'definecolor{brand-indigo}{HTML}{4F46E5}' "$tex" || { echo "FAIL: 濾鏡沒有寫出品牌色" >&2; exit 1; }
-  grep -q 'setCJKmainfont\[BoldFont=\* Bold\]{Noto Sans CJK TC}' "$tex" || { echo "FAIL: 中文字型沒有指名粗體" >&2; exit 1; }
+  grep -q 'setCJKmainfont\[BoldFont=\* Bold\]{Noto Serif CJK TC}' "$tex" || { echo "FAIL: 中文字型沒有指名粗體" >&2; exit 1; }
+  grep -q 'setCJKmonofont\[BoldFont=\* Bold\]{Noto Sans CJK TC}' "$tex" || { echo "FAIL: 等寬的中文沒有取 monospace 的第二個" >&2; exit 1; }
   [ -s "$proj/_output/docs/a.pdf" ] || { echo "FAIL: 沒有產出 PDF" >&2; exit 1; }
   sed -i.bak '/^    indigo:/d' "$proj/_brand.yml"
   if (cd "$proj" && quarto render docs/a.qmd) > "$tmp/missing.out" 2>&1; then
