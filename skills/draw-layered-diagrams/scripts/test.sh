@@ -391,14 +391,14 @@ PY
 
 expect_stale "沒有這張 PNG"
 # 指紋要跨行程重現：畫的時候與比對的時候用不同的雜湊種子
-PYTHONHASHSEED=1 CHROME="$tmp/fake-chrome" uv run "$DRAW" "$fresh" > /dev/null
+PYTHONHASHSEED=1 CHROME_PATH="$tmp/fake-chrome" uv run "$DRAW" "$fresh" > /dev/null
 PYTHONHASHSEED=2 uv run "$DRAW" --check --verify-png "$fresh" > /dev/null || { echo "FAIL: 剛畫好的 PNG 應是最新" >&2; exit 1; }
 cp "$fresh/d.png" "$tmp/good.png"
 
 # Chrome 回 0 卻沒寫出圖：要失敗，舊 PNG 原封不動（不能蓋上新指紋）
 sed 's/^title: .*/title: 改過的標題/' assets/examples/three-tier-web.yml > "$fresh/d.yml"
 set +e
-CHROME=true uv run "$DRAW" "$fresh/d.yml" > /dev/null 2>&1
+CHROME_PATH=true uv run "$DRAW" "$fresh/d.yml" > /dev/null 2>&1
 rc=$?
 set -e
 [ "$rc" -eq 2 ] || { echo "FAIL: 沒截到圖應以 2 結束，實得 $rc" >&2; exit 1; }
@@ -456,7 +456,7 @@ cp assets/examples/three-tier-web.yml "$hp/d.yml"
 payload() { printf '{"tool_input": {"file_path": "%s"}}' "$1"; }
 hook() {
   set +e
-  CLAUDE_PROJECT_DIR="$hp" CHROME="$tmp/fake-chrome" uv run "$HOOK" $1 > "$tmp/hook.out" 2> "$tmp/hook.err"
+  CLAUDE_PROJECT_DIR="$hp" CHROME_PATH="$tmp/fake-chrome" uv run "$HOOK" $1 > "$tmp/hook.out" 2> "$tmp/hook.err"
   rc=$?
   set -e
 }
@@ -541,7 +541,7 @@ grep -q '"rule": "brand"' "$tmp/bad-brand.json" && grep -q "ink（" "$tmp/bad-br
   || { echo "FAIL: 缺必要色票要點名" >&2; cat "$tmp/bad-brand.json" >&2; exit 1; }
 # 改品牌：舊 PNG 過期；Stop hook 看到品牌改了就驗整個專案
 rm "$bp/outer/proj/docs/figs/purple.yml"
-CHROME="$tmp/fake-chrome" uv run "$DRAW" "$bp/outer/proj/docs/figs/d.yml" > /dev/null
+CHROME_PATH="$tmp/fake-chrome" uv run "$DRAW" "$bp/outer/proj/docs/figs/d.yml" > /dev/null
 uv run "$DRAW" --check --verify-png "$bp/outer/proj" > /dev/null || { echo "FAIL: 剛畫好的 PNG 應是最新" >&2; exit 1; }
 git -C "$bp/outer/proj" add -A && git -C "$bp/outer/proj" -c user.name=t -c user.email=t@t commit -qm init
 sed -i.bak 's/#00AA55/#008844/' "$bp/outer/proj/_brand.yml" && rm "$bp/outer/proj/_brand.yml.bak"
@@ -556,7 +556,7 @@ set -e
 [ "$rc" -eq 2 ] && grep -q "d.yml" "$tmp/brand-hook.err" || { echo "FAIL: 品牌改了 Stop 應驗整個專案（$rc）" >&2; exit 1; }
 echo "brand OK"
 
-# 11. 執行環境：瀏覽器依 CHROME → PATH → 各作業系統的標準位置（以假的 Windows 環境模擬）；--doctor 回報品牌、瀏覽器與字型
+# 11. 執行環境：瀏覽器依 CHROME_PATH → PATH → 各作業系統的標準位置（以假的 Windows 環境模擬）；--doctor 回報品牌、瀏覽器與字型
 mkdir -p "$tmp/host/bin" "$tmp/host/Local/Microsoft/Edge/Application" "$tmp/host/fonts"
 cp "$tmp/fake-chrome" "$tmp/host/bin/msedge"
 touch "$tmp/host/Local/Microsoft/Edge/Application/msedge.exe"
@@ -566,13 +566,13 @@ from pathlib import Path
 sys.path.insert(0, "scripts")
 import host
 root = Path(sys.argv[1])
-os.environ.pop("CHROME", None)
+os.environ.pop("CHROME_PATH", None)
 os.environ["PATH"] = str(root / "bin")
 found = host.find_browser()
 assert found.path == str(root / "bin" / "msedge") and "PATH" in found.how, found
-os.environ["CHROME"] = "/custom/chrome"
+os.environ["CHROME_PATH"] = "/custom/chrome"
 assert host.find_browser().path == "/custom/chrome"
-del os.environ["CHROME"]
+del os.environ["CHROME_PATH"]
 os.environ["PATH"] = str(root / "nothing")
 host.system = lambda: "windows"
 os.environ["LOCALAPPDATA"] = str(root / "Local")
@@ -583,7 +583,7 @@ assert found.path and found.path.endswith("Microsoft/Edge/Application/msedge.exe
 os.environ["LOCALAPPDATA"] = str(root / "empty")
 missing = host.find_browser()
 message = host.browser_error(missing)
-assert missing.path is None and "環境變數 CHROME" in message and "msedge" in message, message
+assert missing.path is None and "環境變數 CHROME_PATH" in message and "msedge" in message, message
 assert "${ProgramFiles}/Google/Chrome/Application/chrome.exe（環境變數沒有設定）" in message, message
 # 字型：做一個只有 name 表的假字型，--doctor 的掃描要讀得到它的家族名稱
 from fontTools.fontBuilder import FontBuilder
@@ -605,7 +605,7 @@ mkdir -p "$tmp/doc"
 git -C "$tmp/doc" init -q
 printf 'color:\n  palette: {ink: "#111111", slate: "#555555", slate-mute: "#666666", white: "#FFFFFF"}\ntypography:\n  base: "No Such Font 9F3A, sans-serif"\n' > "$tmp/doc/_brand.yml"
 set +e
-CHROME="$tmp/fake-chrome" uv run "$DRAW" --doctor --json "$tmp/doc" > "$tmp/doctor.json"
+CHROME_PATH="$tmp/fake-chrome" uv run "$DRAW" --doctor --json "$tmp/doc" > "$tmp/doctor.json"
 rc=$?
 set -e
 [ "$rc" -eq 1 ] || { echo "FAIL: 字型沒裝時 --doctor 應以 1 結束（$rc）" >&2; exit 1; }
@@ -617,6 +617,6 @@ assert d["fonts"] == {"No Such Font 9F3A": False} and d["browser"], d
 assert set(d["absent_families"]) == {"rose", "blue", "purple", "teal", "yellow", "orange", "green"}, d
 PY
 printf 'color:\n  palette: {ink: "#111111", slate: "#555555", slate-mute: "#666666", white: "#FFFFFF"}\n' > "$tmp/doc/_brand.yml"
-CHROME="$tmp/fake-chrome" uv run "$DRAW" --doctor "$tmp/doc" > /dev/null || { echo "FAIL: 有瀏覽器、品牌沒指名字型時 --doctor 應通過" >&2; exit 1; }
+CHROME_PATH="$tmp/fake-chrome" uv run "$DRAW" --doctor "$tmp/doc" > /dev/null || { echo "FAIL: 有瀏覽器、品牌沒指名字型時 --doctor 應通過" >&2; exit 1; }
 echo "ok   --doctor"
 echo "draw-layered-diagrams tests passed"

@@ -52,4 +52,4 @@
 
 ## 在哪台機器上都一樣
 
-找瀏覽器的順序是環境變數 `CHROME`、`PATH` 上的 Chrome、Chromium 與 Edge，最後是各作業系統的標準安裝位置；Windows 10、11 預設內建 Edge，通常不必另裝。各平台找的位置與 `--doctor` 掃的字型目錄都寫在 [`../assets/platforms.yml`](../assets/platforms.yml)，要加位置改那裡，不改程式。找不到時錯誤訊息逐條列出找過的地方。
+找瀏覽器的順序是環境變數 `CHROME_PATH`（與 Google 的 chrome-launcher、Lighthouse 同名，設一次各工具都認得）、`PATH` 上的 Chrome、Chromium 與 Edge，最後是各作業系統的標準安裝位置；Windows 10、11 預設內建 Edge，通常不必另裝。各平台找的位置與 `--doctor` 掃的字型目錄都寫在 [`../assets/platforms.yml`](../assets/platforms.yml)，要加位置改那裡，不改程式。找不到時錯誤訊息逐條列出找過的地方。

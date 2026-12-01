@@ -206,6 +206,6 @@
 
 ## 結束碼與 JSON
 
-`0` 成功；`1` 規格有誤、品牌缺色票、文字溢出或版面不乾淨（每條一行 `✗ [規則] 位置：說明`，一次處理多份時位置前加檔名；規則為 `schema`、`brand`、`overflow`、`layout` 或 `png`）；`2` 執行環境問題（讀不到檔、找不到瀏覽器、截圖失敗）。加 `--json` 時每份規格輸出一行 `{spec, ok, issues[{rule, where, message}], size, output}`，`--check` 的 `size` 是畫布尺寸，輸出 PNG 時是 PNG 尺寸。找瀏覽器的順序：環境變數 `CHROME`、`PATH` 上的 Chrome、Chromium 與 Edge、各作業系統的標準安裝位置（[`../assets/platforms.yml`](../assets/platforms.yml)）。
+`0` 成功；`1` 規格有誤、品牌缺色票、文字溢出或版面不乾淨（每條一行 `✗ [規則] 位置：說明`，一次處理多份時位置前加檔名；規則為 `schema`、`brand`、`overflow`、`layout` 或 `png`）；`2` 執行環境問題（讀不到檔、找不到瀏覽器、截圖失敗）。加 `--json` 時每份規格輸出一行 `{spec, ok, issues[{rule, where, message}], size, output}`，`--check` 的 `size` 是畫布尺寸，輸出 PNG 時是 PNG 尺寸。找瀏覽器的順序：環境變數 `CHROME_PATH`、`PATH` 上的 Chrome、Chromium 與 Edge、各作業系統的標準安裝位置（[`../assets/platforms.yml`](../assets/platforms.yml)）。
 
 `--doctor [PATH]` 不畫圖，檢查這台機器：PATH（預設目前目錄）用哪份品牌、品牌缺哪些色族、找得到哪個瀏覽器、品牌指名的字型家族裝了沒；缺瀏覽器或字型以 `1` 結束，`--json` 輸出 `{ok, brand, fallback, absent_families, browser, browser_found_by, browser_searched, fonts}`。
