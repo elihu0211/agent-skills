@@ -17,6 +17,15 @@
       ]
     },
     {
+      "name": "build-quarto-docs",
+      "description": "Shared engine for Quarto + XeLaTeX report and paper libraries: brand colours and fonts into PDF, semantic TikZ styles, CSL styles, one doclint entry for source and PDF checks, and a cross-platform doctor",
+      "source": "./",
+      "strict": false,
+      "skills": [
+        "./skills/build-quarto-docs"
+      ]
+    },
+    {
       "name": "build-tech-deck",
       "description": "Declarative YAML technical decks as PPTX: Quarto brand.yml palette and layered authors, real PPTX template layouts, diagram, chart and screenshot blocks, no-wrap and plain-name lints",
       "source": "./",

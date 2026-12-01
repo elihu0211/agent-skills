@@ -1,0 +1,295 @@
+% =====================================================================
+% 文件庫共用的 TikZ 樣式（build-quarto-docs 技能）：載入 TikZ 與函式庫，定義語意色與節點、連線樣式。
+% 由專案的 _quarto.yml 或文件庫的 _metadata.yml 以 include-in-header 載入，排在 tikz-layout.tex 之前。
+% 顏色取自品牌（_brand.yml），由濾鏡 brand-latex 寫成 brand-<色票名稱>；這個檔不寫任何色碼。
+% =====================================================================
+%
+% NAMING RULES — 新增節點/邊樣式時請遵守，避免與 TikZ 內建衝突：
+%
+% 1. 禁用 TikZ 內建關鍵字當樣式名（直接命名會造成無限遞迴 / parse error）：
+%    - shape 名：cloud / db / rectangle / ellipse / diamond / circle / star
+%    - 動作 keyword：step / loop / above / below / left / right / fill / draw
+%    - 已知曾踩坑：cloud（內建 shape）、db（看起來是 alias）、step（pgfkeys 動作）
+%    若需此類語意，加 -node / -step / -box 後綴：cloud-node / db-node / runbook-step
+%
+% 2. 多字組樣式用 hyphen 分隔（CSS-style）：box-system / flow-async / runbook-step
+%    — 不用底線（_）或 camelCase（boxSystem），維持與 _quarto.yml YAML key 一致風格
+%
+% 3. 顏色變數命名：c<Color> + c<Color>Lite 對偶
+%    - 主色：cBlue / cIndigo / cGreen / cAmber / cRose / cSlate
+%    - 淡色：cBlueLite / cIndigoLite ...（用於 fill；主色用於 draw / text）
+%    色碼在專案的 _brand.yml（<色族> 與可選的 <色族>-lite），這裡只做對應；沒寫 -lite 時由主色調淡。
+%
+% 4. 語意對齊：顏色與用途有固定 mapping，新增樣式時應沿用：
+%    - cBlue   = system / 系統元件 / 主流程
+%    - cIndigo = auth / 認證 / 安全
+%    - cGreen  = success / internal user / 已完成
+%    - cAmber  = external / public / 部分涵蓋 / 中等警示
+%    - cRose   = error / warning / 廢棄 / 嚴重警示
+%    - cSlate  = neutral / metadata / default
+%
+% 5. 畫在線上的文字一律走 edge-label / edge-label-sloped / msg-label，禁止手寫裸
+%    node[above,font=\scriptsize]。這三個樣式都帶 fill=white，白底不是裝飾——
+%    標籤幾乎一定比它所標的線段長，溢出的部分會被別的線穿過去。2026-09 盤點時
+%    全庫有 48 處手寫裸 node，其中 OIDC 序列圖有 5 條訊息文字被垂直 lifeline
+%    整條劃掉。這件事 render 不會出錯，三項來源層守門也看不到。
+%
+% 6. 不參與流程的旁白用 annot / annot-warn，並以 leader 虛線連到它所指的節點。
+%    孤懸在空白處的註記讀者無從得知它在指誰（知識圖譜破口圖的 H1--H4 曾如此）。
+%
+% =====================================================================
+
+% ---------- Status / boolean symbols (table cells) ----------
+% Unicode emoji (✅ ✗ 🔴 🟡 etc.) do not render in xelatex — use these macros instead.
+% All symbols use only math/LaTeX primitives — no glyph dependency on body fonts.
+\newcommand{\Yes}{$\checkmark$}                                      % ✅ ✓  supported / done
+\newcommand{\No}{$\times$}                                           % ✗ ❌  not supported
+\newcommand{\Partial}{\textasciitilde}                               % partial / in progress
+\newcommand{\StatusRed}{\textcolor{cRose}{$\blacksquare$}}           % 🔴  missing / no data
+\newcommand{\StatusYellow}{\textcolor{cAmber}{$\blacksquare$}}       % 🟡  partial / planned
+\newcommand{\StatusAmber}{\textcolor{cAmber}{$\blacktriangle$}}      % 🟠  medium risk
+\newcommand{\StatusGreen}{\textcolor{cGreen}{$\blacksquare$}}        % 🟢  normal / ready
+\newcommand{\Warn}{\textcolor{cAmber}{$\blacktriangle$}}             % ⚠️  warning
+\newcommand{\ArrowR}{$\rightarrow$}   % →  single right arrow (flow / mapping)
+\newcommand{\ArrowLR}{$\leftrightarrow$} % ↔  bidirectional arrow (synonym / mutual)
+
+% ---------- Callout / admonition boxes ----------
+% breakable：quarto 的 code-block-bg:true 會把 Shaded 環境改寫成
+% \begin{tcolorbox}[breakable, ...]（Quarto 的 pdf 選項 code-block-bg）。
+% tcolorbox 一旦已被此檔載入，quarto 自身的
+% \@ifpackageloaded{tcolorbox}{}{\usepackage[skins,breakable]{tcolorbox}}
+% 防護就會跳過，breakable library 永遠不會被載入，導致內容較長、
+% 需要跨頁斷行的 code block 觸發 pgfkeys 找不到 /tcb/breakable。
+\usepackage{tcolorbox}
+\tcbuselibrary{skins,breakable}
+
+% ---------- TikZ core ----------
+\usepackage{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{
+  shapes.geometric,
+  shapes.symbols,
+  arrows.meta,
+  positioning,
+  fit,
+  calc,
+  backgrounds,
+  decorations.pathmorphing,
+  decorations.markings
+}
+
+% ---------- 語意色：取自專案的 _brand.yml ----------
+% 濾鏡 brand-latex 的 \definecolor 排在 include-in-header 之後，所以到文件開始才對應；c* 只在 \tikzset
+% 樣式裡使用（畫圖時才取值），晚一步對應不影響。品牌缺主色就停下並點名要補的色票，不默默換色；
+% 缺 <色族>-lite 時取主色 14%、其餘白（與分層圖技能換算淡底的比例相同）。
+\makeatletter
+\newcommand*{\DocBrandColor}[2]{% #1 樣式色名、#2 品牌色票名
+  \@ifundefinedcolor{brand-#2}{%
+    \PackageError{build-quarto-docs}{_brand.yml 的 color.palette 缺 #2}%
+      {TikZ 樣式的 #1 取自品牌色票 #2：在 _brand.yml 的 color.palette 補上 #2（六位色碼），並確認專案以 filters 載入 brand-latex.lua。}%
+  }{\colorlet{#1}{brand-#2}}%
+}
+\newcommand*{\DocBrandTint}[2]{% #1 淡色名、#2 品牌色票名：有 <色票>-lite 用它，否則由主色調淡
+  \@ifundefinedcolor{brand-#2-lite}{\colorlet{#1}{brand-#2!14!white}}{\colorlet{#1}{brand-#2-lite}}%
+}
+\makeatother
+\AtBeginDocument{%
+  \DocBrandColor{cBlue}{blue}\DocBrandTint{cBlueLite}{blue}%           system / 主流程
+  \DocBrandColor{cIndigo}{indigo}\DocBrandTint{cIndigoLite}{indigo}%   auth / 認證 / 安全
+  \DocBrandColor{cGreen}{green}\DocBrandTint{cGreenLite}{green}%       success / internal
+  \DocBrandColor{cAmber}{amber}\DocBrandTint{cAmberLite}{amber}%       external / public
+  \DocBrandColor{cRose}{rose}\DocBrandTint{cRoseLite}{rose}%           warning / error
+  \DocBrandColor{cSlate}{slate}\DocBrandTint{cSlateLite}{slate}%       neutral text / border
+  \DocBrandColor{cInk}{ink}%                                           節點內文字（取代純黑，與框線同色系）
+}
+
+% ---------- Default font for nodes ----------
+% 節點文字一律用 cInk 而非純黑：純黑與 0.7pt 彩色框線並置時對比過硬，
+% 且同一張圖裡「框線是灰藍、文字是純黑」會讓文字看起來浮在框外。
+\tikzset{
+  every node/.style={font=\small, text=cInk},
+}
+
+% ---------- Reusable node styles ----------
+% 置中一律用 flush center 而非 center：center 以有限伸縮量（plus 2em）做平衡斷行，
+% xeCJK 的字間 glue 也可伸縮，兩者競爭時被自動斷行或 \\ 換行的中文行會被整行
+% 撐開（「開 採 毛 石」）。flush center 用無限伸縮量，字距維持原樣。
+\tikzset{
+  % Standard rounded box (services/components)
+  box/.style={
+    rectangle, rounded corners=3pt,
+    draw=cSlate, line width=0.7pt,
+    fill=cSlateLite,
+    minimum height=0.9cm, minimum width=2.5cm,
+    align=flush center, inner sep=5pt,
+  },
+  % System / primary
+  box-system/.style={
+    box, draw=cBlue, fill=cBlueLite,
+  },
+  % Auth / security
+  box-auth/.style={
+    box, draw=cIndigo, fill=cIndigoLite,
+  },
+  % Internal user / success
+  box-internal/.style={
+    box, draw=cGreen, fill=cGreenLite,
+  },
+  % External / public
+  box-external/.style={
+    box, draw=cAmber, fill=cAmberLite,
+  },
+  % Warning / deprecated
+  box-warn/.style={
+    box, draw=cRose, fill=cRoseLite,
+  },
+  % Decision (diamond)
+  % 菱形的可用內寬在垂直中線最大、往上下急縮，inner sep 太小會讓字撐到斜邊上。
+  % aspect 同樣關鍵：菱形高度約為「文字高 + 文字寬 / aspect」，中文判斷句一長，
+  % aspect 2.0 會讓相鄰兩個菱形互相穿透（圖 38 曾如此），故取 2.6 壓扁。
+  decision/.style={
+    diamond, aspect=2.6,
+    draw=cSlate, line width=0.7pt,
+    fill=cSlateLite,
+    minimum height=1.0cm, minimum width=2.2cm,
+    align=flush center, inner sep=3pt,
+  },
+  % Database (cylinder approximation via rectangle with rounded ends)
+  db-node/.style={
+    cylinder, shape border rotate=90, aspect=0.3,
+    draw=cSlate, line width=0.7pt, fill=cSlateLite,
+    minimum height=1cm, minimum width=2cm,
+    align=flush center, inner sep=5pt,
+  },
+  % Cloud (external service)
+  cloud-node/.style={
+    shape=cloud, cloud puffs=12,
+    draw=cSlate, line width=0.7pt, fill=cSlateLite,
+    minimum height=1cm, minimum width=2.5cm,
+    align=flush center,
+  },
+  % Terminal / 起訖節點（膠囊）
+  terminal/.style={
+    box, rounded corners=9pt,
+    minimum height=0.8cm, minimum width=2.2cm,
+  },
+  % Group/subgraph background
+  group/.style={
+    rectangle, rounded corners=5pt,
+    draw=cSlate, dashed, line width=0.5pt,
+    fill=cSlateLite, fill opacity=0.4,
+    inner sep=10pt,
+  },
+  % 圖內分區標題（group 上方那行字）
+  phase-title/.style={
+    font=\footnotesize\bfseries, text=cSlate,
+  },
+  % 註記：不參與流程的旁白，一律以 leader 虛線連到被註記處，
+  % 不要讓它孤懸在空白處（讀者無從得知它在指誰）。
+  annot/.style={
+    rectangle, rounded corners=3pt,
+    draw=cSlate, dashed, line width=0.5pt,
+    fill=white,
+    align=flush center, inner sep=4pt,
+    font=\footnotesize, text=cSlate,
+  },
+  annot-warn/.style={
+    annot, draw=cRose, text=cRose,
+  },
+  % Runbook / pipeline step (full-width band)
+  runbook-step/.style={
+    rectangle, rounded corners=3pt,
+    draw=cSlate, line width=0.7pt,
+    fill=cSlateLite,
+    minimum height=0.85cm,
+    align=flush center, inner sep=5pt,
+    font=\small,
+  },
+}
+
+% ---------- Sequence diagram styles ----------
+% 用於手繪 swimlane 風格的 sequence diagram（所有 .qmd 共用）
+\tikzset{
+  % Lifeline (actor 下方的虛線時間軸)
+  lifeline/.style={
+    dashed, color=cSlate, line width=0.5pt,
+  },
+  % Actor (sequence diagram 上方的角色節點)
+  actor/.style={
+    rectangle, rounded corners=3pt,
+    draw=cSlate, line width=0.7pt,
+    minimum width=2.0cm, minimum height=0.6cm,
+    fill=cSlateLite, font=\scriptsize\bfseries, text=cInk,
+  },
+  % Message arrow (同步呼叫)
+  msg/.style={
+    -{Stealth[round, length=2.2mm, width=1.6mm]},
+    line width=0.6pt, color=cSlate,
+  },
+  % Message label — 序列圖的訊息文字幾乎一定比箭頭本身長，
+  % 溢出的兩端會被 actor 的垂直 lifeline 穿過去（實測 OIDC 圖 5 條訊息被劃掉）。
+  % 白底是必要條件，不是裝飾；序列圖的訊息標籤一律用這個樣式，不要手寫 node[above]。
+  msg-label/.style={
+    above, font=\scriptsize, text=cInk,
+    fill=white, inner sep=2pt,
+  },
+  % Reply arrow (虛線回應)
+  reply/.style={
+    msg, dashed,
+  },
+  % Self message (actor 對自己的 loop)
+  selfmsg/.style={
+    msg, looseness=4,
+  },
+  % Note box (sequence 內的 note over...)
+  notebox/.style={
+    rectangle, draw, line width=0.4pt, rounded corners=1pt,
+    fill=cAmberLite, font=\scriptsize\itshape, inner sep=2pt,
+  },
+  % Failure box (紅色 fail 區塊)
+  failbox/.style={
+    rectangle, draw=cRose, dashed, line width=0.4pt, rounded corners=1pt,
+    fill=cRoseLite, fill opacity=0.4, inner sep=4pt,
+  },
+}
+
+% ---------- Reusable edge styles ----------
+\tikzset{
+  % Default arrow
+  flow/.style={
+    -{Stealth[round, length=2.5mm, width=2mm]},
+    line width=0.7pt, color=cSlate,
+    shorten >=1.5pt,
+  },
+  % Async / dashed
+  flow-async/.style={
+    flow, dashed,
+  },
+  % Error path
+  flow-error/.style={
+    flow, color=cRose,
+  },
+  % Bidirectional
+  flow-bi/.style={
+    {Stealth[round, length=2.5mm, width=2mm]}-{Stealth[round, length=2.5mm, width=2mm]},
+    line width=0.7pt, color=cSlate,
+    shorten >=1.5pt, shorten <=1.5pt,
+  },
+  % 引線：把 annot 註記接到它所指的位置。無箭頭、點虛線，不與 flow 混淆。
+  leader/.style={
+    densely dotted, line width=0.5pt, color=cSlate,
+    shorten >=2pt, shorten <=2pt,
+  },
+  % Edge label
+  % fill=white 是硬需求：標籤常比它所在的線段長，兩端會壓到別的線或別的節點上。
+  % 任何畫在線上的文字都應該走這個樣式（或 msg-label），不要手寫裸 node。
+  edge-label/.style={
+    font=\scriptsize, text=cSlate,
+    fill=white, inner sep=2.5pt, rounded corners=1pt,
+  },
+  % 沿線傾斜的邊標籤（長對角線用；水平線不要用，傾斜會讓中文更難讀）
+  edge-label-sloped/.style={
+    edge-label, sloped,
+  },
+}
+

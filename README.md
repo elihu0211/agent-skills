@@ -7,6 +7,7 @@
 | 技能 | 用途 |
 |------|------|
 | [`audit-obsidian-vault`](skills/audit-obsidian-vault) | 唯讀稽核 Obsidian 知識庫（傳統章節 template 與現代平桶 graph／Bases）、斷鏈、孤兒筆記與 Frontmatter |
+| [`build-quarto-docs`](skills/build-quarto-docs) | Quarto＋XeLaTeX 文件庫引擎：品牌色票與字型帶進 PDF、語意色 TikZ 樣式、書目樣式、單一入口的來源與 PDF 守門、跨平台環境檢查 |
 | [`build-tech-deck`](skills/build-tech-deck) | 高密度技術簡報（PPTX）：YAML 規格、Quarto 品牌與作者分層、語義色票、圖表與截圖區塊、零折行與白話命名 |
 | [`clean-merged-branches`](skills/clean-merged-branches) | 稽核並刪除已合併的遠端分支、本機追蹤分支與 worktree |
 | [`draw-layered-diagrams`](skills/draw-layered-diagrams) | 以 YAML 規格畫分層架構、分層對照與分層系統流程圖（淡色層帶、圓角方塊、層間說明框或節點間直角連線），直接輸出兩倍解析度 PNG，溢字或線壓到東西即停 |

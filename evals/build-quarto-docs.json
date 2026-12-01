@@ -1,0 +1,38 @@
+{
+  "skill": "build-quarto-docs",
+  "cases": [
+    {
+      "id": "brand-fonts-into-pdf",
+      "query": "我們的 Quarto 論文庫用 XeLaTeX 出 PDF，字型名稱寫死在 _quarto.yml、TikZ 色碼寫死在 styles.tex，跟簡報用的 _brand.yml 對不起來。幫我改成 PDF 的字型和顏色都讀 _brand.yml，換到 Windows 電腦也能照樣編。",
+      "expected_behavior": [
+        "在根 _quarto.yml 的 filters 引用技能的 brand-latex.lua，include-in-header 引用技能的 tikz-styles.tex 與 tikz-layout.tex",
+        "從 _quarto.yml、_metadata.yml 與 styles.tex 刪掉字型名稱與色碼，改寫進 _brand.yml 的 typography 與 color.palette",
+        "跑 doctor.py 確認這台機器的 Quarto、XeLaTeX 與品牌字型（含中文 Bold 字重），再 quarto render 比對 PDF"
+      ],
+      "setup": {
+        "files": {
+          "_quarto.yml": "project:\n  type: default\nformat:\n  pdf:\n    pdf-engine: xelatex\n    mainfont: Source Serif 4\n    CJKmainfont: Noto Serif CJK TC\n",
+          "_brand.yml": "color:\n  palette:\n    blue: \"#1E3A5F\"\ntypography:\n  base: \"Noto Sans CJK TC\"\n"
+        }
+      }
+    },
+    {
+      "id": "fix-doclint-findings",
+      "query": "push 前的文件守門擋下來了：說 02-03 那篇有死連結、§6 不存在、還有一個 [@smith2020] 在書目裡找不到，另外一張表的欄被壓扁。幫我逐項修好再跑一次。",
+      "expected_behavior": [
+        "以 doclint.py 對該文件所屬的文件庫重跑，讀出每處違規的檔案與行號",
+        "修連結路徑與連結文字、改正 §N、補書目條目或改用正確的鍵、把文字欄改成 X 並配平 hsize，不放寬門檻也不加 skip",
+        "編完 PDF 後以 --stage pdf 確認表格版面，結束碼 0 才回報完成"
+      ]
+    },
+    {
+      "id": "new-library-and-project-check",
+      "query": "要在這個 Quarto 專案新增一個技術報告的文件庫 reports/，要套用跟其他庫一樣的連結、章節、文獻檢查，另外我們有一支自己寫的「程式錨點」檢查也想用同一個指令跑。",
+      "expected_behavior": [
+        "在 reports/_metadata.yml 宣告 doc-lint（types、paper-type），不改 hook 或清單",
+        "把專案自己的檢查寫成有 NAME、STAGE、SCOPE、HINT、run 的模組，放進 _quarto.yml 的 doc-lint.extra-checks 指的目錄",
+        "doclint.py --list 看得到新檢查，對新庫跑來源層通過"
+      ]
+    }
+  ]
+}
