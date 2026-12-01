@@ -61,3 +61,14 @@ jobs:
           uv run skills/draw-mermaid-diagrams/scripts/lint_mermaid.py --help | Out-Null
           uv run skills/name-files/scripts/lint_names.py --help | Out-Null
           uv run skills/structure-docs/scripts/check_docs.py --help | Out-Null
+      # 平台差異（路徑分隔、字型目錄、檔案鎖、PowerShell 匯出腳本、CRLF）只在真的 Windows 上才看得出來
+      - name: Windows 簡報引擎單元測試
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        working-directory: skills/build-tech-deck/assets/deck-template
+        run: uv run --isolated --with pytest --with jsonschema pytest -q
+      - name: Windows 文件守門單元測試
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        working-directory: skills/build-quarto-docs
+        run: uv run --isolated --with pytest --with pyyaml --with fonttools pytest -q tests

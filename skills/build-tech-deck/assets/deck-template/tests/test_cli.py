@@ -238,8 +238,9 @@ def test_python_dash_m_entry() -> None:
     import subprocess
     import sys
 
+    # 引擎把 stdout 設成 UTF-8（cli.main），讀回時也照 UTF-8 解；text=True 會用語系編碼（Windows 是 cp1252）
     r = subprocess.run(
-        [sys.executable, "-m", "deckstyle", "theme", str(TEMPLATE)], capture_output=True, text=True, check=False
+        [sys.executable, "-m", "deckstyle", "theme", str(TEMPLATE)], capture_output=True, encoding="utf-8", check=False
     )
     assert r.returncode == 0
     assert "品牌" in r.stdout
