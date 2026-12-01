@@ -19,6 +19,7 @@ from lint.finding import (
     Result,
     blank_fences,
     cross_refs,
+    is_raw_latex,
     label,
     libraries_in,
     line_of,
@@ -135,15 +136,15 @@ def run(root: Path, _args=None) -> Result:
     code = project_config(project).short_code
     for path in sources(root):
         texts[path] = read_text(path)
-        # 章節標題、錨點與散文引用只認圍欄外（保留 raw LaTeX 圍欄）
-        headings[path] = blank_fences(texts[path])
+        # 章節標題、錨點與散文引用只認圍欄外；raw LaTeX 圍欄（表格、圖）原樣進 PDF，其中的 \label 是真的錨點
+        headings[path] = blank_fences(texts[path], is_raw_latex)
         by_path[path.resolve()] = _sections(headings[path])
     # 短代號可指到別的文件庫（如論文引用技術報告），所以全專案蒐集
     by_short: dict = {}
     for lib in libraries_in(project):
         for path in sources(lib):
             if (short := _short(path.stem, code)) is not None:
-                by_short[short] = by_path.get(path.resolve()) or _sections(blank_fences(read_text(path)))
+                by_short[short] = by_path.get(path.resolve()) or _sections(blank_fences(read_text(path), is_raw_latex))
 
     n = 0
     for path in texts:

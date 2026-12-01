@@ -149,6 +149,17 @@ def test_anchors_with_classes_and_attributes_are_anchors(repo: Path, lib: Path):
     assert lint(repo, "check_section_numbering.py", doc).returncode == 0
 
 
+def test_labels_inside_raw_latex_are_anchors(repo: Path, lib: Path):
+    """表格與圖常整段寫成 raw LaTeX，\\label 在圍欄裡、\\cref 在正文；程式圍欄裡的 \\label 則不算錨點。"""
+    raw = "```{=latex}\n\\begin{table}\\caption{範圍}\\label{tbl:scope}\\end{table}\n```\n"
+    doc = write(lib / "01-a.qmd", GOOD + "\n範圍如\\cref{tbl:scope}。\n\n" + raw)
+    assert lint(repo, "check_section_numbering.py", doc).returncode == 0
+    code = "```{python}\nprint(r'\\label{tbl:fake}')\n```\n"
+    doc = write(lib / "01-a.qmd", GOOD + "\n見\\cref{tbl:fake}。\n\n" + code)
+    r = lint(repo, "check_section_numbering.py", doc)
+    assert r.returncode == 1 and "tbl:fake" in r.stderr
+
+
 def test_headings_inside_code_chunks_are_comments(repo: Path, lib: Path):
     doc = write(lib / "01-a.qmd", GOOD + "\n```{python}\n## 1. 這是註解\nx = 1\n```\n\n## 2. 乙\n")
     assert lint(repo, "check_section_numbering.py", doc).returncode == 0
