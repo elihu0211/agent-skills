@@ -6,11 +6,14 @@
 
 from __future__ import annotations
 
+import json
 import os
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
-from conftest import run_script, write
+from conftest import DOCLINT, run_script, write
 from lint import finding
 from lint.checks import float_adjacency as check_float_adjacency
 from lint.checks import layout as check_layout
@@ -464,3 +467,91 @@ def test_float_adjacency_reads_the_pages_of_the_including_document(repo: Path, l
     assert asked == [pdf]
     assert [f.message.split(" ")[0] for f in res.findings] == ["fig:far"]
     assert res.findings[0].file == parts[0]
+
+
+# ---- 收在隱藏或非內容目錄裡的另一個 Quarto 專案 ----
+# 走訪目錄本來就不進這些目錄；pre-commit 之類直接給檔名時要一致，不能把它當成第二個專案。
+
+
+def vendored_project(repo: Path, folder: str) -> Path:
+    """在 repo 底下放一個自帶 `_quarto.yml` 與違規文件庫的專案（如技能附的範本）。"""
+    root = repo / folder
+    write(root / "_quarto.yml", "project:\n  type: default\n")
+    write(root / "_brand.yml", "color: {}\n")
+    write(root / "docs" / "_metadata.yml", "doc-lint: {}\n")
+    write(root / "docs" / "bad.md", "中文後面用了半形逗號,這是違規。\n")
+    return root
+
+
+def lint_from(cwd: Path, *args: object) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        [sys.executable, str(DOCLINT), "--only", "punctuation", *map(str, args)],
+        cwd=cwd, capture_output=True, encoding="utf-8", check=False,
+    )
+
+
+@pytest.mark.parametrize("folder", [".vendor/skill/template", "assets/template"])
+def test_files_of_a_vendored_project_are_not_a_second_project(repo: Path, lib: Path, folder: str):
+    vendored = vendored_project(repo, folder)
+    good = write(lib / "a.md", "中文後面用全形，沒有違規。\n")
+
+    r = lint_from(repo, good, vendored / "_quarto.yml", vendored / "docs" / "bad.md")
+
+    assert r.returncode == 0, r.stderr
+    assert "分屬不同" not in r.stderr
+    assert "略過 2 個路徑" in r.stderr  # 略過要說出來，不能靜靜吞掉
+
+
+def test_only_vendored_paths_means_nothing_to_check(repo: Path):
+    vendored = vendored_project(repo, ".vendor/skill/template")
+
+    r = lint_from(repo, vendored / "_brand.yml", vendored / "docs" / "bad.md")
+
+    assert r.returncode == 0, r.stderr
+    assert "沒有要檢查的" in r.stdout
+
+
+def test_only_vendored_paths_keeps_json_output_parseable(repo: Path):
+    vendored = vendored_project(repo, ".vendor/skill/template")
+
+    r = lint_from(repo, "--json", vendored / "docs" / "bad.md")
+
+    assert r.returncode == 0, r.stderr
+    assert json.loads(r.stdout) == []
+
+
+def test_running_inside_a_vendored_project_still_checks_it(repo: Path):
+    vendored = vendored_project(repo, ".vendor/skill/template")
+
+    r = lint_from(vendored, "docs/bad.md")
+
+    assert r.returncode == 1, r.stderr
+
+
+def test_a_worktree_under_a_hidden_dir_is_checked_when_it_is_the_current_project(repo: Path):
+    """worktree 常放在 `.claude/worktrees/`：在裡面工作時它就是目前專案，不能因為上層有專案就整個略過。"""
+    worktree = vendored_project(repo, ".claude/worktrees/topic")
+
+    r = lint_from(worktree, worktree / "docs" / "bad.md")
+
+    assert r.returncode == 1, r.stderr
+
+
+def test_a_visible_nested_project_is_still_rejected(repo: Path, lib: Path):
+    other = vendored_project(repo, "examples/other")
+    good = write(lib / "a.md", "中文後面用全形，沒有違規。\n")
+
+    r = lint_from(repo, good, other / "docs" / "bad.md")
+
+    assert r.returncode == 2
+    assert "分屬不同的 Quarto 專案" in r.stderr
+
+
+def test_plain_files_in_non_content_dirs_still_reach_their_library(repo: Path, lib: Path):
+    """只略過「另一個專案」：庫裡非內容目錄的一般檔案（如圖範本）改了，仍要檢查所屬的庫。"""
+    write(lib / "bad.md", "中文後面用了半形逗號,這是違規。\n")
+    template = write(lib / "_assets" / "figure.md", "範本\n")
+
+    r = lint_from(repo, template)
+
+    assert r.returncode == 1, r.stderr
