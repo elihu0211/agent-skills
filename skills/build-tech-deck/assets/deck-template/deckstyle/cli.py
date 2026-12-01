@@ -1,4 +1,4 @@
-"""命令列入口：`deckstyle new | build | preview | lint | outline | inspect | schema | template | theme`。
+"""命令列入口：`deckstyle new | build | preview | lint | outline | inspect | schema | template | theme | doctor`。
 
     uv run deckstyle new deck/                       # 從範本建一份簡報（deck.yml 與 screens/）
     uv run deckstyle build deck/                     # 建置並跑 lint；加 --pdf 另以 PowerPoint 匯出向量 PDF
@@ -9,15 +9,17 @@
     uv run deckstyle schema spec -o spec.schema.json # 輸出 JSON Schema，給編輯器補全與驗證 deck.yml
     uv run deckstyle template -o brand.pptx          # 輸出空的品牌範本（主題、母片、具名版面）
     uv run deckstyle theme                           # 驗證並列出品牌（_brand.yml）與設計參數（design.yml）
+    uv run deckstyle doctor deck/                    # 新機器第一次建置前：品牌字型裝了沒、能不能匯出 PDF
 
 簡報來源是 `deck.yml`（YAML，鍵用 kebab-case）；傳目錄時找 `deck.yml`、`deck.yaml`。
 
-結束碼：0 通過｜1 lint 有違規或規格有誤｜2 用法錯誤、檔案不存在或 PDF 匯出失敗。
+結束碼：0 通過｜1 lint 有違規、規格有誤或缺品牌字型｜2 用法錯誤、檔案不存在或 PDF 匯出失敗。
 """
 
 from __future__ import annotations
 
 import argparse
+import io
 import json
 import shutil
 import sys
@@ -245,7 +247,7 @@ def _theme_summary(t: Theme) -> str:
     b, lay = t.brand, t.layout
     lines = [
         f"品牌：{b.name}（{b.path}）",
-        f"字型：{b.font}",
+        f"字型：標題 {b.headings.latin}／{b.headings.ea}、內文 {b.base.latin}／{b.base.ea}、等寬 {b.monospace}",
         "語義色：" + "  ".join(f"{k}={v}" for k, v in b.color.items()),
     ]
     lines.append("色票：" + "  ".join(f"{k}={v}" for k, v in b.palette.items()))
@@ -264,6 +266,26 @@ def cmd_theme(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_doctor(args: argparse.Namespace) -> int:
+    from . import doctor
+
+    start: Path = (args.start or Path.cwd()).resolve()
+    report = doctor.check(brand.discover(start.parent if start.is_file() else start))
+    if args.json:
+        print(json.dumps(report.as_dict(), ensure_ascii=False, indent=2))
+    else:
+        print(report.text())
+    if missing := report.missing:
+        print(
+            f"缺 {len(missing)} 個品牌字型：{'、'.join(missing)}。PPTX 不內嵌字型，沒裝的會被換成別的字型、版面跟著走樣；"
+            f"{doctor.install_hint(report.platform)}，裝好後重跑 deckstyle doctor。",
+            file=sys.stderr,
+        )
+        return 1
+    print("✓ 品牌字型都已安裝", file=sys.stderr)
+    return 0
+
+
 def parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(
         prog="deckstyle", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
@@ -273,12 +295,12 @@ def parser() -> argparse.ArgumentParser:
     b = sub.add_parser("build", help="由規格產出 .pptx 並跑 lint")
     b.add_argument("spec", type=Path, help="deck.yml，或含它的目錄")
     b.add_argument("-o", "--output", type=Path, help="輸出 .pptx（預設：<簡報目錄>/_output/<output-file>.pptx）")
-    b.add_argument("--pdf", action="store_true", help="另以 PowerPoint 匯出同名向量 PDF（僅 macOS）")
+    b.add_argument("--pdf", action="store_true", help="另以 PowerPoint 匯出同名向量 PDF（macOS 或 Windows）")
     b.add_argument("--no-lint", action="store_true", help="不跑折行與白話命名檢查")
     b.add_argument("--outline", type=Path, metavar="FILE", help="另把 Markdown 大綱寫到 FILE")
     b.set_defaults(fn=cmd_build)
 
-    pv = sub.add_parser("preview", help="建置並轉成逐頁 PNG 與接觸表（需 PowerPoint 與 pdftoppm）")
+    pv = sub.add_parser("preview", help="建置並轉成逐頁 PNG 與接觸表（需 macOS 或 Windows 的 PowerPoint 與 pdftoppm）")
     pv.add_argument("spec", type=Path)
     pv.add_argument("-o", "--output", type=Path, help="輸出 .pptx（預設同 build）；PNG 在它旁邊的 preview/")
     pv.add_argument("--watch", action="store_true", help="來源（規格、圖片、品牌、設計參數）一變就重建，Ctrl-C 結束")
@@ -322,10 +344,23 @@ def parser() -> argparse.ArgumentParser:
     th = sub.add_parser("theme", help="驗證並列出品牌（_brand.yml）與設計參數（design.yml）")
     th.add_argument("start", type=Path, nargs="?", help="從哪個目錄往上找 _brand.yml（預設目前目錄）")
     th.set_defaults(fn=cmd_theme)
+
+    dr = sub.add_parser("doctor", help="檢查品牌字型是否已安裝、能否以 PowerPoint 匯出 PDF；缺字型時結束碼 1")
+    dr.add_argument("start", type=Path, nargs="?", help="簡報目錄或 deck.yml，從這裡往上找 _brand.yml（預設目前目錄）")
+    dr.add_argument("--json", action="store_true", help="以 JSON 輸出檢查結果")
+    dr.set_defaults(fn=cmd_doctor)
     return ap
 
 
+def _utf8_output() -> None:
+    """標準輸出與錯誤一律 UTF-8：Windows 導向管線時預設用地區編碼（如 cp950），印 ✓ 這類字元會直接崩潰。"""
+    for stream in (sys.stdout, sys.stderr):
+        if isinstance(stream, io.TextIOWrapper):
+            stream.reconfigure(encoding="utf-8")
+
+
 def main(argv: Sequence[str] | None = None) -> int:
+    _utf8_output()
     args = parser().parse_args(argv)
     try:
         return args.fn(args)

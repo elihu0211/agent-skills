@@ -14,6 +14,7 @@ from pptx.enum.shapes import MSO_SHAPE_TYPE, PP_PLACEHOLDER
 from pptx.opc.constants import RELATIONSHIP_TYPE as RT
 
 from deckstyle import design, engine, template
+from deckstyle.brand import Typeface
 from deckstyle.theme import Theme
 
 Build = Callable[..., Path]
@@ -63,12 +64,30 @@ def test_theme_colors_follow_the_brand(theme: Theme) -> None:
     assert got["hlink"] == brand["link"]
 
 
+def _font_scheme(t: Theme) -> dict[str, dict[str, str]]:
+    fonts = _theme_xml(template.build(t)).find(".//a:fontScheme", A)
+    return {
+        group: {slot: fonts.find(f"a:{group}/a:{slot}", A).get("typeface") for slot in ("latin", "ea", "cs")}
+        for group in ("majorFont", "minorFont")
+    }
+
+
 def test_theme_fonts_follow_the_brand(theme: Theme) -> None:
-    root = _theme_xml(template.build(theme))
-    fonts = root.find(".//a:fontScheme", A)
-    for group in ("majorFont", "minorFont"):
-        assert fonts.find(f"a:{group}/a:ea", A).get("typeface") == theme.font
-        assert fonts.find(f"a:{group}/a:latin", A).get("typeface") == theme.font
+    got = _font_scheme(theme)
+    for group, face in (("majorFont", theme.font_headings), ("minorFont", theme.font_base)):
+        assert got[group] == {"latin": face.latin, "ea": face.ea, "cs": face.latin}
+
+
+def test_headings_and_body_fonts_are_separate_theme_roles(theme: Theme) -> None:
+    """標題（major）取 typography.headings、內文（minor）取 typography.base，英數與中文分開寫。"""
+    b = dataclasses.replace(
+        theme.brand,
+        base=Typeface("Source Sans 3", "Noto Sans CJK TC"),
+        headings=Typeface("Source Serif 4", "Noto Serif CJK TC"),
+    )
+    got = _font_scheme(Theme.build(b, theme.design))
+    assert got["majorFont"] == {"latin": "Source Serif 4", "ea": "Noto Serif CJK TC", "cs": "Source Serif 4"}
+    assert got["minorFont"] == {"latin": "Source Sans 3", "ea": "Noto Sans CJK TC", "cs": "Source Sans 3"}
 
 
 def test_theme_is_named_after_brand(theme: Theme) -> None:

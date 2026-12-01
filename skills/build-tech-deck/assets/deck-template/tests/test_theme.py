@@ -54,4 +54,6 @@ def test_lang_is_a_theme_property() -> None:
 def test_aliases_follow_design(theme: Theme) -> None:
     assert theme.layout is theme.design.layout
     assert theme.line_strong == theme.design.geometry.strong_pt
-    assert theme.font == theme.brand.font
+    assert theme.font_base == theme.brand.base
+    assert theme.font_headings == theme.brand.headings
+    assert theme.font_mono == theme.brand.monospace

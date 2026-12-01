@@ -1,9 +1,9 @@
 [project]
 name = "deckstyle"
 version = "0.1.0"
-description = "簡報引擎：宣告式規格（deck.yml）→ PPTX。品牌讀 Quarto 的 _brand.yml，作者讀 _quarto.yml 與 _metadata.yml，含 lint、預覽與 PDF 匯出。"
+description = "簡報引擎：宣告式規格（deck.yml）→ PPTX。品牌讀 Quarto 的 _brand.yml，作者讀 _quarto.yml 與 _metadata.yml，含 lint、預覽、PDF 匯出與環境檢查。"
 requires-python = ">=3.11"
-dependencies = ["python-pptx>=1.0", "lxml>=5", "pillow>=10", "pyyaml>=6"]
+dependencies = ["python-pptx>=1.0", "lxml>=5", "pillow>=10", "pyyaml>=6", "fonttools>=4.47"]
 
 [project.scripts]
 deckstyle = "deckstyle.cli:main"
