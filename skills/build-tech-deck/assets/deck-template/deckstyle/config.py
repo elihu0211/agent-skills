@@ -127,10 +127,14 @@ def normalize_authors(value: Any, where: str = "author") -> list[dict[str, Any]]
     return list(authors.values())
 
 
-def format_author(authors: Sequence[Mapping[str, Any]]) -> str:
+def _is_cjk_lang(lang: str) -> bool:
+    return lang.lower().startswith(("zh", "ja", "ko"))
+
+
+def format_author(authors: Sequence[Mapping[str, Any]], lang: str = DEFAULT_LANG) -> str:
     """封面作者行：單位在前、姓名在後（「範例單位 作者甲」）。
 
-    相鄰且單位相同的作者併成一組，姓名以全形空白隔開；不同單位的組以「；」隔開。
+    相鄰且單位相同的作者併成一組，依語系選分隔符（中文全形空白與「；」，其他語系半形逗號與「; 」）。
     """
     groups: list[tuple[tuple[str, ...], list[str]]] = []
     for a in authors:
@@ -139,19 +143,24 @@ def format_author(authors: Sequence[Mapping[str, Any]]) -> str:
             groups[-1][1].append(a["name"])
         else:
             groups.append((affs, [a["name"]]))
-    return "；".join((" / ".join(affs) + " " if affs else "") + "　".join(names) for affs, names in groups)
+    name_sep = "　" if _is_cjk_lang(lang) else ", "
+    group_sep = "；" if _is_cjk_lang(lang) else "; "
+    return group_sep.join((" / ".join(affs) + " " if affs else "") + name_sep.join(names) for affs, names in groups)
 
 
-def author_names(authors: Sequence[Mapping[str, Any]]) -> str:
+def author_names(authors: Sequence[Mapping[str, Any]], lang: str = DEFAULT_LANG) -> str:
     """文件屬性的作者欄：只列姓名。"""
-    return "、".join(a["name"] for a in authors)
+    sep = "、" if _is_cjk_lang(lang) else ", "
+    return sep.join(a["name"] for a in authors)
 
 
-def signature(authors: Sequence[Mapping[str, Any]]) -> str:
-    """封面左下的預設署名：第一行姓名（全形空白隔開），第二行各作者的單位（去重、依序）。"""
-    names = "　".join(a["name"] for a in authors)
+def signature(authors: Sequence[Mapping[str, Any]], lang: str = DEFAULT_LANG) -> str:
+    """封面左下的預設署名：第一行姓名，第二行各作者的單位（去重、依序）。"""
+    name_sep = "　" if _is_cjk_lang(lang) else ", "
+    aff_sep = "、" if _is_cjk_lang(lang) else ", "
+    names = name_sep.join(a["name"] for a in authors)
     affs = list(dict.fromkeys(aff for a in authors for aff in a["affiliations"]))
-    return names + ("\n" + "、".join(affs) if affs else "")
+    return names + ("\n" + aff_sep.join(affs) if affs else "")
 
 
 # ---- 分層讀取與合併 ----
@@ -194,7 +203,11 @@ def resolve(spec: Mapping[str, Any], deck_dir: Path, stop: Path | None = None) -
     meta = metadata(deck_dir, stop)
     if "author" in merged:
         # 作者是清單，取用時排成文字才能在 meta 等欄位接上其他文字：author 是「單位 姓名」一行，author-names 只列姓名
-        meta = {**meta, "author": format_author(merged["author"]), "author-names": author_names(merged["author"])}
+        meta = {
+            **meta,
+            "author": format_author(merged["author"], merged["lang"]),
+            "author-names": author_names(merged["author"], merged["lang"]),
+        }
     return expand({**spec, **merged}, meta)
 
 

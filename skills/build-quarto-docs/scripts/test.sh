@@ -9,6 +9,7 @@ uvx ruff check scripts
 uv run --isolated --with pytest --with pyyaml --with fonttools pytest -q tests
 uv run --quiet scripts/doclint.py --help > /dev/null
 uv run --quiet scripts/doctor.py --help > /dev/null
+uv run --quiet scripts/hook.py --help > /dev/null
 
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
@@ -64,6 +65,8 @@ type: spec
 ```
 EOF
 uv run --quiet scripts/doclint.py "$proj" > /dev/null || { echo "FAIL: 範例專案的來源層檢查應通過" >&2; exit 1; }
+printf '{"tool_input":{"file_path":"%s"}}' "$proj/docs/a.qmd" | CLAUDE_PROJECT_DIR="$proj" uv run --quiet scripts/hook.py --adapter claude | grep -q additionalContext \
+  || { echo "FAIL: build-quarto-docs hook 應通過並回 additionalContext" >&2; exit 1; }
 
 if ! command -v quarto > /dev/null; then
   echo "略過實際編譯：這台機器沒有 quarto"

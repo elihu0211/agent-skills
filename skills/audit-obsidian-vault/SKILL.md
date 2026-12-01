@@ -4,7 +4,7 @@ description: >-
   唯讀稽核 Obsidian 技術知識庫：支援傳統章節模板（template）與現代平桶圖譜（graph：唯一檔名、Properties、原生 Bases 與圖譜連通），檢查斷鏈、孤兒筆記、Frontmatter 與 aliases 撞名，輸出文字或 JSON 健康報告與修復順序。
   用於檢查、診斷、修復知識庫結構，或健檢誤報 wikilink（如程式碼區塊裡的 `[[ ]]`）、搬移筆記後連結失效、驗證內嵌 Bases 語法時。
 license: MIT
-compatibility: 需要 python3（僅標準函式庫）；搬移檔案修復時需要 git。
+compatibility: 需要 uv（pyyaml 由腳本的 PEP 723 宣告安裝）；搬移檔案修復時需要 git。
 metadata:
   author: elihu0211
 ---
@@ -13,7 +13,7 @@ metadata:
 
 維持 Markdown 知識庫的結構與圖譜健康度。腳本唯讀，修復由你依下方流程手動做。
 
-支援兩種版面模式（由消費端 `.agents/audit.json` 的 `layout` 或 `--layout` 切換）：
+支援兩種版面模式（由消費端 `.obsidian-audit.json`／`.agents/audit.json` 的 `layout` 或 `--layout` 切換）：
 - **`template`（預設）**：傳統章節模板（`庫首頁.md` ＋ `00 總論/0 章首.md` ＋ `01..XX/0 章首.md`）。
 - **`graph`**：現代穩定度平桶 ＋ 全域唯一語意檔名 ＋ 本體化 Properties ＋ 原生 Bases。
 
@@ -34,10 +34,10 @@ metadata:
 ## 執行
 
 ```bash
-python3 scripts/audit.py [vault-path] [--layout template|graph] [--json] [--limit N] [--strict]
+uv run scripts/audit.py [vault-path] [--layout template|graph] [--json] [--limit N] [--strict]
 ```
 
-路徑相對於本技能目錄。`--help` 列出全部旗標。
+路徑相對於本技能目錄。`--help` 列出全部旗標。建議依 [references/integration.md](references/integration.md) 接上 `Stop`／`pre-commit` hook，在多筆記重構收尾時自動驗證。
 
 | 旗標 | 作用 |
 |------|------|
@@ -51,7 +51,7 @@ python3 scripts/audit.py [vault-path] [--layout template|graph] [--json] [--limi
 
 掃描連結前先剝除 fenced code（` ``` `、`~~~`）與 inline code，所以程式碼裡的 `[[ -t 1 ]]` 不計為斷鏈；帶副檔名的附件嵌入（`![[diagram.png]]`）以檔案是否存在判斷。忽略目錄以相對於 vault 根的路徑比對，因此 vault 本身放在 `.claude/worktrees/` 底下仍會被完整掃描。
 
-## 詞彙與版面設定（`.agents/audit.json`）
+## 詞彙與版面設定（`.obsidian-audit.json`／`.agents/audit.json`）
 
 `graph` 模式建議設定範例：
 

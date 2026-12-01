@@ -120,13 +120,15 @@ def test_font_dirs_cover_system_and_user_on_each_platform(tmp_path: Path) -> Non
     )
 
 
-def test_powerpoint_on_other_platforms_is_not_available() -> None:
+def test_powerpoint_on_other_platforms_is_not_available(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(doctor.export, "has_libreoffice", lambda: None)
     tool = doctor.powerpoint("linux")
     assert not tool.ok and "linux" in tool.detail and ".pptx 照常產出" in tool.detail
 
 
 @pytest.mark.parametrize(("found", "ok"), [(True, True), (False, False)])
 def test_powerpoint_uses_the_platform_probe(monkeypatch: pytest.MonkeyPatch, found: bool, ok: bool) -> None:
+    monkeypatch.setattr(doctor.export, "has_libreoffice", lambda: None)
     monkeypatch.setitem(doctor._PROBES, "win32", lambda: found)
     tool = doctor.powerpoint("win32")
     assert tool.ok is ok

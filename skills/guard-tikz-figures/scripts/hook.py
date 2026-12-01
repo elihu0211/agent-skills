@@ -1,20 +1,12 @@
-#!/usr/bin/env -S uv run --script
 # /// script
 # requires-python = ">=3.11"
 # dependencies = []
 # ///
-"""Claude Code 的 PostToolUse hook（matcher: Edit|Write|MultiEdit）：改到含 tikzpicture 的 .qmd／.tex 就只檢查那個檔。
+"""跨宿主 Hook：檢查含 `tikzpicture` 的 `.qmd`／`.tex` 圖版面壓疊（支援 Claude Code、Cursor、Gemini CLI 與純 CLI）。
 
-從 stdin 讀 hook 的 JSON，取 tool_input.file_path。不是 .qmd／.tex、檔案不存在或不含 \\begin{tikzpicture} 就直接放行。
-否則以 uv 執行同目錄的 check.py --json：
-  圖有壓疊（check.py 結束碼 1）  → 問題印到 stderr、結束碼 2，Claude Code 會把它回饋給 agent
-  執行環境問題（找不到 uv、quarto、TeX，或逾時） → stdout 印 {"systemMessage": …} 警告使用者、結束碼 0，不擋編輯
-  通過                         → 什麼都不印、結束碼 0
-`--` 之後的參數原樣交給 check.py（例如 -- --mode latex --preamble tex/preamble.tex --max-width 16cm）。
-
-設定（.claude/settings.json）：
-  {"hooks": {"PostToolUse": [{"matcher": "Edit|Write|MultiEdit", "hooks": [{"type": "command",
-    "command": "uv run \\"$CLAUDE_PROJECT_DIR\\"/.agents/skills/guard-tikz-figures/scripts/hook.py", "timeout": 600}]}]}}
+- PostToolUse（預設）：檢查被改動的單一檔案；加 `--static-on-edit` 時僅跑毫秒級靜態預檢（不啟動 TeX）。
+- Stop（`--stop`）：依 git 列出工作樹改過且含 `tikzpicture` 的 `.qmd`／`.tex` 執行完整量測檢查。
+`--` 之後的參數原樣交給 `check.py`（例如 `-- --mode latex --preamble tex/preamble.tex --max-width 16cm`）。
 """
 
 from __future__ import annotations
@@ -26,81 +18,132 @@ import subprocess
 import sys
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import _hook_runtime as hr
+
 HERE = Path(__file__).resolve().parent
 RULES_DOC = HERE.parent / "references" / "rules.md"
 
 
-def warn(message: str) -> int:
-    print(json.dumps({"systemMessage": f"TikZ 圖版面守門沒有執行（不擋編輯）：{message}"}, ensure_ascii=False))
-    return 0
-
-
-def target(payload: dict) -> Path | None:
-    """hook 輸入裡被改的檔案；不是要檢查的檔就回傳 None。"""
-    raw = (payload.get("tool_input") or {}).get("file_path")
-    if not raw:
-        return None
-    path = Path(raw)
-    if not path.is_absolute():
-        path = Path(payload.get("cwd") or ".") / path
-    if path.suffix not in (".qmd", ".tex") or not path.is_file():
-        return None
+def _has_tikz(path: Path) -> bool:
+    if path.suffix.lower() not in (".qmd", ".tex") or not path.is_file():
+        return False
     try:
-        if "\\begin{tikzpicture}" not in path.read_text(encoding="utf-8", errors="ignore"):
-            return None
+        return "\\begin{tikzpicture}" in path.read_text(encoding="utf-8", errors="ignore")
     except OSError:
-        return None
-    return path
+        return False
 
 
-def main(argv: list[str] | None = None) -> int:
-    argv = sys.argv[1:] if argv is None else argv
-    own, extra = (argv[: argv.index("--")], argv[argv.index("--") + 1 :]) if "--" in argv else (argv, [])
-    ap = argparse.ArgumentParser(
-        description="Claude Code PostToolUse hook：被改的 .qmd／.tex 含 tikzpicture 時，只檢查該檔的圖。",
-        epilog="結束碼：0 通過或無法檢查（以 systemMessage 警告）｜2 圖有壓疊（stderr 回饋給 agent）。"
-               "`--` 之後的參數交給 check.py。")
-    ap.add_argument("--limit", type=int, default=20, help="最多回饋幾個問題（預設 20）")
-    ap.add_argument("--timeout", type=int, default=540, help="整個檢查的時限秒數（預設 540，要小於 hook 的 timeout）")
-    args = ap.parse_args(own)
-
-    try:
-        payload = json.load(sys.stdin)
-    except ValueError:
-        return warn("stdin 不是 hook 的 JSON")
-    path = target(payload if isinstance(payload, dict) else {})
-    if path is None:
-        return 0
+def _run_check(
+    targets: list[Path],
+    limit: int,
+    timeout: int,
+    extra: list[str],
+    *,
+    static_only: bool = False,
+) -> tuple[int, dict, str]:
     uv = shutil.which("uv")
     if not uv:
-        return warn("找不到 uv（https://docs.astral.sh/uv/）")
-    cmd = [uv, "run", "--quiet", "--script", str(HERE / "check.py"), str(path), "--json",
-           "--limit", str(args.limit), *extra]
+        return 2, {}, "找不到 uv（https://docs.astral.sh/uv/）"
+    cmd = [
+        uv,
+        "run",
+        "--quiet",
+        "--script",
+        str(HERE / "check.py"),
+        *map(str, targets),
+        "--json",
+        "--limit",
+        str(limit),
+        *(["--static-only"] if static_only else []),
+        *extra,
+    ]
     try:
-        done = subprocess.run(cmd, check=False, capture_output=True, text=True, encoding="utf-8",
-                              errors="replace", timeout=args.timeout)
+        done = subprocess.run(
+            cmd,
+            check=False,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=timeout,
+        )
     except subprocess.TimeoutExpired:
-        return warn(f"檢查超過 {args.timeout} 秒")
+        return 2, {}, f"檢查超過 {timeout} 秒"
     try:
         report = json.loads(done.stdout.strip().splitlines()[-1]) if done.stdout.strip() else {}
+        if not isinstance(report, dict):
+            report = {}
     except ValueError:
         report = {}
-    if done.returncode == 0:
-        return 0
-    if done.returncode != 1 or not report.get("issues"):
-        reason = report.get("error") or (done.stderr.strip().splitlines() or ["check.py 沒有輸出"])[-1]
-        return warn(reason)
+    return done.returncode, report, done.stderr.strip()
+
+
+def _handle(ctx: hr.HookContext, targets: list[Path], args: argparse.Namespace, extra: list[str], *, static_only: bool) -> int:
+    if not targets:
+        return hr.emit_pass(ctx)
+    rc, report, stderr = _run_check(targets, args.limit, args.timeout, extra, static_only=static_only)
+    if rc == 0:
+        warnings = report.get("warnings") or []
+        figs = report.get("figures", len(targets))
+        warn_note = f"（警告：{'；'.join(warnings[:3])}）" if warnings else ""
+        label = targets[0].name if len(targets) == 1 else f"{len(targets)} 份檔案"
+        return hr.emit_pass(ctx, f"TikZ 圖版面守門：{label} 共 {figs} 張圖通過檢查{warn_note}。")
+    if rc != 1 or not report.get("issues"):
+        reason = report.get("error") or (stderr.splitlines() or ["check.py 沒有輸出"])[-1]
+        return hr.emit_env(ctx, f"TikZ 圖版面守門沒有執行（不擋編輯）：{reason}")
 
     issues = report["issues"]
-    lines = [f"TikZ 圖版面守門：{path.name} 有 {len(issues) + report.get('omitted', 0)} 個壓疊問題，改好再繼續。"]
+    total = len(issues) + int(report.get("omitted", 0))
+    header_name = targets[0].name if len(targets) == 1 else f"{len(targets)} 份檔案"
+    lines = [f"TikZ 圖版面守門：{header_name} 有 {total} 個壓疊或版面問題，改好再繼續。"]
     for i in issues:
         tag = f" {i['label']}" if i.get("label") else ""
-        lines.append(f"- 第 {i['line']} 行{tag} [{i['rule']}] {i['message']}")
+        lines.append(f"- {Path(i['file']).name}:{i['line']}{tag} [{i['rule']}] {i['message']}")
     if report.get("omitted"):
         lines.append(f"- …另有 {report['omitted']} 個")
     lines.append(f"每種問題的修法：{RULES_DOC}")
-    print("\n".join(lines), file=sys.stderr)
-    return 2
+    return hr.emit_fail(ctx, "\n".join(lines))
+
+
+def main(argv: list[str] | None = None) -> int:
+    raw_argv = sys.argv[1:] if argv is None else argv
+    own, extra = (
+        (raw_argv[: raw_argv.index("--")], raw_argv[raw_argv.index("--") + 1 :])
+        if "--" in raw_argv
+        else (raw_argv, [])
+    )
+    ap = argparse.ArgumentParser(
+        description="跨宿主 TikZ 圖版面守門 Hook（PostToolUse / Stop）：含 tikzpicture 時檢查該檔或工作樹改動檔。",
+        epilog="`--` 之後的參數原樣交給 check.py。",
+    )
+    ap.add_argument("--stop", action="store_true", help="Stop 事件：依 git 檢查工作樹改過且含 tikzpicture 的 .qmd／.tex")
+    ap.add_argument("--static-on-edit", action="store_true", help="PostToolUse 只跑毫秒級靜態規則，完整 TeX 編譯留給 Stop")
+    ap.add_argument("--adapter", choices=hr.ADAPTERS, default="auto", help="宿主協議（預設 auto）")
+    ap.add_argument("--limit", type=int, default=20, help="最多回饋幾個問題（預設 20）")
+    ap.add_argument("--timeout", type=int, default=540, help="檢查時限秒數（預設 540）")
+    ap.add_argument("--files", nargs="*", help="純 CLI 模式：直接指定檔案或目錄")
+    args = ap.parse_args(own)
+
+    event = "stop" if args.stop else "post_tool"
+    ctx = hr.read_context(adapter=args.adapter, event=event, cli_files=args.files)
+    if ctx.stdin_error:
+        return hr.emit_env(ctx, f"TikZ 圖版面守門沒有執行（不擋編輯）：{ctx.stdin_error}")
+
+    if args.stop:
+        changed = hr.git_changed_files(ctx.project_root)
+        if changed is None:
+            return hr.emit_env(ctx, "TikZ 圖版面守門沒有執行（不擋編輯）：無法執行 git status")
+        targets = [p for p in changed if _has_tikz(p)]
+        return _handle(ctx, targets, args, extra, static_only=False)
+
+    if args.files:
+        targets = [Path(f) if Path(f).is_absolute() else ctx.work_dir / f for f in args.files]
+        return _handle(ctx, [t for t in targets if _has_tikz(t)], args, extra, static_only=args.static_on_edit)
+
+    if ctx.file_path is None or not _has_tikz(ctx.file_path):
+        return hr.emit_pass(ctx)
+    return _handle(ctx, [ctx.file_path], args, extra, static_only=args.static_on_edit)
 
 
 if __name__ == "__main__":

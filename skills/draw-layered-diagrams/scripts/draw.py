@@ -410,7 +410,7 @@ def is_spec(path: Path) -> bool:
     """分層圖規格＝頂層有 bands 鍵的 YAML。解析不了的檔案看有沒有頂格的 bands:，寫壞的規格才不會被當成別的檔案略過。"""
     raw = path.read_bytes()
     try:
-        data = yaml.safe_load(raw.decode("utf-8"))
+        data = brand.yaml12_load(raw.decode("utf-8"))
     except (ValueError, yaml.YAMLError):
         return re.search(rb"^bands\s*:", raw, re.MULTILINE) is not None
     return isinstance(data, dict) and "bands" in data
@@ -439,7 +439,7 @@ def run(path: Path, args: argparse.Namespace, many: bool) -> int:
             print(f"✗ [{i.rule}] {prefix}{i.where}：{i.message}", file=sys.stderr)
 
     try:
-        spec = yaml.safe_load(path.read_text(encoding="utf-8"))
+        spec = brand.yaml12_load(path.read_text(encoding="utf-8"))
     except (OSError, UnicodeDecodeError) as e:
         print(f"✗ {prefix}讀不到規格檔：{e}", file=sys.stderr)
         return 2

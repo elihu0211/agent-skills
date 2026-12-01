@@ -99,20 +99,66 @@ def _default_out(spec: dict[str, Any], base: Path) -> Path:
     return base / "_output" / f"{spec.get('output_file') or base.name}.pptx"
 
 
-def _lint_built(spec: dict[str, Any], pptx: Path) -> int:
+def _lint_collect(spec: dict[str, Any], pptx: Path) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    from . import lint
+
     cfg = spec.get("lint", {})
-    return _lint_file(pptx, cfg.get("deny", ()), cfg.get("allow", ()), None, True, False)
+    return (
+        lint.lint_wrap(pptx),
+        lint.lint_names(pptx, cfg.get("deny", ()), cfg.get("allow", ()), True),
+    )
 
 
-def _check(spec: dict[str, Any], base: Path, out: Path, *, lint: bool) -> int:
+def _lint_built(spec: dict[str, Any], pptx: Path) -> int:
+    from . import lint
+
+    wrap, names = _lint_collect(spec, pptx)
+    _report("折行檢查", wrap, lint.format_wrap, "未發現折行風險")
+    _report("白話命名", names, lint.format_names, "未發現倉庫或代碼名稱")
+    return 1 if wrap or names else 0
+
+
+def _emit_build_json(
+    spec_path: Path,
+    out: Path,
+    pages: int,
+    wrap: list[dict[str, Any]],
+    names: list[dict[str, Any]],
+    stale_reason: str | None = None,
+) -> int:
+    ok = not wrap and not names and not stale_reason
+    payload = {
+        "ok": ok,
+        "spec": str(spec_path),
+        "output": str(out),
+        "pages": pages,
+        "wrap": wrap,
+        "names": names,
+        "stale_reason": stale_reason,
+    }
+    print(json.dumps(payload, ensure_ascii=False, indent=2))
+    return 0 if ok else 1
+
+
+def _check(spec: dict[str, Any], spec_path: Path, base: Path, out: Path, *, lint: bool, as_json: bool = False) -> int:
     """建到暫存檔跑同樣的檢查，再比對 `out`；不寫入 `out`。"""
     from . import engine, verify
 
     with tempfile.TemporaryDirectory(prefix="deck-check-") as tmp:
         built = Path(tmp) / "check.pptx"
-        engine.build(spec, built, base, Theme.load(base, spec["lang"]))
-        status = _lint_built(spec, built) if lint else 0
-        if reason := verify.stale_reason(built, out):
+        pages = engine.build(spec, built, base, Theme.load(base, spec["lang"]))
+        wrap, names = _lint_collect(spec, built) if lint else ([], [])
+        reason = verify.stale_reason(built, out)
+        if as_json:
+            return _emit_build_json(spec_path, out, pages, wrap, names, reason)
+        status = 0
+        if lint:
+            from . import lint as lint_mod
+
+            _report("折行檢查", wrap, lint_mod.format_wrap, "未發現折行風險")
+            _report("白話命名", names, lint_mod.format_names, "未發現倉庫或代碼名稱")
+            status = 1 if wrap or names else 0
+        if reason:
             print(f"✗ {out}：{reason}；重建後一起提交", file=sys.stderr)
             return 1
     print(f"✓ {out} 是最新的", file=sys.stderr)
@@ -123,22 +169,31 @@ def cmd_build(args: argparse.Namespace) -> int:
     from . import engine
     from .outline import export
 
-    spec, base = load_spec(args.spec)
+    spec_path = find_spec(args.spec)
+    spec, base = load_spec(spec_path)
     out = args.output or _default_out(spec, base)
+    as_json = getattr(args, "json", False)
     if args.check:
-        return _check(spec, base, out, lint=not args.no_lint)
+        return _check(spec, spec_path, base, out, lint=not args.no_lint, as_json=as_json)
     pages = engine.build(spec, out, base, Theme.load(base, spec["lang"]))
-    print(f"✓ {out}（{pages} 頁）", file=sys.stderr)
+    if not as_json:
+        print(f"✓ {out}（{pages} 頁）", file=sys.stderr)
     if args.outline:
         args.outline.write_text(export(spec), encoding="utf-8")
-        print(f"✓ {args.outline}", file=sys.stderr)
-    status = 0 if args.no_lint else _lint_built(spec, out)
+        if not as_json:
+            print(f"✓ {args.outline}", file=sys.stderr)
+    wrap, names = _lint_collect(spec, out) if not args.no_lint else ([], [])
+    if as_json:
+        status = _emit_build_json(spec_path, out, pages, wrap, names)
+    else:
+        status = 0 if args.no_lint else _lint_built(spec, out)
     if args.pdf:
         from .export import export_pdf
 
         pdf = out.with_suffix(".pdf")
         export_pdf(out, pdf)
-        print(f"✓ {pdf}（{pdf.stat().st_size // 1024} KB）", file=sys.stderr)
+        if not as_json:
+            print(f"✓ {pdf}（{pdf.stat().st_size // 1024} KB）", file=sys.stderr)
     return status
 
 
@@ -322,6 +377,7 @@ def parser() -> argparse.ArgumentParser:
     )
     b.add_argument("--no-lint", action="store_true", help="不跑折行與白話命名檢查")
     b.add_argument("--outline", type=Path, metavar="FILE", help="另把 Markdown 大綱寫到 FILE")
+    b.add_argument("--json", action="store_true", help="以 JSON 輸出建置與檢查結果")
     b.set_defaults(fn=cmd_build)
 
     pv = sub.add_parser("preview", help="建置並轉成逐頁 PNG 與接觸表（需 macOS 或 Windows 的 PowerPoint 與 pdftoppm）")

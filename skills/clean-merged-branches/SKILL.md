@@ -18,16 +18,17 @@ metadata:
 
 - 消費端 repo 的 `AGENTS.md`：受保護的分支名稱與 worktree 慣例優先於本技能。
 - 修改任何腳本前讀 [references/traps.md](references/traps.md)。每一條都是實際踩過的假結論。
+- 若需將佔用租約與強刪守衛接入 agent harness 或 hook，見 [references/integration.md](references/integration.md)。
 
 ## 步驟
 
-1. 執行稽核。平台由 `origin` URL 判斷，可用 `FORGE=github` 或 `FORGE=gitlab` 覆寫：
+1. 執行稽核。平台由 `origin` URL 自動判斷，可用 `FORGE=github` 或 `FORGE=gitlab` 覆寫；預設主幹由 `origin/HEAD` 偵測，亦可用 `DEFAULT_BRANCH` 覆寫：
 
    ```bash
-   bash scripts/audit.sh [REPO_PATH] [OUTDIR]
+   bash scripts/audit.sh [--json] [--limit N] [REPO_PATH] [OUTDIR]
    ```
 
-   輸出逐分支判定（`SAFE` 或 `NEEDS_HUMAN`）與每個 worktree 的佔用訊號，並寫出 `OUTDIR/plan.sh`（不執行）。
+   輸出逐分支判定（`SAFE` 或 `NEEDS_HUMAN`）與每個 worktree 的佔用訊號（含 `.git/agent-leases/*.json` 的活躍 PID 租約），並寫出 `OUTDIR/plan.sh`（不執行）。
 2. 向使用者列出 `SAFE` 清單（附 PR／MR 編號）與每個被跳過的項目及理由；使用者已說明全刪時可直接進入下一步，否則先確認。
 3. 執行計畫：
 
@@ -41,7 +42,7 @@ metadata:
 ## 規則
 
 - 只刪「已合併」**且**逐檔驗證內容已進預設分支的分支；有開啟中 PR／MR 的分支保持原樣。
-- `main`、`master`、`develop`、`staging`、`release*` 與有常駐用途的 worktree 保持原樣。
+- 預設保護分支（`main`、`master`、`develop`、`staging`、`release*`，可用 `PROTECTED_BRANCHES_RE` 調整）與預設主幹及有常駐用途的 worktree 保持原樣。
 - 檢查與刪除分屬不同指令，中間隔著人的確認；同一次呼叫先檢查再刪除等於沒有檢查。
 - squash 合併是常態：`git branch -d` 對它回報未合併，不代表分岔。
 - 遠端分支走平台 API 刪（`scripts/forge-*.sh`）；`git push --delete` 會觸發無關的 pre-push hook。

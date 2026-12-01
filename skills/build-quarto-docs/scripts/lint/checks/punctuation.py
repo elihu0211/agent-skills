@@ -26,6 +26,7 @@ from lint.finding import (
     Finding,
     Result,
     blank_fences,
+    is_raw_latex,
     label,
     markdown_sources,
     read_text,
@@ -52,11 +53,9 @@ def run(root: Path, _args=None) -> Result:
     for path in markdown_sources(root):
         text = read_text(path)
         n += 1
-        plain_md = path.suffix == ".md"
-        # 純 Markdown 的程式碼是字面：圍欄區塊（含 Mermaid 的 `A --> B: 標籤`）的半形標點是語法，不是文字。
-        # 圍欄照 CommonMark 配對（finding.fences），```` 裡的 ``` 不會把狀態翻過來。
-        # .qmd 不套用：它的圍欄可能是要印出的 raw LaTeX。
-        lines = (blank_fences(text) if plain_md else text).splitlines()
+        # 程式圍欄與行內程式碼的半形標點是程式語法，不是中文散文；僅保留 `.qmd` 的 raw LaTeX 圍欄（```{=latex}）
+        keep = is_raw_latex if path.suffix == ".qmd" else (lambda _info: False)
+        lines = blank_fences(text, keep).splitlines()
         # frontmatter 不驗：那裡是識別碼與標籤，不是正文。
         start = 0
         if lines and lines[0].strip() == "---":
@@ -65,8 +64,7 @@ def run(root: Path, _args=None) -> Result:
                     start = i
                     break
         for i, raw in enumerate(lines[start:], start + 1):
-            # 純 Markdown 的行內程式碼同樣是字面
-            text_line = INLINE_CODE.sub(lambda m: " " * len(m.group(0)), raw) if plain_md else raw
+            text_line = INLINE_CODE.sub(lambda m: " " * len(m.group(0)), raw)
             for m in PATTERN.finditer(text_line):
                 half = m.group(2)
                 around = text_line[max(0, m.start() - 12) : m.end() + 12]

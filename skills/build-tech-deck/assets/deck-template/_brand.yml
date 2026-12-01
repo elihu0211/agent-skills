@@ -22,6 +22,11 @@ color:
     rose: "#E11D48"
     rose-lite: "#FFE4E6"
     rose-text: "#BE123C"
+    indigo: "#4F46E5"
+    indigo-lite: "#EEF2FF"
+    indigo-text: "#3730A3"
+    purple: "#6F1ED1"
+    teal: "#0F766E"
     white: "#FFFFFF"
     paper: "#F9F8F5"
   foreground: ink

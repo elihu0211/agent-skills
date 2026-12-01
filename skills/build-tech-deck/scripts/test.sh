@@ -65,4 +65,7 @@ hook --stop <<<"{}"
 cp "$tmp/good-deck.yml" "$hp/deck/deck.yml"
 hook --stop <<<"{}"
 [ "$rc" -eq 0 ] || { echo "FAIL: 規格修好後 Stop 應通過（$rc）：$(cat "$tmp/hook.err")" >&2; exit 1; }
+uv run scripts/hook.py --help > /dev/null
+hook "--adapter plain --files $hp/deck/deck.yml" <<<""
+[ "$rc" -eq 0 ] || { echo "FAIL: plain adapter 應通過（$rc）" >&2; exit 1; }
 echo "ok   scripts/hook.py"

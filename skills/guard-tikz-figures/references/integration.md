@@ -4,7 +4,7 @@
 
 - [check.py](#checkpy)：參數、結束碼、輸出
 - [編譯模式與快取](#編譯模式與快取)
-- [hook.py](#hookpy)：Claude Code 的 PostToolUse hook
+- [hook.py](#hookpy)：跨宿主整合（Claude Code、Cursor、Gemini CLI、Git）
 - [接到建置、pre-push 與 CI](#接到建置pre-push-與-ci)
 - [測試與 fixture](#測試與-fixture)
 
@@ -39,31 +39,31 @@ uv run <技能目錄>/scripts/check.py FILE_OR_DIR... [--mode auto|quarto|latex]
 ```json
 {"ok": false, "files": 2, "figures": 14, "compiled": 3, "omitted": 0, "warnings": [],
  "issues": [{"file": "docs/a.qmd", "line": 51, "figure": 1, "label": "fig:case",
-             "rule": "label-on-node", "message": "…", "nodes": ["「書面初審」"]}]}
+             "rule": "label-on-node", "message": "…", "nodes": ["「節點甲」"]}]}
 ```
 
 `line` 是 `\begin{tikzpicture}` 所在行，`figure` 是該檔第幾張圖，`label` 取同一個 figure 環境的 `\label`（優先 `fig:` 開頭），沒有時取外層 Quarto 區塊的 `#fig-…`。結束碼 `2` 時印 `{"ok": false, "error": "…"}`。
 
 ## 編譯模式與快取
 
-- **quarto**：在來源檔旁暫放 `tikz-guard-<亂數>.qmd`（不能以 `_` 開頭，否則 Quarto 不套用專案設定），帶著來源 frontmatter 中會進 LaTeX 前置的鍵（`format`、字型、`geometry`、`include-in-header` 等），以 `quarto render --to pdf -M keep-tex:true` 取得專案實際的前置。結束時刪掉暫存檔、它的 `.tex`／PDF 與 `.quarto/` 下新出現的檔案，原本就有的檔案不動。前置依 `_quarto*.yml`、沿路的 `_metadata.yml`、它們提到的 `.tex`／`.sty`、品牌（`_brand.yml`、`_brand/`）、沿路 `_extensions/` 下的擴充與上述 frontmatter 的雜湊快取，設定沒變就不再呼叫 Quarto；改品牌色或濾鏡會讓前置與每張圖重新量。暫存檔都以 `tikz-guard-` 開頭，守門執行中提交可能把它們收進來，消費端的 `.gitignore` 加一行 `tikz-guard-*`。
+- **quarto**：在來源檔旁暫放 `tikz-guard-<亂數>.qmd`（不能以 `_` 開頭，否則 Quarto 不套用專案設定），帶著來源 frontmatter 中會進 LaTeX 前置的鍵（`format`、字型、`geometry`、`include-in-header` 等），以 `quarto render --to pdf -M keep-tex:true` 取得專案實際的前置。結束時刪掉暫存檔、它的 `.tex`／PDF 與 `.quarto/` 下新出現的檔案，並還原 `.quarto/xref/INDEX`。前置依 `_quarto*.yml`、沿路的 `_metadata.yml`、它們提到的 `.tex`／`.sty`／`.lua`（含品牌濾鏡）與 `\input`/`\include`、品牌（`_brand.yml`、`_brand/`）、沿路 `_extensions/` 下的擴充與上述 frontmatter 的雜湊快取，設定沒變就不再呼叫 Quarto；改品牌色或濾鏡會讓前置與每張圖重新量。
 - **latex**：以前置檔加上大頁面設定直接編譯。
 - 共用同一份前置的圖在一次 TeX 執行裡編完；某張圖編不過就記成 `compile`，拿掉它重編其餘的。
-- 每張圖的量測依「前置、引擎、來源目錄、圖原始碼」的雜湊快取，只重編改過的圖：一個 118 張圖的 Quarto 文件庫冷啟動約 15 秒，全部命中快取約 0.2 秒（2026-11-26 在 Apple Silicon 筆電量測）。
+- 每張圖的量測依「前置、引擎、來源目錄、圖原始碼」的雜湊快取，只重編改過的圖；也支援 `--static-only` 跑毫秒級靜態預檢（絕對座標、`pos >= 0.85`、非法 allow 標記）。
 
 ## hook.py
 
-Claude Code 的 PostToolUse hook。從 stdin 讀 hook 的 JSON，被改的檔案（`tool_input.file_path`）是 `.qmd`／`.tex` 且含 `\begin{tikzpicture}` 時，只檢查那個檔：
+跨宿主編輯器 Hook，支援 `--adapter auto|claude|cursor|gemini|plain`、`--stop`（收尾檢查 git 工作樹改過的圖檔）與 `--static-on-edit`（編輯時只跑靜態規則、收尾再跑 TeX 幾何檢查）。被改的檔案是 `.qmd`／`.tex` 且含 `\begin{tikzpicture}` 時才檢查：
 
 | 情況 | hook 的輸出 | 結束碼 |
 |------|-------------|--------|
-| 不是要檢查的檔、或圖都通過 | 無 | `0` |
-| 圖有壓疊 | 問題清單與 `references/rules.md` 的路徑寫到 stderr，Claude Code 會回饋給 agent | `2` |
-| 執行環境問題（找不到 uv、Quarto、TeX，逾時，stdin 不是 JSON） | stdout 印 `{"systemMessage": "…"}` 警告使用者，不擋編輯 | `0` |
+| 不是要檢查的檔、或圖都通過 | `additionalContext` 摘要（依宿主格式） | `0` |
+| 圖有壓疊 | 問題清單與 `references/rules.md` 依宿主格式回饋給 agent | `2`（`plain` 為 `1`） |
+| 執行環境問題（找不到 uv、Quarto、TeX，逾時，stdin 不是 JSON） | `{"systemMessage": "…"}` 警告不擋編輯（`plain` 為 `2`） | `0`（`plain` 為 `2`） |
 
-參數：`--limit N`（回饋幾個問題，預設 20）、`--timeout SEC`（整個檢查的上限，預設 540，要小於 hook 設定的 `timeout`）；`--` 之後原樣交給 `check.py`（例如 `-- --mode latex --preamble tex/preamble.tex --max-width 16cm`）。
+參數：`--limit N`（預設 20）、`--timeout SEC`（預設 540）、`--stop`、`--static-on-edit`、`--adapter`；`--` 之後原樣交給 `check.py`。
 
-`.claude/settings.json`（技能以 skills CLI 裝在 `.agents/skills/` 時）：
+**Claude Code（`.claude/settings.json`）**：
 
 ```json
 {
@@ -74,7 +74,18 @@ Claude Code 的 PostToolUse hook。從 stdin 讀 hook 的 JSON，被改的檔案
         "hooks": [
           {
             "type": "command",
-            "command": "uv run \"$CLAUDE_PROJECT_DIR\"/.agents/skills/guard-tikz-figures/scripts/hook.py",
+            "command": "uv run --quiet <技能路徑>/scripts/hook.py --adapter claude",
+            "timeout": 600
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "uv run --quiet <技能路徑>/scripts/hook.py --adapter claude --stop",
             "timeout": 600
           }
         ]
@@ -84,7 +95,9 @@ Claude Code 的 PostToolUse hook。從 stdin 讀 hook 的 JSON，被改的檔案
 }
 ```
 
-PostToolUse 以結束碼 2 結束時，Claude Code 把 stderr 交給 agent（工具已執行）；結束碼 0 時 stderr 不會給 agent，要提醒使用者得用 JSON 的 `systemMessage`；command hook 預設逾時 10 分鐘（[hooks 文件](https://code.claude.com/docs/en/hooks)，2026-11-26 核對）。
+**Cursor（`.cursor/hooks.json`）**：`afterFileEdit` 跑 `uv run --quiet <技能路徑>/scripts/hook.py --adapter cursor`，`stop` 跑 `--adapter cursor --stop`。
+
+**Gemini CLI（`.gemini/settings.json`）**：`AfterTool`（`write_file|replace`）與 `AfterAgent` 分別呼叫 `--adapter gemini` 與 `--adapter gemini --stop`。
 
 ## 接到建置、pre-push 與 CI
 

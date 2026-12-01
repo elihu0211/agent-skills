@@ -113,6 +113,34 @@ uv run -q "$CHECK" "$tmp/empty" 2> "$tmp/empty.err" || { echo "FAIL: 沒有圖�
 grep -q "沒有找到 tikzpicture" "$tmp/empty.err" || { echo "FAIL: 沒有圖時要提示" >&2; exit 1; }
 echo "exit codes OK"
 
+# 3b. 毫秒級靜態前置檢查（不需要 TeX）：abs-coord、pos-near-arrow、invalid-allow，且不誤傷外層示範圍欄
+cat > "$tmp/static_bad.qmd" <<'EOF'
+````markdown
+```{=latex}
+\begin{tikzpicture}
+  \node at (1,2) {demo};
+\end{tikzpicture}
+```
+````
+
+```{=latex}
+% tikz-guard: allow bogus-rule
+\begin{tikzpicture}
+  \node at (1,2) (a) {A};
+  \node[right=of a] (b) {B};
+  \draw (a) -- node[pos=0.9] {x} (b);
+\end{tikzpicture}
+```
+EOF
+run_json "$tmp/static.json" "$tmp/static_bad.qmd" --static-only || true
+python3 - "$tmp/static.json" <<'PY'
+import json, sys
+r = json.load(open(sys.argv[1], encoding="utf-8"))
+rules = {i["rule"] for i in r["issues"]}
+assert r["figures"] == 1 and rules == {"abs-coord", "pos-near-arrow", "invalid-allow"}, (r["figures"], rules)
+print("static-only OK")
+PY
+
 # 4. hook：不相干的檔放行、壞輸入與環境問題只警告（結束碼 0 + systemMessage）
 hook() {  # $1 檔案路徑；其餘是 hook.py 參數；印出結束碼
   set +e
@@ -131,6 +159,8 @@ set -e
 [ "$(hook "$PWD/$F/clean.tex" -- --mode latex --engine /nonexistent/xelatex --no-cache)" -eq 0 ] \
   && python3 -c 'import json,sys; assert "找不到" in json.load(open(sys.argv[1]))["systemMessage"]' "$tmp/hook.out" \
   || { echo "FAIL: 找不到 TeX 應以 systemMessage 警告並放行" >&2; cat "$tmp/hook.out" "$tmp/hook.err" >&2; exit 1; }
+[ "$(hook "$tmp/static_bad.qmd" --static-on-edit)" -eq 2 ] && grep -q "abs-coord" "$tmp/hook.err" \
+  || { echo "FAIL: --static-on-edit 應攔下 abs-coord" >&2; cat "$tmp/hook.err" >&2; exit 1; }
 echo "hook pass-through OK"
 
 # 找工具（不需要 TeX，CI 也跑）：PATH 沒有時找 Windows 的安裝位置（%APPDATA%\TinyTeX、PATHEXT 的副檔名）；在任何系統上以假的目錄模擬

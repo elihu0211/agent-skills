@@ -1,4 +1,3 @@
-#!/usr/bin/env -S uv run --script
 # /// script
 # requires-python = ">=3.11"
 # dependencies = ["pymupdf>=1.24", "shapely>=2"]
@@ -79,7 +78,12 @@ RECT_LIKE = 0.9      # 面積／外框面積達此比例就以外框判斷（圓
 
 RULES = ("node-overlap", "edge-through-node", "label-on-node", "label-on-label", "label-on-arrow",
          "text-overflow", "edge-overlap", "figure-width", "compile")
-ALLOW = re.compile(r"%\s*tikz-guard:\s*allow\s+([a-z-]+(?:\s*,\s*[a-z-]+)*)")
+STATIC_RULES = ("abs-coord", "pos-near-arrow", "invalid-allow")
+ALL_RULES = (*RULES, *STATIC_RULES)
+ALLOW = re.compile(r"%\s*tikz-guard:\s*allow\s+([^\r\n]+)")
+ABS_COORD = re.compile(r"\bat\s*\(\s*[-+]?\.?\d")
+POS_NEAR_ARROW = re.compile(r"\bpos\s*=\s*(0?\.(?:8[5-9]|9\d*)|1(?:\.0*)?)\b")
+FENCE_ANY = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
 
 
 class EnvError(Exception):
@@ -97,6 +101,7 @@ class Figure:
     code: str
     label: str | None = None
     allow: set[str] = field(default_factory=set)
+    allow_raw: list[str] = field(default_factory=list)
 
     @property
     def where(self) -> str:
@@ -132,10 +137,38 @@ def scan_latex(text: str, file: Path, line0: int, div_label: str | None, start_i
             continue  # 巨集定義裡的圖（含 #1 參數）無法單獨編譯
         above = re.search(r"(?:^[ \t]*%[^\n]*\n)*[ \t]*\Z", text[:start], re.MULTILINE)
         marks = ALLOW.findall(code) + ALLOW.findall(above.group(0) if above else "")
-        allow = {r.strip() for found in marks for r in found.split(",") if r.strip()}
+        allow: set[str] = set()
+        for raw_mark in marks:
+            rule_part = raw_mark.split("%", 1)[0].split("#", 1)[0]
+            for r in rule_part.split(","):
+                name = r.strip()
+                if name:
+                    allow.add(name)
         figures.append(Figure(file, line0 + text.count("\n", 0, start), start_index + len(figures) + 1, code,
-                              _figure_label(masked, start, m.end()) or div_label, allow))
+                              _figure_label(masked, start, m.end()) or div_label, allow, marks))
     return figures
+
+
+def _static_issues_for_figure(fig: Figure) -> list[Issue]:
+    """純原始碼靜態前置檢查：不需 TeX 編譯即可擋下數值絕對座標、pos>=0.85 與無效 allow 標記。"""
+    issues: list[Issue] = []
+    # 1. 檢查 % tikz-guard: allow 規則名是否合法且帶原因
+    for rest in fig.allow_raw:
+        rule_part, has_sep, reason = rest.partition("%")
+        names = [r.strip() for r in rule_part.split(",") if r.strip()]
+        bad = [n for n in names if n not in ALL_RULES]
+        if bad and "invalid-allow" not in fig.allow:
+            issues.append(Issue("invalid-allow", f"未知的放行規則名稱：{', '.join(bad)}（可用：{', '.join(ALL_RULES)}）"))
+        elif (not has_sep or not reason.strip()) and "invalid-allow" not in fig.allow:
+            issues.append(Issue("invalid-allow", "% tikz-guard: allow 須在同一行後方加 `% 原因`"))
+    # 2. 遮罩註解後檢查數值絕對座標與箭頭末端 pos
+    masked = mask_comments(fig.code)
+    if "abs-coord" not in fig.allow and ABS_COORD.search(masked):
+        issues.append(Issue("abs-coord", "偵測到數值絕對座標 at (x, y)；改用 positioning 相對定位（below=of / right=of）"))
+    if "pos-near-arrow" not in fig.allow:
+        for pm in POS_NEAR_ARROW.finditer(masked):
+            issues.append(Issue("pos-near-arrow", f"標籤 pos={pm.group(1)} 太靠近箭頭端（建議移至 0.4–0.6 中段）"))
+    return issues
 
 
 def _figure_label(masked: str, start: int, end: int) -> str | None:
@@ -157,20 +190,23 @@ DIV = re.compile(r"^\s*(:{3,})\s*(.*)$")
 
 
 def scan_qmd(text: str, file: Path) -> list[Figure]:
-    """從 {=latex} raw block 抽圖；Quarto 的 ::: {#fig-…} 區塊當圖標籤的後備。"""
+    """從頂層 {=latex}／{=tex} raw block 抽圖（略過外層示範圍欄如 ````markdown）；::: {#fig-…} 當標籤後備。"""
     figures: list[Figure] = []
-    lines = text.split("\n")
+    lines = text.splitlines()
     divs: list[str | None] = []
     i = 0
     while i < len(lines):
-        fence = FENCE.match(lines[i])
-        if fence:
-            mark = fence.group(2)
+        any_fence = FENCE_ANY.match(lines[i])
+        if any_fence and not (any_fence.group(1)[0] == "`" and "`" in any_fence.group(2)):
+            mark = any_fence.group(1)
+            info = any_fence.group(2).strip()
+            close_re = re.compile(rf"^ {{0,3}}{re.escape(mark[0])}{{{len(mark)},}}[ \t]*$")
             j = i + 1
-            while j < len(lines) and not re.match(rf"^\s*{re.escape(mark[0])}{{{len(mark)},}}\s*$", lines[j]):
+            while j < len(lines) and not close_re.match(lines[j]):
                 j += 1
-            label = next((d for d in reversed(divs) if d), None)
-            figures += scan_latex("\n".join(lines[i + 1 : j]), file, i + 2, label, len(figures))
+            if re.match(r"^\{=(?:latex|tex)\}$", info):
+                label = next((d for d in reversed(divs) if d), None)
+                figures += scan_latex("\n".join(lines[i + 1 : j]), file, i + 2, label, len(figures))
             i = j + 1
             continue
         div = DIV.match(lines[i])
@@ -257,8 +293,9 @@ def project_root(path: Path) -> Path | None:
 
 
 def frontmatter(text: str) -> str:
-    """來源 .qmd 的 frontmatter，去掉與 LaTeX 前置無關的頂層鍵。"""
-    m = re.match(r"---\n(.*?)\n---\n", text, re.DOTALL)
+    """來源 .qmd 的 frontmatter，去掉與 LaTeX 前置無關的頂層鍵（支援 CRLF）。"""
+    normalized = text.replace("\r\n", "\n")
+    m = re.match(r"---\n(.*?)\n---[ \t]*(?:\n|$)", normalized, re.DOTALL)
     if not m:
         return ""
     keep, out = False, []
@@ -278,9 +315,7 @@ def _tree(d: Path) -> list[Path]:
 
 
 def config_files(root: Path, src_dir: Path) -> list[Path]:
-    """影響前置的設定檔：_quarto*.yml、沿路的 _metadata.yml 與它們提到的 .tex／.sty／.cls，
-    再加上不以檔名出現在設定裡、卻會改前置的兩類：品牌（_brand.yml 或 _brand/，Quarto 由它產生色票與字型）
-    與沿路 _extensions/ 下的擴充（濾鏡、格式），例如把品牌色寫成 \\definecolor 的濾鏡。"""
+    """影響前置的設定檔：_quarto*.yml、沿路的 _metadata.yml、提到的 .tex/.sty/.cls/.lua、品牌與 _extensions/。"""
     files = sorted(root.glob("_quarto*.y*ml"))
     d = src_dir
     chain, extensions = [], []
@@ -293,14 +328,24 @@ def config_files(root: Path, src_dir: Path) -> list[Path]:
             break
         d = d.parent
     files += reversed(chain)
-    extra = []
-    for f in files:
-        for token in re.findall(r"[\w./-]+\.(?:tex|sty|cls|ya?ml)", f.read_text(encoding="utf-8", errors="ignore")):
-            for base in (f.parent, root):
-                cand = (base / token).resolve()
-                if cand.is_file() and cand not in extra and cand not in files:
-                    extra.append(cand)
-                    break
+    extra: list[Path] = []
+    queue = list(files)
+    seen_q = set(queue)
+    while queue:
+        f = queue.pop(0)
+        raw = f.read_text(encoding="utf-8", errors="ignore")
+        tokens = re.findall(r"[\w./-]+\.(?:tex|sty|cls|ya?ml|lua|latex)", raw)
+        tokens += re.findall(r"\\(?:input|include)\{([^}]+)\}", raw)
+        for token in tokens:
+            for cand_name in (token, f"{token}.tex"):
+                for base in (f.parent, root):
+                    cand = (base / cand_name).resolve()
+                    if cand.is_file() and cand not in extra and cand not in seen_q:
+                        extra.append(cand)
+                        if cand.suffix in (".tex", ".sty", ".cls", ".yml", ".yaml"):
+                            queue.append(cand)
+                            seen_q.add(cand)
+                        break
     brand = sorted(root.glob("_brand.y*ml")) + _tree(root / "_brand")
     seen = set(files + extra)
     return files + extra + [p for p in brand + extensions if p not in seen]
@@ -387,13 +432,15 @@ def quarto_context(src: Path, args, cache: Path | None) -> Context:
 
 
 def quarto_probe(src: Path, root: Path, front: str, timeout: int) -> dict:
-    """在來源旁 render 一份空白 .qmd，留下 .tex 取前置與正文開頭，PDF 的 Producer 告訴我們用哪個引擎。"""
+    """在來源旁 render 一份空白 .qmd，留下 .tex 取前置與正文開頭，並完整還原 `.quarto/xref/INDEX` 等暫存狀態。"""
     quarto = find_tool("quarto")
     if not quarto:
         raise EnvError("找不到 quarto：安裝 Quarto，或改用 --mode latex --preamble …")
     stem = f"tikz-guard-{uuid.uuid4().hex[:8]}"
     probe = src.parent / f"{stem}.qmd"
     before = snapshot(root)
+    index = root / ".quarto" / "xref" / "INDEX"
+    index_backup = index.read_bytes() if index.is_file() else None
     try:
         probe.write_text(f"---\n{front}\n---\n\n```{{=latex}}\n% TIKZGUARD-BODY\n\\null\n```\n", encoding="utf-8")
         done = run([quarto, "render", probe.name, "--to", "pdf", "-M", "keep-tex:true", "--quiet"], src.parent, timeout)
@@ -411,6 +458,14 @@ def quarto_probe(src: Path, root: Path, front: str, timeout: int) -> dict:
                 producer = (doc.metadata or {}).get("producer", "") or ""
     finally:
         cleanup_quarto(root, before, stem)
+        if index_backup is not None:
+            try:
+                index.parent.mkdir(parents=True, exist_ok=True)
+                index.write_bytes(index_backup)
+            except OSError:
+                pass
+        elif index.is_file():
+            index.unlink(missing_ok=True)
     m = re.search(r"^\\begin\{document\}", latex, re.MULTILINE)
     if not m:
         raise EnvError("quarto 產生的 .tex 沒有 \\begin{document}")
@@ -1070,27 +1125,35 @@ def check(args) -> dict:
     cache = None if args.no_cache or args.keep_pdf or args.from_pdf else (args.cache_dir or default_cache())
     report = {"ok": True, "files": 0, "figures": 0, "compiled": 0, "issues": [], "warnings": []}
     figures: list[Figure] = []
-    results: dict[int, dict] = {}       # id(fig) → 量測、錯誤或略過
+    results: dict[tuple[Path, int, int], dict] = {}
     groups: dict[str, tuple[Context, list[Figure]]] = {}
+
+    def fig_key(f: Figure) -> tuple[Path, int, int]:
+        return (f.file, f.line, f.index)
+
     for src in sources:
         found = scan_file(src)
         if not found:
             continue
         report["files"] += 1
         figures += found
+        if getattr(args, "static_only", False):
+            for fig in found:
+                results[fig_key(fig)] = {"static": True}
+            continue
         if args.from_pdf:
             if not args.from_pdf.is_file():
                 raise EnvError(f"找不到 {args.from_pdf}")
             measured = measure_pdf(args.from_pdf)
             for k, fig in enumerate(found, 1):
-                results[id(fig)] = measured.get(k) or {"skip": "PDF 裡沒有這張圖"}
+                results[fig_key(fig)] = measured.get(k) or {"skip": "PDF 裡沒有這張圖"}
             continue
         mode = args.mode if args.mode != "auto" else ("quarto" if project_root(src) else "latex")
         ctx = quarto_context(src, args, cache) if mode == "quarto" else latex_context(src, args)
         for fig in found:
             hit = _cache_read(cache, "figure", figure_key(ctx, fig))
             if hit is not None:
-                results[id(fig)] = hit
+                results[fig_key(fig)] = hit
                 continue
             group = groups.setdefault(ctx.key, (ctx, []))
             group[0].inputs = list(dict.fromkeys(group[0].inputs + ctx.inputs))
@@ -1100,12 +1163,13 @@ def check(args) -> dict:
         batch = compile_batch(ctx, todo, args.timeout, args.keep_pdf)
         report["compiled"] += len(todo)
         for local, fig in enumerate(todo, 1):
-            results[id(fig)] = batch[local]
+            results[fig_key(fig)] = batch[local]
             _cache_write(cache, "figure", figure_key(ctx, fig), batch[local])
     report["figures"] = len(figures)
     for fig in figures:
-        result = results[id(fig)]
-        for issue in figure_issues(fig, result, args):
+        result = results[fig_key(fig)]
+        static_issues = _static_issues_for_figure(fig) if getattr(args, "static_only", False) else []
+        for issue in [*static_issues, *figure_issues(fig, result, args)]:
             report["issues"].append({"file": str(fig.file), "line": fig.line, "figure": fig.index, "label": fig.label,
                                      "rule": issue.rule, "message": issue.message, "nodes": issue.nodes})
         if "warn" in result or "skip" in result:
@@ -1149,6 +1213,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--no-cache", action="store_true", help="不讀也不寫快取")
     ap.add_argument("--keep-pdf", type=Path, metavar="PDF", help="另存編譯出的 PDF（除錯用；只能配一個來源檔，不用快取）")
     ap.add_argument("--from-pdf", type=Path, metavar="PDF", help="不編譯，直接量測 --keep-pdf 存下的 PDF（只能配一個來源檔）")
+    ap.add_argument("--static-only", action="store_true", help="只跑不需 TeX 編譯的毫秒級靜態檢查（abs-coord、pos-near-arrow、invalid-allow）")
     args = ap.parse_args(argv)
     if args.limit < 0:
         ap.error("--limit 不能是負數")

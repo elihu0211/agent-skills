@@ -188,14 +188,15 @@ def test_a_markdown_only_library_is_checked_for_links_and_punctuation(repo: Path
     assert lint(repo, "check_links.py", bad).returncode == 1
 
 
-def test_markdown_code_is_literal_but_qmd_fences_are_text(repo: Path):
-    """.md 的程式碼是字面（Mermaid、行內程式碼的半形標點是語法）；.qmd 的圍欄可能是 raw LaTeX，照掃。"""
+def test_markdown_code_is_literal_and_qmd_code_fences_are_skipped(repo: Path):
+    """.md 與 .qmd 的程式圍欄與行內程式碼都不當正文標點；僅保留 .qmd 的 raw LaTeX 圍欄（```{=latex}）。"""
     docs = repo / "demo" / "plain"
     write(docs / "_metadata.yml", "doc-lint: {}  # 純 Markdown 文件庫\n")
     code = "說明\n\n```mermaid\n未上工 --> 工作中: 掃卡\n```\n\n呼叫 `judge(烘乾分鐘, 重量)` 即可。\n"
     assert lint(repo, "check_punctuation.py", write(docs / "a.md", code)).returncode == 0
-    r = lint(repo, "check_punctuation.py", write(docs / "b.qmd", code))
-    assert r.returncode == 1
+    assert lint(repo, "check_punctuation.py", write(docs / "b.qmd", code)).returncode == 0
+    raw_tex = "```{=latex}\n\\caption{中文,測試}\n```\n"
+    assert lint(repo, "check_punctuation.py", write(docs / "c.qmd", raw_tex)).returncode == 1
 
 
 def test_links_ignore_file_declared_by_the_project(repo: Path, lib: Path):

@@ -6,10 +6,16 @@
 
 ## 開啟
 
-沒有 TTY 時 `glab mr create` 可能卡住。在 agent shell 裡一律這樣跑：
+沒有 TTY 時 `glab mr create` 可能卡住；跨平台自動化建議直接使用 [`scripts/pr.py`](../scripts/pr.py)（以 Python `subprocess(..., stdin=DEVNULL, timeout=60)` 取代 UNIX 專用的 `perl alarm`）。手動在 agent shell 執行時這樣跑：
 
 ```bash
-GLAB_NO_PROMPT=1 perl -e 'alarm 60; exec @ARGV' glab mr create \
+GLAB_NO_PROMPT=1 python3 scripts/pr.py create --title "<type(scope): 摘要>" --body-file body.md
+```
+
+若手動呼叫 `glab mr create`：
+
+```bash
+GLAB_NO_PROMPT=1 glab mr create \
   --source-branch <分支> --target-branch <預設分支> \
   --squash-before-merge --remove-source-branch \
   --title "<type(scope): 摘要>" --description-file body.md --yes </dev/null

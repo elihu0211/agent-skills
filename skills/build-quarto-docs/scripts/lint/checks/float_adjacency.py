@@ -22,10 +22,9 @@
 from __future__ import annotations
 
 import re
-import shutil
-import subprocess
 from pathlib import Path
 
+from lint import finding as _finding
 from lint import thresholds
 from lint.finding import (
     Finding,
@@ -36,6 +35,7 @@ from lint.finding import (
     pdf_for,
     printed_in,
     read_text,
+    run_tool,
     stale_outputs,
 )
 from lint.finding import label as library_label
@@ -127,18 +127,29 @@ def _cut(s: str, n: int, *, tail: bool = False, min_len: int) -> str:
     return piece
 
 
-def _pages(pdf: Path) -> list[str]:
+def _pages(exe: str, pdf: Path) -> list[str | None]:
     """逐頁純文字（已去空白）。前置頁以 None 佔位，保持頁碼與實際頁次一致。"""
-    r = subprocess.run(
-        ["pdftotext", "-enc", "UTF-8", str(pdf), "-"], capture_output=True, encoding="utf-8", errors="replace",
-        timeout=120, check=False,
-    )
-    raw = r.stdout.split("\f")
+    raw = run_tool([exe, "-enc", "UTF-8", str(pdf), "-"]).split("\f")
     out: list[str | None] = []
     for i, page in enumerate(raw):
         front = i == 0 or bool(TOC_LEADER.search(page))
         out.append(None if front else re.sub(r"\s+", "", page))
     return out
+
+
+_AUX_LABEL = re.compile(r"\\newlabel\{([^}]+)\}\{\{[^}]*\}\{(\d+)\}")
+
+
+def _aux_pages(doc: Path) -> dict[str, int]:
+    """若同目錄存在 LaTeX `.aux`，直接讀精確的 0-based 頁碼，不依賴文字指紋猜頁。"""
+    aux = doc.with_suffix(".aux")
+    if not aux.is_file():
+        return {}
+    try:
+        text = aux.read_text(encoding="utf-8", errors="ignore")
+    except OSError:
+        return {}
+    return {m.group(1): int(m.group(2)) - 1 for m in _AUX_LABEL.finditer(text)}
 
 
 def _page_of(pages: list[str | None], needle: str, min_len: int, not_after: int | None = None) -> int | None:
@@ -214,9 +225,10 @@ def _floats(text: str, limits: dict | None = None) -> list[tuple[int, str, str, 
 def run(root: Path, _args=None) -> Result:
     res = Result(NAME, library_label(root))
     if not config(root).xelatex:
-        res.skipped = "本庫不是 xelatex，沒有這些版面問題"
+        res.skipped = "本庫不是 xelatex／lualatex，沒有這些版面問題"
         return res
-    if shutil.which("pdftotext") is None:
+    exe = _finding.find_tool("pdftotext")
+    if exe is None:
         res.blocked = missing_tool("pdftotext")
         return res
 
@@ -233,16 +245,19 @@ def run(root: Path, _args=None) -> Result:
     limits = thresholds.of(root, NAME)
     min_len, min_gap = limits["min-fingerprint"], limits["min-page-gap"]
     page_cache: dict[Path, list[str | None]] = {}
+    aux_cache: dict[Path, dict[str, int]] = {}
     checked = undecided = 0
     for src, doc in ((src, doc) for src, docs in printed.items() for doc in docs):
         pdf = pdf_for(doc)
         if pdf not in page_cache:
-            page_cache[pdf] = _pages(pdf)
+            page_cache[pdf] = _pages(exe, pdf)
+            aux_cache[doc] = _aux_pages(doc)
         pages = page_cache[pdf]
+        aux_map = aux_cache.get(doc, {})
         for line, label, cap, leads in _floats(texts[src], limits):
             if label in referenced:
                 continue
-            cp = _page_of(pages, cap, min_len)
+            cp = aux_map.get(label) if label in aux_map else _page_of(pages, cap, min_len)
             # 錨點以 caption 頁為上界解析：[H] 之下錨點不可能排在浮動體之後。
             lp = next((q for c in leads if (q := _page_of(pages, c, min_len, not_after=cp)) is not None), None)
             if cp is None or lp is None:

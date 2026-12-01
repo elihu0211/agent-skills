@@ -463,9 +463,14 @@ hook() {
 hook --stop <<<"{}"
 [ "$rc" -eq 2 ] && grep -q "PNG" "$tmp/hook.err" || { echo "FAIL: 沒有 PNG 時 Stop 應以 2 結束（$rc）" >&2; exit 1; }
 hook "" <<<"$(payload "$hp/d.yml")"
-[ "$rc" -eq 0 ] && grep -q additionalContext "$tmp/hook.out" && [ -f "$hp/d.png" ] || { echo "FAIL: hook 應重畫 PNG 並回 additionalContext（$rc）" >&2; exit 1; }
+[ "$rc" -eq 0 ] && grep -q additionalContext "$tmp/hook.out" || { echo "FAIL: 預設 PostToolUse 應檢查通過並回 additionalContext（$rc）" >&2; exit 1; }
+hook "--render-on-edit" <<<"$(payload "$hp/d.yml")"
+[ "$rc" -eq 0 ] && grep -q additionalContext "$tmp/hook.out" && [ -f "$hp/d.png" ] || { echo "FAIL: --render-on-edit 應重畫 PNG 並回 additionalContext（$rc）" >&2; exit 1; }
 hook --stop <<<"{}"
 [ "$rc" -eq 0 ] || { echo "FAIL: 重畫後 Stop 應通過（$rc）：$(cat "$tmp/hook.err")" >&2; exit 1; }
+uv run "$HOOK" --help > /dev/null
+hook "--adapter plain --files $hp/d.yml" <<<""
+[ "$rc" -eq 0 ] || { echo "FAIL: plain adapter 應通過（$rc）" >&2; exit 1; }
 printf 'title: 壞\nbands:\n  - color: nope\n' > "$hp/bad.yml"
 hook "" <<<"$(payload "$hp/bad.yml")"
 [ "$rc" -eq 2 ] && grep -q "bands\[1\].color" "$tmp/hook.err" || { echo "FAIL: 壞規格 hook 應以 2 結束並寫出位置（$rc）" >&2; exit 1; }

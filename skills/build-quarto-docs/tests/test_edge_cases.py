@@ -368,7 +368,7 @@ def test_layout_checks_only_the_pdfs_of_current_sources(repo: Path, lib: Path, m
         write(p, "")
         os.utime(p, (src.stat().st_mtime + 10,) * 2)
     off_page = '<page width="10" height="10">\n<word xMin="1" yMin="1" xMax="99" yMax="5">舊</word>\n</page>'
-    monkeypatch.setattr(check_layout.shutil, "which", lambda _name: "/usr/bin/pdftotext")
+    monkeypatch.setattr(finding, "find_tool", lambda _name: "/usr/bin/pdftotext")
     monkeypatch.setattr(check_layout, "_pdftotext", lambda *args: off_page if str(orphan) in args else "")
     res = check_layout.run(lib)
     assert not res.blocked
@@ -392,10 +392,9 @@ def _report(lib: Path, monkeypatch: pytest.MonkeyPatch, main: str, **fragments: 
     declare(lib, "format:\n  pdf:\n    pdf-engine: xelatex\n")
     report = write(lib / "report.qmd", main)
     parts = [write(lib / "_chapters" / f"{name}.qmd", body) for name, body in fragments.items()]
-    for module in (check_layout, check_float_adjacency):
-        monkeypatch.setattr(module.shutil, "which", lambda _name: "/usr/bin/pdftotext")
+    monkeypatch.setattr(finding, "find_tool", lambda _name: "/usr/bin/pdftotext")
     monkeypatch.setattr(check_layout, "_pdftotext", lambda *_args: "")
-    monkeypatch.setattr(check_float_adjacency, "_pages", lambda _pdf: [])  # CI 沒有 poppler
+    monkeypatch.setattr(check_float_adjacency, "_pages", lambda *_args: [])  # CI 沒有 poppler
     return report, parts
 
 
@@ -460,7 +459,7 @@ def test_float_adjacency_reads_the_pages_of_the_including_document(repo: Path, l
     pdf = _built(report, [report, *parts])
     pages = [None, "這一段是導入圖表的說明文字內容。", "別的內容", "遠離導入段落的那張圖"]
     asked: list[Path] = []
-    monkeypatch.setattr(check_float_adjacency, "_pages", lambda p: asked.append(p) or pages)
+    monkeypatch.setattr(check_float_adjacency, "_pages", lambda _exe, p: asked.append(p) or pages)
 
     res = check_float_adjacency.run(lib)
 
@@ -555,3 +554,19 @@ def test_plain_files_in_non_content_dirs_still_reach_their_library(repo: Path, l
     r = lint_from(repo, template)
 
     assert r.returncode == 1, r.stderr
+
+
+def test_brand_source_and_root_library_support(tmp_path: Path):
+    """單層根目錄專案（root-library: true）與 brand-source 檢查可一起運作。"""
+    from lint.checks import brand_source
+
+    repo = tmp_path / "single"
+    write(
+        repo / "_quarto.yml",
+        "project:\n  type: default\ndoc-lint:\n  root-library: true\n  types: [spec]\n",
+    )
+    write(repo / "_brand.yml", 'color:\n  palette:\n    ink: "#111111"\n')
+    doc = write(repo / "a.qmd", "---\ntitle: A\ntype: spec\n---\n\n\\definecolor{x}{HTML}{111111}\n")
+    assert finding.library_root(doc) == repo.resolve()
+    res = brand_source.run(repo)
+    assert len(res.findings) == 1 and "brand-source" in res.check

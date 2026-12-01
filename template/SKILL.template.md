@@ -5,7 +5,7 @@ description: >-
 license: MIT
 # compatibility: 含 scripts/ 或外部工具依賴時必填（例如：需要 python3 >= 3.11 與 git）。
 metadata:
-  author: elihu0211
+  author: <author>
 ---
 
 # 技能名稱
@@ -16,6 +16,7 @@ metadata:
 
 - 消費端 repo 的 `AGENTS.md`：它的指令、結構與慣例優先於本技能。
 - 條件成立時讀 [references/REFERENCE.md](references/REFERENCE.md)。技能不需要參考檔時，刪掉這一行。
+- 若提供自動檢查 hook（建議以 `_hook_runtime.py` 實作跨宿主 `scripts/hook.py`），在 `references/integration.md` 說明各宿主接線與停用方式；不需要時刪掉這一行。
 
 ## 步驟
 

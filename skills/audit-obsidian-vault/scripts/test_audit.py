@@ -85,7 +85,30 @@ def test_parse_aliases_forms():
     assert parse_aliases("---\naliases: [a, b]\n---\n") == ["a", "b"]
     assert parse_aliases("---\naliases:\n  - x\n  - \"y\"\n---\n") == ["x", "y"]
     assert parse_aliases("---\naliases: solo\n---\n") == ["solo"]
+    assert parse_aliases("---\naliases: [\"a, b\", \"c\"]\n---\n") == ["a, b", "c"]
     assert parse_aliases("沒有 frontmatter") == []
+
+
+def test_graph_max_depth_zero_disables_depth_check():
+    with tempfile.TemporaryDirectory() as d:
+        root = Path(d)
+        make_graph_vault(root)
+        deep = root / "10 專論" / "主題A" / "a" / "b"
+        deep.mkdir(parents=True)
+        (deep / "深層.md").write_text(
+            '---\ntype: concept\ntopics:\n  - "[[主題A]]"\nstatus: active\nupdated: 2026-11-30\n---\n',
+            encoding="utf-8",
+        )
+        rep = diagnose(root, rules={**GRAPH_RULES, "max_depth": 0})
+        assert rep["deep_nesting"] == []
+
+
+def test_template_missing_index_fails():
+    with tempfile.TemporaryDirectory() as d:
+        root = Path(d)
+        make_vault(root, "")
+        (root / "Index.md").unlink()
+        assert quiet(root) == 1
 
 
 def test_alias_conflicts_and_strict_exit_code():

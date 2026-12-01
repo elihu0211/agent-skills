@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import unicodedata
 from dataclasses import dataclass
 from xml.sax.saxutils import escape, quoteattr
 
@@ -52,11 +53,11 @@ def is_text(v) -> bool:
 
 
 def width(text: str, size: float, bold: bool = False) -> float:
-    """估字串顯示寬：中日文與全形符號一字寬，英數依大小寫與粗細折算（偏保守，寧可多報溢出）。
+    """估字串顯示寬：東亞寬/全形字元（East Asian Width W/F）一字寬，英數依大小寫與粗細折算（偏保守，寧可多報溢出）。
     只看字元類別、不看字型名稱：品牌換字型時版面與溢字守門照舊，比例要涵蓋常見的無襯線字型。"""
     total = 0.0
     for ch in text:
-        if ord(ch) >= 0x2E80:
+        if unicodedata.east_asian_width(ch) in ("W", "F"):
             total += size
         elif ch.isupper():
             total += size * (0.70 if bold else 0.66)

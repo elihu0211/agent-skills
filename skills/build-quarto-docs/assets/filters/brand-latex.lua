@@ -16,13 +16,40 @@ local function hex(css)
   return h and h:upper() or nil
 end
 
--- Quarto 在專案根找品牌檔的位置（依序）；`_quarto.yml` 另以 `brand:` 指到別處的不在此列
+-- Quarto 在專案根找品牌檔的位置（依序）；若 `_quarto.yml` 有寫 `brand:` 也會先看它
 local BRAND_FILES = { "_brand.yml", "_brand.yaml", "_brand/_brand.yml", "_brand/_brand.yaml" }
+
+local function configured_brand_path(root)
+  for _, qname in ipairs({ "_quarto.yml", "_quarto.yaml" }) do
+    local qf = io.open(pandoc.path.join({ root, qname }), "r")
+    if qf then
+      local qtext = qf:read("a")
+      qf:close()
+      local ok, qmeta = pcall(function()
+        return pandoc.read("---\n" .. qtext .. "\n---\n", "markdown").meta
+      end)
+      if ok and qmeta and qmeta.brand then
+        local b = pandoc.utils.stringify(qmeta.brand)
+        if b ~= "" then
+          return b
+        end
+      end
+    end
+  end
+  return nil
+end
 
 local function brand_file()
   local root = quarto.project.directory
   if not root then
     return nil
+  end
+  local ref = configured_brand_path(root)
+  if ref then
+    local f = io.open(pandoc.path.join({ root, table.unpack(pandoc.path.split(ref)) }), "r")
+    if f then
+      return f
+    end
   end
   for _, rel in ipairs(BRAND_FILES) do
     local file = io.open(pandoc.path.join({ root, table.unpack(pandoc.path.split(rel)) }), "r")
@@ -87,21 +114,57 @@ local function stack(role)
   return #names > 0 and names or nil
 end
 
+local function is_cjk_font(name)
+  local low = name:lower()
+  return low:find("cjk", 1, true) ~= nil
+    or low:find("noto%s+sans%s+tc") ~= nil
+    or low:find("noto%s+serif%s+tc") ~= nil
+    or low:find("pingfang") ~= nil
+    or low:find("jhenghei") ~= nil
+    or low:find("yahei") ~= nil
+    or low:find("heiti") ~= nil
+    or low:find("songti") ~= nil
+    or low:find("ming") ~= nil
+    or low:find("kaiti") ~= nil
+    or low:find("fangsong") ~= nil
+end
+
+local function split_stack(names)
+  if not names then
+    return nil, nil
+  end
+  local latin = names[1]
+  local cjk = nil
+  for _, n in ipairs(names) do
+    if is_cjk_font(n) then
+      cjk = n
+      break
+    end
+  end
+  if not cjk then
+    cjk = (#names == 2 and names[2]) or names[1]
+  end
+  return latin, cjk
+end
+
 local function set_fonts(meta)
   local base = stack("base")
   if not base then
     return meta
   end
   local head = stack("headings") or base
-  local mono = stack("monospace")
-  -- 字型組只寫一個時，英數與中文共用它（同 deckstyle 的讀法）；等寬的中文寫在 monospace 的第二個，沒寫就跟正文
+  local base_latin, base_cjk = split_stack(base)
+  local head_latin, head_cjk = split_stack(head)
+  local mono_stack = stack("monospace")
+  local mono_latin, mono_cjk = split_stack(mono_stack)
+  -- 若字型組同時含英數與中文，各自對位；只寫一個字型時共用。
   local fill = {
-    mainfont = base[1],
-    CJKmainfont = base[2] or base[1],
-    sansfont = head[1],
-    CJKsansfont = head[2] or head[1],
-    CJKmonofont = mono and mono[2] or base[2] or base[1],
-    monofont = mono and mono[1] or nil,
+    mainfont = base_latin,
+    CJKmainfont = base_cjk,
+    sansfont = head_latin,
+    CJKsansfont = head_cjk,
+    CJKmonofont = (mono_stack and #mono_stack > 1 and mono_cjk) or base_cjk,
+    monofont = mono_latin,
   }
   local filled_cjk = false
   for key, value in pairs(fill) do
