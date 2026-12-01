@@ -16,7 +16,7 @@ from pptx.enum.shapes import MSO_SHAPE_TYPE
 from pptx.enum.text import PP_ALIGN
 from pptx.util import Inches, Pt
 
-from deckstyle import design, engine
+from deckstyle import blocks, design, engine
 from deckstyle.measure import text_em
 from deckstyle.spec import SpecError
 from deckstyle.theme import Theme
@@ -194,19 +194,31 @@ def test_swimlane_step_outside_lanes(build_spec: Build) -> None:
 
 
 def test_overflow_is_reported(build_spec: Build) -> None:
-    banners = [("banner", {"kind": "gray", "title": f"橫幅 {i}", "h": 1.2}) for i in range(6)]
+    banners = [("banner", {"kind": "gray", "title": f"橫幅 {i}"}) for i in range(8)]
     with pytest.raises(SpecError, match="超出可用範圍"):
         build_spec(one_slide(banners))
 
 
-def test_h_on_block_without_own_h_param_is_honored(build_spec: Build) -> None:
-    """swimlane 沒有自己的 h 欄位；規格寫 h 就是配給它的高度，不丟 TypeError。"""
-    sw = {
-        "lanes": [{"name": "甲"}, {"name": "乙"}],
-        "steps": [{"lane": 0, "title": "一"}, {"lane": 1, "title": "二"}],
-        "h": 3.0,
-    }
-    build_spec(one_slide([("swimlane", sw)]))
+@pytest.mark.parametrize(
+    ("kind", "kw", "key"),
+    [
+        ("swimlane", {"lanes": [{"name": "甲"}], "steps": [{"lane": 0, "title": "一"}], "h": 3.0}, "h"),
+        ("banner", {"kind": "gray", "title": "主張", "h": 1.0}, "h"),
+        ("shots", {"items": [{"image": "screens/sample.png", "title": "圖"}], "figure": True, "side_w": 3.0}, "side-w"),
+    ],
+)
+def test_hand_set_sizes_are_rejected(build_spec: Build, kind: str, kw: dict[str, Any], key: str) -> None:
+    """高度與卡片欄寬由引擎依內容計算：規格寫了 h、side-w 就停下，指出要刪的欄位。"""
+    with pytest.raises(SpecError, match=rf"{key} 不用寫.*刪掉 {key}"):
+        build_spec(one_slide([(kind, kw)]))
+
+
+def test_banner_grows_with_its_body(build_spec: Build) -> None:
+    """橫幅依內容取高度：只有主張是一行高，帶兩行內文就加高到放得下，不必寫 h。"""
+    one = _boxes(build_spec(one_slide([("banner", {"kind": "gray", "title": "主張"})])), {"主張"})[0]
+    body = {"kind": "gray", "title": "主張", "body": ["第一行說明", "第二行說明"]}
+    two = _boxes(build_spec(one_slide([("banner", body)])), {"主張"})[0]
+    assert two.height > one.height
 
 
 def test_missing_screenshot_stops_the_build(build_spec: Build) -> None:
@@ -254,7 +266,7 @@ def test_shots_figure_fills_the_height_and_side_takes_the_rest(build_spec: Build
     """figure：圖撐滿區塊高度；卡片欄接在圖右緣、延伸到內容區右緣，圖說在卡片欄底部、與圖底對齊。"""
     lay = theme.layout
     side = [{"kind": "blue", "title": "怎麼看", "body": "x"}]
-    slide, pic = _figure_slide(build_spec, side=side, side_w=2.8)  # 範例圖 5:3，卡片欄 2.8 吋時圖受高度限制
+    slide, pic = _figure_slide(build_spec, side=side)  # 範例圖 5:3，卡片欄只取文字所需的寬度，圖受高度限制
     assert _near(pic.top, Inches(lay.top)) and _near(pic.height, Inches(lay.bottom - lay.top))
     sx = pic.left + pic.width + Inches(lay.side_gap)
     caption = next(s for s in slide.shapes if s.has_text_frame and s.text_frame.text.startswith("圖"))
@@ -277,12 +289,6 @@ def test_figure_side_column_grows_to_fit_long_text(build_spec: Build, theme: The
     long = {"kind": "blue", "title": "怎麼看", "body": "這一行卡片說明刻意寫得很長很長很長很長很長很長"}
     _, pic = _figure_slide(build_spec, side=[long])
     assert pic.width < Inches(lay.width - lay.side_gap - lay.side_w)
-
-
-def test_explicit_side_w_still_sets_the_minimum(build_spec: Build, theme: Theme) -> None:
-    lay = theme.layout
-    _, pic = _figure_slide(build_spec, side=[{"kind": "blue", "title": "怎麼看", "body": "x"}], side_w=5.0)
-    assert _near(pic.width, Inches(lay.width - lay.side_gap - 5.0))
 
 
 def test_shots_figure_without_side_is_centered(build_spec: Build, theme: Theme) -> None:
@@ -382,12 +388,14 @@ def test_header_only_table_renders(build_spec: Build) -> None:
     build_spec(one_slide([("table", {"rows": [["只有欄名"]], "col_w": [1]})]))
 
 
-def test_table_rows_shrink_to_stay_within_h(build_spec: Build) -> None:
-    rows = [["欄"]] + [[f"第 {i} 列"] for i in range(6)] + [["甲\n乙\n丙"]]
-    out = build_spec(one_slide([("table", {"rows": rows, "col_w": [1], "h": 4.0})]))
+def test_table_rows_shrink_to_stay_within_the_page(build_spec: Build, theme: Theme) -> None:
+    """列多到照最高列高排會超出頁面時，列高縮到放進頁面配給的高度；多行的列仍比單行的列高。"""
+    lay = theme.layout
+    rows = [["欄"]] + [[f"第 {i} 列"] for i in range(10)] + [["甲\n乙\n丙"]]
+    out = build_spec(one_slide([("table", {"rows": rows, "col_w": [1]})]))
     gf = _shape(out, 2, lambda sh: sh.has_table)
     hs = [r.height for r in gf.table.rows]
-    assert sum(hs) <= Inches(4.0) + 8 and hs[1] < hs[-1]
+    assert sum(hs) <= Inches(lay.bottom - lay.top) + 8 and hs[1] < hs[-1]
 
 
 def test_table_too_tall_for_the_page_is_reported(build_spec: Build) -> None:
@@ -407,12 +415,17 @@ def test_node_en_is_a_smaller_line_under_the_title(build_spec: Build) -> None:
 
 
 def _badged_node(**kw: Any) -> dict[str, Any]:
-    """四欄三列、有欄標題、區塊高 4.35 吋的圖裡放一個帶徽章的節點：卡片高約 1.08 吋，是最緊的常見尺寸。"""
+    """帶徽章的節點，放進 `_tight` 的圖裡。"""
     return {"id": "n", "col": 0, "row": 0, "title": "現場系統與閘道", "badge": "第二期", "kind": "blue", **kw}
 
 
 def _graph(node: dict[str, Any]) -> dict[str, Any]:
-    return {"nodes": [node], "cols": 4, "rows": 3, "h": 4.35, "col_headers": ["甲", "乙", "丙", "丁"]}
+    return {"nodes": [node], "cols": 4, "rows": 3, "col_headers": ["甲", "乙", "丙", "丁"]}
+
+
+def _tight(node: dict[str, Any]) -> list[tuple[str, dict[str, Any]]]:
+    """上方一條橫幅、四欄三列有欄標題的圖：卡片高約 1.06 吋，是最緊的常見尺寸。"""
+    return [("banner", {"kind": "gray", "title": "橫幅"}), ("arch_graph", _graph(node))]
 
 
 def _card_of(out: Path, node: dict[str, Any]) -> Any:
@@ -423,13 +436,13 @@ def test_badge_overlapping_the_title_is_reported(build_spec: Build) -> None:
     """標題、英文名稱與兩行說明共四行，卡片放不下就停在建置時，不讓徽章蓋住標題。"""
     node = _badged_node(en="Field Systems & Gateway", sub="具 REST 的系統直連\n其餘經 nDAS 6000")
     with pytest.raises(SpecError, match=r"「現場系統與閘道」.*徽章.*英文名稱"):
-        build_spec(one_slide([("arch_graph", _graph(node))]))
+        build_spec(one_slide(_tight(node)))
 
 
 def test_badge_leaves_a_card_with_room_untouched(build_spec: Build) -> None:
     """文字離上緣夠遠，徽章不影響排版：上邊界維持原本的內縮。"""
     node = _badged_node(sub="具 REST 的系統直連\n其餘經 nDAS 6000")
-    out = build_spec(one_slide([("arch_graph", _graph(node))]))
+    out = build_spec(one_slide(_tight(node)))
     tf = _card_of(out, node).text_frame
     assert tf.margin_top == tf.margin_bottom
 
@@ -437,7 +450,7 @@ def test_badge_leaves_a_card_with_room_untouched(build_spec: Build) -> None:
 def test_badge_pushes_tight_text_below_itself(build_spec: Build) -> None:
     """文字放得下、但置中時會碰到徽章：整塊往下推到剛好離開徽章，下方仍留在卡片內。"""
     node = _badged_node(sub="具 REST 的系統直連\n其餘經 nDAS 6000", bfs=13)
-    out = build_spec(one_slide([("arch_graph", _graph(node))]))
+    out = build_spec(one_slide(_tight(node)))
     tf = _card_of(out, node).text_frame
     assert tf.margin_top > tf.margin_bottom
 
@@ -499,7 +512,7 @@ def test_badges_overlapping_the_title_are_reported(build_spec: Build) -> None:
     del node["badge"]
     node["badges"] = [["雲", "blue"], ["邊", "green"]]
     with pytest.raises(SpecError, match=r"「現場系統與閘道」.*徽章"):
-        build_spec(one_slide([("arch_graph", _graph(node))]))
+        build_spec(one_slide(_tight(node)))
 
 
 def _blocked_pair(rows: int, upward: bool = False, horizontal: bool = False) -> dict[str, Any]:
@@ -508,7 +521,7 @@ def _blocked_pair(rows: int, upward: bool = False, horizontal: bool = False) -> 
     nodes = [{"id": "a", "col": 0, "row": 0, "title": "事件檢核"}, {"id": "b", **second, "title": "阻斷"}]
     ends = ("b", "a") if upward else ("a", "b")
     edge = {"from": ends[0], "to": ends[1], "kind": "blocked", "label": "違規"}
-    return {"nodes": nodes, "edges": [edge], "cols": 2 if horizontal else 1, "rows": rows, "h": 4.35}
+    return {"nodes": nodes, "edges": [edge], "cols": 2 if horizontal else 1, "rows": rows}
 
 
 def _arrow_and_mark(out: Path) -> tuple[Any, Any]:
@@ -580,7 +593,7 @@ def test_edges_beside_a_row_spanning_node_stay_level_with_each_neighbor(build_sp
     nodes = [{"id": "box", "col": 0, "row": 0, "row_span": 3, "title": "電控箱"}]
     nodes += [{"id": f"n{r}", "col": 1, "row": r, "title": f"鄰居{r}"} for r in range(3)]
     ends = [("box", f"n{r}") if tall_first else (f"n{r}", "box") for r in range(3)]
-    graph = {"nodes": nodes, "edges": [{"from": a, "to": b} for a, b in ends], "cols": 2, "rows": 3, "h": 4.35}
+    graph = {"nodes": nodes, "edges": [{"from": a, "to": b} for a, b in ends], "cols": 2, "rows": 3}
     shapes = list(Presentation(str(build_spec(one_slide([("arch_graph", graph)])))).slides[1].shapes)
     lines = sorted((sh for sh in shapes if sh.shape_type == MSO_SHAPE_TYPE.LINE), key=lambda sh: sh.begin_y)
     neighbors = [
@@ -625,16 +638,16 @@ def test_edge_running_through_a_node_stops_the_build(build_spec: Build) -> None:
         {"id": k, "col": i, "row": 0, "title": name}
         for i, (k, name) in enumerate([("a", "甲"), ("b", "乙"), ("c", "丙")])
     ]
-    graph = {"nodes": nodes, "edges": [{"from": "a", "to": "c"}], "cols": 3, "rows": 1, "h": 4.35}
+    graph = {"nodes": nodes, "edges": [{"from": "a", "to": "c"}], "cols": 3, "rows": 1}
     with pytest.raises(SpecError, match=r"連線穿過節點「乙」"):
         build_spec(one_slide([("arch_graph", graph)]))
 
 
 def test_numbered_flow_step_reports_text_under_its_badge(build_spec: Build) -> None:
     """流程圖的圓形序號壓在方塊左上角，方塊太矮放不下文字時一樣停在建置時。"""
-    items = [{"title": "一二三四五六", "body": ["第一行", "第二行", "第三行", "第四行"], "kind": "blue"}]
-    with pytest.raises(SpecError, match="徽章"):
-        build_spec(one_slide([("flow", {"items": items, "numbered": True, "h": 1.0})]))
+    items = [{"title": "一二三四五六", "body": [f"第 {i} 行" for i in range(6)], "kind": "blue"}]
+    with pytest.raises(SpecError, match="徽章"):  # 六行說明超過 flow-max-h，方框高度到頂仍放不下
+        build_spec(one_slide([("flow", {"items": items, "numbered": True})]))
 
 
 def _diagram(kind: str) -> dict[str, Any]:
@@ -813,11 +826,6 @@ def test_flow_box_height_follows_its_text(build_spec: Build, theme: Theme) -> No
     assert short[0].height < cap - Inches(0.3)
 
 
-def test_explicit_h_still_fixes_the_flow_height(build_spec: Build) -> None:
-    boxes = _boxes(build_spec(one_slide([("flow", {"items": _ONE_LINE, "h": 2.0})])), _titles(_ONE_LINE))
-    assert all(_near(b.height, Inches(2.0)) for b in boxes)
-
-
 def test_auto_sized_cards_keep_the_large_type(build_spec: Build) -> None:
     """卡片依內容取高度後放得下大字，不因方框變矮而改小字。"""
     items = [{"kind": "blue", "title": "甲卡", "body": "一行"}, {"kind": "green", "title": "乙卡", "body": "一行"}]
@@ -881,7 +889,12 @@ def test_single_line_table_rows_stay_compact(build_spec: Build, theme: Theme) ->
 def test_figure_shorter_than_the_page_is_centered(build_spec: Build, theme: Theme) -> None:
     """寬圖受卡片欄寬度限制、撐不滿高度時，圖與卡片欄整組垂直置中，不把空白全留在下方。"""
     lay = theme.layout
-    _, pic = _figure_slide(build_spec, side=[{"kind": "blue", "title": "怎麼看", "body": "x"}], side_w=5.0)
+    long = {
+        "kind": "blue",
+        "title": "怎麼看",
+        "body": "這一行卡片說明刻意寫得很長很長很長很長很長很長很長很長很長很長很長很長很長",
+    }
+    _, pic = _figure_slide(build_spec, side=[long])  # 卡片欄依長句加寬，圖受寬度限制
     top_gap = pic.top - Inches(lay.top)
     bottom_gap = Inches(lay.bottom) - (pic.top + pic.height)
     assert top_gap > Inches(0.05) and abs(top_gap - bottom_gap) < Inches(0.02)
@@ -902,3 +915,17 @@ def test_note_draws_no_rule(build_spec: Build) -> None:
     """頁底總結列和上方內容只靠留白分開。"""
     slide = Presentation(str(build_spec(one_slide([("note", {"lines": ["總結"]})])))).slides[1]
     assert [s for s in slide.shapes if s.shape_type == MSO_SHAPE_TYPE.LINE] == []
+
+
+def test_kpi_row_takes_only_what_its_content_needs(build_spec: Build, theme: Theme) -> None:
+    """大數字列依內容取高度：字少不撐成大方塊，副說明多一行就高一行，不被上限截斷而壓到下一個區塊。"""
+    items = [{"value": "3", "label": "通過", "kind": "green"}, {"value": "4", "label": "持平", "sub": "一行副說明"}]
+    one = blocks.kpi_box_h(theme, items)
+    three = blocks.kpi_box_h(theme, [{**items[1], "sub": ["第一行", "第二行", "第三行"]}])
+    assert one < 2.0 < three
+
+
+def test_chart_side_column_takes_only_what_its_text_needs(build_spec: Build, theme: Theme) -> None:
+    """圖表右側卡片欄依文字取寬度：字少時比預設 side-w 窄，圖表拿走其餘。"""
+    side = [{"kind": "blue", "title": "怎麼看", "body": "x"}]
+    assert blocks._side_need(theme, side) < theme.layout.side_w

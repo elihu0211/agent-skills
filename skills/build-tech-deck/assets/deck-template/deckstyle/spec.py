@@ -118,17 +118,17 @@ NODE_ALIGNS = ("left", "center")
 _TXT = {"req": ("title",), "opt": ("kind", "body", "bullet"), "kinds": ("kind",)}  # 帶標題的卡片
 
 BLOCK_SCHEMA: dict[str, dict[str, Any]] = {
-    "banner": {"req": ("kind", "title"), "opt": ("body", "h", "tfs", "bfs"), "kinds": ("kind",)},
-    "cards": {"req": ("items",), "opt": ("h", "bullet"), "lists": {"items": _TXT}},
+    "banner": {"req": ("kind", "title"), "opt": ("body", "tfs", "bfs"), "kinds": ("kind",)},
+    "cards": {"req": ("items",), "opt": ("bullet",), "lists": {"items": _TXT}},
     "flow": {
         "req": ("items",),
-        "opt": ("h", "caption", "edge_labels", "numbered", "align"),
+        "opt": ("caption", "edge_labels", "numbered", "align"),
         "enums": {"align": NODE_ALIGNS},
         "lists": {"items": {"req": ("title",), "opt": ("kind", "body"), "kinds": ("kind",)}},
     },
     "swimlane": {
         "req": ("lanes", "steps"),
-        "opt": ("thesis", "h"),
+        "opt": ("thesis",),
         "lists": {
             "lanes": {"req": ("name",), "opt": ("sub",)},
             "steps": {
@@ -142,7 +142,7 @@ BLOCK_SCHEMA: dict[str, dict[str, Any]] = {
     },
     "arch_graph": {
         "req": ("nodes",),
-        "opt": ("edges", "zones", "col_headers", "side_thesis", "cols", "rows", "h", "align"),
+        "opt": ("edges", "zones", "col_headers", "side_thesis", "cols", "rows", "align"),
         "enums": {"align": NODE_ALIGNS},
         "lists": {
             "nodes": {
@@ -177,7 +177,7 @@ BLOCK_SCHEMA: dict[str, dict[str, Any]] = {
     },
     "bench_chart": {
         "req": ("groups", "thesis"),
-        "opt": ("h",),
+        "opt": (),
         "lists": {
             "groups": {
                 "req": ("title", "bars"),
@@ -190,7 +190,7 @@ BLOCK_SCHEMA: dict[str, dict[str, Any]] = {
     },
     "timeline_diagram": {
         "req": ("tracks",),
-        "opt": ("h", "align"),
+        "opt": ("align",),
         "enums": {"align": NODE_ALIGNS},
         "lists": {
             "tracks": {
@@ -199,20 +199,20 @@ BLOCK_SCHEMA: dict[str, dict[str, Any]] = {
             },
         },
     },
-    "table": {"req": ("rows", "col_w"), "opt": ("h", "highlight", "aligns")},
+    "table": {"req": ("rows", "col_w"), "opt": ("highlight", "aligns")},
     "steps": {
         "req": ("items",),
-        "opt": ("h",),
+        "opt": (),
         "lists": {"items": {"req": ("title",), "opt": ("num", "body")}},
     },
     "columns": {
         "req": ("cols",),
-        "opt": ("h",),
+        "opt": (),
         "lists": {"cols": {"req": ("title",), "opt": ("kind", "items"), "kinds": ("kind",)}},
     },
     "shots": {
         "req": ("items",),
-        "opt": ("side", "side_w", "cap_h", "figure", "h"),
+        "opt": ("side", "cap_h", "figure"),
         "lists": {
             "items": {"req": ("image", "title"), "opt": ("body", "crop", "trim", "alt")},
             "side": _TXT,
@@ -220,7 +220,7 @@ BLOCK_SCHEMA: dict[str, dict[str, Any]] = {
     },
     "layers": {
         "req": ("tiers",),
-        "opt": ("left_w", "h"),
+        "opt": ("left_w",),
         "lists": {
             "tiers": {
                 "req": ("name", "title"),
@@ -231,19 +231,19 @@ BLOCK_SCHEMA: dict[str, dict[str, Any]] = {
     },
     "kpi": {
         "req": ("items",),
-        "opt": ("h",),
+        "opt": (),
         "lists": {"items": {"req": ("value", "label"), "opt": ("kind", "sub"), "kinds": ("kind",)}},
     },
     "chart": {
         "req": ("categories", "series"),
-        "opt": ("type", "title", "fmt", "legend", "labels", "vmin", "vmax", "side", "side_w", "h"),
+        "opt": ("type", "title", "fmt", "legend", "labels", "vmin", "vmax", "side"),
         "enums": {"type": CHART_TYPES},
         "lists": {
             "series": {"req": ("name", "values"), "opt": ("kind",), "kinds": ("kind",)},
             "side": _TXT,
         },
     },
-    "references": {"req": ("items",), "opt": ("title", "size", "h")},
+    "references": {"req": ("items",), "opt": ("title", "size")},
     "note": {"req": ("lines",), "opt": ("size", "bold")},
 }
 
@@ -265,9 +265,19 @@ def _keys(where: str, obj: Mapping[str, Any], req: Sequence[str], opt: Sequence[
         raise SpecError(f"{where}：未知欄位 {_names([str(k) for k in unknown])}（可用：{_names((*req, *opt))}）")
 
 
+#: 由引擎依內容計算、規格不寫的尺寸：寫了就停下說明，不當成覆寫值
+COMPUTED = {
+    "h": "區塊高度由引擎依內容與頁面空間計算",
+    "side_w": "右側卡片欄寬由引擎依卡片文字計算",
+}
+
+
 def _check(where: str, obj: Mapping[str, Any], schema: Mapping[str, Any]) -> None:
     """依欄位表檢查一個物件（含巢狀的元素列表）。"""
     lists = schema.get("lists", {})
+    if isinstance(obj, Mapping) and (computed := [k for k in obj if k in COMPUTED]):
+        k = computed[0]
+        raise SpecError(f"{where}：{kebab(k)} 不用寫，{COMPUTED[k]}；刪掉 {kebab(k)}")
     _keys(where, obj, schema.get("req", ()), schema.get("opt", ()))
     for field, value in obj.items():
         if field not in lists:

@@ -124,7 +124,6 @@ class Limits:
     row_max_h: float
     steps_max_h: float
     columns_max_h: float
-    kpi_max_h: float
     chart_max_h: float
     flow_max_h: float
     caption_h: float

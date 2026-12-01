@@ -85,6 +85,20 @@ def _pad_top_below_badge(
     return None if gap >= clear else pad_y + 2 * (clear - gap)
 
 
+_BANNER_H = 0.68  # 只有一行主張的橫幅高度
+_BANNER_FONTS = (16.5, 13.5)
+
+
+def banner_box_h(
+    t: Theme, title: str, body: str | Sequence[str] | None, tfs: float = _BANNER_FONTS[0], bfs: float = _BANNER_FONTS[1]
+) -> float:
+    """橫幅依內容取高度：一行主張是 `_BANNER_H`，有內文就加上內文多出的高度。"""
+    if not body:
+        return _BANNER_H
+    w = t.layout.width
+    return _BANNER_H + card_text_height(t, w, title, body, tfs, bfs) - card_text_height(t, w, title, None, tfs, bfs)
+
+
 def banner(
     t: Theme,
     slide: Any,
@@ -92,13 +106,12 @@ def banner(
     kind: str,
     title: str,
     body: str | Sequence[str] | None = None,
-    h: float = 0.68,
-    height: float = 0.68,
-    tfs: float = 16.5,
-    bfs: float = 13.5,
+    height: float = _BANNER_H,
+    tfs: float = _BANNER_FONTS[0],
+    bfs: float = _BANNER_FONTS[1],
     valign: MSO_ANCHOR = MSO_ANCHOR.MIDDLE,
 ) -> float:
-    box_h = min(h, height) if height else h
+    box_h = min(banner_box_h(t, title, body, tfs, bfs), height) if height else banner_box_h(t, title, body, tfs, bfs)
     card(t, slide, t.layout.left, y, t.layout.width, box_h, kind, title, body, tfs=tfs, bfs=bfs, valign=valign)
     return box_h
 
@@ -122,7 +135,7 @@ def _cards_fonts(n: int, small: bool) -> tuple[float, float]:
 
 
 def cards_box_h(t: Theme, items: Sequence[dict[str, Any]], bullet: bool = True) -> float:
-    """`cards` 沒寫 `h` 時方框的高度：依內容，最高到 `card-max-h`。"""
+    """`cards` 方框的高度：依內容，最高到 `card-max-h`。"""
     n = len(items)
     tfs, bfs = _cards_fonts(n, small=False)
     cw = split(t.layout.left, t.layout.width, n, 0.24)[0][1]
@@ -151,16 +164,12 @@ def cards(
     y: float,
     items: Sequence[dict[str, Any]],
     height: float = 3.80,
-    h: float | None = None,
     bullet: bool = True,
 ) -> float:
     n = len(items)
-    if h is not None:  # 作者指定高度：矮框改小字，照舊
-        box_h, small = h, h < 2.2
-    else:  # 依內容取高度；配到的高度比內容需要的還矮才改小字
-        need = cards_box_h(t, items, bullet)
-        box_h = min(height, need)
-        small = box_h < need - 1e-6 and box_h < 2.2
+    need = cards_box_h(t, items, bullet)  # 依內容取高度；配到的高度比內容需要的還矮才改小字
+    box_h = min(height, need)
+    small = box_h < need - 1e-6 and box_h < 2.2
     tfs, bfs = _cards_fonts(n, small)
     for (x, cw), it in zip(split(t.layout.left, t.layout.width, n, 0.24), items, strict=True):
         card(
@@ -187,7 +196,6 @@ def flow(
     y: float,
     items: Sequence[dict[str, Any]],
     height: float = 1.80,
-    h: float | None = None,
     caption: str = "",
     edge_labels: Sequence[str] | None = None,
     numbered: bool = False,
@@ -199,7 +207,7 @@ def flow(
         text_box(t, slide, t.layout.left, y, t.layout.width, 0.26, caption, size=13, color=t.gray, bold=True)
     n = len(items)
     gap, tfs, bfs = _flow_layout(n, edge_labels)
-    box_h = h if h is not None else min(height - cap_h, flow_box_h(t, items, edge_labels))
+    box_h = min(height - cap_h, flow_box_h(t, items, edge_labels))
     by = y + cap_h
     for i, ((x, cw), it) in enumerate(zip(split(t.layout.left, t.layout.width, n, gap), items, strict=True)):
         pad_top = None
@@ -582,7 +590,7 @@ def arch_graph(
 ) -> float:
     """分區容器與有向系統拓撲圖：支援背景區域容器、網格節點、有向／阻斷邊標籤與右側結構化論證面板。"""
     has_side = bool(side_thesis)
-    side_w = t.layout.side_w if has_side else 0.0
+    side_w = max(t.layout.side_w, _side_need(t, side_thesis or (), bullet=True)) if has_side else 0.0  # 文字需要時加寬
     side_gap = t.layout.side_gap if has_side else 0.0
     graph_w = t.layout.width - side_w - side_gap
 
@@ -1081,18 +1089,15 @@ def table(
     height: float = 4.20,
     highlight: set[int] | None = None,
     aligns: Sequence[str] | None = None,
-    h: float | None = None,
 ) -> float:
     """現代專業細線表格：首列墨底白字，奇偶行白／淺灰交錯，細框線。
 
     儲存格可寫字串，或 `(字串, kind)` 做語義高亮（kind：green、red、blue、amber，字色隨語義、粗體）。
-    `aligns` 每欄一個 left／center／right；`h` 是整張表的高度上限（省略則用可用高度）。列高見 `table_rows`：
+    `aligns` 每欄一個 left／center／right；高度上限是頁面配給它的高度。列高見 `table_rows`：
     首列緊湊；內容列單行的等高，有兩三行的撐高到放得下，總高照實際列高加總，所以置中與結論列的位置都算得準。
-    每列只留一行字的高度還放不進 `h` 時照所需高度畫，頁面放不下才由溢出檢查報錯。
+    每列只留一行字的高度還放不進配到的高度時照所需高度畫，頁面放不下才由溢出檢查報錯。
     """
     check_table(rows, col_w)
-    if h is not None:
-        height = h
     nr, nc = len(rows), len(rows[0])
     size, heights = table_rows(t, rows, col_w, height, highlight)
     scale = t.layout.width / sum(col_w)
@@ -1210,13 +1215,23 @@ _SIDE_PAD = 0.12  # 卡片欄左右內距（英吋），與 card_stack 相同
 _SIDE_MIN = 2.0  # 卡片欄最窄（英吋）：字很少時也留得出卡片的樣子
 
 
-def _side_need(t: Theme, side: Sequence[dict[str, Any]], it: dict[str, Any] | None = None) -> float:
+def _side_need(
+    t: Theme, side: Sequence[dict[str, Any]], it: dict[str, Any] | None = None, bullet: bool = False
+) -> float:
     """卡片欄放得下每一行（卡片標題、說明與大圖圖說）不折行的最小寬度（英吋），照 lint 的估寬與安全係數算。"""
     bold = 1 + t.lint.bold_extra
     widths = []
     for item in side:
+        mark = "・" if item.get("bullet", bullet) else ""
         widths.append(text_em(str(item.get("title", ""))) * t.type.panel_title * bold / 72 + 2 * _SIDE_PAD)
-        widths += [text_em(line) * t.type.panel_body / 72 + 2 * _SIDE_PAD for line in as_lines(item.get("body"))]
+        widths += [
+            text_em(mark + line.replace("**", ""))
+            * t.type.panel_body
+            * ((1 + t.lint.bold_extra) if "**" in line else 1)
+            / 72
+            + 2 * _SIDE_PAD
+            for line in as_lines(item.get("body"))
+        ]
     if it is not None:
         widths.append(text_em(str(it.get("title", ""))) * _SHOT_CAP * bold / 72)
         widths += [text_em(line) * _SHOT_CAP / 72 for line in as_lines(it.get("body"))]
@@ -1272,7 +1287,6 @@ def shots(
     y: float,
     items: Sequence[dict[str, Any]],
     side: Sequence[dict[str, Any]] | None = None,
-    side_w: float | None = None,
     cap_h: float | None = None,
     figure: bool = False,
     height: float = 4.35,
@@ -1291,9 +1305,9 @@ def shots(
     if figure:
         if len(items) != 1:
             raise SpecError(f"shots 的 figure 只放一張圖，這裡有 {len(items)} 張；多張圖並排拿掉 figure")
-        return _figure(t, slide, y, items[0], side, side_w, cap_h, height, assets)
+        return _figure(t, slide, y, items[0], side, cap_h, height, assets)
     has_side = bool(side)
-    side_w = t.layout.side_w if side_w is None else side_w
+    side_w = _side_need(t, side) if has_side else 0.0  # 卡片欄只取文字所需的寬度，截圖拿走其餘
     gap_side = t.layout.side_gap if has_side else 0.0
     area_w = t.layout.width - (side_w + gap_side if has_side else 0.0)
     cap = cap_h if cap_h is not None else (0.78 if len(items) >= 3 else 0.56)
@@ -1320,7 +1334,6 @@ def _figure(
     y: float,
     it: dict[str, Any],
     side: Sequence[dict[str, Any]] | None,
-    side_w: float | None,
     cap_h: float | None,
     height: float,
     assets: Path,
@@ -1328,15 +1341,15 @@ def _figure(
     """單張大圖（密集的架構圖、流程圖）：圖撐滿區塊高度，不讓圖下的說明列吃掉高度。
 
     有 side 時圖靠左，卡片欄接在圖的右緣、吃掉剩下的寬度，圖說（標題一行、說明一行）放在卡片欄底部、與圖底對齊；
-    `side_w` 是卡片欄的最小寬度（預設 `layout.side-w`），圖太寬時縮圖讓出這個寬度。
+    卡片欄寬由卡片與圖說最長一行算出（`_side_need`），大圖拿走其餘。
     沒有 side 時圖水平置中，圖說照常在圖下（`cap_h` 預設 0.56）。
     """
     lay = t.layout
     path = _asset(assets, it["image"])
     full, aspect = _shot_aspect(path, it)
     if side:
-        # 卡片欄沒指定寬度時依字數取最小寬度，大圖拿走其餘；寬圖因此能放大，不用逐頁手調 side-w
-        need = _side_need(t, side, it) if side_w is None else side_w
+        # 卡片欄依字數取最小寬度，大圖拿走其餘；寬圖因此能放大
+        need = _side_need(t, side, it)
         iw = min(height / aspect, lay.width - lay.side_gap - need)
         ih = iw * aspect
         _shot_picture(t, slide, path, it, (lay.left, y, iw, ih), aspect, full)
@@ -1439,13 +1452,29 @@ def layers(
     return n * th + (n - 1) * gap
 
 
+_KPI_TOP = 0.14  # 語義色粗線到大數字
+_KPI_LABEL = 0.40  # 標題一行（含與副說明的間距）
+_KPI_SUB, _KPI_SUB_GAP = 12.5, 4.0  # 副說明字級與段距（pt）
+
+
+def _kpi_value_size(t: Theme, n: int) -> float:
+    return t.type.kpi_value * (1.0 if n <= 3 else 0.85 if n == 4 else 0.70)
+
+
+def kpi_box_h(t: Theme, items: Sequence[dict[str, Any]]) -> float:
+    """大數字列依內容取高度：粗線、大數字、標題，加上最多行的副說明；文字畫多高就配多高，不設上限截斷。"""
+    head = _KPI_TOP + _kpi_value_size(t, len(items)) / 72 * 1.3 + 0.10 + _KPI_LABEL
+    subs = max((len(as_lines(it.get("sub"))) for it in items), default=0)
+    sub_h = subs * line_height(_KPI_SUB, t.type.line_em, 1.15) + max(0, subs - 1) * _KPI_SUB_GAP / 72
+    return head + sub_h + (_BOX_AIR / 2 if subs else 0.0)
+
+
 def kpi(
     t: Theme,
     slide: Any,
     y: float,
     items: Sequence[dict[str, Any]],
     height: float = 2.0,
-    h: float | None = None,
 ) -> float:
     """大數字列：每項頂端一條語義色粗線，下面是大數字、白話標題與一行副說明。
 
@@ -1453,8 +1482,8 @@ def kpi(
     項數越多數字越小（4 項縮到 85%、5 項以上縮到 70%），讓一列放得下。
     """
     n = len(items)
-    box_h = h if h is not None else min(height, t.limits.kpi_max_h)
-    vsize = t.type.kpi_value * (1.0 if n <= 3 else 0.85 if n == 4 else 0.70)
+    box_h = min(height, kpi_box_h(t, items))
+    vsize = _kpi_value_size(t, n)
     for (x, cw), it in zip(split(t.layout.left, t.layout.width, n, 0.30), items, strict=True):
         kind = it.get("kind")
         line(t, slide, x, y, cw, color=kind_line(t, kind), weight=2.0)
@@ -1478,13 +1507,13 @@ def kpi(
                 t,
                 slide,
                 x,
-                ty + 0.40,
+                ty + _KPI_LABEL,
                 cw,
-                max(0.3, box_h - (ty - y) - 0.40),
+                max(0.3, box_h - (ty - y) - _KPI_LABEL),
                 as_lines(it["sub"]),
-                size=12.5,
+                size=_KPI_SUB,
                 color=t.gray,
-                space=4,
+                space=_KPI_SUB_GAP,
             )
     return box_h
 
@@ -1519,9 +1548,7 @@ def chart(
     vmin: float | None = None,
     vmax: float | None = None,
     side: Sequence[dict[str, Any]] | None = None,
-    side_w: float | None = None,
     height: float = 4.35,
-    h: float | None = None,
 ) -> float:
     """原生圖表（可在 PowerPoint 裡編輯資料）：直條（column）、橫條（bar）、折線（line）、圓餅（pie）。
 
@@ -1538,8 +1565,8 @@ def chart(
         raise SpecError(f"圓餅圖只收一個系列，拿到 {len(series)} 個")
     if vmin is not None and vmax is not None and vmin >= vmax:
         raise SpecError(f"vmin（{vmin}）須小於 vmax（{vmax}）")
-    box_h = h if h is not None else min(height, t.limits.chart_max_h)
-    side_w = t.layout.side_w if side_w is None else side_w
+    box_h = min(height, t.limits.chart_max_h)
+    side_w = _side_need(t, side) if side else 0.0  # 卡片欄只取文字所需的寬度，圖表拿走其餘
     area_w = t.layout.width - ((side_w + t.layout.side_gap) if side else 0.0)
     top = y
     if title:
@@ -1709,15 +1736,12 @@ BLOCKS = {
 
 def planned_height(t: Theme, kind: str, kw: dict[str, Any], share: float) -> float:
     """區塊在可用高度 share 下實際會畫多高（置中用）。"""
-    if kind == "table":  # 列高依內容估算，`h` 只是上限
+    if kind == "table":  # 列高依內容估算，配到的高度是上限
         if not kw.get("rows") or not kw.get("col_w"):
             return share  # 空表格由 table() 回報
-        cap = float(kw["h"]) if kw.get("h") is not None else share
-        return sum(table_rows(t, kw["rows"], kw["col_w"], cap, set(kw.get("highlight") or ()))[1])
-    if "h" in kw and kw["h"] is not None:
-        return float(kw["h"]) + (t.limits.caption_h if kw.get("caption") else 0.0)
+        return sum(table_rows(t, kw["rows"], kw["col_w"], share, set(kw.get("highlight") or ()))[1])
     if kind == "banner":
-        return float(kw.get("h", 0.68))
+        return banner_box_h(t, kw["title"], kw.get("body"))
     if kind == "flow":
         cap = t.limits.caption_h if kw.get("caption") else 0.0
         return min(share, flow_box_h(t, kw["items"], kw.get("edge_labels")) + cap)
@@ -1728,7 +1752,7 @@ def planned_height(t: Theme, kind: str, kw: dict[str, Any], share: float) -> flo
     if kind == "columns":
         return min(share, t.limits.columns_max_h)
     if kind == "kpi":
-        return min(share, t.limits.kpi_max_h)
+        return min(share, kpi_box_h(t, kw["items"]))
     if kind == "chart":
         return min(share, t.limits.chart_max_h)
     if kind == "references":
