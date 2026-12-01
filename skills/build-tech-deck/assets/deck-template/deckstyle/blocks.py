@@ -1462,11 +1462,11 @@ def _kpi_value_size(t: Theme, n: int) -> float:
 
 
 def kpi_box_h(t: Theme, items: Sequence[dict[str, Any]]) -> float:
-    """大數字列依內容取高度：粗線、大數字、標題，加上最多行的副說明，最高到 `kpi-max-h`。"""
+    """大數字列依內容取高度：粗線、大數字、標題，加上最多行的副說明；文字畫多高就配多高，不設上限截斷。"""
     head = _KPI_TOP + _kpi_value_size(t, len(items)) / 72 * 1.3 + 0.10 + _KPI_LABEL
     subs = max((len(as_lines(it.get("sub"))) for it in items), default=0)
     sub_h = subs * line_height(_KPI_SUB, t.type.line_em, 1.15) + max(0, subs - 1) * _KPI_SUB_GAP / 72
-    return min(t.limits.kpi_max_h, head + sub_h + (_BOX_AIR / 2 if subs else 0.0))
+    return head + sub_h + (_BOX_AIR / 2 if subs else 0.0)
 
 
 def kpi(

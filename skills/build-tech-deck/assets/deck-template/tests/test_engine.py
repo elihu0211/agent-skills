@@ -918,11 +918,11 @@ def test_note_draws_no_rule(build_spec: Build) -> None:
 
 
 def test_kpi_row_takes_only_what_its_content_needs(build_spec: Build, theme: Theme) -> None:
-    """大數字列依內容取高度，不撐到 kpi-max-h；下方的區塊因此往上靠，整組置中。"""
+    """大數字列依內容取高度：字少不撐成大方塊，副說明多一行就高一行，不被上限截斷而壓到下一個區塊。"""
     items = [{"value": "3", "label": "通過", "kind": "green"}, {"value": "4", "label": "持平", "sub": "一行副說明"}]
-    assert blocks.kpi_box_h(theme, items) < theme.limits.kpi_max_h
-    with_sub = blocks.kpi_box_h(theme, [{**items[1], "sub": ["第一行", "第二行"]}])
-    assert with_sub > blocks.kpi_box_h(theme, items)
+    one = blocks.kpi_box_h(theme, items)
+    three = blocks.kpi_box_h(theme, [{**items[1], "sub": ["第一行", "第二行", "第三行"]}])
+    assert one < 2.0 < three
 
 
 def test_chart_side_column_takes_only_what_its_text_needs(build_spec: Build, theme: Theme) -> None:

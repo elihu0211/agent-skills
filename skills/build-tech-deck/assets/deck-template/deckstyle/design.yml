@@ -79,7 +79,6 @@ limits:
   row-max-h: 0.72    # 表格內容列：一行字的列最高到這裡，字少的表不拉成稀疏的大格子
   steps-max-h: 3.20
   columns-max-h: 3.00
-  kpi-max-h: 2.20
   chart-max-h: 4.35
   flow-max-h: 2.20
   caption-h: 0.30     # flow 的圖說列
