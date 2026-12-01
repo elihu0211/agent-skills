@@ -359,6 +359,7 @@ def _report(lib: Path, monkeypatch: pytest.MonkeyPatch, main: str, **fragments: 
     for module in (check_layout, check_float_adjacency):
         monkeypatch.setattr(module.shutil, "which", lambda _name: "/usr/bin/pdftotext")
     monkeypatch.setattr(check_layout, "_pdftotext", lambda *_args: "")
+    monkeypatch.setattr(check_float_adjacency, "_pages", lambda _pdf: [])  # CI 沒有 poppler
     return report, parts
 
 
