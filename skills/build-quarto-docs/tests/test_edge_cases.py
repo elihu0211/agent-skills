@@ -184,6 +184,33 @@ def test_a_plain_tabular_with_a_position_argument_is_checked(repo: Path, lib: Pa
     assert "純 tabular" in r.stderr
 
 
+def _xtable(head: str, row: str, before: str = "") -> str:
+    return (
+        GOOD + f"\n{before}\\begin{{tabularx}}{{\\linewidth}}{{X l l l}}\n"
+        f"{head}\\\\\n\\midrule\n{row}\\\\\n\\end{{tabularx}}\n"
+    )
+
+
+def test_wide_bare_columns_squeeze_the_x_column(repo: Path, lib: Path):
+    wide = "很長的不換行說明文字" * 3  # 一欄 60 顯示寬
+    doc = write(lib / "01-a.qmd", _xtable("說明 & 甲 & 乙 & 丙", f"x & {wide} & 短 & 短"))
+    r = lint(repo, "check_table_columns.py", doc)
+    assert r.returncode == 1 and "l/c/r 欄" in r.stderr, r.stderr
+
+
+def test_rotated_headers_count_as_one_line_not_their_length(repo: Path, lib: Path):
+    rot = "\\rotatebox{90}{\\texttt{system\\_administrator}\\,}"
+    doc = write(lib / "01-a.qmd", _xtable(f"說明 & {rot} & {rot} & {rot}", "x & 是 & 否 & 是"))
+    assert lint(repo, "check_table_columns.py", doc).returncode == 0
+
+
+def test_a_smaller_table_font_leaves_more_room(repo: Path, lib: Path):
+    cells = "x & 二十四顯示寬的長說明文字 & 十二寬的字樣 & 十二寬的字樣"  # 24＋12＋12＝48：正文字級超過 44
+    assert lint(repo, "check_table_columns.py", write(lib / "01-a.qmd", _xtable("說明 & 甲 & 乙 & 丙", cells))).returncode == 1
+    small = write(lib / "01-a.qmd", _xtable("說明 & 甲 & 乙 & 丙", cells, before="{\\footnotesize\n"))
+    assert lint(repo, "check_table_columns.py", small).returncode == 0  # 0.8 倍：38
+
+
 def test_a_caption_with_a_short_title_is_a_caption(repo: Path, lib: Path):
     doc = write(
         lib / "01-a.qmd",
