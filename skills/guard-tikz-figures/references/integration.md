@@ -46,7 +46,7 @@ uv run <技能目錄>/scripts/check.py FILE_OR_DIR... [--mode auto|quarto|latex]
 
 ## 編譯模式與快取
 
-- **quarto**：在來源檔旁暫放 `tikz-guard-<亂數>.qmd`（不能以 `_` 開頭，否則 Quarto 不套用專案設定），帶著來源 frontmatter 中會進 LaTeX 前置的鍵（`format`、字型、`geometry`、`include-in-header` 等），以 `quarto render --to pdf -M keep-tex:true` 取得專案實際的前置。結束時刪掉暫存檔、它的 `.tex`／PDF 與 `.quarto/` 下新出現的檔案，原本就有的檔案不動。前置依 `_quarto*.yml`、沿路的 `_metadata.yml`、它們提到的 `.tex`／`.sty` 與上述 frontmatter 的雜湊快取，設定沒變就不再呼叫 Quarto。
+- **quarto**：在來源檔旁暫放 `tikz-guard-<亂數>.qmd`（不能以 `_` 開頭，否則 Quarto 不套用專案設定），帶著來源 frontmatter 中會進 LaTeX 前置的鍵（`format`、字型、`geometry`、`include-in-header` 等），以 `quarto render --to pdf -M keep-tex:true` 取得專案實際的前置。結束時刪掉暫存檔、它的 `.tex`／PDF 與 `.quarto/` 下新出現的檔案，原本就有的檔案不動。前置依 `_quarto*.yml`、沿路的 `_metadata.yml`、它們提到的 `.tex`／`.sty`、品牌（`_brand.yml`、`_brand/`）、沿路 `_extensions/` 下的擴充與上述 frontmatter 的雜湊快取，設定沒變就不再呼叫 Quarto；改品牌色或濾鏡會讓前置與每張圖重新量。暫存檔都以 `tikz-guard-` 開頭，守門執行中提交可能把它們收進來，消費端的 `.gitignore` 加一行 `tikz-guard-*`。
 - **latex**：以前置檔加上大頁面設定直接編譯。
 - 共用同一份前置的圖在一次 TeX 執行裡編完；某張圖編不過就記成 `compile`，拿掉它重編其餘的。
 - 每張圖的量測依「前置、引擎、來源目錄、圖原始碼」的雜湊快取，只重編改過的圖：一個 118 張圖的 Quarto 文件庫冷啟動約 15 秒，全部命中快取約 0.2 秒（2026-11-26 在 Apple Silicon 筆電量測）。
