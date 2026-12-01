@@ -18,7 +18,7 @@ from pptx.dml.color import RGBColor
 
 from . import brand as brand_mod
 from . import design as design_mod
-from .brand import Brand
+from .brand import Brand, Typeface
 from .design import Design, Frame, Layout, Limits, Lint, Page, Type
 
 LANG = "zh-TW"
@@ -63,16 +63,18 @@ class Theme:
 
     # ---- 取自設計參數與品牌的別名 ----
     @property
-    def font(self) -> str:
-        return self.brand.font
+    def font_headings(self) -> Typeface:
+        """標題字型：佈景主題的 major 字型，標題 placeholder 以 `+mj-*` 引用。"""
+        return self.brand.headings
 
     @property
-    def font_latin(self) -> str:
-        return self.brand.font_latin or self.brand.font
+    def font_base(self) -> Typeface:
+        """內文字型：佈景主題的 minor 字型，其餘文字以 `+mn-*` 引用或直接繼承。"""
+        return self.brand.base
 
     @property
     def font_mono(self) -> str:
-        return self.brand.font_mono or self.font_latin
+        return self.brand.monospace
 
     @property
     def layout(self) -> Layout:

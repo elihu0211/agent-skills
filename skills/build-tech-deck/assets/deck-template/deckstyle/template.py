@@ -30,6 +30,7 @@ from pptx.opc.constants import RELATIONSHIP_TYPE as RT
 from pptx.presentation import Presentation as PresentationType
 from pptx.util import Inches
 
+from .brand import Typeface
 from .theme import Theme
 
 NS = {
@@ -193,7 +194,10 @@ def _fmt_scheme(t: Theme, name: str) -> str:
 
 
 def _theme_xml(t: Theme, blob: bytes) -> bytes:
-    """把品牌語義色與字型寫進主題：dk1=foreground、lt1=background、accent1~6=primary、success、warning、danger、secondary、tertiary。"""
+    """把品牌語義色與字型寫進主題：dk1=foreground、lt1=background、accent1~6=primary、success、warning、danger、secondary、tertiary。
+
+    字型照角色分：major（標題）取 `typography.headings`、minor（內文）取 `typography.base`，各自的英數與中文分開寫。
+    """
     c = t.brand.color
     slots = (
         ("dk1", c["foreground"]),
@@ -210,7 +214,11 @@ def _theme_xml(t: Theme, blob: bytes) -> bytes:
         ("folHlink", c["secondary"]),
     )
     clr = "".join(f'<a:{k}><a:srgbClr val="{v}"/></a:{k}>' for k, v in slots)
-    face = f'<a:latin typeface="{t.font_latin}"/><a:ea typeface="{t.font}"/><a:cs typeface="{t.font_latin}"/>'
+
+    def face(f: Typeface) -> str:
+        return f'<a:latin typeface="{f.latin}"/><a:ea typeface="{f.ea}"/><a:cs typeface="{f.latin}"/>'
+
+    major, minor = face(t.font_headings), face(t.font_base)
     root = etree.fromstring(blob)
     name = t.brand.name
     root.set("name", name)
@@ -218,7 +226,7 @@ def _theme_xml(t: Theme, blob: bytes) -> bytes:
         ("clrScheme", f'<a:clrScheme name="{name}">{clr}</a:clrScheme>'),
         (
             "fontScheme",
-            f'<a:fontScheme name="{name}"><a:majorFont>{face}</a:majorFont><a:minorFont>{face}</a:minorFont></a:fontScheme>',
+            f'<a:fontScheme name="{name}"><a:majorFont>{major}</a:majorFont><a:minorFont>{minor}</a:minorFont></a:fontScheme>',
         ),
         ("fmtScheme", _fmt_scheme(t, name)),
     ):

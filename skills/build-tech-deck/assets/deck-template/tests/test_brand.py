@@ -18,7 +18,7 @@ def _data() -> dict[str, Any]:
 def test_project_brand_is_valid() -> None:
     b = brand.load(BRAND_FILE)
     assert b.name
-    assert b.font
+    assert b.base.latin and b.base.ea and b.headings.latin and b.monospace
     assert len(b.hex("blue")) == 6
     assert all(len(v) == 6 for v in b.color.values())
 
@@ -35,10 +35,16 @@ def test_semantic_color_may_be_a_literal_hex() -> None:
     assert brand.parse(data).color["primary"] == "112233"
 
 
-def test_font_base_may_be_a_mapping() -> None:
+def test_font_roles_may_be_mappings() -> None:
+    """brand.yml 的 base、headings、monospace 都可寫成 {family: ..., ...}。"""
     data = _data()
     data["typography"]["base"] = {"family": "Noto Sans TC", "size": "16px"}
-    assert brand.parse(data).font == "Noto Sans TC"
+    data["typography"]["headings"] = {"family": "Source Serif 4, Noto Serif TC", "weight": 700}
+    data["typography"]["monospace"] = {"family": "Fira Code"}
+    b = brand.parse(data)
+    assert b.base == brand.Typeface("Noto Sans TC", "Noto Sans TC")
+    assert b.headings == brand.Typeface("Source Serif 4", "Noto Serif TC")
+    assert b.monospace == "Fira Code"
 
 
 @pytest.mark.parametrize(
@@ -97,21 +103,77 @@ def test_load_error_names_the_file(tmp_path: Path) -> None:
 
 
 def test_font_stack_splits_latin_and_cjk() -> None:
-    """typography.base 照 CSS font-family 寫「英數字型, 中文字型」：主題的 latin 取第一個、ea 取第二個。"""
+    """字型組照 CSS font-family 寫「英數字型, 中文字型」：主題的 latin 取第一個、ea 取第二個；只寫一個就共用。"""
     data = _data()
     data["typography"]["base"] = "IBM Plex Sans, 'Noto Sans TC'"
-    b = brand.parse(data)
-    assert (b.font_latin, b.font) == ("IBM Plex Sans", "Noto Sans TC")
-    data["typography"]["base"] = "PingFang TC"
-    b = brand.parse(data)
-    assert b.font_latin == b.font == "PingFang TC"
+    assert brand.parse(data).base == brand.Typeface("IBM Plex Sans", "Noto Sans TC")
+    data["typography"]["base"] = "Noto Sans CJK TC"
+    assert brand.parse(data).base == brand.Typeface("Noto Sans CJK TC", "Noto Sans CJK TC")
 
 
-def test_monospace_falls_back_to_the_latin_font() -> None:
-    """typography.monospace 給封面架構縮影的代號與圖說；沒寫就用英數字型。"""
+def test_headings_and_base_are_separate_roles() -> None:
+    """標題（headings）與內文（base）各自拆英數與中文，互不影響。"""
+    data = _data()
+    data["typography"]["base"] = "Source Sans 3, Noto Sans CJK TC"
+    data["typography"]["headings"] = "Source Serif 4, Noto Serif CJK TC"
+    b = brand.parse(data)
+    assert b.base == brand.Typeface("Source Sans 3", "Noto Sans CJK TC")
+    assert b.headings == brand.Typeface("Source Serif 4", "Noto Serif CJK TC")
+
+
+@pytest.mark.parametrize("headings", [None, {"color": "ink"}, ""])
+def test_headings_fall_back_to_base(headings: Any) -> None:
+    """沒寫 headings，或只寫了顏色等沒有家族的設定，標題就用內文字型。"""
+    data = _data()
+    data["typography"]["base"] = "IBM Plex Sans, Noto Sans TC"
+    if headings is None:
+        data["typography"].pop("headings", None)
+    else:
+        data["typography"]["headings"] = headings
+    b = brand.parse(data)
+    assert b.headings == b.base == brand.Typeface("IBM Plex Sans", "Noto Sans TC")
+
+
+def test_monospace_falls_back_to_the_base_latin_font() -> None:
+    """typography.monospace 給封面架構縮影的代號與圖說；沒寫就用內文的英數字型。"""
     data = _data()
     data["typography"]["monospace"] = "JetBrains Mono, monospace"
-    assert brand.parse(data).font_mono == "JetBrains Mono"
+    assert brand.parse(data).monospace == "JetBrains Mono"
     del data["typography"]["monospace"]
     data["typography"]["base"] = "IBM Plex Sans, Noto Sans TC"
-    assert brand.parse(data).font_mono == "IBM Plex Sans"
+    data["typography"]["headings"] = "Source Serif 4, Noto Serif TC"
+    assert brand.parse(data).monospace == "IBM Plex Sans"
+
+
+def test_families_list_every_font_with_its_roles() -> None:
+    """doctor 要檢查的家族：標題與內文的英數、中文，等寬，加上 typography.fonts；同名合併角色。"""
+    data = _data()
+    data["typography"].update(
+        base="Source Sans 3, Noto Sans CJK TC",
+        headings="Source Serif 4, Noto Sans CJK TC",
+        monospace="JetBrains Mono",
+        fonts=[{"family": "Source Sans 3", "source": "system"}, {"family": "Inter", "source": "google"}],
+    )
+    assert brand.parse(data).families() == {
+        "Source Serif 4": ["標題英數"],
+        "Noto Sans CJK TC": ["標題中文", "內文中文"],
+        "Source Sans 3": ["內文英數", "typography.fonts"],
+        "JetBrains Mono": ["等寬"],
+        "Inter": ["typography.fonts"],
+    }
+
+
+@pytest.mark.parametrize("fonts", ["Source Sans 3", [{"source": "system"}], ["Source Sans 3"]])
+def test_fonts_list_needs_a_family_per_entry(fonts: Any) -> None:
+    data = _data()
+    data["typography"]["fonts"] = fonts
+    with pytest.raises(brand.BrandError, match="typography.fonts"):
+        brand.parse(data)
+
+
+def test_example_brand_uses_the_shared_fonts() -> None:
+    """範本附的品牌：Source Sans 3 配 Noto Sans CJK TC，等寬 JetBrains Mono，三者都列在 typography.fonts。"""
+    b = brand.load(BRAND_FILE)
+    assert b.base == b.headings == brand.Typeface("Source Sans 3", "Noto Sans CJK TC")
+    assert b.monospace == "JetBrains Mono"
+    assert b.fonts == ("Source Sans 3", "Noto Sans CJK TC", "JetBrains Mono")

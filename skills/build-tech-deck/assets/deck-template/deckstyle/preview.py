@@ -1,6 +1,6 @@
 """預覽：把建好的簡報轉成逐頁 PNG 與接觸表，並在來源變動時自動重建（類似 `quarto preview`）。
 
-PDF 由 PowerPoint 匯出（`export.py`），轉圖用 poppler 的 `pdftoppm`（`brew install poppler`）。
+PDF 由 PowerPoint 匯出（`export.py`，macOS 與 Windows），轉圖用 poppler 的 `pdftoppm`（安裝指令依平台，見 `POPPLER`）。
 這是寫規格時「改一下就看一眼」的回饋迴路；lint 只是估算，交付前仍要逐頁目視。
 """
 
@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import shutil
 import subprocess
+import sys
 import time
 from collections.abc import Callable, Iterable
 from pathlib import Path
@@ -19,16 +20,31 @@ class PreviewError(RuntimeError):
     """預覽失敗；訊息說明原因與處置。"""
 
 
+# 平台 → 安裝 poppler（含 pdftoppm）的指令；其他平台用系統的套件管理員
+POPPLER = {
+    "darwin": "brew install poppler",
+    "win32": "winget install oschwartz10612.Poppler",
+}
+
+
+def poppler_hint(platform: str = sys.platform) -> str:
+    return POPPLER.get(platform, "用系統的套件管理員安裝 poppler，套件多半叫 poppler-utils")
+
+
 def render_pages(pdf: Path, out_dir: Path, dpi: int = 72) -> list[Path]:
     """PDF → `slide-01.png`…；回傳依頁序排列的路徑。"""
     exe = shutil.which("pdftoppm")
     if exe is None:
-        raise PreviewError("找不到 pdftoppm：請先安裝 poppler（brew install poppler）。")
+        raise PreviewError(f"找不到 pdftoppm：請先安裝 poppler（{poppler_hint()}），裝好後確認 pdftoppm 在 PATH 上。")
     out_dir.mkdir(parents=True, exist_ok=True)
     for old in out_dir.glob("slide-*.png"):
         old.unlink()
     run = subprocess.run(
-        [exe, "-r", str(dpi), "-png", str(pdf), str(out_dir / "slide")], capture_output=True, text=True, check=False
+        [exe, "-r", str(dpi), "-png", str(pdf), str(out_dir / "slide")],
+        capture_output=True,
+        encoding="utf-8",
+        errors="replace",
+        check=False,
     )
     if run.returncode != 0:
         raise PreviewError(f"pdftoppm 失敗（結束碼 {run.returncode}）：{run.stderr.strip()}")
