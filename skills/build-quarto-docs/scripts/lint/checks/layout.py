@@ -14,11 +14,8 @@ from __future__ import annotations
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
-<<<<<<< HEAD
-from lint import thresholds
-=======
 from lint import finding as _finding
->>>>>>> 7c0e773 (refactor(skills): unify shared libs, cross-harness hooks, and portable defaults)
+from lint import thresholds
 from lint.finding import (
     CJK_START,
     Finding,
