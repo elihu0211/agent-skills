@@ -44,8 +44,15 @@ MEASURE_VERSION = 3  # 量測輸出格式變更時加一，讓舊快取失效
 
 PAGE = "paperwidth=150cm,paperheight=150cm,margin=5cm"
 SKIP_DIRS = {"node_modules", "site_libs"}
-TEX_HOMES = ("~/Library/TinyTeX/bin/*", "~/.TinyTeX/bin/*", "/Library/TeX/texbin", "/usr/local/texlive/*/bin/*",
-             "~/AppData/Roaming/TinyTeX/bin/*")
+# PATH 找不到工具時再找的位置（~ 與 ${VAR} 會展開，變數沒設定的那條自然找不到）：
+# macOS、Linux 的 TinyTeX 與 TeX Live；Windows 的 TinyTeX（quarto install tinytex 裝在 %APPDATA%）、TeX Live、MiKTeX；
+# 各平台 Quarto 安裝程式的預設位置
+TEX_HOMES = (
+    "~/Library/TinyTeX/bin/*", "~/.TinyTeX/bin/*", "/Library/TeX/texbin", "/usr/local/texlive/*/bin/*",
+    "${APPDATA}/TinyTeX/bin/*", "C:/texlive/*/bin/*", "${LOCALAPPDATA}/Programs/MiKTeX/miktex/bin/*",
+    "${ProgramFiles}/MiKTeX/miktex/bin/*",
+    "/Applications/quarto/bin", "/opt/quarto/bin", "${LOCALAPPDATA}/Programs/Quarto/bin", "${ProgramFiles}/Quarto/bin",
+)
 DEFAULT_PREAMBLE = (
     "\\usepackage{tikz}\n"
     "\\usetikzlibrary{arrows.meta,positioning,fit,calc,shapes.geometric,shapes.misc,backgrounds}\n"
@@ -215,15 +222,21 @@ def find_sources(paths: list[Path]) -> list[Path]:
 
 
 def find_tool(name: str) -> str | None:
-    """PATH 上找不到時，再找 TinyTeX 與 TeX Live 的常見安裝位置。"""
+    """PATH 上找不到時，再找 TinyTeX、TeX Live、MiKTeX 與 Quarto 的常見安裝位置。"""
     if os.sep in name or (os.altsep and os.altsep in name):
         return name if Path(name).is_file() else None
     found = shutil.which(name)
     if found:
         return found
+    # Windows 的執行檔帶副檔名（xelatex.exe、可能是 quarto.cmd），照 PATHEXT 的順序試；其他系統沒有 PATHEXT
+    suffixes = ["", *(ext.lower() for ext in os.environ.get("PATHEXT", "").split(";") if ext)]
     for pattern in TEX_HOMES:
-        for d in sorted(glob.glob(os.path.expanduser(pattern))):
-            for cand in (Path(d) / name, Path(d) / f"{name}.exe"):
+        expanded = os.path.expandvars(os.path.expanduser(pattern))
+        if "$" in expanded:
+            continue  # 用到的環境變數這台機器沒有
+        for d in sorted(glob.glob(expanded)):
+            for suffix in suffixes:
+                cand = Path(d) / f"{name}{suffix}"
                 if cand.is_file():
                     return str(cand)
     return None
@@ -457,7 +470,8 @@ def compile_batch(ctx: Context, figures: list[Figure], timeout: int, keep_pdf: P
     pending = list(range(1, len(figures) + 1))
     env = {**os.environ, "max_print_line": "10000",
            "TEXINPUTS": os.pathsep.join([".", *(str(p) for p in ctx.inputs)]) + os.pathsep}
-    with tempfile.TemporaryDirectory(prefix="tikz-guard-") as tmp:
+    # Windows 上防毒或還沒結束的子行程可能暫時鎖住中繼檔，刪不乾淨不該讓已量好的結果失敗
+    with tempfile.TemporaryDirectory(prefix="tikz-guard-", ignore_cleanup_errors=True) as tmp:
         tmpdir = Path(tmp)
         while pending:
             batch = [(k, figures[k - 1]) for k in pending]
@@ -1034,7 +1048,9 @@ class Length(float):
 
 
 def default_cache() -> Path:
-    base = os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache")
+    # Windows 的慣例是 %LOCALAPPDATA%；其他系統照 XDG
+    base = os.environ.get("XDG_CACHE_HOME") or (os.name == "nt" and os.environ.get("LOCALAPPDATA")) \
+        or os.path.expanduser("~/.cache")
     return Path(base) / "tikz-guard"
 
 
@@ -1099,6 +1115,10 @@ def figure_issues(fig: Figure, result: dict, args) -> list[Issue]:
 
 
 def main(argv: list[str] | None = None) -> int:
+    # Windows 的管線預設用系統字碼頁（如 cp950），印不出 ✓、✗；hook.py 也以 UTF-8 讀這裡的 JSON
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8", errors="replace")
     ap = argparse.ArgumentParser(
         description="把 .qmd／.tex 裡的每張 TikZ 圖單獨編譯並量測，節點、連線、標籤有任何壓疊就列出並以非零結束碼擋下。",
         epilog="結束碼：0 通過｜1 圖有問題（含圖本身編譯失敗）｜2 執行環境問題。規則與修法見 references/rules.md。",

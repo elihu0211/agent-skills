@@ -4,7 +4,7 @@ description: >-
   把 .qmd／.tex 裡的每張 TikZ 圖單獨編譯（Quarto 專案沿用它的 LaTeX 前置），從 PDF 量出節點、連線與邊標籤的實際位置；節點互壓、連線穿過節點、label 蓋住節點或箭頭、字溢出節點、連線共線重疊或圖太寬，就列出位置與修法並以非零結束碼擋下；附 Claude Code hook 與建置、pre-push 接法。
   用於畫或修改 TikZ 的流程、架構、狀態與序列圖，修正 check.py 或 hook 回報的 node-overlap、edge-through-node、label-on-node、label-on-arrow、text-overflow 等問題，或替用 TikZ 的 LaTeX／Quarto 文件專案接上圖版面檢查時。
 license: MIT
-compatibility: 需要 uv（pymupdf、shapely 由腳本的 PEP 723 宣告安裝）與 TeX（xelatex 等，TeX Live 或 TinyTeX）；quarto 模式另需 Quarto。
+compatibility: 需要 uv（pymupdf、shapely 由腳本的 PEP 723 宣告安裝）與 TeX（xelatex 等，TeX Live、TinyTeX 或 MiKTeX；macOS、Linux、Windows 皆可）；quarto 模式另需 Quarto。
 metadata:
   author: elihu0211
 ---
