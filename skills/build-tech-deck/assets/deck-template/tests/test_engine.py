@@ -822,8 +822,8 @@ def test_stack_shorter_than_the_page_is_centered(build_spec: Build, theme: Theme
     assert top_gap > Inches(0.3) and abs(top_gap - bottom_gap) < Inches(0.02)
 
 
-def test_leftover_height_goes_to_the_block_that_fills(build_spec: Build, theme: Theme) -> None:
-    """流程只拿它需要的高度，剩下的全給架構圖：架構圖撐到內容區底部，不再兩者均分。"""
+def test_sparse_graph_nodes_follow_their_text_and_the_stack_centers(build_spec: Build, theme: Theme) -> None:
+    """流程只拿需要的高度，剩下的給架構圖；架構圖節點也依字數取高度，不撐成大方塊，整組垂直置中。"""
     graph = {
         "cols": 2,
         "rows": 1,
@@ -836,8 +836,30 @@ def test_leftover_height_goes_to_the_block_that_fills(build_spec: Build, theme: 
     out = build_spec(one_slide([("flow", {"items": _ONE_LINE}), ("arch_graph", graph)]))
     box = _boxes(out, _titles(_ONE_LINE))[0]
     node = _boxes(out, {"甲節點"})[0]
+    lay = theme.layout
     assert box.height < Inches(theme.limits.flow_max_h) - Inches(0.3)
-    assert node.height > Inches((theme.layout.bottom - theme.layout.top) / 2)
+    assert node.height < Inches(1.2)
+    top_gap = box.top - Inches(lay.top)
+    bottom_gap = Inches(lay.bottom) - (node.top + node.height)
+    assert top_gap > Inches(0.3) and abs(top_gap - bottom_gap) < Inches(0.02)
+
+
+def test_dense_graph_keeps_filling_the_page(build_spec: Build, theme: Theme) -> None:
+    """節點多行、列數多的架構圖照舊撐滿可用高度：內容需要的列高大於均分的列高時不縮。"""
+    sub = "第一行說明\n第二行說明"
+    nodes = [
+        {"id": f"n{r}{c}", "col": c, "row": r, "title": f"節點{r}{c}", "sub": sub} for r in range(3) for c in range(3)
+    ]
+    out = build_spec(one_slide([("arch_graph", {"cols": 3, "rows": 3, "nodes": nodes})]))
+    last = _boxes(out, {"節點22"})[0]
+    assert _near(last.top + last.height, Inches(theme.layout.bottom))
+
+
+def test_single_line_table_rows_stay_compact(build_spec: Build, theme: Theme) -> None:
+    """一行字的表格列最高到 row-max-h，不因頁面空而拉成稀疏的大格子；整張表垂直置中。"""
+    rows = [["欄", "值"]] + [["一", "1"]] * 3
+    gf = _shape(build_spec(one_slide([("table", {"rows": rows, "col_w": [1, 1]})])), 2, lambda sh: sh.has_table)
+    assert all(r.height < Inches(0.8) for r in list(gf.table.rows)[1:])  # 版面空也不拉高：約三倍字高
 
 
 def test_figure_shorter_than_the_page_is_centered(build_spec: Build, theme: Theme) -> None:
