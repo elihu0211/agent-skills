@@ -10,7 +10,9 @@ macOS 問 Launch Services（不會啟動它），Windows 查 COM 類別 `PowerPo
 
 from __future__ import annotations
 
+import glob
 import os
+import re
 import shutil
 import struct
 import subprocess
@@ -20,7 +22,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from . import export, preview
+from . import export, preview, yamlio
 from .brand import Brand
 
 FONT_SUFFIXES = frozenset({".ttf", ".otf", ".ttc", ".otc"})
@@ -29,28 +31,48 @@ _FAMILY_IDS = (1, 16)  # 家族名與印刷家族名：粗體、細體等字重�
 _PROBE_TIMEOUT_S = 30
 
 
+#: 各作業系統的字型目錄與安裝方式；程式碼不寫死路徑，要加位置改這份資料檔
+PLATFORMS_PATH = Path(__file__).with_name("platforms.yml")
+_VAR = re.compile(r"\$\{([^}]+)\}")
+
+
+def platform_key(platform: str = sys.platform) -> str:
+    """`sys.platform` → 資料檔的平台鍵：darwin、windows，其餘類 Unix 系統一律 linux。"""
+    return {"darwin": "darwin", "win32": "windows"}.get(platform, "linux")
+
+
+def _platforms() -> dict[str, Any]:
+    return yamlio.load(PLATFORMS_PATH)
+
+
+def _expand(pattern: str, env: Mapping[str, str], home: Path) -> str | None:
+    """展開 `~` 與 `${VAR}`；用到沒設定的環境變數就回 None（這一條不適用這台機器）。"""
+    unset = False
+
+    def value(m: re.Match[str]) -> str:
+        nonlocal unset
+        found = env.get(m.group(1))
+        unset |= not found
+        return found or ""
+
+    path = _VAR.sub(value, pattern)
+    if unset:
+        return None
+    return str(home) + path[1:] if path == "~" or path.startswith("~/") else path
+
+
 def font_dirs(
     platform: str = sys.platform, env: Mapping[str, str] = os.environ, home: Path | None = None
 ) -> list[Path]:
-    """作業系統的字型目錄（系統與使用者兩層）；不存在的目錄由掃描時略過。"""
+    """作業系統的字型目錄（系統與使用者兩層，資料檔 `platforms.yml`）；不存在的目錄由掃描時略過，glob 只收存在的。"""
     home = home or Path.home()
-    if platform == "darwin":
-        # 系統按需下載的字型（如蘋方）不在 /System/Library/Fonts，而在 AssetsV2 底下各資產目錄
-        assets = sorted(Path("/System/Library/AssetsV2").glob("com_apple_MobileAsset_Font*"))
-        return [Path("/System/Library/Fonts"), Path("/Library/Fonts"), home / "Library" / "Fonts", *assets]
-    if platform == "win32":
-        dirs = []
-        if windir := env.get("WINDIR"):
-            dirs.append(Path(windir) / "Fonts")
-        if local := env.get("LOCALAPPDATA"):  # 不需系統管理員權限的「為我安裝」
-            dirs.append(Path(local) / "Microsoft" / "Windows" / "Fonts")
-        return dirs
-    return [
-        Path("/usr/share/fonts"),
-        Path("/usr/local/share/fonts"),
-        home / ".local" / "share" / "fonts",
-        home / ".fonts",
-    ]
+    out: list[Path] = []
+    for pattern in _platforms()["fonts"].get(platform_key(platform), []):
+        path = _expand(pattern, env, home)
+        if path is None:
+            continue
+        out += [Path(p) for p in sorted(glob.glob(path))] if glob.has_magic(path) else [Path(path)]
+    return out
 
 
 def _names(font: Any) -> set[str]:
@@ -147,15 +169,9 @@ def pdftoppm(platform: str = sys.platform) -> Tool:
     return Tool(False, f"找不到 pdftoppm，preview 不能轉圖：{preview.poppler_hint(platform)}")
 
 
-# 平台 → 安裝字型的方式（裝到上面掃描的目錄）
-_INSTALL = {
-    "darwin": "在字型檔上按兩下用「字體簿」安裝，或把字型檔放進 ~/Library/Fonts",
-    "win32": "在字型檔上按右鍵選「安裝」（或「為所有使用者安裝」）",
-}
-
-
 def install_hint(platform: str = sys.platform) -> str:
-    return _INSTALL.get(platform, "把字型檔放進 ~/.local/share/fonts 後執行 fc-cache -f")
+    """缺字型時的安裝方式（資料檔 `platforms.yml` 的 font_install）。"""
+    return _platforms()["font_install"][platform_key(platform)]
 
 
 @dataclass(frozen=True)

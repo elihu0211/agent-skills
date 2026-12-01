@@ -91,6 +91,22 @@ def test_broken_files_and_missing_dirs_are_skipped(tmp_path: Path) -> None:
 # ---- 字型目錄與外部工具 ----
 
 
+def test_platform_data_covers_every_platform() -> None:
+    data = doctor._platforms()
+    for key in ("fonts", "font_install"):
+        assert set(data[key]) == {"darwin", "windows", "linux"}, key
+    assert doctor.platform_key("win32") == "windows" and doctor.platform_key("freebsd14") == "linux"
+    assert "fc-cache" in doctor.install_hint("linux") and "字體簿" in doctor.install_hint("darwin")
+
+
+def test_font_dirs_expand_globs_to_existing_directories_only(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    (tmp_path / "assets" / "Font7").mkdir(parents=True)
+    (tmp_path / "assets" / "Font8").mkdir()
+    data = {"fonts": {"linux": [f"{tmp_path}/assets/Font*", f"{tmp_path}/missing/Font*", "${NOPE}/x"]}}
+    monkeypatch.setattr(doctor, "_platforms", lambda: data)
+    assert doctor.font_dirs("linux", {}, tmp_path) == [tmp_path / "assets" / "Font7", tmp_path / "assets" / "Font8"]
+
+
 def test_font_dirs_cover_system_and_user_on_each_platform(tmp_path: Path) -> None:
     home = tmp_path / "home"
     mac = doctor.font_dirs("darwin", {}, home)

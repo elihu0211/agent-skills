@@ -1,0 +1,26 @@
+# deckstyle doctor 在各作業系統掃描字型的位置，以及缺字型時怎麼裝。程式碼不寫死任何路徑，要加位置改這裡。
+# 路徑一律用 /（Windows 也認得）；~ 是使用者家目錄，${VAR} 是環境變數，變數沒有設定的那一條略過；
+# 含 * 的是 glob，只收實際存在的目錄。平台鍵：darwin、windows、linux（其他類 Unix 系統同 linux）。
+
+fonts:
+  darwin:
+    - /System/Library/Fonts
+    - /Library/Fonts
+    - ~/Library/Fonts
+    # 系統按需下載的字型（如蘋方）不在 /System/Library/Fonts，而在 AssetsV2 底下各資產目錄
+    - /System/Library/AssetsV2/com_apple_MobileAsset_Font*
+  windows:
+    - ${WINDIR}/Fonts
+    # 不需系統管理員權限的「為我安裝」
+    - ${LOCALAPPDATA}/Microsoft/Windows/Fonts
+  linux:
+    - /usr/share/fonts
+    - /usr/local/share/fonts
+    - ~/.local/share/fonts
+    - ~/.fonts
+
+# 缺字型時的安裝方式（裝到上面掃描的目錄）
+font_install:
+  darwin: 在字型檔上按兩下用「字體簿」安裝，或把字型檔放進 ~/Library/Fonts
+  windows: 在字型檔上按右鍵選「安裝」（或「為所有使用者安裝」）
+  linux: 把字型檔放進 ~/.local/share/fonts 後執行 fc-cache -f
