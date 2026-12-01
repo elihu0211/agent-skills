@@ -1207,6 +1207,21 @@ def _asset(assets: Path, rel: str) -> Path:
 
 
 _SHOT_CAP = 12.0  # 圖說字級（pt）
+_SIDE_PAD = 0.12  # 卡片欄左右內距（英吋），與 card_stack 相同
+_SIDE_MIN = 2.0  # 卡片欄最窄（英吋）：字很少時也留得出卡片的樣子
+
+
+def _side_need(t: Theme, side: Sequence[dict[str, Any]], it: dict[str, Any] | None = None) -> float:
+    """卡片欄放得下每一行（卡片標題、說明與大圖圖說）不折行的最小寬度（英吋），照 lint 的估寬與安全係數算。"""
+    bold = 1 + t.lint.bold_extra
+    widths = []
+    for item in side:
+        widths.append(text_em(str(item.get("title", ""))) * t.type.panel_title * bold / 72 + 2 * _SIDE_PAD)
+        widths += [text_em(line) * t.type.panel_body / 72 + 2 * _SIDE_PAD for line in as_lines(item.get("body"))]
+    if it is not None:
+        widths.append(text_em(str(it.get("title", ""))) * _SHOT_CAP * bold / 72)
+        widths += [text_em(line) * _SHOT_CAP / 72 for line in as_lines(it.get("body"))]
+    return max(_SIDE_MIN, max(widths, default=0.0) / t.lint.safety + 0.05)
 
 
 def _shot_label(it: dict[str, Any]) -> str:
@@ -1321,7 +1336,9 @@ def _figure(
     path = _asset(assets, it["image"])
     full, aspect = _shot_aspect(path, it)
     if side:
-        iw = min(height / aspect, lay.width - lay.side_gap - (lay.side_w if side_w is None else side_w))
+        # 卡片欄沒指定寬度時依字數取最小寬度，大圖拿走其餘；寬圖因此能放大，不用逐頁手調 side-w
+        need = _side_need(t, side, it) if side_w is None else side_w
+        iw = min(height / aspect, lay.width - lay.side_gap - need)
         ih = iw * aspect
         _shot_picture(t, slide, path, it, (lay.left, y, iw, ih), aspect, full)
         sx = lay.left + iw + lay.side_gap

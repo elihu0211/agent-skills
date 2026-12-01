@@ -261,12 +261,25 @@ def test_shots_figure_fills_the_height_and_side_takes_the_rest(build_spec: Build
     assert cards and all(s.top + s.height < caption.top for s in cards)
 
 
-def test_shots_figure_keeps_the_minimum_side_width(build_spec: Build, theme: Theme) -> None:
-    """圖太寬時縮圖，卡片欄至少留 side-w（預設 layout.side-w）。"""
+def test_figure_side_column_takes_only_what_its_text_needs(build_spec: Build, theme: Theme) -> None:
+    """沒寫 side-w：卡片欄依字數取最小寬度，大圖拿走其餘；字少時圖撐滿整個高度，不必逐頁手調 side-w。"""
     lay = theme.layout
     _, pic = _figure_slide(build_spec, side=[{"kind": "blue", "title": "怎麼看", "body": "x"}])
-    assert _near(pic.width, Inches(lay.width - lay.side_gap - lay.side_w))
-    assert pic.height < Inches(lay.bottom - lay.top)
+    assert _near(pic.height, Inches(lay.bottom - lay.top))
+
+
+def test_figure_side_column_grows_to_fit_long_text(build_spec: Build, theme: Theme) -> None:
+    """卡片字多時卡片欄跟著加寬，卡片一行放得下；建置的零折行檢查通過。"""
+    lay = theme.layout
+    long = {"kind": "blue", "title": "怎麼看", "body": "這一行卡片說明刻意寫得很長很長很長很長很長很長"}
+    _, pic = _figure_slide(build_spec, side=[long])
+    assert pic.width < Inches(lay.width - lay.side_gap - lay.side_w)
+
+
+def test_explicit_side_w_still_sets_the_minimum(build_spec: Build, theme: Theme) -> None:
+    lay = theme.layout
+    _, pic = _figure_slide(build_spec, side=[{"kind": "blue", "title": "怎麼看", "body": "x"}], side_w=5.0)
+    assert _near(pic.width, Inches(lay.width - lay.side_gap - 5.0))
 
 
 def test_shots_figure_without_side_is_centered(build_spec: Build, theme: Theme) -> None:
@@ -865,7 +878,7 @@ def test_single_line_table_rows_stay_compact(build_spec: Build, theme: Theme) ->
 def test_figure_shorter_than_the_page_is_centered(build_spec: Build, theme: Theme) -> None:
     """寬圖受卡片欄寬度限制、撐不滿高度時，圖與卡片欄整組垂直置中，不把空白全留在下方。"""
     lay = theme.layout
-    _, pic = _figure_slide(build_spec, side=[{"kind": "blue", "title": "怎麼看", "body": "x"}])
+    _, pic = _figure_slide(build_spec, side=[{"kind": "blue", "title": "怎麼看", "body": "x"}], side_w=5.0)
     top_gap = pic.top - Inches(lay.top)
     bottom_gap = Inches(lay.bottom) - (pic.top + pic.height)
     assert top_gap > Inches(0.05) and abs(top_gap - bottom_gap) < Inches(0.02)
