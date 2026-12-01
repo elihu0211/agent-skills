@@ -13,7 +13,6 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
-from pptx.chart.data import CategoryChartData
 from pptx.enum.chart import (
     XL_CHART_TYPE,
     XL_LABEL_POSITION,
@@ -24,6 +23,7 @@ from pptx.enum.chart import (
 from pptx.enum.text import MSO_ANCHOR, PP_ALIGN
 from pptx.util import Inches, Pt
 
+from .chartdata import StableChartData, stable
 from .draw import (
     BLOCK_MARK_D,
     alt_text,
@@ -1572,10 +1572,10 @@ def chart(
     if title:
         text_box(t, slide, t.layout.left, y, area_w, 0.28, title, size=13.5, color=t.ink, bold=True)
         top += 0.34
-    data = CategoryChartData()
+    data = StableChartData()
     data.categories = list(categories)
     for it in series:
-        data.add_series(it["name"], [float(v) for v in it["values"]])
+        data.add_series(it["name"], [stable(float(v)) for v in it["values"]])
     gf = slide.shapes.add_chart(
         _CHART_TYPES[type], Inches(t.layout.left), Inches(top), Inches(area_w), Inches(box_h - (top - y)), data
     )

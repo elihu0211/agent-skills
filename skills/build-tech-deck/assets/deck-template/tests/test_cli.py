@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
+import io
+import math
+import time
+import zipfile
 from pathlib import Path
 from typing import Any
 
@@ -11,6 +15,8 @@ from conftest import TEMPLATE, one_slide, write
 from pptx import Presentation
 
 from deckstyle import cli, outline
+from deckstyle.chartdata import stable
+from deckstyle.verify import differences
 
 AUTHOR = "author:\n  - name: 作者甲\n    affiliation: 範例單位\n"
 
@@ -88,6 +94,37 @@ def test_check_fails_when_the_deck_was_never_built(project: Path, capsys: pytest
     assert cli.main(["build", str(path), "-o", str(project / "none.pptx"), "--check"]) == 1
     assert "沒有這份簡報" in capsys.readouterr().err
     assert not (project / "none.pptx").exists()
+
+
+def _chart(value: float) -> list[tuple[str, dict[str, Any]]]:
+    return [("chart", {"categories": ["甲", "乙"], "series": [{"name": "誤差", "values": [value, 2.5]}]})]
+
+
+def test_stable_absorbs_last_digit_jitter_and_keeps_real_changes() -> None:
+    value = 290.21240590350476
+    assert stable(value) == stable(math.nextafter(value, math.inf))
+    assert stable(value) != stable(value + 1e-6)
+
+
+def test_charts_build_identically_across_time_and_float_jitter(project: Path) -> None:
+    """過期檢查比的是內容：含原生圖表的簡報隔一秒、值的末位抖動後重建，也要一模一樣。"""
+    value = 472.4857305705062
+    first, second = project / "first.pptx", project / "second.pptx"
+    assert cli.main(["build", str(_deck(project / "a", one_slide(_chart(value)))), "-o", str(first)]) == 0
+    time.sleep(1.1)  # 活頁簿的建檔時間精度是秒
+    again = _deck(project / "b", one_slide(_chart(math.nextafter(value, math.inf))))
+    assert cli.main(["build", str(again), "-o", str(second)]) == 0
+    assert differences(first, second) == []
+
+
+def test_embedded_chart_workbook_stays_editable(project: Path) -> None:
+    out = project / "o.pptx"
+    assert cli.main(["build", str(_deck(project / "d", one_slide(_chart(1.0)))), "-o", str(out)]) == 0
+    with zipfile.ZipFile(out) as deck:
+        name = next(n for n in deck.namelist() if n.endswith(".xlsx"))
+        with zipfile.ZipFile(io.BytesIO(deck.read(name))) as book:
+            assert "xl/worksheets/sheet1.xml" in book.namelist()
+            assert "2000-01-01T00:00:00Z" in book.read("docProps/core.xml").decode("utf-8")
 
 
 def test_build_uses_spec_deny_list(project: Path) -> None:
