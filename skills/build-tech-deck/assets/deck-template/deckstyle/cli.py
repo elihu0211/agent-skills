@@ -25,7 +25,7 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
-from . import brand, config, design, yamlio
+from . import brand, config, design, facts, yamlio
 from .export import ExportError
 from .preview import PreviewError
 from .spec import SpecError, from_yaml
@@ -57,7 +57,7 @@ def load_raw(path: Path) -> tuple[dict[str, Any], Path]:
     """載入 `deck.yml`，鍵由 kebab-case 換成內部的 snake_case，回傳（規格, 簡報目錄）；不做分層合併。"""
     path = find_spec(path)
     try:
-        data = yamlio.load(path)
+        data = yamlio.loads(facts.load_text(path), path.name)  # 宣告 facts 的規格先填好佔位符
     except yamlio.YamlError as e:
         raise CliError(str(e)) from None
     if not isinstance(data, dict):

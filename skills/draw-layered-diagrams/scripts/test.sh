@@ -306,3 +306,30 @@ PY
 fi
 
 echo "draw-layered-diagrams tests passed"
+
+# 9. hook：PostToolUse 重畫 PNG 並回 additionalContext、壞規格以 2 結束、不是分層圖規格就不動；
+#    Stop 依 git 找工作樹裡改過的規格，PNG 過期以 2 結束，重畫後通過
+HOOK=scripts/hook.py
+hp="$tmp/hookproj"
+mkdir -p "$hp"
+git -C "$hp" init -q
+cp assets/examples/three-tier-web.yml "$hp/d.yml"
+payload() { printf '{"tool_input": {"file_path": "%s"}}' "$1"; }
+hook() {
+  set +e
+  CLAUDE_PROJECT_DIR="$hp" CHROME="$tmp/fake-chrome" uv run "$HOOK" $1 > "$tmp/hook.out" 2> "$tmp/hook.err"
+  rc=$?
+  set -e
+}
+hook --stop <<<"{}"
+[ "$rc" -eq 2 ] && grep -q "PNG" "$tmp/hook.err" || { echo "FAIL: 沒有 PNG 時 Stop 應以 2 結束（$rc）" >&2; exit 1; }
+hook "" <<<"$(payload "$hp/d.yml")"
+[ "$rc" -eq 0 ] && grep -q additionalContext "$tmp/hook.out" && [ -f "$hp/d.png" ] || { echo "FAIL: hook 應重畫 PNG 並回 additionalContext（$rc）" >&2; exit 1; }
+hook --stop <<<"{}"
+[ "$rc" -eq 0 ] || { echo "FAIL: 重畫後 Stop 應通過（$rc）：$(cat "$tmp/hook.err")" >&2; exit 1; }
+printf 'title: 壞\nbands:\n  - color: nope\n' > "$hp/bad.yml"
+hook "" <<<"$(payload "$hp/bad.yml")"
+[ "$rc" -eq 2 ] && grep -q "bands\[1\].color" "$tmp/hook.err" || { echo "FAIL: 壞規格 hook 應以 2 結束並寫出位置（$rc）" >&2; exit 1; }
+hook "" <<<"$(payload "$hp/.git/config")"
+[ "$rc" -eq 0 ] && [ ! -s "$tmp/hook.out" ] || { echo "FAIL: 不是分層圖規格時 hook 不該有輸出" >&2; exit 1; }
+echo "ok   scripts/hook.py"

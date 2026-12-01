@@ -32,3 +32,37 @@ if uv run scripts/lint.py "$tmp/bad.pptx" > /dev/null 2>&1; then
   exit 1
 fi
 echo "ok   scripts/lint.py"
+
+# hook：PostToolUse 通過回 additionalContext、版面違規以 2 結束、不是簡報規格就不動；
+# Stop 依 git 找工作樹裡改過的規格，沒過以 2 結束，修好後通過
+hp="$tmp/hookproj"
+mkdir -p "$hp/deck"
+git -C "$hp" init -q
+cp "$TEMPLATE/_brand.yml" "$TEMPLATE/_quarto.yml" "$hp/"
+cp -R "$TEMPLATE/deckstyle/template/." "$hp/deck/"
+payload() { printf '{"tool_input": {"file_path": "%s"}}' "$1"; }
+hook() {  # $1：hook 參數；stdin：hook JSON；回傳結束碼存在 rc
+  set +e
+  CLAUDE_PROJECT_DIR="$hp" uv run scripts/hook.py $1 > "$tmp/hook.out" 2> "$tmp/hook.err"
+  rc=$?
+  set -e
+}
+hook "" <<<"$(payload "$hp/deck/deck.yml")"
+[ "$rc" -eq 0 ] && grep -q additionalContext "$tmp/hook.out" || { echo "FAIL: hook 應通過並回 additionalContext（$rc）" >&2; exit 1; }
+hook "" <<<"$(payload "$hp/_brand.yml")"
+[ "$rc" -eq 0 ] && [ ! -s "$tmp/hook.out" ] || { echo "FAIL: 不是簡報規格時 hook 不該有輸出" >&2; exit 1; }
+cp "$hp/deck/deck.yml" "$tmp/good-deck.yml"
+python3 - "$hp/deck/deck.yml" <<'PY'
+import sys, pathlib
+p = pathlib.Path(sys.argv[1]); s = p.read_text(encoding="utf-8")
+i = s.index("  title:", s.index("slides:")); j = s.index("\n", i)
+p.write_text(s[:i] + "  title: " + "一定會折行的超長投影片標題" * 8 + s[j:], encoding="utf-8")
+PY
+hook "" <<<"$(payload "$hp/deck/deck.yml")"
+[ "$rc" -eq 2 ] && grep -q "折行" "$tmp/hook.err" || { echo "FAIL: 標題折行時 hook 應以 2 結束（$rc）" >&2; exit 1; }
+hook --stop <<<"{}"
+[ "$rc" -eq 2 ] || { echo "FAIL: Stop 應擋下工作樹裡沒過的規格（$rc）" >&2; exit 1; }
+cp "$tmp/good-deck.yml" "$hp/deck/deck.yml"
+hook --stop <<<"{}"
+[ "$rc" -eq 0 ] || { echo "FAIL: 規格修好後 Stop 應通過（$rc）：$(cat "$tmp/hook.err")" >&2; exit 1; }
+echo "ok   scripts/hook.py"

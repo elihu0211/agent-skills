@@ -23,7 +23,9 @@ metadata:
 4. **lint**：有違規就改寫該行文字，不是調字級，重跑到通過。檢查既有的 .pptx（不限引擎建的）：`uv run <技能路徑>/scripts/lint.py x.pptx --deny 倉庫名,服務代號`。
 5. **目視**：`uv run deckstyle preview deck/`（`--watch` 邊改邊看）轉成逐頁 PNG 與接觸表，逐頁看；沒有 PowerPoint 就自己轉 PDF 或圖片。lint 以字寬估算，字型與應用程式不同會有差異。
 
-規格是單一真值源；不在 PowerPoint 裡手動拖曳。要用程式算數字的頁面，由專案腳本產生 `deck.yml`，或直接呼叫 `deckstyle.engine.build`；引擎不執行規格檔裡的程式。
+規格是單一真值源；不在 PowerPoint 裡手動拖曳。要用程式算的數字寫成 `{名稱}` 佔位，在 `deck.yml` 宣告 `facts: 模組:函式`，引擎建置時呼叫它填值，多一個、少一個都停（見 [references/declarations.md](references/declarations.md)）；不另寫腳本產生或改寫 `deck.yml`。
+
+**接上 hook**（每個 repo 一次）：照 [references/integration.md](references/integration.md) 在提交進 repo 的 `.claude/settings.json` 接 `scripts/hook.py`：改了規格就在專案環境建置並跑版面檢查，收尾前再依 git 檢查一次改過的規格，問題直接回到 agent。
 
 ## 設計原則
 
