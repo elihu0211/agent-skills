@@ -58,7 +58,17 @@ def negatives() -> list[str]:
     return list(mod.NEGATIVES)
 
 
+def _utf8_stdio() -> None:
+    for stream in (sys.stdin, sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            try:
+                stream.reconfigure(encoding="utf-8")
+            except (OSError, ValueError):
+                pass
+
+
 def main() -> int:
+    _utf8_stdio()
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--strict", action="store_true", help="預期技能沒排第一就失敗")
     ap.add_argument("--json", action="store_true", help="輸出 JSON")

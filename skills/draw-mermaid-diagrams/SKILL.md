@@ -17,13 +17,14 @@ metadata:
 
 - 消費端 repo 的 `AGENTS.md`：它的圖表規範、色票與檢查指令優先於本技能。
 - 需要各類圖表完整範本（流程圖、時序圖、ER 圖、狀態圖、類別圖、靜態雙色 `<picture>`）時，讀 [references/patterns.md](references/patterns.md)。
+- 要在編輯器或 CI 自動攔截寫死色碼／舊版 init，接線方式見 [references/integration.md](references/integration.md)。
 
 ## 步驟
 
 1. **決定圖表類型與閱讀方向**：依訊息結構選型（系統分層用 `flowchart LR` 或 `TB`、呼叫流程用 `sequenceDiagram`、資料表關聯用 `erDiagram`、生命週期用 `stateDiagram-v2`、物件關係用 `classDiagram`）；超過三層的分層架構優先用水平 `flowchart LR` 並於各 `subgraph` 內設 `direction TB`，避免畫面拉成過長直條。完成：確定每張圖的類型與主軸方向。
 2. **套用現代 Frontmatter 與原生主題切換**：以新版 YAML frontmatter（`---` 包裹 `config:`）宣告 `look: neo` 與間距參數，保留閱讀器深／淺色主題自動切換（Mermaid 11/12 官方配對 `default`↔`dark`、`redux-color`↔`redux-dark-color`、`neo`↔`neo-dark`，於 2026-11-23 核對官方 `docs/config/theming.md`）。完成：每個圖表區塊皆使用 YAML frontmatter，無任何寫死的 `theme` 或文字／背景色碼。
 3. **為所有 `subgraph` 加上透明底與語意邊框**：每個 `subgraph <id>` 一律配對 `style <id> fill:transparent,stroke:<語意色>,stroke-width:1.5px`（延伸或虛線項目可加 `stroke-dasharray: 5 5`），消除暗黑模式預設紫色底與藍字標題撞色。完成：每個 `subgraph` 皆有對應的透明底色與語意邊框宣告。
-4. **執行離線驗證腳本**：執行 `uv run <技能目錄>/scripts/lint_mermaid.py <目標檔案或目錄>`（若環境已裝 `mmdc`，加 `--check-mmdc` 驗證語法）；修完所有回報項目後重跑一次。完成：腳本回傳退出碼 `0` 且零錯誤。
+4. **執行離線驗證腳本**：執行 `python3 <技能目錄>/scripts/lint_mermaid.py <目標檔案或目錄> --require-frontmatter`（亦可用 `uv run`；若環境已裝 `mmdc`，加 `--check-mmdc` 驗證語法）。建議依 [references/integration.md](references/integration.md) 接上跨宿主 hook，每次編輯立即驗證。完成：腳本回傳退出碼 `0` 且零錯誤。
 
 ## 規則
 

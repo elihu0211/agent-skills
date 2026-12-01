@@ -98,7 +98,11 @@ def _run_one(check: ModuleType, target: Path, args, known: set[str]) -> Result:
 
 def main(argv: list[str] | None = None) -> int:
     for stream in (sys.stdout, sys.stderr):
-        stream.reconfigure(encoding="utf-8")  # Windows 主控台預設不是 UTF-8，✓✗⊘ 會讓輸出出錯
+        if hasattr(stream, "reconfigure"):
+            try:
+                stream.reconfigure(encoding="utf-8")  # Windows 主控台預設不是 UTF-8，✓✗⊘ 會讓輸出出錯
+            except (OSError, ValueError):
+                pass
     ap = argparse.ArgumentParser(prog="doclint", description=__doc__.split("\n\n")[0])
     ap.add_argument("paths", nargs="*", metavar="路徑", help="檔案或目錄（預設目前目錄）")
     ap.add_argument("--stage", choices=(*STAGES, "all"), default="source", help="source（預設）、pdf 或 all")
@@ -107,6 +111,14 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--list", action="store_true", help="列出可用的檢查後結束")
     args = ap.parse_args(argv)
     paths = args.paths or ["."]
+
+    def fail_early(msg: str) -> int:
+        if args.json:
+            print(json.dumps([{"check": "doclint", "library": ".", "ok": False, "blocked": msg, "findings": []}], ensure_ascii=False, indent=2))
+        else:
+            print(f"✗ doclint: {msg}", file=sys.stderr)
+        return 2
+
     try:
         paths, ignored = finding.split_vendored(paths)
         if ignored:
@@ -119,8 +131,7 @@ def main(argv: list[str] | None = None) -> int:
         if len(projects) > 1:
             raise Blocked("給的路徑分屬不同的 Quarto 專案，請分開跑")
     except (Blocked, ConfigError) as e:
-        print(f"✗ doclint: {e}", file=sys.stderr)
-        return 2
+        return fail_early(str(e))
     if args.list:
         for name, m in checks.items():
             scope = getattr(m, "SCOPE", "library")
@@ -129,14 +140,12 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     only = {x.strip() for x in args.only.split(",") if x.strip()}
     if unknown := only - set(checks):
-        print(f"✗ doclint: 沒有這些檢查：{', '.join(sorted(unknown))}（--list 看可用的）", file=sys.stderr)
-        return 2
+        return fail_early(f"沒有這些檢查：{', '.join(sorted(unknown))}（--list 看可用的）")
     chosen = [m for n, m in checks.items() if (not only or n in only) and (args.stage == "all" or m.STAGE == args.stage)]
     try:
         libraries = finding.library_roots(paths)
     except (Blocked, ConfigError) as e:
-        print(f"✗ doclint: {e}", file=sys.stderr)
-        return 2
+        return fail_early(str(e))
     results = []
     for m in chosen:
         targets = projects if getattr(m, "SCOPE", "library") == "project" else libraries

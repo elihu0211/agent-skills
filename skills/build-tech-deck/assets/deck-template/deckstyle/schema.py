@@ -38,7 +38,7 @@ _TYPES: dict[str, dict[str, Any]] = {
         ("title", "sub", "en", "caption", "label", "time", "name", "id", "from", "to", "image", "alt", "fmt", "value"),
         _STR,
     ),
-    **dict.fromkeys(("h", "tfs", "bfs", "side_w", "cap_h", "crop", "left_w", "ratio", "vmin", "vmax", "size"), _NUM),
+    **dict.fromkeys(("tfs", "bfs", "cap_h", "crop", "left_w", "ratio", "vmin", "vmax", "size"), _NUM),
     **dict.fromkeys(("lane", "col", "row", "col_span", "row_span", "cols", "rows"), _INT),
     **dict.fromkeys(("bullet", "numbered", "bold", "dash", "inset", "legend", "labels", "figure"), _BOOL),
     **dict.fromkeys(("body", "items"), _TEXT),

@@ -152,13 +152,20 @@ class Tool:
 
 
 def powerpoint(platform: str = sys.platform) -> Tool:
-    """這台機器能不能以 PowerPoint 匯出 PDF（`--pdf`、`preview`）。"""
+    """這台機器能不能匯出 PDF（`--pdf`、`preview`）：優先 PowerPoint，其次 LibreOffice。"""
     probe = _PROBES.get(platform) if export.supported(platform) else None
-    if probe is None:
-        return Tool(False, f"這個平台（{platform}）沒有 PowerPoint，--pdf 與 preview 不能用；.pptx 照常產出")
-    if probe():
+    if probe is not None and probe():
         return Tool(True, "Microsoft PowerPoint，可用 --pdf 與 preview")
-    return Tool(False, "沒找到桌面版 Microsoft PowerPoint，--pdf 與 preview 不能用；裝好 Microsoft 365 或 Office 再試")
+    if lo := export.has_libreoffice():
+        return Tool(True, f"LibreOffice（{lo}），可用 --pdf 與 preview")
+    if probe is None:
+        return Tool(
+            False, f"這個平台（{platform}）沒有 PowerPoint 或 LibreOffice，--pdf 與 preview 不能用；.pptx 照常產出"
+        )
+    return Tool(
+        False,
+        "沒找到桌面版 Microsoft PowerPoint 或 LibreOffice，--pdf 與 preview 不能用；裝好 Microsoft 365／Office 或 LibreOffice 再試",
+    )
 
 
 def pdftoppm(platform: str = sys.platform) -> Tool:

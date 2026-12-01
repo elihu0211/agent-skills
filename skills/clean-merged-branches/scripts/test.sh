@@ -422,5 +422,100 @@ GOT=$(awk -F'\t' '$1=="feat/rename"{print $4"|"$3}' "$TMP/out/verdict.tsv")
   || bad "gh adapter 端到端結果不符" "預期 '$MERGE4|SAFE'，實得 '${GOT:-空}'"
 git -C "$REPO" remote set-url origin "$ORIGIN"
 
+printf '\n--json 與 --limit 與 --help 旗標\n'
+bash "$AUDIT" --help >/dev/null && ok "audit.sh --help 成功" || bad "audit.sh --help 失敗" "非 0"
+python3 "$LIB_DIR/hook.py" --help >/dev/null && ok "hook.py --help 成功" || bad "hook.py --help 失敗" "非 0"
+rm -rf "$TMP/out-json"; mkdir -p "$TMP/out-json"
+JSON_REP=$(MR_FIXTURE="$FIX" MR_QUERY="$TMP/mrstub.sh" ACTIVE_WINDOW_SECS=0 \
+  bash "$AUDIT" --json --limit 2 "$REPO" "$TMP/out-json")
+python3 - "$JSON_REP" <<'PY' && ok "audit.sh --json --limit 2 回傳合法 JSON 且有限流" || bad "--json / --limit 失敗" "$JSON_REP"
+import json, sys
+d = json.loads(sys.argv[1])
+assert d["default_branch"] == "origin/main", d
+assert d["total_candidates"] <= 2, d
+assert isinstance(d["verdicts"], list) and len(d["verdicts"]) <= 2, d
+PY
+
+printf '\n保護分支 release/v1.2 與含空白的 worktree 路徑\n'
+git -C "$REPO" switch -q -c release/v1.2 main
+git -C "$REPO" push -q -u origin release/v1.2
+git -C "$REPO" push -q origin --delete release/v1.2
+git -C "$REPO" fetch -q --prune origin
+git -C "$REPO" switch -q main
+WT_SPACE="$TMP/wt with space"
+git -C "$REPO" worktree add -q "$WT_SPACE" feat/rename
+run_audit
+grep -qE '^release/v1\.2$' "$TMP/out/candidates.txt" \
+  && bad "release/v1.2 不該進候選" "$(cat "$TMP/out/candidates.txt")" \
+  || ok "release/v1.2 受保護不進候選"
+grep -q "with space" "$TMP/out/worktrees.tsv" \
+  && ok "含空白的 worktree 路徑完整保留" \
+  || bad "含空白的 worktree 路徑被截斷" "$(cat "$TMP/out/worktrees.tsv")"
+git -C "$REPO" worktree remove -f "$WT_SPACE" 2>/dev/null || rm -rf "$WT_SPACE"
+git -C "$REPO" worktree prune 2>/dev/null
+git -C "$REPO" branch -qD release/v1.2 2>/dev/null || true
+
+printf '\n非 main 預設主幹 (trunk) 與 agent PID 租約與 hook 守衛\n'
+TRUNK_BARE="$TMP/trunk-origin.git"; TRUNK_REPO="$TMP/trunk-repo"
+git init -q --bare "$TRUNK_BARE"
+git -C "$TRUNK_BARE" symbolic-ref HEAD refs/heads/trunk
+git clone -q "$TRUNK_BARE" "$TRUNK_REPO" 2>/dev/null
+git -C "$TRUNK_REPO" config user.email "t@e.com"
+git -C "$TRUNK_REPO" config user.name "t"
+git -C "$TRUNK_REPO" switch -q -c trunk
+printf 'base\n' > "$TRUNK_REPO/f.txt"
+git -C "$TRUNK_REPO" add -A && git -C "$TRUNK_REPO" commit -qm "trunk init"
+git -C "$TRUNK_REPO" push -q -u origin trunk
+git -C "$TRUNK_REPO" switch -q -c feat/on-trunk
+printf 't1\n' > "$TRUNK_REPO/t1.txt"
+git -C "$TRUNK_REPO" add -A && git -C "$TRUNK_REPO" commit -qm "on trunk"
+git -C "$TRUNK_REPO" push -q -u origin feat/on-trunk
+git -C "$TRUNK_REPO" switch -q trunk
+git -C "$TRUNK_REPO" merge -q --no-ff feat/on-trunk -m "merge feat/on-trunk"
+M_TRUNK=$(git -C "$TRUNK_REPO" rev-parse HEAD)
+git -C "$TRUNK_REPO" push -q origin trunk
+git -C "$TRUNK_REPO" push -q origin --delete feat/on-trunk
+git -C "$TRUNK_REPO" fetch -q --prune origin
+printf '[{"iid":9,"state":"merged","merge_commit_sha":"%s","title":"on trunk"}]\n' "$M_TRUNK" > "$FIX/feat-on-trunk.json"
+mkdir -p "$TMP/out-trunk"
+OUT_TRUNK=$(MR_FIXTURE="$FIX" MR_QUERY="$TMP/mrstub.sh" ACTIVE_WINDOW_SECS=0 \
+  bash "$AUDIT" "$TRUNK_REPO" "$TMP/out-trunk" 2>&1)
+grep -q 'default: origin/trunk' <<<"$OUT_TRUNK" \
+  && grep -q 'SAFE' "$TMP/out-trunk/verdict.tsv" \
+  && ok "自動偵測 trunk 為預設主幹並判為 SAFE" \
+  || bad "trunk 主幹偵測失敗" "$OUT_TRUNK"
+
+WT_LEASE="$TMP/wt-lease"
+git -C "$REPO" worktree add -q "$WT_LEASE" feat/rename
+# 用目前 shell 的活 PID ($$) 測試 --session-start 租約擋下移除，再用 --session-end 釋放
+printf '{"cwd":"%s"}' "$WT_LEASE" | python3 "$LIB_DIR/hook.py" --session-start --adapter claude --pid "$$" >/dev/null
+R_LIVE=$(REPO="$REPO" ACTIVE_WINDOW_SECS=0 bash -c '. "'"$LIB_DIR"'/occupancy.sh"; wt_busy "'"$WT_LEASE"'" || true')
+case "$R_LIVE" in *租約*) ok "活 PID 租約擋下 worktree 移除（${R_LIVE}）";;
+                     *) bad "活 PID 租約應擋下移除" "實得 '${R_LIVE:-無}'";; esac
+printf '{"cwd":"%s"}' "$WT_LEASE" | python3 "$LIB_DIR/hook.py" --session-end --adapter claude --pid "$$" >/dev/null
+printf '{"cwd":"%s"}' "$WT_LEASE" | python3 "$LIB_DIR/hook.py" --session-start --adapter plain --pid 999999 >/dev/null
+R_DEAD=$(REPO="$REPO" ACTIVE_WINDOW_SECS=0 bash -c '. "'"$LIB_DIR"'/occupancy.sh"; wt_busy "'"$WT_LEASE"'" || echo FREE')
+case "$R_DEAD" in FREE) ok "死掉的 PID 租約不阻塞移除";;
+                     *) bad "死 PID 租約不該擋下移除" "實得 '${R_DEAD:-無}'";; esac
+git -C "$REPO" worktree remove -f "$WT_LEASE" 2>/dev/null || rm -rf "$WT_LEASE"
+git -C "$REPO" worktree prune 2>/dev/null
+
+# PreToolUse 強刪守衛
+OUT_CLAUDE=$(printf '{"tool_name":"Bash","tool_input":{"command":"git branch -D feat/x"}}' | python3 "$LIB_DIR/hook.py" --guard --adapter claude)
+OUT_GEMINI=$(printf '{"tool_name":"RunShellCommand","tool_input":{"command":"git push origin --delete feat/x"}}' | python3 "$LIB_DIR/hook.py" --guard --adapter gemini)
+set +e
+printf '{"tool_name":"Bash","tool_input":{"command":"git branch -D feat/x"}}' | python3 "$LIB_DIR/hook.py" --guard --adapter plain >/dev/null 2>&1
+RC_PLAIN_DENY=$?
+printf '{"tool_name":"Bash","tool_input":{"command":"git branch -d feat/x"}}' | python3 "$LIB_DIR/hook.py" --guard --adapter plain >/dev/null 2>&1
+RC_PLAIN_OK=$?
+printf '{"tool_name":"Bash","tool_input":{"command":"bash /tmp/out/plan.sh"}}' | python3 "$LIB_DIR/hook.py" --guard --adapter plain >/dev/null 2>&1
+RC_PLAN=$?
+set -e
+grep -q '"permissionDecision": "deny"' <<<"$OUT_CLAUDE" \
+  && grep -q '"decision": "deny"' <<<"$OUT_GEMINI" \
+  && [ "$RC_PLAIN_DENY" -eq 1 ] && [ "$RC_PLAIN_OK" -eq 0 ] && [ "$RC_PLAN" -eq 0 ] \
+  && ok "hook --guard 攔截 git branch -D 與 git push --delete，放行 branch -d 與 plan.sh" \
+  || bad "hook --guard 判定異常" "PLAIN_DENY=$RC_PLAIN_DENY PLAIN_OK=$RC_PLAIN_OK PLAN=$RC_PLAN CLAUDE=$OUT_CLAUDE GEMINI=$OUT_GEMINI"
+
 printf '\n合計：%s passed, %s failed\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]

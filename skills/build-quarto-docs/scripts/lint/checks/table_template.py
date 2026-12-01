@@ -6,9 +6,7 @@
 看得出來：
 
 1. **長表用 `tabularx`**。`tabularx` 包在 `table` 浮動體裡，浮動體不可分割，列數
-   一多就整張衝出版心下緣。2026-09-23 的 `03-12` 效度威脅表即如此——七列長文字，
-   平時剛好塞得下，標點全形化改變前一頁行寬就把它推出紙外。這類表不是壞在內容，
-   是壞在型別，所以判準也只能是型別。
+   一多就整張衝出版心下緣。這類表不是壞在內容，是壞在型別，所以判準也只能是型別。
 2. **`xltabular` 缺 `\\endhead` 或 `\\endlastfoot`**。前者缺了，續頁沒有表頭；後者
    缺了，表尾沒有 `\\bottomrule`。兩者都只在表真的跨頁時才顯現。
 3. **缺 `\\caption` 或 `\\label`**。沒有 caption 的表在正文裡無從稱呼；沒有 label
@@ -29,7 +27,15 @@ import re
 from pathlib import Path
 
 from lint import thresholds
-from lint.finding import Finding, Result, label, read_text, sources
+from lint.finding import (
+    Finding,
+    Result,
+    blank_fences,
+    is_raw_latex,
+    label,
+    read_text,
+    sources,
+)
 
 NAME = "table-template"
 STAGE = "source"
@@ -39,6 +45,7 @@ HINT = (
 )
 
 # tabularx 撐得住的列數上限是門檻（thresholds.yml 的 table-template）。
+_LATEX_COMMENT = re.compile(r"(?<!\\)%[^\n]*")
 
 ENV = re.compile(r"\\begin\{(xltabular|tabularx)\}(.*?)\\end\{\1\}", re.DOTALL)
 FLOAT_OPEN = re.compile(r"\\begin\{table\}(?:\[[^\]]*\])?")
@@ -76,7 +83,9 @@ def run(root: Path, _args=None) -> Result:
     limits = thresholds.of(root, NAME)
     n = 0
     for path in sources(root):
-        text = read_text(path)
+        raw = read_text(path)
+        text = blank_fences(raw, is_raw_latex) if path.suffix == ".qmd" else raw
+        text = _LATEX_COMMENT.sub("", text)
         n += 1
         for m in ENV.finditer(text):
             env, body = m.group(1), m.group(2)

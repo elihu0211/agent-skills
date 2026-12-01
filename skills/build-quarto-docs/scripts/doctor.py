@@ -227,7 +227,11 @@ def check(start: Path) -> tuple[Path, Path | None, list[Item]]:
 
 def main(argv: list[str] | None = None) -> int:
     for stream in (sys.stdout, sys.stderr):
-        stream.reconfigure(encoding="utf-8")  # Windows 主控台預設不是 UTF-8
+        if hasattr(stream, "reconfigure"):
+            try:
+                stream.reconfigure(encoding="utf-8")  # Windows 主控台預設不是 UTF-8
+            except (OSError, ValueError):
+                pass
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("path", nargs="?", default=".", type=Path, help="專案目錄或其下任一路徑（預設目前目錄）")
     ap.add_argument("--json", action="store_true", help="輸出 JSON")
@@ -235,10 +239,17 @@ def main(argv: list[str] | None = None) -> int:
     try:
         root, brand, items = check(args.path)
     except Stop as e:
-        print(f"✗ {e}", file=sys.stderr)
+        if args.json:
+            print(json.dumps({"project": None, "brand": None, "platform": system(), "ok": False, "error": str(e), "items": []}, ensure_ascii=False, indent=2))
+        else:
+            print(f"✗ {e}", file=sys.stderr)
         return 2
     except Exception as e:  # noqa: BLE001 — 環境檢查本身出錯是「跑不起來」，不是「缺東西」
-        print(f"✗ doctor 本身出錯（{type(e).__name__}: {e}）", file=sys.stderr)
+        msg = f"doctor 本身出錯（{type(e).__name__}: {e}）"
+        if args.json:
+            print(json.dumps({"project": None, "brand": None, "platform": system(), "ok": False, "error": msg, "items": []}, ensure_ascii=False, indent=2))
+        else:
+            print(f"✗ {msg}", file=sys.stderr)
         return 2
     missing = [i for i in items if i.required and not i.ok]
     if args.json:

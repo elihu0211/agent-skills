@@ -109,7 +109,7 @@ def check_table(rows: Sequence[Sequence[Any]], col_w: Sequence[float]) -> None:
 
 # ---- 區塊欄位表 ----
 # 每個區塊：req 必填、opt 選填、lists 是「欄位 → 該欄每個元素的欄位表」（可巢狀）、kinds 是值須為卡片 kind 的欄位、
-# enums 是值須在名單內的欄位。`h`（固定高度，英吋）每個區塊都收。新增區塊要同時改這裡、blocks.py 與 outline.py。
+# enums 是值須在名單內的欄位。新增區塊要同時改這裡、blocks.py 與 outline.py。
 
 #: 連線的箭頭：只在終點（預設）或兩端
 EDGE_ARROWS = ("forward", "both")

@@ -5,13 +5,14 @@ description: >-
   用於建立、改名或搬移檔案與目錄，把含空白、大寫、版本字樣或中文的檔名改成符合慣例的名稱、統一命名慣例（含判斷 README.md、Dockerfile 等工具規定名稱能不能改），決定文件、論文或報告該放哪裡，
   把 repo 從非 ASCII 或含空白的路徑遷移出來，或在 PR 中審查命名時。
 license: MIT
+compatibility: 需要 python3（≥ 3.11）。
 metadata:
   author: elihu0211
 ---
 
 # 檔案與目錄命名
 
-路徑給機器看，標題給人看。每個路徑都用小寫 ASCII，人類可讀的標題（任何語言）放在文件的中繼資料，不放在檔名。
+路徑給機器看，標題給人看。每個路徑都用小寫 ASCII，人類可讀的標題（任何語言）放在文件的中繼資料，不放在檔名。可用 [`scripts/lint_names.py`](scripts/lint_names.py) 批次檢查，或透過 [`scripts/hook.py`](scripts/hook.py) 在新建檔案時把關。
 
 ## 規則
 
@@ -22,18 +23,11 @@ metadata:
 5. **工具規定的名稱優先。** 保留工具要求的大小寫與形式：`README.md`、`AGENTS.md`、`CLAUDE.md`、`SKILL.md`、`LICENSE`、`Dockerfile`、`Makefile`、`_quarto.yml`、`index.qmd`、`.gitignore`。開頭的 `_` 保留工具含義（Quarto：僅供 include 的片段，不單獨渲染）。原始碼依其語言慣例（Python 模組 `snake_case`、Go 套件、Java 類別）。
 6. **改名要保留歷史並驗證連結。** 每個檔案都用 `git mv`；重寫每個相對連結與 include：從舊位置解析，再依新位置重算；然後跑 repo 的連結檢查。文件標題維持原樣。
 
-## 文件為主的 repo 結構
+## 參考文件與整合
 
-| 路徑 | 放什麼 | 備註 |
-|------|--------|------|
-| `docs/` | 關於專案的文件（怎麼用、怎麼維運、怎麼決策） | 適用 Diátaxis：見 `structure-docs` 技能 |
-| `papers/` | 獨立的文章或專著，一份一個檔案 | 數量多時分成編號的卷 |
-| `reports/<name>/` | 一份報告一個目錄（Quarto 專案、LaTeX 專案…） | 上層用複數，之後多一份報告不必重整 |
-| `shared/` | 超過一處共用的資源（LaTeX 序言、樣式、CSL） | 只留一份；不要複製進各個函式庫 |
-| `references.bib` | 唯一的書目 | 多個函式庫引用時放在根目錄 |
-| `_output/` | 渲染產物 | git 忽略；鏡射原始碼結構 |
-
-`docs/` 在整個生態系都指「專案文件」（GitHub Pages、MkDocs、Cookiecutter Data Science）；研究論文與報告放 `papers/`、`reports/`。
+- 以文件為主的 repo 目錄佈局建議（`docs/`、`papers/`、`reports/`、`shared/`）：見 [references/repo-layout.md](references/repo-layout.md)。
+- 命名規則文獻依據：見 [references/sources.md](references/sources.md)。
+- 選擇性啟用 Pre-commit／agent hook 檢查新建檔名與 `.agents/name-files.json` 白名單：見 [references/integration.md](references/integration.md)。
 
 ## 遷移檢核表
 
@@ -46,4 +40,8 @@ metadata:
 
 ## 優先順序
 
-本技能取代各 repo 自訂的命名規則：repo 的 `AGENTS.md` 指向這裡，不再重述。repo 必須偏離時（工具或外部系統強制另一種形式），由其 `AGENTS.md` 寫明例外與理由。
+消費端 repo 的 `AGENTS.md` 優先：若該專案明確規定自訂命名規則、語言慣例或工具例外（或透過 `.agents/name-files.json` 宣告允許項目），以專案設定為準；未另行約定時套用本技能。
+
+## 驗證腳本
+
+修改腳本後執行 `bash scripts/test.sh`。

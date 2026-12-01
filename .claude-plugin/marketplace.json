@@ -63,7 +63,7 @@
     },
     {
       "name": "guard-tikz-figures",
-      "description": "Compile each TikZ figure in .qmd/.tex on its own and block overlapping nodes, edges through nodes, labels on nodes or arrowheads, text overflow and stacked edges, with a Claude Code hook",
+      "description": "Compile each TikZ figure in .qmd/.tex on its own and block overlapping nodes, edges through nodes, labels on nodes or arrowheads, text overflow and stacked edges, with cross-harness hooks",
       "source": "./",
       "strict": false,
       "skills": [

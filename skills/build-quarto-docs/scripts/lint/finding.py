@@ -25,8 +25,9 @@ from pathlib import Path, PurePath
 
 import yaml
 
-#: Quarto 的目錄層設定檔；宣告了 `doc-lint` 的才是文件庫。
+#: Quarto 的目錄層設定檔（支援 .yml 與 .yaml）；宣告了 `doc-lint` 的才是文件庫。
 LIBRARY_MARK = "_metadata.yml"
+LIBRARY_FILES = ("_metadata.yml", "_metadata.yaml")
 #: Quarto 專案檔（專案根）。
 PROJECT_FILES = ("_quarto.yml", "_quarto.yaml")
 #: 設定鍵：專案 `_quarto.yml` 與文件庫 `_metadata.yml` 的頂層 `doc-lint`。
@@ -38,6 +39,7 @@ NON_CONTENT_DIRS = frozenset(
 )
 #: 各層的說明檔與流水帳（給人與代理看的入口），不是庫的來源：不算 `.qmd` 來源。
 ENTRY_STEMS = frozenset({"README", "AGENTS", "CHANGELOG"})
+PLATFORMS_YML = Path(__file__).resolve().parents[2] / "assets" / "platforms.yml"
 
 
 class Blocked(Exception):
@@ -97,16 +99,28 @@ def project_root(path: Path) -> Path:
     raise Blocked(f"找不到 _quarto.yml（Quarto 專案根）：{path}")
 
 
-def declares_library(metadata: Path) -> bool:
-    """這份 `_metadata.yml` 是否宣告了文件庫（頂層有 `doc-lint` 鍵，值可以是空的）。"""
-    return metadata.is_file() and CONFIG_KEY in load_yaml(metadata)
+def library_mark(d: Path) -> Path | None:
+    return next((d / n for n in LIBRARY_FILES if (d / n).is_file()), None)
+
+
+def declares_library(metadata: Path | None) -> bool:
+    """這份 `_metadata.yml`（或根 `_quarto.yml`）是否宣告了文件庫（頂層有 `doc-lint` 鍵）。"""
+    return metadata is not None and metadata.is_file() and CONFIG_KEY in load_yaml(metadata)
+
+
+def _dir_is_library(d: Path, project: Path) -> bool:
+    if mark := library_mark(d):
+        return declares_library(mark)
+    if d == project and (pf := project_file(d)):
+        # 單層專案支援：若根 _quarto.yml 宣告了 doc-lint 且含 library 層鍵（或無任何子庫），專案根本身即為文件庫
+        block = _block(load_yaml(pf), pf)
+        if any(k in block for k in ("types", "paper-type", "skip")) or block.get("root-library"):
+            return True
+    return False
 
 
 def nearest_library(rel: PurePath, is_library: Callable[[PurePath], bool]) -> PurePath | None:
-    """文件庫的判定規則本身：`rel`（相對專案根）自身或最近的上層裡，第一個是文件庫的目錄；專案根不算。
-
-    「是不是文件庫」由呼叫端回答：檢查看磁碟上的 `_metadata.yml`，版控守門可改看版控清單。
-    """
+    """文件庫的判定規則本身：`rel`（相對專案根）自身或最近的上層裡，第一個是文件庫的目錄；專案根（`.`）不算。"""
     for d in (rel, *rel.parents):
         if not d.parts:
             break
@@ -117,11 +131,13 @@ def nearest_library(rel: PurePath, is_library: Callable[[PurePath], bool]) -> Pu
 
 @functools.cache
 def library_root(path: Path) -> Path | None:
-    """路徑所屬的文件庫；不在任何庫裡則為 None。"""
+    """路徑所屬的文件庫；子目錄優先，單層專案若根 `_quarto.yml` 宣告為文件庫則回傳根目錄。"""
     start = path.resolve()
     root = project_root(start)
-    lib = nearest_library(start.relative_to(root), lambda d: declares_library(root / d / LIBRARY_MARK))
-    return None if lib is None else root / lib
+    lib = nearest_library(start.relative_to(root), lambda d: _dir_is_library(root / d, root))
+    if lib is not None:
+        return root / lib
+    return root if _dir_is_library(root, root) else None
 
 
 def _existing(paths: Iterable[str | Path]) -> list[Path]:
@@ -192,10 +208,12 @@ def libraries_in(folder: Path) -> list[Path]:
     project = project_root(folder)
     skip = skipped_dirs(project)
     found = []
-    for d, dirs, names in os.walk(folder):
+    for d, dirs, _names in os.walk(folder):
         dirs[:] = [x for x in dirs if x not in skip and not x.startswith(".")]
         here = Path(d).resolve()
-        if here != project and LIBRARY_MARK in names and declares_library(here / LIBRARY_MARK):
+        if (here != project and declares_library(library_mark(here))) or (
+            here == project and _dir_is_library(here, project)
+        ):
             found.append(Path(d))
     return sorted(found)
 
@@ -203,12 +221,13 @@ def libraries_in(folder: Path) -> list[Path]:
 def _files(root: Path, suffixes: tuple[str, ...]) -> list[Path]:
     """庫裡這些副檔名的檔案，不進非內容目錄，也不進另一個文件庫（有自己的設定與略過清單）。
     所有檢查的走訪都經這裡，範圍才只有一份定義。"""
-    skip = skipped_dirs(project_root(root))
+    project = project_root(root)
+    skip = skipped_dirs(project)
     found = []
     for d, dirs, names in os.walk(root):
         dirs[:] = [
             x for x in dirs
-            if x not in skip and not x.startswith(".") and not declares_library(Path(d, x) / LIBRARY_MARK)
+            if x not in skip and not x.startswith(".") and not declares_library(library_mark(Path(d, x)))
         ]
         found += [Path(d, n) for n in names if Path(n).suffix in suffixes and Path(d, n).is_file()]
     return sorted(found)
@@ -234,9 +253,7 @@ def markdown_sources(root: Path) -> list[Path]:
 def read_text(path: Path) -> str:
     """以 UTF-8 讀檔；讀不懂就丟 Blocked，不默默替換字元。
 
-    非法位元組被當成內容違規報出來，會讓人去找圓圈數字而不是去找那個被腰斬的中文字（2026-09-02 e3a67d0）；
-    默默替換則讓那份檔案照樣「通過」。兩種都不對，所以讀檔只有這一個入口。
-    """
+    讀不懂就丟 Blocked，不默默替換字元；因此讀檔只有這一個入口。"""
     try:
         return path.read_text(encoding="utf-8")
     except UnicodeDecodeError as e:
@@ -347,7 +364,17 @@ class ProjectConfig:
     short_code: str = r"\d{2}-(?:\d{2}|A\d)"
 
 
-PROJECT_KEYS = {"extra-checks", "exclude-dirs", "link-ignore", "short-code", "thresholds"}
+PROJECT_KEYS = {
+    "extra-checks",
+    "exclude-dirs",
+    "link-ignore",
+    "short-code",
+    "thresholds",
+    "root-library",
+    "types",
+    "paper-type",
+    "skip",
+}
 
 
 @functools.cache
@@ -386,8 +413,10 @@ class LibraryConfig:
     skip: frozenset[str] = frozenset()
     #: Quarto 官方的 `bibliography`，換算成相對庫目錄的路徑；沒有 = 不驗文獻。
     bibliography: str | None = None
-    #: PDF 引擎是 xelatex：版面檢查（layout、float-adjacency）只對它有意義。
+    #: PDF 引擎是 xelatex 或 lualatex：產物層版面檢查對兩者皆適用。
     xelatex: bool = False
+    #: 完整引擎名稱（xelatex / lualatex / pdflatex / None）
+    pdf_engine: str | None = None
 
 
 LIBRARY_KEYS = {"types", "paper-type", "skip", "thresholds"}
@@ -398,8 +427,8 @@ def _quarto_settings(root: Path) -> list[tuple[Path, dict]]:
     project = project_root(root)
     out = []
     for d in (root.resolve(), *root.resolve().parents):
-        if (d / LIBRARY_MARK).is_file():
-            out.append((d, load_yaml(d / LIBRARY_MARK)))
+        if mark := library_mark(d):
+            out.append((d, load_yaml(mark)))
         if d == project:
             out.append((d, load_yaml(project_file(d))))
             break
@@ -431,9 +460,14 @@ def _pdf_engine(data: dict) -> str | None:
 def config(root: Path) -> LibraryConfig:
     """讀文件庫的設定。`doc-lint` 區塊只看本庫自己的 `_metadata.yml`；`bibliography` 與 `pdf-engine` 是 Quarto 的鍵，
     照 Quarto 的合併規則由上層繼承、近者優先，檢查的前提才和 Quarto 實際的編譯設定一致。"""
-    mark = root / LIBRARY_MARK
-    block = _block(load_yaml(mark), mark) if mark.is_file() else {}
-    if unknown := set(block) - LIBRARY_KEYS:
+    mark = library_mark(root)
+    if mark is not None:
+        block = _block(load_yaml(mark), mark)
+    elif root.resolve() == project_root(root) and (pf := project_file(root)):
+        block = _block(load_yaml(pf), pf)
+    else:
+        block = {}
+    if unknown := set(block) - (PROJECT_KEYS if root.resolve() == project_root(root) else LIBRARY_KEYS):
         raise ConfigError(f"{CONFIG_KEY} 沒有這些鍵：{', '.join(sorted(unknown))}（可用：{', '.join(sorted(LIBRARY_KEYS))}）")
     types = _names(block.get("types"), "types")
     paper = block.get("paper-type")
@@ -446,7 +480,8 @@ def config(root: Path) -> LibraryConfig:
         paper_type=paper,
         skip=frozenset(_names(block.get("skip"), "skip")),
         bibliography=_bibliography(root, settings),
-        xelatex=engine == "xelatex",
+        xelatex=engine in ("xelatex", "lualatex"),
+        pdf_engine=engine,
     )
 
 
@@ -461,14 +496,14 @@ def output_dir(project: Path) -> Path:
 
 
 def frontmatter(text: str) -> dict:
-    """文件開頭的 YAML frontmatter；沒有或讀不懂都是 {}（讀不懂的由各檢查自己回報）。"""
+    """文件開頭的 YAML frontmatter；沒有則回傳 {}，YAML 語法錯誤拋 ConfigError。"""
     m = re.match(r"---\r?\n(.*?)\r?\n---[ \t]*(?:\r?\n|$)", text, re.DOTALL)
     if not m:
         return {}
     try:
         data = yaml.safe_load(m.group(1))
-    except yaml.YAMLError:
-        return {}
+    except yaml.YAMLError as e:
+        raise ConfigError(f"YAML frontmatter 語法錯誤：{e}") from e
     return data if isinstance(data, dict) else {}
 
 
@@ -530,11 +565,44 @@ def stale_outputs(printed: dict[Path, list[Path]]) -> list[Finding]:
     return out
 
 
-def run_tool(cmd: list[str]) -> str:
+def find_tool(name: str) -> str | None:
+    """先看 PATH，再依 `assets/platforms.yml` 的標準安裝路徑查找外部工具（跨平台一致）。"""
+    import glob
+    import platform
+    import shutil
+
+    if found := shutil.which(name):
+        return found
+    if not PLATFORMS_YML.is_file():
+        return None
+    table = yaml.safe_load(PLATFORMS_YML.read_text(encoding="utf-8")) or {}
+    homes = (table.get("tools", {}).get(name, {}).get("homes", {}) or {}).get(platform.system().lower(), [])
+    suffixes = ["", *(ext.lower() for ext in os.environ.get("PATHEXT", "").split(";") if ext)]
+    for pattern in homes:
+        out, rest = "", pattern
+        while "${" in rest:
+            head, _, tail = rest.partition("${")
+            var, _, rest = tail.partition("}")
+            val = os.environ.get(var)
+            if not val:
+                out = ""
+                break
+            out += head + val
+        else:
+            expanded = os.path.expanduser(out + rest)
+            for d in sorted(glob.glob(expanded)):
+                for suffix in suffixes:
+                    cand = Path(d) / f"{name}{suffix}"
+                    if cand.is_file():
+                        return str(cand)
+    return None
+
+
+def run_tool(cmd: list[str], *, timeout: int = 120) -> str:
     """執行外部工具（如 pdftotext）並以 UTF-8 解讀輸出；Windows 的預設編碼不是 UTF-8。"""
     import subprocess
 
-    done = subprocess.run(cmd, capture_output=True, encoding="utf-8", errors="replace", check=False)
+    done = subprocess.run(cmd, capture_output=True, encoding="utf-8", errors="replace", timeout=timeout, check=False)
     if done.returncode != 0:
         raise Blocked(f"{Path(cmd[0]).name} 失敗：{(done.stderr or done.stdout).strip()[:200]}")
     return done.stdout
@@ -576,8 +644,7 @@ class Result:
     """一支檢查在一個文件庫上的結果。
 
     blocked 與 findings 是不同的事：前者是「這道檢查跑不起來」（檔案讀不到、
-    產物尚未產出、缺少外部工具），後者是「內容違規」。混為一談會讓一次路徑錯誤
-    被報成內容問題——本 repo 已被這類訊息誤導多次，故在型別上就分開。
+    產物尚未產出、缺少外部工具），後者是「內容違規」，故在型別上就分開。
     """
 
     check: str

@@ -11,7 +11,16 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-from lint.finding import Finding, Result, label, line_of, read_text, sources
+from lint.finding import (
+    Finding,
+    Result,
+    blank_fences,
+    is_raw_latex,
+    label,
+    line_of,
+    read_text,
+    sources,
+)
 
 NAME = "tikz-layout"
 STAGE = "source"
@@ -25,6 +34,7 @@ ABS_AT = re.compile(r"\bat\s*\(\s*[-+]?\.?\d")
 # 每個 tikzpicture 選項列應掛佈局引擎。
 TIKZ_BEGIN = re.compile(r"\\begin\{tikzpicture\}\s*")
 HAS_LAYOUT = re.compile(r"diagram/layout(?:/(?:tight|loose))?")
+COMMENT = re.compile(r"(?<!\\)%[^\n]*")
 
 
 def _options(text: str, i: int) -> str:
@@ -43,16 +53,18 @@ def run(root: Path, _args=None) -> Result:
     res = Result(NAME, label(root))
     scanned = 0
     for path in sources(root):
-        text = read_text(path)
-        if "tikzpicture" not in text:
+        raw = read_text(path)
+        text = blank_fences(raw, is_raw_latex) if path.suffix == ".qmd" else raw
+        masked = COMMENT.sub("", text)
+        if "\\begin{tikzpicture}" not in masked:
             continue
         scanned += 1
-        for i, ln in enumerate(text.splitlines(), 1):
+        for i, ln in enumerate(masked.splitlines(), 1):
             if ABS_AT.search(ln):
                 res.findings.append(Finding("數值絕對座標 at (…,…)；改 relative positioning", path, i))
-        for m in TIKZ_BEGIN.finditer(text):
-            if not HAS_LAYOUT.search(_options(text, m.end())):
-                line = line_of(text, m.start())
+        for m in TIKZ_BEGIN.finditer(masked):
+            if not HAS_LAYOUT.search(_options(masked, m.end())):
+                line = line_of(masked, m.start())
                 res.findings.append(Finding("tikzpicture 未掛 diagram/layout（或 tight／loose）", path, line))
     res.summary = f"{scanned} 份含 TikZ，皆遵守佈局契約"
     return res

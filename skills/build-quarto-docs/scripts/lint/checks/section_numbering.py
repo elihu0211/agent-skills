@@ -4,11 +4,8 @@
 render 也照樣成功，只會安靜產出跳號的 PDF。\\ref 指向不存在的錨點時 LaTeX
 印出「??」而不報錯，同理。
 
-引用有三種寫法，前兩種是 LaTeX／Quarto 錨點，第三種是散文裡直接寫「§N」——
-本庫大量使用第三種（「見 §5.5」「\\texttt{03-05} §9」「(03-06-….qmd) §4」），
-而它不經過 \\label／\\ref，錨點檢查完全看不到它。2026-09 盤點時全庫有四處指向
-不存在的節，其中兩處在需求追蹤矩陣的「已知落地缺口」表——那是全論文唯一集中
-記載未落地項目的地方，指錯文件會讓讀者翻到一份沒有該記載的文章。
+引用有三種寫法，前兩種是 LaTeX／Quarto 錨點，第三種是散文裡直接寫「§N」，
+而它不經過 \\label／\\ref，錨點檢查完全看不到它。
 """
 
 from __future__ import annotations
@@ -45,9 +42,7 @@ ANCHOR = re.compile(r"\{#([A-Za-z][\w:.-]*)[\s}]")
 
 # 散文引用。三條規則的取捨都是為了不誤報，理由見各自註解。
 ANY_HEADING = re.compile(r"^#{2,4} (\d+(?:\.\d+)*)[.\s、]", re.MULTILINE)
-#: 跨檔：markdown 連結或短代號，後面緊跟 §N。窗格只給 12 字元且不得跨句讀——
-#: 放寬到 40 字元就會把「(…02-01….qmd) 之結構化諮詢模組……為本卷 §5.2 之對照」
-#: 這種「連結講 A、§ 講本檔」的句子誤判成跨檔引用。
+#: 跨檔：markdown 連結或短代號，後面緊跟 §N。窗格只給 12 字元且不得跨句讀。
 PROSE_LINK = re.compile(r"\(([^()\s#]+?\.(?:qmd|md))(?:#[^()\s]*)?\)([^§\n。；;]{0,12}?)§\s?(\d+(?:\.\d+)*)")
 #: 同檔：只驗帶小數點的 §N.M。法條的 § 用「§159 II 二」「§26 III」這種寫法，
 #: 條號本身不帶小數點，故限定小數形式即可把法條引用整批排除，不必維護法規名清單。
@@ -71,7 +66,7 @@ def _code_patterns(code: str) -> tuple[re.Pattern, re.Pattern]:
 
 
 def _short(stem: str, code: str) -> str | None:
-    """檔名 stem → 短代號（03-05-裁判論理…→ 03-05；01-a1-裁處語料…→ 01-A1），不分大小寫；沒有則 None。"""
+    """檔名 stem → 短代號（如 03-05-topic → 03-05；01-a1-corpus → 01-A1），不分大小寫；沒有則 None。"""
     m = re.match(rf"(?:{code})(?=-|$)", stem.upper(), re.IGNORECASE)
     return m.group(0) if m else None
 
@@ -140,7 +135,7 @@ def run(root: Path, _args=None) -> Result:
     code = project_config(project).short_code
     for path in sources(root):
         texts[path] = read_text(path)
-        # 章節標題只認圍欄外的：```{python} 裡的 `## 1.` 是註解，不是章節
+        # 章節標題、錨點與散文引用只認圍欄外（保留 raw LaTeX 圍欄）
         headings[path] = blank_fences(texts[path])
         by_path[path.resolve()] = _sections(headings[path])
     # 短代號可指到別的文件庫（如論文引用技術報告），所以全專案蒐集
@@ -151,7 +146,7 @@ def run(root: Path, _args=None) -> Result:
                 by_short[short] = by_path.get(path.resolve()) or _sections(blank_fences(read_text(path)))
 
     n = 0
-    for path, text in texts.items():
+    for path in texts:
         n += 1
         nums = [int(m) for m in NUMBERED_SECTION.findall(headings[path])]
         if nums:
@@ -164,12 +159,13 @@ def run(root: Path, _args=None) -> Result:
                 res.findings.append(Finding(f"重複 §{', §'.join(map(str, dup))}（現有：{nums}）", path))
             if not missing and not dup and nums != seen:
                 res.findings.append(Finding(f"章節順序錯亂（現有：{nums}）", path))
-        labels = set(LABEL.findall(text)) | set(ANCHOR.findall(text))
-        refs = cross_refs(text)
+        body_for_refs = headings[path]
+        labels = set(LABEL.findall(body_for_refs)) | set(ANCHOR.findall(body_for_refs))
+        refs = cross_refs(body_for_refs)
         dangling = sorted(refs - labels)
         if dangling:
             res.findings.append(Finding(f"交叉引用指向不存在的錨點：{', '.join(dangling)}", path))
-        res.findings.extend(_prose_refs(path, text, by_path, by_short, _code_patterns(code)))
+        res.findings.extend(_prose_refs(path, body_for_refs, by_path, by_short, _code_patterns(code)))
     res.summary = f"{n} 份編號連續、錨點與散文 §引用皆不懸空"
     return res
 

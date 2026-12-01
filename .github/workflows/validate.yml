@@ -14,6 +14,8 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: astral-sh/setup-uv@07a047e608db84b3d8c06cd9a7c7dcc9c355c18e # v10.3.2
+      - name: 檢查共用模組同步（lib/ -> skills/*/scripts）
+        run: uv run scripts/sync_shared.py --check
       - name: 驗證技能與 marketplace
         run: uv run scripts/validate.py
       - name: 描述可區分度（離線）
@@ -38,3 +40,24 @@ jobs:
             name=$(basename "$dir")
             grep -qw -- "$name" <<<"$listed" || { echo "skills CLI 沒有列出 $name"; exit 1; }
           done
+
+  windows-smoke:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@07a047e608db84b3d8c06cd9a7c7dcc9c355c18e # v10.3.2
+      - name: Windows 共用同步與規格驗證
+        run: |
+          uv run scripts/sync_shared.py --check
+          uv run scripts/validate.py
+          uv run scripts/check_descriptions.py --strict
+      - name: Windows Python hook 跨平台冒煙測試
+        shell: pwsh
+        run: |
+          Get-ChildItem skills/*/scripts/hook.py | ForEach-Object {
+            uv run --no-project $_.FullName --help | Out-Null
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+          uv run skills/draw-mermaid-diagrams/scripts/lint_mermaid.py --help | Out-Null
+          uv run skills/name-files/scripts/lint_names.py --help | Out-Null
+          uv run skills/structure-docs/scripts/check_docs.py --help | Out-Null

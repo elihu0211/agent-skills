@@ -12,10 +12,10 @@
 ## 安裝
 
 ```bash
-DISABLE_TELEMETRY=1 npx skills add elihu0211/agent-skills --skill build-quarto-docs -a codex -y
+DISABLE_TELEMETRY=1 npx skills add <來源倉庫或路徑> --skill build-quarto-docs -y
 ```
 
-技能裝在 `.agents/skills/build-quarto-docs/`，版本與內容雜湊記在 `skills-lock.json`。專案直接引用技能目錄裡的檔案（下節的路徑），不複製也不連結：副本收不到修正，符號連結在 Windows 要另開權限。
+單人本機可加 `-g` 裝至 `~/.agents/skills/build-quarto-docs/`，團隊共用或雲端 session 裝進專案 `.agents/skills/build-quarto-docs/`（版本與雜湊記在 `skills-lock.json`）。專案直接引用技能目錄裡的檔案，不複製也不手動連結。
 
 ## 專案的 `_quarto.yml`
 
@@ -76,7 +76,19 @@ doc-lint:
 
 ## 守門的接法
 
-來源層掛在 push 前，產物層在編完 PDF 後手動跑。pre-commit：
+建議分三層接線，皆可獨立使用且不綁定單一廠商：
+
+1. **Quarto 原生 `post-render`（完全跨平台、不依賴 AI 宿主）**：在專案根 `_quarto.yml` 的 `project:` 底下掛產物層檢查，每次 `quarto render` 結束自動驗證 PDF：
+
+```yaml
+project:
+  type: default
+  output-dir: _output
+  post-render:
+    - "uv run --quiet <技能路徑>/scripts/doclint.py --stage pdf ."
+```
+
+2. **Git / CI（pre-commit / pre-push）**：
 
 ```yaml
 repos:
@@ -84,20 +96,20 @@ repos:
     hooks:
       - id: doclint
         name: 文件守門（來源層）
-        entry: uv run --quiet .agents/skills/build-quarto-docs/scripts/doclint.py
+        entry: uv run --quiet <技能路徑>/scripts/doclint.py
         language: system
-        files: \.(qmd|md|bib)$|(^|/)_(metadata|quarto)\.yml$|(^|/)_brand\.yml$
-        require_serial: true        # 整庫檢查：同一批檔案不要被拆給多個行程
+        files: \.(qmd|md|bib)$|(^|/)_(metadata|quarto)\.ya?ml$|(^|/)_brand\.ya?ml$
+        require_serial: true
         stages: [pre-push]
-      - id: doclint-pdf
-        name: 文件守門（產物層，quarto render 之後）
-        entry: uv run --quiet .agents/skills/build-quarto-docs/scripts/doclint.py --stage pdf
-        language: system
-        pass_filenames: false
-        stages: [manual]
 ```
 
-不用 pre-commit 時，在 Git hook（`.githooks/pre-push`，`git config core.hooksPath .githooks`）呼叫同一個指令 `uv run --quiet .agents/skills/build-quarto-docs/scripts/doclint.py .`。Windows 的 Git 會用 Git Bash 執行 hook。
+不用 pre-commit 時，也可在 `.githooks/pre-push`（`git config core.hooksPath .githooks`）呼叫 `uv run --quiet <技能路徑>/scripts/doclint.py .`。
+
+3. **AI 編輯器即時 Hook（選用，支援 Claude Code／Cursor／Gemini CLI）**：
+
+- Claude Code（`.claude/settings.json`）：`PostToolUse` / `Stop` 執行 `uv run --quiet <技能路徑>/scripts/hook.py --adapter claude [--stop]`
+- Cursor（`.cursor/hooks.json`）：`afterFileEdit` / `stop` 執行 `uv run --quiet <技能路徑>/scripts/hook.py --adapter cursor [--stop]`
+- Gemini CLI（`.gemini/settings.json`）：`AfterTool` / `AfterAgent` 執行 `uv run --quiet <技能路徑>/scripts/hook.py --adapter gemini [--stop]`
 
 ## Windows 與換電腦
 

@@ -4,7 +4,7 @@ description: >-
   以 deckstyle 引擎（python-pptx）把宣告式 YAML 規格（deck.yml）建成高密度技術簡報（PPTX）：紙感底色、細框小圓角、不畫裝飾分隔線、連線標籤透明不留白底、藍綠琥珀玫紅語義色票（品牌讀 Quarto 的 brand.yml）、真正的 PPTX 範本與具名版面、圖表、大數字與實際畫面截圖區塊、單行不折行與白話命名，附可執行的範本、規格驗證與零折行 lint。
   用於製作、重排或美化技術提案、專題報告、工程架構與客戶說明投影片，把實際畫面截圖放進簡報，更換品牌色或作者；修正既有簡報的換行雜亂、孤字、折行檢查回報、配色不一致與內容口語不聚焦；把投影片與講稿裡客戶看不懂的路徑、設定鍵、程式識別字與倉庫名稱改成白話；或 deckstyle build 回報某頁某區塊（如 arch-graph、表格、截圖）規格錯誤、欄位寫錯時。
 license: MIT
-compatibility: 需要 uv（python-pptx、pillow、lxml、pyyaml、fonttools 由 uv 依 pyproject 安裝）；檢視與匯出的機器要裝品牌字型；`--pdf` 與 `preview` 需 macOS 或 Windows 的桌面版 PowerPoint（預覽另需 poppler），其餘平台只出 .pptx。
+compatibility: 需要 uv（python-pptx、pillow、lxml、pyyaml、fonttools 由 uv 依 pyproject 安裝）；檢視與匯出的機器要裝品牌字型；`--pdf` 與 `preview` 支援 macOS／Windows 桌面版 PowerPoint，或任一平台的 LibreOffice（`soffice`，預覽另需 poppler）。
 metadata:
   author: elihu0211
 ---
@@ -26,7 +26,7 @@ metadata:
 
 規格是單一真值源；不在 PowerPoint 裡手動拖曳。要用程式算的數字寫成 `{名稱}` 佔位，在 `deck.yml` 宣告 `facts: 模組:函式`，引擎建置時呼叫它填值，多一個、少一個都停（見 [references/declarations.md](references/declarations.md)）；不另寫腳本產生或改寫 `deck.yml`。
 
-**接上 hook**（每個 repo 一次）：照 [references/integration.md](references/integration.md) 在提交進 repo 的 `.claude/settings.json` 接 `scripts/hook.py`：改了規格就在專案環境建置並跑版面檢查，收尾前再依 git 檢查一次改過的規格，問題直接回到 agent。
+**接上 hook**（每個 repo 一次）：照 [references/integration.md](references/integration.md) 接上跨宿主 hook（支援 Git/CI、Claude Code、Cursor、Gemini CLI）：改了規格就在專案環境建置並跑版面檢查，收尾前依 git 檢查改過的規格與品牌設定，問題直接回到 agent。
 
 ## 設計原則
 

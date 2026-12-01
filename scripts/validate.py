@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 import re
+import subprocess
 import sys
 from pathlib import Path
 
@@ -20,10 +21,12 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 SKILLS = ROOT / "skills"
+LIB = ROOT / "lib"
 MARKETPLACE = ROOT / ".claude-plugin" / "marketplace.json"
 README = ROOT / "README.md"
 README_SUMMARY_MAX = 80
 CATALOG_ROW = re.compile(r"^\| \[`([^`]+)`\]\(([^)]+)\) \| (.*) \|$", re.MULTILINE)
+FORBIDDEN_REPO_REF = "elihu0211/agent-skills"
 
 # https://agentskills.io/specification
 NAME = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
@@ -46,7 +49,7 @@ warnings: list[str] = []
 
 
 def frontmatter(path: Path) -> tuple[dict, str]:
-    text = path.read_text(encoding="utf-8")
+    text = path.read_text(encoding="utf-8").replace("\r\n", "\n")
     if not text.startswith("---\n"):
         raise ValueError("missing YAML frontmatter")
     head, sep, body = text[4:].partition("\n---\n")
@@ -132,7 +135,10 @@ def check_skill(skill: Path) -> None:
         # 本機的 .venv、快取不是技能內容（CI 沒有，本機跑過測試就有）
         if any(part.startswith(".") for part in md.relative_to(skill).parts):
             continue
-        for target in LINK.findall(md.read_text(encoding="utf-8")):
+        md_text = md.read_text(encoding="utf-8")
+        if FORBIDDEN_REPO_REF in md_text:
+            errors.append(f"{md.relative_to(ROOT)}: 技能內容不應出現來源 repo 名稱 {FORBIDDEN_REPO_REF!r}")
+        for target in LINK.findall(md_text):
             path = target.split("#", 1)[0]
             if path and not (md.parent / path).exists():
                 errors.append(f"{md.relative_to(ROOT)}: 連結失效 {target}")
@@ -145,12 +151,25 @@ def check_skill(skill: Path) -> None:
             tests = sorted(p.name for p in scripts.glob("test*") if p.is_file())
             if tests:
                 errors.append(f"{rel}/scripts: 有測試檔 {', '.join(tests)} 卻沒有 test.sh；CI 只執行 scripts/test.sh")
+        hook_py = scripts / "hook.py"
+        if hook_py.is_file():
+            r = subprocess.run(
+                [sys.executable, str(hook_py), "--help"],
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+            )
+            if r.returncode != 0:
+                errors.append(f"{rel}/scripts/hook.py: --help 失敗（結束碼 {r.returncode}）")
+            elif "--adapter" not in r.stdout:
+                warnings.append(f"{rel}/scripts/hook.py: 尚未支援跨宿主 --adapter 旗標")
 
     skill_text = manifest.read_text(encoding="utf-8")
     for ref in sorted((skill / "references").glob("*.md")) if (skill / "references").is_dir() else []:
         if f"references/{ref.name}" not in skill_text:
             errors.append(f"{ref.relative_to(ROOT)}: 沒有被 SKILL.md 連結")
-        text = ref.read_text(encoding="utf-8")
+        text = ref.read_text(encoding="utf-8").replace("\r\n", "\n")
         if text.count("\n") > REFERENCE_TOC_LINES and not re.search(r"^#+\s*(contents|目錄)", text, re.I | re.M):
             warnings.append(f"{ref.relative_to(ROOT)}: 超過 {REFERENCE_TOC_LINES} 行卻沒有「目錄」段落")
 
@@ -195,7 +214,7 @@ def check_readme_catalog(names: set[str]) -> None:
 
     細節只在各技能的 SKILL.md 與 references/；這裡再寫長就會與它們各自漂移。
     """
-    rows = CATALOG_ROW.findall(README.read_text(encoding="utf-8"))
+    rows = CATALOG_ROW.findall(README.read_text(encoding="utf-8").replace("\r\n", "\n"))
     listed = {name for name, _, _ in rows}
     for missing in sorted(names - listed):
         errors.append(f"README.md: 技能表缺少 {missing!r}")
@@ -210,10 +229,36 @@ def check_readme_catalog(names: set[str]) -> None:
             warnings.append(f"README.md: {name!r} 的簡述有 {len(summary)} 字，超過 {README_SUMMARY_MAX}；細節放 SKILL.md")
 
 
+def check_shared_sync() -> None:
+    if not (ROOT / "scripts" / "sync_shared.py").is_file():
+        return
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("sync_shared", ROOT / "scripts" / "sync_shared.py")
+    assert spec and spec.loader
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    for src, dst in mod.find_drift():
+        errors.append(
+            f"{dst.relative_to(ROOT)}: 與 {src.relative_to(ROOT)} 不同步（請執行 uv run scripts/sync_shared.py）"
+        )
+
+
+def _utf8_stdio() -> None:
+    for stream in (sys.stdin, sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            try:
+                stream.reconfigure(encoding="utf-8")
+            except (OSError, ValueError):
+                pass
+
+
 def main() -> int:
+    _utf8_stdio()
     skills = sorted(p for p in SKILLS.iterdir() if p.is_dir())
     for skill in skills:
         check_skill(skill)
+    check_shared_sync()
     check_marketplace({p.name for p in skills})
     check_readme_catalog({p.name for p in skills})
     for w in warnings:

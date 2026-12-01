@@ -200,9 +200,29 @@ def test_success_without_a_pdf_is_an_error(monkeypatch: pytest.MonkeyPatch, tmp_
 
 
 def test_other_platforms_stop_and_keep_the_pptx(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    """沒有 PowerPoint 的平台不碰 subprocess、不留副本，訊息說明 .pptx 已照常產出。"""
+    """沒有 PowerPoint 與 LibreOffice 的平台不碰 subprocess、不留副本，訊息說明 .pptx 已照常產出。"""
+    monkeypatch.setattr(export, "has_libreoffice", lambda: None)
     _raise(monkeypatch, AssertionError("不該呼叫 subprocess"))
     with pytest.raises(export.ExportError, match=r"macOS 或 Windows.*linux.*a\.pptx 已照常產出"):
         export.export_pdf(_deck(tmp_path), tmp_path / "a.pdf", platform="linux")
     assert sorted(p.name for p in tmp_path.iterdir()) == ["a.pptx"]
     assert export.supported("darwin") and export.supported("win32") and not export.supported("linux")
+
+
+def test_libreoffice_fallback_runs_on_linux(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, compacted: list[Path]
+) -> None:
+    deck, pdf = _deck(tmp_path), tmp_path / "a.pdf"
+    monkeypatch.setattr(export.shutil, "which", lambda name: "/usr/bin/soffice" if name == "soffice" else None)
+
+    def fake_run(cmd: list[str], **_kwargs: Any) -> subprocess.CompletedProcess[str]:
+        assert "--convert-to" in cmd and "pdf" in cmd
+        out_dir = Path(cmd[cmd.index("--outdir") + 1])
+        src = Path(cmd[-1])
+        (out_dir / f"{src.stem}.pdf").write_bytes(b"%PDF")
+        return subprocess.CompletedProcess(args=cmd, returncode=0, stdout="", stderr="")
+
+    monkeypatch.setattr(export.subprocess, "run", fake_run)
+    export.export_pdf(deck, pdf, platform="linux")
+    assert compacted == [pdf]
+    assert pdf.read_bytes() == b"%PDF"

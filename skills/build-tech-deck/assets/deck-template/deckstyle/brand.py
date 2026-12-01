@@ -21,9 +21,11 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import Any
 
-from . import yamlio
+from . import _brand_common, yamlio
 
 _HEX = re.compile(r"^#[0-9A-Fa-f]{6}$")
+# 最簡核心色票（只需提供這 7 個基準色，其餘色階與語義色可自動依固定對比與混色規則推導；顯式宣告仍優先）
+CORE_PALETTE = ("ink", "white", "slate", "blue", "green", "amber", "rose")
 REQUIRED_PALETTE = (
     "ink",
     "white",
@@ -48,6 +50,19 @@ REQUIRED_COLORS = (
     "dark",
     "link",
 )
+_COLOR_DEFAULTS = {
+    "foreground": "ink",
+    "background": "white",
+    "primary": "blue",
+    "secondary": "slate",
+    "tertiary": "slate-lite",
+    "success": "green",
+    "warning": "amber",
+    "danger": "rose",
+    "light": "slate-wash",
+    "dark": "ink",
+    "link": "blue-text",
+}
 
 
 class BrandError(ValueError):
@@ -94,9 +109,10 @@ class Brand:
 
 
 def _hex(value: Any, where: str) -> str:
-    if not isinstance(value, str) or not _HEX.match(value):
-        raise BrandError(f"{where} 須為 #RRGGBB：{value!r}")
-    return value[1:].upper()
+    try:
+        return _brand_common.normalize_hex(value, where)[1:]
+    except ValueError as e:
+        raise BrandError(str(e)) from None
 
 
 def _family(name: Any) -> str:
@@ -109,12 +125,38 @@ def _stack(value: Any) -> Typeface | None:
 
     brand.yml 也允許寫成 `{family: ..., weight: ...}`；沒有 family（例如只設顏色）就當沒寫。
     """
-    if isinstance(value, Mapping):
-        value = value.get("family")
-    stack = [f for f in (_family(x) for x in value.split(",")) if f] if isinstance(value, str) else []
+    stack = [f for f in _brand_common.parse_font_stack(value) if f.lower() not in _brand_common.GENERIC_FONTS]
     if not stack:
         return None
-    return Typeface(stack[0], stack[1] if len(stack) > 1 else stack[0])
+    latin, cjk = _brand_common.split_latin_cjk(stack)
+    return Typeface(latin or stack[0], cjk or stack[0])
+
+
+def _derive_missing_palette(palette: dict[str, str]) -> dict[str, str]:
+    """支援跨技能極簡 `_brand.yml`：有寫明確鍵就保留，未寫的可推導色階自動由基準色換算。"""
+    out = dict(palette)
+    if "amber" not in out:
+        for alt in ("orange", "yellow"):
+            if alt in out:
+                out["amber"] = out[alt]
+                break
+    missing = [n for n in CORE_PALETTE if n not in out]
+    if missing:
+        raise BrandError(f"color.palette 缺引擎必要的色票：{', '.join(missing)}")
+
+    white = f"#{out['white']}"
+    ink = f"#{out['ink']}"
+    slate = f"#{out['slate']}"
+    out.setdefault("paper", _brand_common.mix_srgb(white, slate, 0.97)[1:])
+    out.setdefault("slate-lite", _brand_common.mix_srgb(slate, white, 0.14)[1:])
+    out.setdefault("slate-mute", _brand_common.mix_srgb(slate, white, 0.72)[1:])
+    out.setdefault("slate-rule", _brand_common.mix_srgb(slate, white, 0.30)[1:])
+    out.setdefault("slate-wash", _brand_common.mix_srgb(slate, white, 0.06)[1:])
+    for fam in ("blue", "green", "amber", "rose"):
+        base = f"#{out[fam]}"
+        lite = out.setdefault(f"{fam}-lite", _brand_common.mix_srgb(base, white, 0.14)[1:])
+        out.setdefault(f"{fam}-text", _brand_common.derive_text_color(base, f"#{lite}", ink)[1:])
+    return out
 
 
 def parse(data: Any, path: Path | None = None) -> Brand:
@@ -124,13 +166,13 @@ def parse(data: Any, path: Path | None = None) -> Brand:
     color = data.get("color")
     if not isinstance(color, Mapping) or not isinstance(color.get("palette"), Mapping):
         raise BrandError("缺 color.palette")
-    palette = {str(k): _hex(v, f"color.palette.{k}") for k, v in color["palette"].items()}
-    if missing := [n for n in REQUIRED_PALETTE if n not in palette]:
-        raise BrandError(f"color.palette 缺引擎必要的色票：{', '.join(missing)}")
+    raw_palette = {str(k): _hex(v, f"color.palette.{k}") for k, v in color["palette"].items()}
+    palette = _derive_missing_palette(raw_palette)
     semantic: dict[str, str] = {}
     for key in REQUIRED_COLORS:
         if key not in color:
-            raise BrandError(f"color 缺語義色 {key}")
+            semantic[key] = palette[_COLOR_DEFAULTS[key]]
+            continue
         ref = color[key]
         semantic[key] = palette[ref] if isinstance(ref, str) and ref in palette else _hex(ref, f"color.{key}")
     typography = data.get("typography")
@@ -158,15 +200,8 @@ def parse(data: Any, path: Path | None = None) -> Brand:
 
 
 def find(start: Path) -> Path | None:
-    """從 `start` 往上找第一份 `_brand.yml`（或 `_brand/_brand.yml`）；找不到回傳 None。"""
-    start = start.resolve()
-    for d in (start, *start.parents):
-        for candidate in (d / "_brand.yml", d / "_brand" / "_brand.yml"):
-            if candidate.is_file():
-                return candidate
-        if (d / ".git").exists():  # 專案根：不再往上，避免誤讀別人的品牌
-            return None
-    return None
+    """從 `start` 往上找第一份 `_brand.yml`／`_brand.yaml`（或 `_brand/` 下）；找不到回傳 None。"""
+    return _brand_common.find_brand(start)
 
 
 def load(path: Path) -> Brand:

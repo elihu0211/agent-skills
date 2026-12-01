@@ -79,7 +79,7 @@ def _pad_top_below_badge(
     if need + clear + pad_y > h:
         raise SpecError(
             f"{what}放不下徽章：文字約 {need:.2f} 吋，徽章占掉卡片上緣 {clear:.2f} 吋，只剩 {h - clear - pad_y:.2f} 吋。"
-            "少放一行（如拿掉英文名稱 en）、縮短說明，或加高區塊（h）。"
+            "少放一行（如拿掉英文名稱 en）或縮短說明。"
         )
     gap = (h - need) / 2
     return None if gap >= clear else pad_y + 2 * (clear - gap)
@@ -151,7 +151,7 @@ def _flow_layout(n: int, edge_labels: Sequence[str] | None) -> tuple[float, floa
 
 
 def flow_box_h(t: Theme, items: Sequence[dict[str, Any]], edge_labels: Sequence[str] | None = None) -> float:
-    """`flow` 沒寫 `h` 時方框的高度：依內容，最高到 `flow-max-h`。"""
+    """`flow` 方框的高度：依內容，最高到 `flow-max-h`。"""
     n = len(items)
     gap, tfs, bfs = _flow_layout(n, edge_labels)
     cw = split(t.layout.left, t.layout.width, n, gap)[0][1]
@@ -854,7 +854,7 @@ def bench_chart(
     thesis: Sequence[dict[str, Any]],
     height: float = 4.35,
 ) -> float:
-    """量化實測橫向長條圖（左）＋ 結構化 DSRM 論證面板（右）。"""
+    """量化實測橫向長條圖（左）＋ 結構化論證面板（右）。"""
     left_w = 6.65
     gap = 0.30
     right_w = t.layout.width - left_w - gap
@@ -925,7 +925,7 @@ def bench_chart(
                 anchor=MSO_ANCHOR.MIDDLE,
             )
 
-    # 右側結構化 DSRM 論證面板
+    # 右側結構化論證面板
     card_stack(t, slide, rx, y, right_w, height, thesis, bullet=True)
 
     return height

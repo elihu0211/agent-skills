@@ -11,11 +11,10 @@
 
 from __future__ import annotations
 
-import re
-import shutil
-import subprocess
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
+from lint import finding as _finding
 from lint import thresholds
 from lint.finding import (
     CJK_START,
@@ -27,6 +26,7 @@ from lint.finding import (
     missing_tool,
     pdf_for,
     printed_in,
+    run_tool,
     stale_outputs,
 )
 
@@ -45,21 +45,14 @@ HINT = """  [欄位被壓成一兩字寬] 同一張表裡的 l / c / r 欄裝了
 # 壓扁的判定（連續幾行、每行多寬）是門檻（thresholds.yml 的 layout）。
 #: 不同步清單印幾筆就夠交代，其餘只報數量。
 STALE_PREVIEW = 5
-PAGE = re.compile(r'<page width="([\d.]+)" height="([\d.]+)"')
-WORD = re.compile(r'xMax="([\d.]+)" yMax="([\d.]+)"[^>]*>([^<]*)<')
 
 
 def _cjk_only(s: str) -> bool:
     return bool(s) and all(ord(c) > CJK_START or c.isspace() for c in s)
 
 
-def _pdftotext(*args: str) -> str:
-    # check=False：pdftotext 對個別檔案失敗時回非零，但那不該讓整批檢查中止；
-    # 抽不出文字的頁面在下游自然不產生任何 finding。
-    return subprocess.run(
-        ["pdftotext", "-enc", "UTF-8", *args], capture_output=True, encoding="utf-8", errors="replace",
-        timeout=120, check=False,
-    ).stdout
+def _pdftotext(exe: str, *args: str) -> str:
+    return run_tool([exe, "-enc", "UTF-8", *args])
 
 
 def _crushed(pdf: Path, text: str, limits: dict | None = None) -> list[Finding]:
@@ -84,16 +77,31 @@ def _crushed(pdf: Path, text: str, limits: dict | None = None) -> list[Finding]:
 
 
 def _offpage(pdf: Path, bbox: str) -> list[Finding]:
-    """內容印到紙張右外側或下外側。"""
-    out = []
-    for i, page in enumerate(re.split(r"(?=<page )", bbox)):
-        m = PAGE.match(page)
-        if not m:
+    """內容印到紙張右外側或下外側（使用標準 XML parser，避免正則刮標籤失誤）。"""
+    out: list[Finding] = []
+    try:
+        root = ET.fromstring(f"<pages>{bbox}</pages>") if "<doc" not in bbox else ET.fromstring(bbox)
+    except ET.ParseError:
+        return out
+    for i, page in enumerate(root.iter("page"), 1):
+        try:
+            pw = float(page.attrib["width"])
+            ph = float(page.attrib["height"])
+        except (KeyError, ValueError):
             continue
-        pw, ph = float(m.group(1)), float(m.group(2))
-        words = WORD.findall(page)
-        right = [(float(x), txt) for x, y, txt in words if float(x) > pw]
-        bottom = [(float(y), txt) for x, y, txt in words if float(y) > ph]
+        right: list[tuple[float, str]] = []
+        bottom: list[tuple[float, str]] = []
+        for word in page.iter("word"):
+            txt = (word.text or "").strip()
+            try:
+                x = float(word.attrib["xMax"])
+                y = float(word.attrib["yMax"])
+            except (KeyError, ValueError):
+                continue
+            if x > pw:
+                right.append((x, txt))
+            if y > ph:
+                bottom.append((y, txt))
         if right:
             x, txt = max(right)
             out.append(Finding(f"頁 {i}: {txt!r} 右緣 {x:.0f} > 紙寬 {pw:.0f}", pdf))
@@ -106,9 +114,10 @@ def _offpage(pdf: Path, bbox: str) -> list[Finding]:
 def run(root: Path, _args=None) -> Result:
     res = Result(NAME, label(root))
     if not config(root).xelatex:
-        res.skipped = "本庫不是 xelatex，沒有這些版面問題"
+        res.skipped = "本庫不是 xelatex／lualatex，沒有這些版面問題"
         return res
-    if shutil.which("pdftotext") is None:
+    exe = _finding.find_tool("pdftotext")
+    if exe is None:
         res.blocked = missing_tool("pdftotext")
         return res
 
@@ -124,8 +133,8 @@ def run(root: Path, _args=None) -> Result:
     # 只驗現有來源對應的 PDF：來源已改名或刪除而留在輸出目錄的舊 PDF 不是這個庫的產物
     pdfs = sorted({pdf_for(doc) for docs in printed.values() for doc in docs})
     for pdf in pdfs:
-        res.findings += _crushed(pdf, _pdftotext(str(pdf), "-"), limits)
-        res.findings += _offpage(pdf, _pdftotext("-bbox", str(pdf), "-"))
+        res.findings += _crushed(pdf, _pdftotext(exe, str(pdf), "-"), limits)
+        res.findings += _offpage(pdf, _pdftotext(exe, "-bbox", str(pdf), "-"))
     res.summary = f"{len(pdfs)} 份無壓扁欄位、無內容印到紙外"
     return res
 

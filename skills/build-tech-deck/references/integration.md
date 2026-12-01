@@ -1,33 +1,49 @@
-# 守門接法：Claude Code hook
+# 跨宿主整合與環境接線
 
-`scripts/hook.py` 讓簡報規格一改就自動建置與檢查，問題直接回到 agent 手上，不必等提交或 pre-push 才發現。規格的判定看內容（最上層有 `slides:` 的 YAML），不看路徑，所以設定裡不寫死任何簡報目錄。
+`scripts/hook.py` 透過 `--adapter auto|claude|cursor|gemini|plain` 自動適配不同 AI 開發工具與純 Git/CI 環境，核心邏輯與檢查完全獨立於特定廠商。
 
-## 兩個事件
+建議優先由專案依賴（或全域工具）提供 `deckstyle`，避免把整包程式碼複製進各個消費端；需要自訂版面母片時，再複製 `assets/deck-template/` 為起始套件。
 
-| 事件 | 做什麼 | 結束碼 |
-| --- | --- | --- |
-| `PostToolUse`（`Edit`／`Write`） | 只檢查剛改的那份規格：在規格所屬的 Python 專案環境（往上找第一個依賴 deckstyle 的 `pyproject.toml`）跑 `deckstyle build` 到暫存檔，含規格驗證、版面溢出、零折行與白話命名檢查；`facts` 指的供值模組在專案環境才匯入得到 | 通過 `0`，以 `additionalContext` 寫出頁數；沒過 `2`，問題寫到 stderr 交給 agent |
-| `Stop`（加 `--stop`） | 依 `git status` 找工作樹裡還沒提交、內容是簡報規格的檔，逐份建置檢查；同一份內容檢查通過過就不重跑。sed、腳本或其他工具改的規格也攔得到 | 都過 `0`；有沒過的 `2`，agent 繼續修 |
+## 目錄
 
-執行環境問題（找不到 uv、逾時、讀不到 hook 的 JSON）印 `{"systemMessage": …}` 提醒使用者、結束碼 `0`，不擋工作。`--timeout`（預設 240 秒）是每份規格建置的上限，要小於 hook 設定的 `timeout`。
+- Git / CI（Pre-commit 與命令行）
+- Claude Code（`PostToolUse` 與 `Stop`）
+- Cursor（`afterFileEdit` 與 `stop`）
+- Gemini CLI（`AfterTool` 與 `AfterAgent`）
 
-## 設定：`.claude/settings.json`
+## 方式一：Git / CI（完全與 AI 工具無關）
 
-把設定提交進消費端 repo，任何機器與雲端 session 開啟都生效；技能以 skills CLI 裝在 `.agents/skills/` 時：
+在 `.pre-commit-config.yaml` 或 CI 加入：
+
+```yaml
+repos:
+  - repo: local
+    hooks:
+      - id: deckstyle-check
+        name: 技術簡報規格與版面檢查
+        entry: uv run --isolated --project <技能路徑>/assets/deck-template deckstyle build --check
+        language: system
+        files: (^|/)deck\.ya?ml$
+```
+
+也可直接將 `scripts/hook.py --adapter plain --files <規格路徑>` 當成跨平台 CLI 檢查入口。
+
+## 方式二：Claude Code
+
+在專案的 `.claude/settings.json` 加入 `PostToolUse`（即時檢查）與 `Stop`（收尾對齊）：
 
 ```json
 {
   "hooks": {
     "PostToolUse": [
       {
-        "matcher": "Edit|Write",
+        "matcher": "Edit|Write|MultiEdit",
+        "if": "Edit(**/*.{yml,yaml})",
         "hooks": [
           {
             "type": "command",
-            "if": "Edit(**/*.yml)",
-            "command": "uv run \"$CLAUDE_PROJECT_DIR\"/.agents/skills/build-tech-deck/scripts/hook.py",
-            "timeout": 300,
-            "statusMessage": "簡報：建置並檢查版面"
+            "command": "uv run --quiet <技能路徑>/scripts/hook.py --adapter claude",
+            "timeout": 300
           }
         ]
       }
@@ -37,9 +53,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "uv run \"$CLAUDE_PROJECT_DIR\"/.agents/skills/build-tech-deck/scripts/hook.py --stop",
-            "timeout": 600,
-            "statusMessage": "簡報：收尾前檢查改過的規格"
+            "command": "uv run --quiet <技能路徑>/scripts/hook.py --adapter claude --stop",
+            "timeout": 600
           }
         ]
       }
@@ -48,29 +63,59 @@
 }
 ```
 
-- `if` 用權限規則語法只在改到 `.yml` 時才啟動 hook（`Edit` 規則涵蓋所有內建的檔案編輯工具）；它是盡力而為的前置過濾，腳本自己仍依內容判定，漏過的由 `Stop` 補上。
-- 同一個 hook 只接一處：改用共用設定後，刪掉個人設定（`settings.local.json`）裡相同的項目，避免跑兩次。
-- `PostToolUse` 結束碼 `2` 時 Claude Code 把 stderr 交給 agent（工具已執行）；`Stop` 結束碼 `2` 讓 agent 繼續處理，預設最多連續 8 次（[hooks 文件](https://code.claude.com/docs/en/hooks)，2026-12-01 核對）。
+> [!NOTE]
+> `<技能路徑>` 請依實際安裝方式填寫（單人本機全域安裝通常在 `~/.agents/skills/build-tech-deck`，團隊專案安裝在 `.agents/skills/build-tech-deck`）；Windows 不支援 POSIX `$VAR` 展開時，請直接寫相對路徑或 Python 包裝。
 
-## 驗證接上了
+## 方式三：Cursor
 
-故意把一頁標題改得很長，存檔時 agent 應收到「折行」的回饋；改回來後 `Stop` 通過。`scripts/test.sh` 以範本簡報驗同樣三種情況（通過、違規、不是簡報規格）與 `Stop` 的 git 篩選。
+在專案的 `.cursor/hooks.json` 加入：
 
-
-## 守門接法：交付簡報過期（pre-commit／pre-push）
-
-上面的 hook 只建到暫存檔，不保證版控裡交付的 `.pptx` 跟著更新：引擎、品牌或資料改了，舊檔仍原樣留著。引擎的輸出可重現，用 `build --check` 重建到暫存檔比對，過期或不存在以 `1` 結束、不寫任何檔：
-
-```bash
-uv run deckstyle build deck/ -o report/deck.pptx --check
+```json
+{
+  "version": 1,
+  "hooks": {
+    "afterFileEdit": [
+      {
+        "command": "uv run --quiet <技能路徑>/scripts/hook.py --adapter cursor"
+      }
+    ],
+    "stop": [
+      {
+        "command": "uv run --quiet <技能路徑>/scripts/hook.py --adapter cursor --stop"
+      }
+    ]
+  }
+}
 ```
 
-接在消費端的 `repo: local` hook 或簡報測試裡。規格由程式組出、不是 `deck.yml` 時，測試建到暫存檔後呼叫同一套比對：
+## 方式四：Gemini CLI
 
-```python
-from deckstyle.verify import stale_reason
+在 `.gemini/settings.json` 的 `hooks` 加入 `AfterTool` 與 `AfterAgent`：
 
-assert stale_reason(built, delivered) is None
+```json
+{
+  "hooks": {
+    "AfterTool": [
+      {
+        "matcher": "write_file|replace",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "uv run --quiet <技能路徑>/scripts/hook.py --adapter gemini"
+          }
+        ]
+      }
+    ],
+    "AfterAgent": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "uv run --quiet <技能路徑>/scripts/hook.py --adapter gemini --stop"
+          }
+        ]
+      }
+    ]
+  }
+}
 ```
-
-比對依版面量測用的字型與鎖定依賴；守門要在建置交付檔的同一套環境跑。

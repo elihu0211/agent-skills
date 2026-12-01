@@ -1,7 +1,7 @@
 ---
 name: guard-tikz-figures
 description: >-
-  把 .qmd／.tex 裡的每張 TikZ 圖單獨編譯（Quarto 專案沿用它的 LaTeX 前置），從 PDF 量出節點、連線與邊標籤的實際位置；節點互壓、連線穿過節點、label 蓋住節點或箭頭、字溢出節點、連線共線重疊或圖太寬，就列出位置與修法並以非零結束碼擋下；附 Claude Code hook 與建置、pre-push 接法。
+  把 .qmd／.tex 裡的每張 TikZ 圖單獨編譯（Quarto 專案沿用它的 LaTeX 前置），從 PDF 量出節點、連線與邊標籤的實際位置；節點互壓、連線穿過節點、label 蓋住節點或箭頭、字溢出節點、連線共線重疊或圖太寬，就列出位置與修法並以非零結束碼擋下；附跨宿主 hook 與建置、pre-push 接法。
   用於畫或修改 TikZ 的流程、架構、狀態與序列圖，修正 check.py 或 hook 回報的 node-overlap、edge-through-node、label-on-node、label-on-arrow、text-overflow 等問題，或替用 TikZ 的 LaTeX／Quarto 文件專案接上圖版面檢查時。
 license: MIT
 compatibility: 需要 uv（pymupdf、shapely 由腳本的 PEP 723 宣告安裝）與 TeX（xelatex 等，TeX Live、TinyTeX 或 MiKTeX；macOS、Linux、Windows 皆可）；quarto 模式另需 Quarto。
@@ -17,7 +17,7 @@ metadata:
 
 - 消費端 repo 的 `AGENTS.md`：它的建置指令、前置檔與圖的慣例優先於本技能。
 - 修某一條訊息、想知道門檻與哪些情況不報：[references/rules.md](references/rules.md)。
-- 接上建置檢查、pre-push、Claude Code hook，或需要 CLI 與 JSON 合約：[references/integration.md](references/integration.md)。
+- 接上建置檢查、pre-push、跨宿主 hook，或需要 CLI 與 JSON 合約：[references/integration.md](references/integration.md)。
 
 ## 步驟
 
@@ -25,7 +25,7 @@ metadata:
 2. **檢查**：`uv run <技能目錄>/scripts/check.py <檔案或目錄>`。上層有 `_quarto.yml` 會自動用 quarto 模式（沿用專案前置）；純 LaTeX 專案加 `--mode latex --preamble <前置檔>`。完成：結束碼 `0`，或拿到結束碼 `1` 的問題清單。
 3. **逐條修**：照〈每種訊息的修法〉改圖，重跑到結束碼 `0`。改的是圖的版面，門檻與 `--min-gap` 保持預設。完成：結束碼 `0`，而且沒有為了過關新增 `% tikz-guard: allow`。
 4. **目視**：結束碼 `0` 只代表沒有壓疊；打開建置出的 PDF 看一遍閱讀順序與箭頭方向。完成：每張改過的圖都看過。
-5. **接上守門**（每個 repo 一次）：建置檢查、pre-push 與 Claude Code hook 照 [references/integration.md](references/integration.md) 接。完成：故意把一張圖的兩個節點疊在一起，三處都擋得下。
+5. **接上守門**（每個 repo 一次）：建置檢查、pre-push 與跨宿主 hook 照 [references/integration.md](references/integration.md) 接。完成：故意把一張圖的兩個節點疊在一起，三處都擋得下。
 
 ## 怎麼畫才不會壓疊
 

@@ -53,7 +53,6 @@ def test_font_roles_may_be_mappings() -> None:
         (lambda d: d.pop("color"), "color.palette"),
         (lambda d: d["color"]["palette"].pop("blue"), "缺引擎必要的色票：blue"),
         (lambda d: d["color"]["palette"].update(blue="2563EB"), "#RRGGBB"),
-        (lambda d: d["color"].pop("primary"), "缺語義色 primary"),
         (lambda d: d["color"].update(primary="no-such-name"), "#RRGGBB"),
         (lambda d: d.pop("typography"), "typography.base"),
     ],
@@ -63,6 +62,27 @@ def test_invalid_brand_is_rejected(edit: Any, message: str) -> None:
     edit(data)
     with pytest.raises(brand.BrandError, match=message):
         brand.parse(data)
+
+
+def test_minimal_brand_derives_lite_text_and_semantic_colors() -> None:
+    """只要寫 7 個基準色即可自動推導其餘色階與語義色（相容極簡跨技能 _brand.yml）。"""
+    minimal = {
+        "color": {
+            "palette": {
+                "ink": "#0F172A",
+                "white": "#FFFFFF",
+                "slate": "#475569",
+                "blue": "#1E3A5F",
+                "green": "#059669",
+                "amber": "#D97706",
+                "rose": "#E11D48",
+            }
+        },
+        "typography": {"base": "Source Sans 3, Noto Sans CJK TC"},
+    }
+    b = brand.parse(minimal)
+    assert set(brand.REQUIRED_PALETTE) <= set(b.palette)
+    assert set(brand.REQUIRED_COLORS) <= set(b.color)
 
 
 def test_find_walks_up_to_the_project_root(repo: Path) -> None:

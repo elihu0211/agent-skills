@@ -30,12 +30,10 @@
 %
 % 5. 畫在線上的文字一律走 edge-label / edge-label-sloped / msg-label，禁止手寫裸
 %    node[above,font=\scriptsize]。這三個樣式都帶 fill=white，白底不是裝飾——
-%    標籤幾乎一定比它所標的線段長，溢出的部分會被別的線穿過去。2026-09 盤點時
-%    全庫有 48 處手寫裸 node，其中 OIDC 序列圖有 5 條訊息文字被垂直 lifeline
-%    整條劃掉。這件事 render 不會出錯，三項來源層守門也看不到。
+%    標籤幾乎一定比它所標的線段長，溢出的部分會被別的線穿過去。
 %
 % 6. 不參與流程的旁白用 annot / annot-warn，並以 leader 虛線連到它所指的節點。
-%    孤懸在空白處的註記讀者無從得知它在指誰（知識圖譜破口圖的 H1--H4 曾如此）。
+%    孤懸在空白處的註記讀者無從得知它在指誰。
 %
 % =====================================================================
 
@@ -81,7 +79,8 @@
 % ---------- 語意色：取自專案的 _brand.yml ----------
 % 濾鏡 brand-latex 的 \definecolor 排在 include-in-header 之後，所以到文件開始才對應；c* 只在 \tikzset
 % 樣式裡使用（畫圖時才取值），晚一步對應不影響。品牌缺主色就停下並點名要補的色票，不默默換色；
-% 缺 <色族>-lite 時取主色 14%、其餘白（與分層圖技能換算淡底的比例相同）。
+% 支援別名退回（indigo→purple、amber→orange/yellow），與其他技能的品牌檔互通。
+% 缺 <色族>-lite 時取主色 14%、其餘白（與分層圖換算淡底的比例相同）。
 \makeatletter
 \newcommand*{\DocBrandColor}[2]{% #1 樣式色名、#2 品牌色票名
   \@ifundefinedcolor{brand-#2}{%
@@ -89,15 +88,25 @@
       {TikZ 樣式的 #1 取自品牌色票 #2：在 _brand.yml 的 color.palette 補上 #2（六位色碼），並確認專案以 filters 載入 brand-latex.lua。}%
   }{\colorlet{#1}{brand-#2}}%
 }
+\newcommand*{\DocBrandColorOr}[3]{% #1 樣式色名、#2 主色票名、#3 備援色票名
+  \@ifundefinedcolor{brand-#2}{%
+    \@ifundefinedcolor{brand-#3}{\DocBrandColor{#1}{#2}}{\colorlet{#1}{brand-#3}}%
+  }{\colorlet{#1}{brand-#2}}%
+}
 \newcommand*{\DocBrandTint}[2]{% #1 淡色名、#2 品牌色票名：有 <色票>-lite 用它，否則由主色調淡
   \@ifundefinedcolor{brand-#2-lite}{\colorlet{#1}{brand-#2!14!white}}{\colorlet{#1}{brand-#2-lite}}%
+}
+\newcommand*{\DocBrandTintOr}[3]{% #1 淡色名、#2 主色票名、#3 備援色票名
+  \@ifundefinedcolor{brand-#2}{%
+    \@ifundefinedcolor{brand-#3}{\DocBrandTint{#1}{#2}}{\DocBrandTint{#1}{#3}}%
+  }{\DocBrandTint{#1}{#2}}%
 }
 \makeatother
 \AtBeginDocument{%
   \DocBrandColor{cBlue}{blue}\DocBrandTint{cBlueLite}{blue}%           system / 主流程
-  \DocBrandColor{cIndigo}{indigo}\DocBrandTint{cIndigoLite}{indigo}%   auth / 認證 / 安全
+  \DocBrandColorOr{cIndigo}{indigo}{purple}\DocBrandTintOr{cIndigoLite}{indigo}{purple}% auth / 認證 / 安全
   \DocBrandColor{cGreen}{green}\DocBrandTint{cGreenLite}{green}%       success / internal
-  \DocBrandColor{cAmber}{amber}\DocBrandTint{cAmberLite}{amber}%       external / public
+  \DocBrandColorOr{cAmber}{amber}{orange}\DocBrandTintOr{cAmberLite}{amber}{orange}% external / public
   \DocBrandColor{cRose}{rose}\DocBrandTint{cRoseLite}{rose}%           warning / error
   \DocBrandColor{cSlate}{slate}\DocBrandTint{cSlateLite}{slate}%       neutral text / border
   \DocBrandColor{cInk}{ink}%                                           節點內文字（取代純黑，與框線同色系）
@@ -147,7 +156,7 @@
   % Decision (diamond)
   % 菱形的可用內寬在垂直中線最大、往上下急縮，inner sep 太小會讓字撐到斜邊上。
   % aspect 同樣關鍵：菱形高度約為「文字高 + 文字寬 / aspect」，中文判斷句一長，
-  % aspect 2.0 會讓相鄰兩個菱形互相穿透（圖 38 曾如此），故取 2.6 壓扁。
+  % aspect 2.0 容易讓相鄰兩個菱形互相穿透，故取 2.6 壓扁。
   decision/.style={
     diamond, aspect=2.6,
     draw=cSlate, line width=0.7pt,
@@ -228,7 +237,7 @@
     line width=0.6pt, color=cSlate,
   },
   % Message label — 序列圖的訊息文字幾乎一定比箭頭本身長，
-  % 溢出的兩端會被 actor 的垂直 lifeline 穿過去（實測 OIDC 圖 5 條訊息被劃掉）。
+  % 溢出的兩端會被 actor 的垂直 lifeline 穿過去。
   % 白底是必要條件，不是裝飾；序列圖的訊息標籤一律用這個樣式，不要手寫 node[above]。
   msg-label/.style={
     above, font=\scriptsize, text=cInk,

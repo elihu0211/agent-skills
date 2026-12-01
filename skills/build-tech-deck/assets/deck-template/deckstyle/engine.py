@@ -228,7 +228,7 @@ class Deck:
         used = y - lay.gap - lay.top if main else 0.0
         if used > avail + _OVERFLOW_TOLERANCE:
             raise SpecError(
-                f"{where}：內容畫到 y={lay.top + used:.2f} in，超出可用範圍（到 {lay.top + avail:.2f} in）；減少區塊或調小 h"
+                f"{where}：內容畫到 y={lay.top + used:.2f} in，超出可用範圍（到 {lay.top + avail:.2f} in）；減少區塊、精簡內容或拆頁"
             )
         _shift(list(s.shapes)[first:], (avail - used) / 2)  # 內容比可用高度矮時整組垂直置中
 

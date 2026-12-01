@@ -158,14 +158,12 @@ def _title_matches(text: str, title: str, code: str) -> bool:
 
 
 def _check_targets(root: Path, res: Result, code: str) -> int:
-    """連結文字須等於目標文件的標題，其後的 §N 須是目標文件實有的章節。
-
-    檔案存在不代表指對了：批次改號時，連結可能改指到另一份存在的文件，或指向
-    改號後已不存在的章節——兩者都不會斷鏈，只會把讀者帶到錯的地方。
-    """
+    """連結文字須等於目標文件的標題，其後的 §N 須是目標文件實有的章節（程式碼圍欄與行內碼略過）。"""
     n = 0
     for path in sources(root):
-        text = read_text(path)
+        keep = is_raw_latex if path.suffix == ".qmd" else (lambda _info: False)
+        text = blank_fences(read_text(path), keep)
+        text = INLINE_CODE.sub(lambda m: " " * len(m.group(0)), text)
         for m in MD_DOC_LINK.finditer(text):
             target = (path.parent / m.group(2)).resolve()
             if not target.is_file():

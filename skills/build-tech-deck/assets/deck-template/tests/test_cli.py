@@ -48,7 +48,7 @@ def test_new_copies_template_and_builds(project: Path) -> None:
     assert (dest / "deck.yml").is_file()
     assert (dest / "screens" / "sample.png").is_file()
     assert cli.main(["build", str(dest)]) == 0  # 傳目錄即可
-    built = dest / "_output" / "D01_現場雙碼掃描技術提案_v1.0.pptx"
+    built = dest / "_output" / "scan-proposal-demo.pptx"
     assert built.is_file()
     cover = Presentation(str(built)).slides[0]
     assert "作者甲\n範例單位" in {sh.text_frame.text for sh in cover.shapes if sh.has_text_frame}
