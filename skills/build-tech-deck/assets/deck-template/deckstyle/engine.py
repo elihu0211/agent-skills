@@ -21,7 +21,7 @@ from pptx.util import Inches
 
 from . import config, template
 from . import cover as cover_figure
-from .blocks import BLOCKS, planned_height
+from .blocks import BLOCKS, bar_label_need, planned_height, side_need
 from .spec import SpecError, slides_of, validate
 from .theme import Theme
 
@@ -37,14 +37,37 @@ _NSDECL = (
 )
 
 
-def _draw_block(t: Theme, slide: Any, kind: str, kw: Mapping[str, Any], y: float, share: float, assets: Path) -> float:
-    """畫一個區塊並回傳實際佔用的高度；`shots` 另帶簡報目錄。"""
+def _draw_block(
+    t: Theme,
+    slide: Any,
+    kind: str,
+    kw: Mapping[str, Any],
+    y: float,
+    share: float,
+    assets: Path,
+    page: Mapping[str, float] | None = None,
+) -> float:
+    """畫一個區塊並回傳實際佔用的高度；`shots` 另帶簡報目錄，有卡片欄或類別標籤欄的區塊另帶同頁共用的寬度。"""
     fn = BLOCKS[kind]
     params = inspect.signature(fn).parameters
     kw = dict(kw)
     if "assets" in params:
         kw["assets"] = assets
+    for name, value in (page or {}).items():
+        if name in params:
+            kw[name] = value
     return fn(t, slide, y, height=share, **kw)
+
+
+def _page_columns(t: Theme, main: Sequence[tuple[str, dict[str, Any]]]) -> dict[str, float]:
+    """同一頁疊放的區塊共用的欄寬：右側卡片欄取最寬者，橫條圖的類別標籤欄取最寬者，
+    讓卡片左緣與長條起點上下對齊。"""
+    side = max((side_need(t, k, kw) for k, kw in main), default=0.0)
+    label = max(
+        (bar_label_need(kw["categories"]) for k, kw in main if k == "chart" and kw.get("type") == "bar"),
+        default=0.0,
+    )
+    return {"side_min": side, "label_min": label}
 
 
 def _shares(t: Theme, main: Sequence[tuple[str, dict[str, Any]]], avail: float, gap: float) -> list[float]:
@@ -218,11 +241,12 @@ class Deck:
         avail = lay.bottom - lay.top - tail_h
 
         shares = _shares(t, main, avail, lay.gap)
+        columns = _page_columns(t, main)
         first = len(s.shapes)
         y = lay.top
         for (kind, kw), share in zip(main, shares, strict=True):
             try:
-                y += _draw_block(t, s, kind, kw, y, share, self.assets) + lay.gap
+                y += _draw_block(t, s, kind, kw, y, share, self.assets, columns) + lay.gap
             except SpecError as e:
                 raise SpecError(f"{where}的 {kind} 區塊：{e}") from None
         used = y - lay.gap - lay.top if main else 0.0

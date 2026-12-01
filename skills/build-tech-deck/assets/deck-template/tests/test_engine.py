@@ -14,6 +14,7 @@ from conftest import TEMPLATE, one_slide
 from pptx import Presentation
 from pptx.enum.shapes import MSO_SHAPE_TYPE
 from pptx.enum.text import PP_ALIGN
+from pptx.oxml.ns import qn
 from pptx.util import Inches, Pt
 
 from deckstyle import blocks, design, engine
@@ -929,3 +930,46 @@ def test_chart_side_column_takes_only_what_its_text_needs(build_spec: Build, the
     """圖表右側卡片欄依文字取寬度：字少時比預設 side-w 窄，圖表拿走其餘。"""
     side = [{"kind": "blue", "title": "怎麼看", "body": "x"}]
     assert blocks._side_need(theme, side) < theme.layout.side_w
+
+
+def _bar(cats: list[str], side_body: str) -> tuple[str, dict[str, Any]]:
+    return (
+        "chart",
+        {
+            "type": "bar",
+            "categories": cats,
+            "series": [{"name": "s", "values": [0.5] * len(cats)}],
+            "fmt": "0.000",
+            "side": [{"kind": "blue", "title": "怎麼看", "body": side_body}],
+        },
+    )
+
+
+def test_stacked_charts_share_side_and_label_columns(build_spec: Build) -> None:
+    """同頁疊放的兩張橫條圖：卡片欄取兩者最寬、類別標籤欄取兩者最寬，卡片左緣與長條起點上下對齊。"""
+    spec = one_slide(
+        [
+            _bar(["短", "標籤"], "x"),
+            _bar(["長得多的類別標籤 Category", "乙"], "這一張的卡片說明比較長，卡片欄要更寬"),
+        ]
+    )
+    slide = list(Presentation(str(build_spec(spec))).slides)[1]
+    frames = [sh for sh in slide.shapes if sh.has_chart]
+    assert len(frames) == 2
+    assert frames[0].width == frames[1].width  # 圖框同寬＝卡片欄同寬、卡片左緣對齊
+    starts = []
+    for gf in frames:
+        manual = gf.chart._chartSpace.chart.plotArea.find(qn("c:layout")).find(qn("c:manualLayout"))
+        x = float(manual.find(qn("c:x")).get("val"))
+        starts.append(gf.left + x * gf.width)
+    assert abs(starts[0] - starts[1]) < Inches(0.01)  # 長條起點對齊
+    need = blocks.bar_label_need(["長得多的類別標籤 Category", "乙"])
+    assert abs(starts[0] - frames[0].left - Inches(need)) < Inches(0.01)
+
+
+def test_bar_chart_reserves_room_for_value_labels() -> None:
+    """資料標籤的估寬看數字格式：小數位、千分位、百分比。"""
+    assert blocks._value_text(0.788, "0.000") == "0.788"
+    assert blocks._value_text(1234.5, "#,##0.0") == "1,234.5"
+    assert blocks._value_text(0.452, "0.0%") == "45.2%"
+    assert blocks._value_text(3.0, "General") == "3"

@@ -21,6 +21,8 @@ from pptx.enum.chart import (
     XL_TICK_LABEL_POSITION,
 )
 from pptx.enum.text import MSO_ANCHOR, PP_ALIGN
+from pptx.oxml.ns import qn
+from pptx.oxml.xmlchemy import OxmlElement
 from pptx.util import Inches, Pt
 
 from .chartdata import StableChartData, stable
@@ -1292,6 +1294,7 @@ def shots(
     height: float = 4.35,
     *,
     assets: Path,
+    side_min: float = 0.0,
 ) -> float:
     """實際畫面截圖列：每張圖外加一圈細框，圖下一行「**標題**　說明」；可在右側放語義卡片。
 
@@ -1301,13 +1304,14 @@ def shots(
     side：右側卡片（`kind`、`title`、`body`），與 arch_graph 的 side_thesis 同形。
     figure：單張大圖撐滿整個區塊高度，見 `_figure`。
     `assets` 是簡報目錄，圖片路徑相對於它（Deck 帶入，規格不寫）。
+    `side_min` 是同頁其他區塊的卡片欄寬（Deck 帶入，規格不寫）：疊放的區塊共用最寬的一欄，卡片左緣對齊。
     """
     if figure:
         if len(items) != 1:
             raise SpecError(f"shots 的 figure 只放一張圖，這裡有 {len(items)} 張；多張圖並排拿掉 figure")
         return _figure(t, slide, y, items[0], side, cap_h, height, assets)
     has_side = bool(side)
-    side_w = _side_need(t, side) if has_side else 0.0  # 卡片欄只取文字所需的寬度，截圖拿走其餘
+    side_w = max(_side_need(t, side), side_min) if has_side else 0.0  # 卡片欄取文字所需與同頁最寬者，截圖拿走其餘
     gap_side = t.layout.side_gap if has_side else 0.0
     area_w = t.layout.width - (side_w + gap_side if has_side else 0.0)
     cap = cap_h if cap_h is not None else (0.78 if len(items) >= 3 else 0.56)
@@ -1549,12 +1553,18 @@ def chart(
     vmax: float | None = None,
     side: Sequence[dict[str, Any]] | None = None,
     height: float = 4.35,
+    *,
+    side_min: float = 0.0,
+    label_min: float = 0.0,
 ) -> float:
     """原生圖表（可在 PowerPoint 裡編輯資料）：直條（column）、橫條（bar）、折線（line）、圓餅（pie）。
 
     series：`{"name": 系列名, "values": [數字…], "kind": 語義色（選填，省略則依色票輪替）}`，值的個數須等於類別數；
     圓餅只收一個系列，每個類別依色票輪替上色。`fmt` 是資料標籤與數值軸的數字格式（如 `0.0%`、`#,##0`）；
     `legend` 省略時，多系列或圓餅才顯示。`side` 與 arch_graph 的 side_thesis 同形，放在右側。
+    橫條圖的繪圖區位置由引擎算定：左側留類別標籤欄、右側留資料標籤，不交給 PowerPoint 自動排，
+    同頁疊放的橫條圖因此長條起點對齊。`side_min`、`label_min` 是同頁其他區塊的卡片欄寬與類別標籤欄寬
+    （Deck 帶入，規格不寫），疊放的區塊共用最寬者。
     """
     if type not in _CHART_TYPES:
         raise SpecError(f"chart 的 type 須為 {', '.join(_CHART_TYPES)}：{type!r}")
@@ -1566,7 +1576,7 @@ def chart(
     if vmin is not None and vmax is not None and vmin >= vmax:
         raise SpecError(f"vmin（{vmin}）須小於 vmax（{vmax}）")
     box_h = min(height, t.limits.chart_max_h)
-    side_w = _side_need(t, side) if side else 0.0  # 卡片欄只取文字所需的寬度，圖表拿走其餘
+    side_w = max(_side_need(t, side), side_min) if side else 0.0  # 卡片欄取文字所需與同頁最寬者，圖表拿走其餘
     area_w = t.layout.width - ((side_w + t.layout.side_gap) if side else 0.0)
     top = y
     if title:
@@ -1645,9 +1655,76 @@ def chart(
                 "line": XL_LABEL_POSITION.ABOVE,
                 "pie": XL_LABEL_POSITION.OUTSIDE_END,
             }.get(type, XL_LABEL_POSITION.OUTSIDE_END)
+    if type == "bar":
+        label_w = max(bar_label_need(categories), label_min)
+        value_w = max((text_em(_value_text(float(v), fmt)) for it in series for v in it["values"]), default=0.0)
+        value_w = value_w * _CHART_VALUE_PT / 72 + _CHART_PAD if labels else _CHART_PAD
+        frame_h = box_h - (top - y)
+        bottom = _CHART_LEGEND_H if ch.has_legend else _CHART_PAD
+        _plot_layout(gf, area_w, frame_h, label_w, _CHART_AXIS_H, value_w, bottom)
     if side:
         card_stack(t, slide, t.layout.left + area_w + t.layout.side_gap, y, side_w, box_h, side, bullet=False)
     return box_h
+
+
+_CHART_LABEL_PT = 12  # 類別標籤字級（pt），與 chart() 設的一致
+_CHART_VALUE_PT = 11  # 資料標籤與數值軸字級（pt）
+_CHART_PAD = 0.12  # 標籤與繪圖區之間、繪圖區與圖框邊緣的留白（英吋）
+_CHART_AXIS_H = 0.3  # 橫條圖上緣的數值軸標籤列高（英吋）
+_CHART_LEGEND_H = 0.4  # 圖例列高（英吋）
+
+
+def bar_label_need(categories: Sequence[str]) -> float:
+    """橫條圖左側類別標籤欄的寬度（英吋）：最長一個標籤不折行，照 lint 的估寬（略寬於實際字形）。"""
+    return max((text_em(str(c)) for c in categories), default=0.0) * _CHART_LABEL_PT / 72 + _CHART_PAD
+
+
+def _value_text(v: float, fmt: str) -> str:
+    """資料標籤大約會印成的字（估寬用）：看數字格式的小數位、百分比與千分位。"""
+    pct = "%" in fmt
+    head = fmt.split(";")[0]
+    decimals = len(head.split(".")[1].rstrip("%").replace("#", "0")) if "." in head else 0
+    value = v * 100 if pct else v
+    text = f"{value:,.{decimals}f}" if "," in head else f"{value:.{decimals}f}"
+    if fmt == "General":
+        text = f"{v:g}"
+    return text + ("%" if pct else "")
+
+
+def _plot_layout(gf: Any, frame_w: float, frame_h: float, left: float, top: float, right: float, bottom: float) -> None:
+    """把繪圖區（座標軸標籤之內）釘在圖框裡的固定位置；四邊留白以英吋給，換成圖框的比例寫進 manualLayout。"""
+    area = gf.chart._chartSpace.chart.plotArea
+    layout = area.find(qn("c:layout"))
+    if layout is None:
+        layout = OxmlElement("c:layout")
+        area.insert(0, layout)
+    for child in list(layout):
+        layout.remove(child)
+    manual = OxmlElement("c:manualLayout")
+    layout.append(manual)
+    w = max(0.05, 1 - (left + right) / frame_w)
+    h = max(0.05, 1 - (top + bottom) / frame_h)
+    for tag, val in (
+        ("c:layoutTarget", "inner"),
+        ("c:xMode", "edge"),
+        ("c:yMode", "edge"),
+        ("c:x", f"{left / frame_w:.4f}"),
+        ("c:y", f"{top / frame_h:.4f}"),
+        ("c:w", f"{w:.4f}"),
+        ("c:h", f"{h:.4f}"),
+    ):
+        el = OxmlElement(tag)
+        el.set("val", val)
+        manual.append(el)
+
+
+def side_need(t: Theme, kind: str, kw: dict[str, Any]) -> float:
+    """區塊自己的右側卡片欄需要多寬（英吋）；沒有卡片欄、或卡片欄另有算法（大圖、架構圖）的區塊回 0。"""
+    if kind == "chart" and kw.get("side"):
+        return _side_need(t, kw["side"])
+    if kind == "shots" and kw.get("side") and not kw.get("figure"):
+        return _side_need(t, kw["side"])
+    return 0.0
 
 
 _REF_SIZE = 14.0  # 參考文獻的預設字級（pt）
