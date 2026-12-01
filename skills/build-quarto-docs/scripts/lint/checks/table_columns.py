@@ -50,8 +50,23 @@ HSIZE_TOLERANCE = 0.01
 BARE_COLUMNS_MAX = 44
 
 
+#: 直排的儲存格（\rotatebox{90}{…}）在欄寬上只佔一行高，不是它的字長
+ROTATED = re.compile(r"\\rotatebox(?:\[[^\]]*\])?\{[^{}]*\}\{(?:[^{}]|\{[^{}]*\})*\}")
+#: 表格前的字級命令 → 相對正文的字寬比例；字小，同樣的字數佔的版面就窄
+SIZES = {"scriptsize": 0.7, "footnotesize": 0.8, "small": 0.9}
+SIZE_CMD = re.compile(r"\\(scriptsize|footnotesize|small)\b")
+
+
 def _clean(cell: str) -> str:
+    cell = ROTATED.sub("x", cell)
     return re.sub(r"\\[a-zA-Z]+\s?|[{}$]", "", cell).strip()
+
+
+def _size_ratio(text: str, begin: int) -> float:
+    """表格開頭之前、同一段 raw LaTeX 裡最後一個字級命令的字寬比例；沒有就是 1。"""
+    start = max(text.rfind("```", 0, begin), text.rfind("\\end{", 0, begin), 0)
+    found = SIZE_CMD.findall(text, start, begin)
+    return SIZES[found[-1]] if found else 1.0
 
 
 def _expand_repeats(spec: str) -> str:
@@ -217,11 +232,11 @@ def _check(text: str, path: Path, res: Result) -> None:
         end = text.find("\\end{" + m.group(1) + "}", spec_close)
         if end < 0:
             continue
-        bare = _bare_width(cols, text[spec_close + 1 : end])
+        bare = round(_bare_width(cols, text[spec_close + 1 : end]) * _size_ratio(text, m.start()))
         if bare > BARE_COLUMNS_MAX:
             res.findings.append(
                 Finding(
-                    f"l/c/r 欄（不換行）的內容合計 {bare} 顯示寬，超過 {BARE_COLUMNS_MAX}，X 欄會被擠成逐字直排",
+                    f"l/c/r 欄（不換行）的內容合計 {bare} 顯示寬（已依表格字級換算），超過 {BARE_COLUMNS_MAX}，X 欄會被擠成逐字直排",
                     path,
                     line_of(text, m.start()),
                 )
