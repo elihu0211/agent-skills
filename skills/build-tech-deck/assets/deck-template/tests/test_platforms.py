@@ -35,6 +35,13 @@ def test_every_item_covers_every_platform() -> None:
     for tool in ("libreoffice", "pdftoppm"):
         assert data[tool]["names"], tool
         assert set(data[tool]["locations"]) == KEYS and set(data[tool]["install"]) == KEYS, tool
+    assert set(data["libreoffice"]["env"]) == KEYS
+
+
+def test_libreoffice_on_macos_uses_the_native_backend() -> None:
+    """無頭模式的預設後端只認 LibreOffice 自帶字型：品牌字型被換掉、中文印成方框（2026-12-01 實測 26.8.3）。"""
+    assert platforms.env("libreoffice", "darwin") == {"SAL_USE_VCLPLUGIN": "osx"}
+    assert platforms.env("libreoffice", "linux") == {} and platforms.env("pdftoppm", "darwin") == {}
 
 
 def test_platform_keys() -> None:

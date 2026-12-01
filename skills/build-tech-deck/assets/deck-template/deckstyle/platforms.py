@@ -81,6 +81,11 @@ def find(
     return None
 
 
+def env(tool: str, platform: str = sys.platform) -> dict[str, str]:
+    """執行 `tool` 時另加的環境變數（資料檔的 `env`）；沒寫就是 {}。"""
+    return {str(k): str(v) for k, v in (data()[tool].get("env", {}).get(key(platform)) or {}).items()}
+
+
 def install_hint(item: str, platform: str = sys.platform) -> str:
     """缺了 `item`（fonts、powerpoint、libreoffice、pdftoppm）時，這個平台怎麼裝。"""
     return data()[item]["install"][key(platform)]
