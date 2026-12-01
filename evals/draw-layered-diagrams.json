@@ -48,7 +48,7 @@
       "query": "docs/mes.md 這張架構分四層，設備的遙測要跨過中間層直接進事件匯流排，AI 代理也直接查知識圖譜。這兩條要畫成線，不要只用文字說明，輸出 PNG。",
       "expected_behavior": [
         "改用節點圖模式：每層寫 rows，跨層關係寫在 edges，不以說明框或方塊文字代替那兩條線",
-        "規格不寫 channel、depth、label_at、shift、pad、gap 這類版面數字；被 layout 規則擋下時移動節點或換接點，直到 --check 通過",
+        "規格只寫結構（rows、at、edges 與接哪一邊），走線、標籤位置、留白與間距交給引擎；被 layout 規則擋下時移動節點或換接點，直到 --check 通過",
         "打開 PNG 逐一核對每條關係的起點、終點與箭頭方向"
       ],
       "setup": {

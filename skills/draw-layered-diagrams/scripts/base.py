@@ -33,6 +33,26 @@ class Issue:
     message: str
 
 
+# 版面由引擎算、規格不能寫的鍵。舊規格寫了就明白擋下：照寫的值畫會蓋掉引擎的結果，默默忽略又會讓作者以為還有作用
+COMPUTED = {
+    "width": "畫布寬",
+    "pad": "層內留白",
+    "row_gap": "列距",
+    "gap": "層間距",
+    "title_lines": "標題斷行",
+    "channel": "折線中段的位置",
+    "depth": "ㄩ字回路的深度",
+    "label_at": "標籤位置",
+    "shift": "標籤位置",
+}
+
+
+def unknown_key(key: str, known) -> str:
+    if key in COMPUTED:
+        return f"{COMPUTED[key]}由引擎算，刪掉 {key}"
+    return f"不認得的鍵；可用：{', '.join(sorted(known))}"
+
+
 def is_text(v) -> bool:
     return isinstance(v, str) and v.strip() != ""
 

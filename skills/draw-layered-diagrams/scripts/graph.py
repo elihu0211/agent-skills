@@ -8,7 +8,7 @@
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from itertools import pairwise
 from xml.sax.saxutils import escape
 
@@ -26,6 +26,7 @@ from base import (
     draw_footer,
     draw_title,
     is_text,
+    unknown_key,
     width,
     wrap_svg,
 )
@@ -55,18 +56,16 @@ EDGE_INK, EDGE_PILL_LINE = "#2F3A4C", "#CBD2DC"
 WEIGHTS = {"normal": (2.4, 13, 7), "thick": (6.0, 20, 11)}
 # 群組框內距由最長的箭頭推得：從外面接到成員的箭頭要整支落在框線內，和框線之間還看得到一小段線身
 GROUP_PAD = max(head for _, head, _ in WEIGHTS.values()) + 8
-# 標籤和層框邊線至少隔這麼遠（壓在邊線上就分不出屬於哪一層）；建議的位移超過上限時改建議讓出空間
-FRAME_GAP, FRAME_FIX_MAX = 4, 100
+# 標籤和層框邊線至少隔這麼遠：壓在邊線上就分不出屬於哪一層
+FRAME_GAP = 4
 PILL_SIZE, PILL_LINE_H, PILL_PAD = 18, 24, 26
 CORNER, HOP = 10, 9
 DEPTH = 46
 
-TOP_KEYS = {"title", "subtitle", "footer", "width", "grid", "labels", "rails", "bands", "edges"}
-BAND_KEYS = {"id", "color", "name", "title_align", "en", "note", "dashed", "rows", "groups", "pad", "row_gap", "gap"}
-NODE_KEYS = {"id", "at", "text", "color", "dashed", "strong", "accent", "accent_color", "callout", "divider", "fill", "align", "title_lines", "bullets", "block"}
-EDGE_KEYS = {
-    "from", "to", "label", "label_color", "style", "weight", "arrow", "color", "channel", "depth", "label_at", "shift"
-}
+TOP_KEYS = {"title", "subtitle", "footer", "grid", "labels", "rails", "bands", "edges"}
+BAND_KEYS = {"id", "color", "name", "title_align", "en", "note", "dashed", "rows", "groups"}
+NODE_KEYS = {"id", "at", "text", "color", "dashed", "strong", "accent", "accent_color", "callout", "divider", "fill", "align", "bullets", "block"}
+EDGE_KEYS = {"from", "to", "label", "label_color", "style", "weight", "arrow", "color"}
 GROUP_KEYS = {"id", "title", "wraps", "color", "dashed"}
 RAIL_KEYS = {"id", "side", "bands", "color", "text", "title_lines"}
 
@@ -87,7 +86,7 @@ def _num(v, low: float, high: float) -> bool:
 
 def _unknown(raw: dict, known: set[str], where: str, issues: list[Issue]) -> None:
     for key in raw.keys() - known:
-        issues.append(Issue("schema", f"{where}.{key}", f"不認得的鍵；可用：{', '.join(sorted(known))}"))
+        issues.append(Issue("schema", f"{where}.{key}", unknown_key(key, known)))
 
 
 def _lines(v, most: int) -> list[str] | None:
@@ -186,10 +185,6 @@ def _node(raw, where: str, grid: int, band_color: str, band_dashed: bool, issues
         rule = "條列面板的 text 只放一行標題" if "bullets" in raw else f"必填：1–{MAX_LINES} 行字串，第一行是標題"
         issues.append(Issue("schema", f"{where}.text", rule))
         ok = False
-    title_lines = raw.get("title_lines")
-    if title_lines is not None and not (isinstance(title_lines, int) and 1 <= title_lines <= max(1, len(text or []))):
-        issues.append(Issue("schema", f"{where}.title_lines", "要是 1 到行數之間的整數"))
-        ok = False
     accent = raw.get("accent", False)
     if accent is True:
         accent = [len(text or [])]
@@ -227,7 +222,6 @@ def _node(raw, where: str, grid: int, band_color: str, band_dashed: bool, issues
         "text": text,
         "block": None,
         "bullets": bullets or [],
-        "title_lines": title_lines,
         "color": color,
         "dashed": bool(raw.get("dashed", band_dashed)),
         "strong": bool(raw.get("strong", False)),
@@ -303,14 +297,6 @@ def _edge(raw, where: str, ids: set[str], issues: list[Issue]) -> dict | None:
         if key in raw and raw[key] not in PALETTE:
             issues.append(Issue("schema", f"{where}.{key}", f"色票只有：{', '.join(PALETTE)}"))
             ok = False
-    for key, low, high in (("channel", 0, 1), ("label_at", 0, 1), ("depth", 16, 400)):
-        if key in raw and not _num(raw[key], low, high):
-            issues.append(Issue("schema", f"{where}.{key}", f"要是 {low}–{high} 的數字"))
-            ok = False
-    shift = raw.get("shift")
-    if shift is not None and not (isinstance(shift, list) and len(shift) == 2 and all(_num(v, -600, 600) for v in shift)):
-        issues.append(Issue("schema", f"{where}.shift", "要是 [橫移, 縱移]（像素）"))
-        ok = False
     label = None
     if "label" in raw:
         label = _lines(raw["label"], 3)
@@ -328,11 +314,6 @@ def _edge(raw, where: str, ids: set[str], issues: list[Issue]) -> dict | None:
         "arrow": raw.get("arrow", "end"),
         "color": raw.get("color"),
         "label_color": raw.get("label_color", raw.get("color")),
-        # 下列四個是覆寫：省略（None）時由引擎決定中段、回路深度與標籤位置
-        "channel": raw.get("channel"),
-        "depth": raw.get("depth"),
-        "label_at": raw.get("label_at"),
-        "shift": shift,
         "where": where,
     }
 
@@ -345,10 +326,6 @@ def validate(spec: dict) -> tuple[dict, list[Issue]]:
     for key in ("subtitle", "footer"):
         if key in spec and not is_text(spec[key]):
             issues.append(Issue("schema", key, "要是非空字串"))
-    w = spec.get("width")
-    if w is not None and (not isinstance(w, int) or not 1200 <= w <= 4000):
-        issues.append(Issue("schema", "width", "要是 1200–4000 的整數（畫布寬，像素；PNG 再乘倍率）"))
-        w = None
     grid = spec.get("grid", GRID)
     if not isinstance(grid, int) or not 6 <= grid <= 96:
         issues.append(Issue("schema", "grid", "要是 6–96 的整數"))
@@ -392,13 +369,6 @@ def validate(spec: dict) -> tuple[dict, list[Issue]]:
             issues.append(Issue("schema", f"{where}.en", "要是字串或 2 行清單"))
         if "note" in band and not is_text(band["note"]):
             issues.append(Issue("schema", f"{where}.note", "要是非空字串"))
-        pad = band.get("pad")
-        if pad is not None and not (isinstance(pad, list) and len(pad) == 2 and all(_num(v, 8, 400) for v in pad)):
-            issues.append(Issue("schema", f"{where}.pad", "要是 [上留白, 下留白]（8–400 像素）"))
-            pad = None
-        for key in ("row_gap", "gap"):
-            if key in band and not _num(band[key], 8, 400):
-                issues.append(Issue("schema", f"{where}.{key}", "要是 8–400 的數字"))
         rows = []
         raw_rows = band.get("rows")
         if not isinstance(raw_rows, list) or not raw_rows:
@@ -443,10 +413,6 @@ def validate(spec: dict) -> tuple[dict, list[Issue]]:
                 "dashed": band.get("dashed") is True,
                 "rows": rows,
                 "groups": groups,
-                # 覆寫：省略（None）時由引擎依層內與層間要放的東西算出
-                "pad": pad,
-                "row_gap": band.get("row_gap"),
-                "gap": band.get("gap"),
             }
         )
 
@@ -472,7 +438,6 @@ def validate(spec: dict) -> tuple[dict, list[Issue]]:
         "title": spec.get("title", ""),
         "subtitle": spec.get("subtitle", ""),
         "footer": spec.get("footer", ""),
-        "width": w,
         "grid": grid,
         "labels": labels,
         "rails": rails,
@@ -587,15 +552,14 @@ def shape(kind: str, start, end, info, value: float | None) -> list[tuple[float,
 
 
 def route(edge: dict, boxes: dict[str, Box]) -> list[tuple[float, float]]:
-    """照規格的覆寫值（或預設值）走線：相對的兩邊走一或三段，相鄰的兩邊轉一次彎，同一邊繞成ㄩ字形。"""
+    """引擎找走法的起點：相對的兩邊走一或三段（中段在兩端正中），相鄰的兩邊轉一次彎，同一邊繞成 DEPTH 深的ㄩ字形。"""
     kind, start, end, info = plan(edge, boxes)
     value = None
     if kind == "z":
         axis = 1 if info else 0
-        channel = 0.5 if edge["channel"] is None else edge["channel"]
-        value = start[axis] + (end[axis] - start[axis]) * channel
+        value = (start[axis] + end[axis]) / 2
     elif kind == "loop":
-        value = DEPTH if edge["depth"] is None else edge["depth"]
+        value = DEPTH
     return shape(kind, start, end, info, value)
 
 
@@ -627,7 +591,7 @@ def at_length(points, along: float) -> tuple[float, float]:
 
 
 def default_spot(points) -> float:
-    """沒有覆寫時的起點偏好：最長那一段的中點（以沿線距離表示）。"""
+    """標籤的起點偏好：最長那一段的中點（以沿線距離表示）。"""
     best, offset, spot = -1.0, 0.0, 0.0
     for p, q in _segments(points):
         size = _length(p, q)
@@ -638,13 +602,10 @@ def default_spot(points) -> float:
 
 
 def pill_box(edge: dict, points) -> Box:
-    """照覆寫放標籤：label_at 是整條線的比例位置（省略時用最長那一段的中點），shift 再平移。"""
-    total = sum(_length(*s) for s in _segments(points))
-    along = default_spot(points) if edge["label_at"] is None else edge["label_at"] * total
-    x, y = at_length(points, along)
+    """標籤放在最長那一段的中點：找不到乾淨位置時用它，讓守門照實回報壓到什麼。"""
+    x, y = at_length(points, default_spot(points))
     w, h = pill_size(edge)
-    sx, sy = edge["shift"] or (0, 0)
-    return Box(x + sx - w / 2, y + sy - h / 2, w, h)
+    return Box(x - w / 2, y - h / 2, w, h)
 
 
 def _same_port(a: dict, pa, b: dict, pb) -> bool:
@@ -687,29 +648,8 @@ def _clear_of_frame(pill: Box, frame: Box, gap: float = FRAME_GAP) -> bool:
     return inside or not pill.hits(frame, gap)
 
 
-def _frame_fix(edge: dict, pill: Box, frames: list[Box]) -> str:
-    """只看層框時，能讓標籤離開所有邊線的最小 shift；和其他東西壓疊仍由別條守門回報。"""
-    if edge["label_at"] is None and edge["shift"] is None:
-        return "引擎找不到不壓線的位置：拉開兩端節點（at）、換接點（@），或把標籤拆成多行"
-    moves = []
-    for f in frames:
-        for y in (f.y, f.y + f.h):
-            moves += [(0, math.floor(y - FRAME_GAP - pill.y - pill.h)), (0, math.ceil(y + FRAME_GAP - pill.y))]
-        for x in (f.x, f.x + f.w):
-            moves += [(math.floor(x - FRAME_GAP - pill.x - pill.w), 0), (math.ceil(x + FRAME_GAP - pill.x), 0)]
-    for dx, dy in sorted(moves, key=lambda move: abs(move[0]) + abs(move[1])):
-        if abs(dx) + abs(dy) > FRAME_FIX_MAX:
-            break
-        if all(_clear_of_frame(Box(pill.x + dx, pill.y + dy, pill.w, pill.h), f) for f in frames):
-            sx, sy = edge["shift"] or (0, 0)
-            return f"改成 shift: [{sx + dx:g}, {sy + dy:g}] 可離開邊線，或刪掉 label_at、shift 交給引擎"
-    return "刪掉 label_at、shift 交給引擎，或加大 gap、pad"
-
-
-def _label_fix(edge: dict) -> str:
-    if edge["label_at"] is None and edge["shift"] is None:
-        return "拉開兩端節點（at）、換接點（@），或把標籤拆成多行"
-    return "刪掉 label_at、shift 交給引擎找位置，或拉開兩端節點"
+# 引擎已沿線試過每個位置、也加大過留白與間距，標籤仍放不下就只剩改結構
+LABEL_FIX = "引擎找不到乾淨的位置：拉開兩端節點（at）、換接點（@），或把標籤拆成多行、縮短"
 
 
 def lint(
@@ -736,10 +676,10 @@ def lint(
             if min(p[0], q[0]) < panel_right + 4:
                 issues.append(Issue("layout", where, "連線進到左側層名面板"))
             if min(p[1], q[1]) < area.y or max(p[1], q[1]) > area.y + area.h:
-                issues.append(Issue("layout", where, "連線跑出層帶區域（會壓到標題或結論）：刪掉固定的 pad、depth 交給引擎"))
+                issues.append(Issue("layout", where, "連線跑出層帶區域（會壓到標題或結論）：移動節點或換接點"))
         _, head, _ = WEIGHTS[edge["weight"]]
         if any(_length(p, q) < head + 5 for p, q in _tips(edge, points)):
-            issues.append(Issue("layout", where, "箭頭前的線段太短：拉開兩端節點，或刪掉固定的 channel、depth、間距"))
+            issues.append(Issue("layout", where, "箭頭前的線段太短：拉開兩端節點（at）"))
     for i, (ea, pa) in enumerate(zip(m["edges"], paths, strict=True)):
         for eb, pb in list(zip(m["edges"], paths, strict=True))[i + 1 :]:
             twins = {(round(p[0]), round(p[1])) for p in (pa[0], pa[-1])} == {(round(p[0]), round(p[1])) for p in (pb[0], pb[-1])}
@@ -749,14 +689,14 @@ def lint(
             if _same_port(ea, pa, eb, pb):
                 continue
             if any(_overlap_length(p, q, r, s) > 6 for p, q in _segments(pa) for r, s in _segments(pb)):
-                issues.append(Issue("layout", eb["where"], f"和 {ea['where']} 有一段疊在一起：錯開 @，或刪掉固定的 channel、depth"))
+                issues.append(Issue("layout", eb["where"], f"和 {ea['where']} 有一段疊在一起：錯開 @，或移動節點"))
     labelled = [(i, pill) for i, pill in enumerate(pills) if pill]
     for n, (i, pill) in enumerate(labelled):
         edge = m["edges"][i]
         where, text = edge["where"], "／".join(edge["label"])
         for name, box in boxes.items():
             if pill.hits(box, 3):
-                issues.append(Issue("layout", where, f"標籤「{text}」壓到節點 {name}：{_label_fix(edge)}"))
+                issues.append(Issue("layout", where, f"標籤「{text}」壓到節點 {name}：{LABEL_FIX}"))
         if not _inside(pill, panel_right, area):
             issues.append(Issue("layout", where, f"標籤「{text}」超出可用範圍"))
         for j, other in labelled[n + 1 :]:
@@ -764,14 +704,13 @@ def lint(
                 issues.append(Issue("layout", where, f"標籤「{text}」和 {m['edges'][j]['where']} 的標籤重疊"))
         for n_frame, frame in enumerate(frames, 1):
             if not _clear_of_frame(pill, frame):
-                fix = _frame_fix(edge, pill, frames)
-                issues.append(Issue("layout", where, f"標籤「{text}」壓到第 {n_frame} 層的層框邊線：{fix}"))
+                issues.append(Issue("layout", where, f"標籤「{text}」壓到第 {n_frame} 層的層框邊線：{LABEL_FIX}"))
                 break
         for j, points in enumerate(paths):
             other = m["edges"][j]
             if any(pill.hits(_head_box(other, tail, tip), 2) for tail, tip in _tips(other, points)):
                 whose = "自己" if j == i else f" {other['where']} "
-                issues.append(Issue("layout", where, f"標籤「{text}」蓋住{whose}的箭頭：{_label_fix(edge)}"))
+                issues.append(Issue("layout", where, f"標籤「{text}」蓋住{whose}的箭頭：{LABEL_FIX}"))
                 continue
             if j == i or _same_port(m["edges"][i], paths[i], other, points):
                 continue
@@ -1063,15 +1002,17 @@ def draw_open_band(c: Canvas, band: dict, x0: float, x1: float, y: float, height
 
 # ---------- 自動版面 ----------
 #
-# 作者只決定節點在哪一層、哪一列、哪幾欄（at）與誰連到誰、接哪一邊；下列由引擎算：
-# 畫布寬（放得下所有文字的最小寬）、長標題斷行、三段折線的中段（channel）、ㄩ字回路的深度（depth）、
-# L 形線沒寫 @ 那一端的接點、標籤沿線的位置（label_at／shift），以及層內上下留白、列距與層間距（pad／row_gap／gap）。
-# 規格寫了這些鍵就照寫的值，不再調整。找位置用的是守門的同一套規則，守門仍是最後一道關。
+# 作者只決定節點在哪一層、哪一列、哪幾欄（at）與誰連到誰、接哪一邊；下列由引擎算，規格沒有對應的鍵：
+# 畫布寬（放得下所有文字的最小寬）、長標題斷行、三段折線的中段、ㄩ字回路的深度、L 形線的接點、
+# 側欄對齊同高的層或節點、標籤沿線的位置，以及層內上下留白、列距與層間距。
+# 找位置用的是守門的同一套規則，守門仍是最後一道關。
 
 # 平行的線至少相隔、走線離層框邊線至少、每個交叉的代價、走線貼著節點的代價
 LANE, FRAME_AIR, CROSS_COST, HUG_COST = 28, 20, 40, 10
-# 引擎替沒寫 @ 的一端選接點時，離別條線的端點至少這麼遠
-PORT_AIR = 60
+# L 形線的接點：離別條線的端點至少這麼遠；每像素線長的代價；接點從邊的正中移到盡頭的代價。
+# 偏離正中按邊長折算：長邊上轉角靠近目標、線短一大截，值得移；短邊省不了幾像素，就從正中接。
+# 橫段短於 STUB_RUN 時，落在節點列的代價按長度折算：只是進框前的一小截，不會夾在節點之間
+PORT_AIR, LENGTH_COST, CENTER_COST, STUB_RUN = 60, 0.04, 8, 200
 # ㄩ字回路外側到層框、層內標題到下方節點、群組外框到層框或鄰列的空氣
 LOOP_AIR, HEADER_AIR, GROUP_AIR = 20, 28, 16
 # 沒有連線經過的層間距；放不下時每次至少加大多少；最多重排幾輪
@@ -1131,9 +1072,9 @@ def columns(m: dict, w: int) -> tuple[float, float, float, float]:
 
 
 def _wrapped(node: dict, room: float) -> dict:
-    """沒寫 title_lines 的節點：標題放不下就斷成兩行，accent 與 divider 的行號跟著往後移。"""
-    if node["block"] or node["bullets"] or node["callout"] or node["title_lines"] is not None:
-        return {**node, "title_lines": node.get("title_lines") or 1}
+    """標題放不下就斷成兩行，accent 與 divider 的行號跟著往後移；旁註各行同字級、條列面板與大型箭頭沒有標題行，不斷。"""
+    if node["block"] or node["bullets"] or node["callout"]:
+        return {**node, "title_lines": 1}
     lines = wrap_title(node["text"][0], TITLE_STYLE[0], room)
     if len(lines) == 1:
         return {**node, "title_lines": 1}
@@ -1176,9 +1117,8 @@ class Layout:
     members: dict  # 群組 id → 成員 id
     groups: list
     frames: list  # (頂, 高, 層, 層號)
-    regions: list  # (空間鍵, 上緣, 下緣)：pad、列距與層間距；節點列的鍵是 None
+    regions: list  # (空間鍵, 上緣, 下緣)：層內留白、列距與層間距；節點列的鍵是 None
     bottom: float
-    pinned: list = field(default_factory=list)  # 位置寫死的標籤框：自動走線要避開
 
     @property
     def area(self) -> Box:
@@ -1224,10 +1164,8 @@ def _slot(slots: list[dict], key: tuple) -> float:
 
 
 def _grow(slots: list[dict], key: tuple, value: float) -> bool:
-    """把空間加大到 value；覆寫的不動，不縮小，上限 400。"""
+    """把空間加大到 value；不縮小，上限 400。"""
     kind, i, *rest = key
-    if slots[i]["fixed"][kind]:
-        return False
     value = min(400, math.ceil(value))
     if value <= _slot(slots, key) + 0.5:
         return False
@@ -1239,7 +1177,7 @@ def _grow(slots: list[dict], key: tuple, value: float) -> bool:
 
 
 def initial_slots(m: dict) -> list[dict]:
-    """各層可調的空間：覆寫值固定，其餘從預設起；群組外框的標題列與內距先讓出來，其他放不下的再逐輪加大。"""
+    """各層可調的空間從預設起；群組外框的標題列與內距先讓出來，其他放不下的再逐輪加大。"""
     owner = _owners(m)
     spans = [
         (min(owner[e["from"][0]], owner[e["to"][0]]), max(owner[e["from"][0]], owner[e["to"][0]]))
@@ -1249,10 +1187,9 @@ def initial_slots(m: dict) -> list[dict]:
     for i, band in enumerate(m["bands"]):
         crossed = any(lo <= i < hi for lo, hi in spans)
         slots.append({
-            "pad": list(band["pad"] or (BAND_PAD, BAND_PAD)),
-            "row": [band["row_gap"] or ROW_GAP] * max(0, len(band["rows"]) - 1),
-            "gap": band["gap"] if band["gap"] is not None else (BAND_GAP if crossed else EMPTY_GAP),
-            "fixed": {"pad": band["pad"] is not None, "row": band["row_gap"] is not None, "gap": band["gap"] is not None},
+            "pad": [BAND_PAD, BAND_PAD],
+            "row": [ROW_GAP] * max(0, len(band["rows"]) - 1),
+            "gap": BAND_GAP if crossed else EMPTY_GAP,
         })
     for i, band in enumerate(m["bands"]):
         row_of = {node["id"]: r for r, row in enumerate(band["rows"]) for node in row}
@@ -1351,7 +1288,6 @@ class _RouteContext:
             if segs:
                 self.others.append((same, segs))
         self.frames = [f for f in lay.band_frames if f.hits(reach, FRAME_AIR)]
-        self.pills = [p for p in lay.pinned if p.hits(reach, 4)]
         self.panel_right = lay.panel_right
         _, head, _ = WEIGHTS[edge["weight"]]
         self.edge, self.head = edge, head
@@ -1370,7 +1306,6 @@ def _route_cost(ctx: _RouteContext, points) -> tuple[int, float]:
                 soft += HUG_COST
         if min(p[0], q[0]) < ctx.panel_right + 4:
             hard += 1
-        hard += sum(1 for pill in ctx.pills if pill.crossed_by(p, q, 2))
         flat = _horizontal(p, q)
         for f in ctx.frames:
             if flat and min(p[0], q[0]) < f.x + f.w and max(p[0], q[0]) > f.x:
@@ -1427,7 +1362,7 @@ def _lane_cost(lay: Layout, value: float, flat: bool, a: float, b: float) -> flo
 
 
 def best_route(i: int, the_plan, m: dict, lay: Layout, paths: list) -> list:
-    """沒有覆寫 channel、depth 的三段折線與ㄩ字回路：在可行範圍裡找守門擋不到、交叉最少、間距最勻的走法。"""
+    """三段折線的中段與ㄩ字回路的深度：在可行範圍裡找守門擋不到、交叉最少、間距最勻的走法。"""
     edge = m["edges"][i]
     kind, start, end, info = the_plan
     _, head, _ = WEIGHTS[edge["weight"]]
@@ -1440,13 +1375,13 @@ def best_route(i: int, the_plan, m: dict, lay: Layout, paths: list) -> list:
         low, high = sorted((a + d * tail, b - d * tip))
         if (b - d * tip - (a + d * tail)) * d < 0:
             return paths[i]
-        legacy = (a + b) / 2
+        middle = (a + b) / 2
         # 有標籤的橫向中段離層框要留得下半個標籤，標籤才能放在中段上
         air = pill_size(edge)[1] / 2 + FRAME_GAP + COMFORT + 2 if edge["label"] and info else FRAME_AIR
 
         def extra(v):
             near = min((abs(v - y) for f in ctx.frames for y in (f.y, f.y + f.h)), default=air)
-            return _lane_cost(lay, v, info, a, b) + abs(v - legacy) * DRIFT + max(0.0, air - near) * 4
+            return _lane_cost(lay, v, info, a, b) + abs(v - middle) * DRIFT + max(0.0, air - near) * 4
     else:
         pill_h = pill_size(edge)[1] if edge["label"] else 0
         low, high = max(tip, tail, pill_h / 2 + 6), LOOP_MAX
@@ -1468,26 +1403,23 @@ def best_route(i: int, the_plan, m: dict, lay: Layout, paths: list) -> list:
     return shape(kind, start, end, info, _search(evaluate, low, high))
 
 
-def _free_ends(edge: dict, boxes: dict[str, Box]) -> list[tuple[Box, str, int]]:
-    """轉一次彎的線上，沒寫 @ 的那一端：(方框, 邊, 0 起點／1 終點)。"""
-    (a_id, a_side, a_t), (b_id, b_side, b_t) = edge["from"], edge["to"]
+def _corner_ends(edge: dict, boxes: dict[str, Box]) -> list[tuple[Box, str, int]]:
+    """轉一次彎的線的兩端：(方框, 邊, 0 起點／1 終點)。"""
+    (a_id, a_side, _), (b_id, b_side, _) = edge["from"], edge["to"]
     a, b = boxes[a_id], boxes[b_id]
     auto_a, auto_b = _auto_sides(a, b)
-    ends = [(a, a_side or auto_a, 0, a_t), (b, b_side or auto_b, 1, b_t)]
-    return [(box, side, k) for box, side, k, t in ends if t is None]
+    return [(a, a_side or auto_a, 0), (b, b_side or auto_b, 1)]
 
 
 def best_corner(i: int, the_plan, m: dict, lay: Layout, paths: list) -> list:
-    """轉一次彎、有一端或兩端沒寫 @ 的線：沿著那一邊找接點，讓轉彎落在空處、不穿過節點也不和別的線疊在一起。"""
+    """轉一次彎的線：沿著兩端那一邊找接點，讓轉彎落在空處、不穿過節點也不和別的線疊在一起。"""
     edge = m["edges"][i]
     _, start, end, info = the_plan
-    free = _free_ends(edge, {**lay.boxes, **lay.ports})
-    if not free:
-        return paths[i]
+    free = _corner_ends(edge, {**lay.boxes, **lay.ports})
 
     def ends(values):
         points = [start, end]
-        for (box, side, k), v in zip(free, values, strict=True):
+        for (_, side, k), v in zip(free, values, strict=True):
             points[k] = (v, points[k][1]) if side in ("top", "bottom") else (points[k][0], v)
         return points
 
@@ -1512,8 +1444,10 @@ def best_corner(i: int, the_plan, m: dict, lay: Layout, paths: list) -> list:
                 for q in taken:
                     d = _length(points[-1 if k else 0], q)
                     soft += max(0.0, PORT_AIR - d) * 3
-            flat = points[0] if info is False else points[1]
-            soft += _lane_cost(lay, flat[1], True, 0, 0) + sum(abs(v - d) for v, d in zip(values, defaults)) * DRIFT
+            flat = (points[0], points[1]) if info is False else (points[1], points[2])
+            soft += _lane_cost(lay, flat[0][1], True, 0, 0) * min(1.0, _length(*flat) / STUB_RUN)
+            soft += sum(_length(*s) for s in _segments(points)) * LENGTH_COST
+            soft += sum(abs(v - d) / max(1.0, (hi - lo) / 2) for v, d, (lo, hi) in zip(values, defaults, ranges)) * CENTER_COST
             cache[values] = (hard, soft)
         return cache[values]
 
@@ -1525,20 +1459,12 @@ def best_corner(i: int, the_plan, m: dict, lay: Layout, paths: list) -> list:
 
 
 def route_all(m: dict, lay: Layout) -> tuple[list, list]:
-    """先照覆寫值或預設值走每條線，再輪流替沒有覆寫的線找更好的中段與深度，直到不再變動。"""
+    """先照起點走法走每條線，再輪流替有選擇的線（不是一段直線的）找更好的走法，直到不再變動。"""
     boxes = {**lay.boxes, **lay.ports}
     edges = m["edges"]
     plans = [plan(e, boxes) for e in edges]
     paths = [route(e, boxes) for e in edges]
-    # 標籤位置寫死（label_at、shift）的線照原本的走法：寫死的位置是對著那條走法量的；其他線要避開這些標籤
-    pinned = [e["label"] and (e["label_at"] is not None or e["shift"] is not None) for e in edges]
-    lay.pinned = [pill_box(e, p) for e, p, pin in zip(edges, paths, pinned, strict=True) if pin]
-    free = [
-        i for i, (e, the_plan) in enumerate(zip(edges, plans, strict=True))
-        if not pinned[i] and (
-            (the_plan[0] == "z" and e["channel"] is None) or (the_plan[0] == "loop" and e["depth"] is None)
-            or (the_plan[0] == "corner" and _free_ends(e, boxes)))
-    ]
+    free = [i for i, the_plan in enumerate(plans) if the_plan[0] != "straight"]
     for _ in range(3):
         moved = False
         for i in free:
@@ -1633,23 +1559,15 @@ TIERS = ((COMFORT, True), (0, True), (0, False))
 
 
 def place_labels(m: dict, lay: Layout, paths: list) -> tuple[list, list[int]]:
-    """有覆寫的標籤照寫的位置；其餘由選擇最少的先放，各自挑沿線最寬裕的位置；放不下時試著把擋住它的
-    另一個標籤挪到別處。回傳每條線的標籤框，以及沒能放得寬裕的標籤（給下一輪加大空間用）。"""
+    """選擇最少的標籤先放，各自挑沿線最寬裕的位置；放不下時試著把擋住它的另一個標籤挪到別處。
+    回傳每條線的標籤框，以及沒能放得寬裕的標籤（給下一輪加大空間用）。"""
     edges = m["edges"]
     heads = [_head_box(e, tail, tip) for e, points in zip(edges, paths, strict=True) for tail, tip in _tips(e, points)]
     pills: list = [None] * len(edges)
-    free = []
-    for i, edge in enumerate(edges):
-        if not edge["label"]:
-            continue
-        if edge["label_at"] is None and edge["shift"] is None:
-            free.append(i)
-        else:
-            pills[i] = pill_box(edge, paths[i])
-    fixed = [p for p in pills if p]
+    free = [i for i, edge in enumerate(edges) if edge["label"]]
     options = {}
     for i in free:
-        runs = _label_runs(i, m, lay, paths, heads, fixed, *TIERS[0])
+        runs = _label_runs(i, m, lay, paths, heads, [], *TIERS[0])
         options[i] = (len(runs), sum(s1 - s0 for _, _, _, (s0, s1) in runs))
 
     def place(i, tier):
@@ -1676,7 +1594,7 @@ def place_labels(m: dict, lay: Layout, paths: list) -> tuple[list, list[int]]:
     return pills, tight
 
 
-def _label_room(i: int, m: dict, lay: Layout, paths: list, fixed) -> tuple | None:
+def _label_room(i: int, m: dict, lay: Layout, paths: list) -> tuple | None:
     """找不到位置的標籤，加大哪個空間最可能放得下：沿線經過的層間距、列距或留白裡，
     左右不碰層名面板、節點與別條直線的那些，挑要加最少的（同樣多時挑層間距）。回傳 (空間鍵, 現高, 需高, 標籤高)。"""
     edge, points = m["edges"][i], paths[i]
@@ -1694,7 +1612,7 @@ def _label_room(i: int, m: dict, lay: Layout, paths: list, fixed) -> tuple | Non
     for p, q in _segments(points):
         if _horizontal(p, q):
             region = lay.region(p[1])
-            if region is None or region[0] is None or fixed(region[0]):
+            if region is None or region[0] is None:
                 continue
             key, y0, y1 = region
             lo, hi = sorted((p[0], q[0]))
@@ -1705,7 +1623,7 @@ def _label_room(i: int, m: dict, lay: Layout, paths: list, fixed) -> tuple | Non
             lo, hi = sorted((p[1], q[1]))
             hosts = []
             for key, y0, y1 in lay.regions:
-                if key is None or fixed(key) or y0 < lo - 0.5 or y1 > hi + 0.5:
+                if key is None or y0 < lo - 0.5 or y1 > hi + 0.5:
                     continue
                 # 上下緣是節點或層框；只看左右會不會碰到東西
                 mid = (y0 + y1) / 2
@@ -1729,7 +1647,7 @@ def _label_room(i: int, m: dict, lay: Layout, paths: list, fixed) -> tuple | Non
     return key, have, need, cap
 
 
-def _demands(m: dict, lay: Layout, plans: list, paths: list, failed: list[int], slots: list[dict]) -> dict[tuple, float]:
+def _demands(m: dict, lay: Layout, plans: list, paths: list, failed: list[int]) -> dict[tuple, float]:
     """這一輪放不下的東西各要哪個空間加大多少：層內標題壓到節點、ㄩ字回路超出所在空間、找不到位置的標籤。"""
     wants: dict[tuple, float] = {}
 
@@ -1762,7 +1680,7 @@ def _demands(m: dict, lay: Layout, plans: list, paths: list, failed: list[int], 
         if deficit > 0.5:
             want(key, deficit)
     for i in failed:
-        best = _label_room(i, m, lay, paths, lambda key: slots[key[1]]["fixed"][key[0]])
+        best = _label_room(i, m, lay, paths)
         if best:
             key, have, need, cap = best
             # 夠高卻還是放不下（被別的標籤或橫線擋住）時，一次加大一點，最多加到每條橫線各讓出一個標籤高
@@ -1774,14 +1692,14 @@ def _demands(m: dict, lay: Layout, plans: list, paths: list, failed: list[int], 
 
 
 def settle(m: dict) -> tuple[Layout, list, list, list[int]]:
-    """擺節點 → 走線 → 放標籤；有東西放不下就加大它所在的空間再重排，直到放得下或空間都已固定。"""
+    """擺節點 → 走線 → 放標籤；有東西放不下就加大它所在的空間再重排，直到放得下或空間都已到上限。"""
     slots = initial_slots(m)
     for _ in range(PASSES):
         lay = arrange(m, slots)
         plans, paths = route_all(m, lay)
         pills, failed = place_labels(m, lay, paths)
         grown = False
-        for key, amount in _demands(m, lay, plans, paths, failed, slots).items():
+        for key, amount in _demands(m, lay, plans, paths, failed).items():
             grown |= _grow(slots, key, _slot(slots, key) + amount)
         if not grown:
             break
@@ -1800,6 +1718,29 @@ def paint(c: Canvas, m: dict, lay: Layout) -> None:
         for s, size, color, weight, line_h in lines:
             c.text(lay.x0 + LABEL_W / 2, ly + line_h * 0.72, s, size, color, weight, f"bands[{i}].label", LABEL_W - 16)
             ly += line_h
+
+
+def computed_ports(m: dict, lay: Layout) -> list[Issue]:
+    """`@` 只用來決定線從方框的哪一段出發（例如同一邊分出幾條線的先後）。下列兩種位置由引擎算，寫了 `@` 就擋下：
+    轉一次彎的線，接點由引擎沿那一邊選；側欄的左右邊接到和它同高的層或節點，引擎把線拉成水平。
+    沒寫邊的一端接哪邊看兩端的相對位置，所以要擺好節點才分得出來。"""
+    boxes = {**lay.boxes, **lay.ports}
+    rails = {rail["id"] for rail in m["rails"]}
+    issues = []
+    for edge in m["edges"]:
+        kind = plan(edge, boxes)[0]
+        for key, (name, side, t), (other, _, _) in (("from", edge["from"], edge["to"]), ("to", edge["to"], edge["from"])):
+            if t is None:
+                continue
+            a, b = boxes[name], boxes[other]
+            if kind == "corner":
+                what = "L 形線的接點位置"
+            elif name in rails and side in ("left", "right") and a.y < b.y + b.h and b.y < a.y + a.h:
+                what = "側欄對齊同高的層或節點"
+            else:
+                continue
+            issues.append(Issue("schema", f"{edge['where']}.{key}", f"{what}由引擎算，刪掉 @{t:g}"))
+    return issues
 
 
 def overflows(m: dict, w: int) -> bool:
@@ -1826,7 +1767,10 @@ def draw(m: dict, w: int) -> tuple[str, list[Issue], tuple[int, int]]:
     draw_title(c, w, pm)
     paint(c, pm, lay)
     h = draw_footer(c, w, lay.bottom, pm["footer"])
-    c.issues.extend(lint(pm, lay.boxes, lay.members, paths, pills, lay.panel_right, lay.area, lay.band_frames))
+    # 寫了引擎算的 @ 時只回報它：連帶的版面問題要等它刪掉、引擎重新走線後才看得準
+    c.issues.extend(
+        computed_ports(pm, lay) or lint(pm, lay.boxes, lay.members, paths, pills, lay.panel_right, lay.area, lay.band_frames)
+    )
     for group, box in lay.groups:
         draw_group(c, group, box)
     for rail in pm["rails"]:
@@ -1844,13 +1788,11 @@ def draw(m: dict, w: int) -> tuple[str, list[Issue], tuple[int, int]]:
 
 
 def render(m: dict) -> tuple[str, list[Issue], tuple[int, int]]:
-    """有 width 就照寫的畫；沒有就取放得下所有文字的最小寬，版面仍不乾淨時再試寬幾級。"""
-    if m["width"] is not None:
-        return draw(m, m["width"])
+    """取放得下所有文字的最小寬；版面仍不乾淨時再試寬幾級（溢字與規格問題放寬也不會消失，直接回報）。"""
     sizes = range(WIDTH, WIDTH_MAX + 1, WIDTH_STEP)
     fit = next((w for w in sizes if not overflows(m, w)), WIDTH)
     first = draw(m, fit)
-    if not first[1] or any(i.rule == "overflow" for i in first[1]):
+    if not first[1] or any(i.rule != "layout" for i in first[1]):
         return first
     for w in range(fit + WIDTH_STEP, min(fit + 4 * WIDTH_STEP, WIDTH_MAX) + 1, WIDTH_STEP):
         wider = draw(m, w)
