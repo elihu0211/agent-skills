@@ -273,15 +273,22 @@ def frontmatter(text: str) -> str:
     return "\n".join(out).strip()
 
 
+def _tree(d: Path) -> list[Path]:
+    return sorted(p for p in d.rglob("*") if p.is_file()) if d.is_dir() else []
+
+
 def config_files(root: Path, src_dir: Path) -> list[Path]:
-    """影響前置的設定檔：_quarto*.yml、沿路的 _metadata.yml，以及它們提到的 .tex／.sty／.cls。"""
+    """影響前置的設定檔：_quarto*.yml、沿路的 _metadata.yml 與它們提到的 .tex／.sty／.cls，
+    再加上不以檔名出現在設定裡、卻會改前置的兩類：品牌（_brand.yml 或 _brand/，Quarto 由它產生色票與字型）
+    與沿路 _extensions/ 下的擴充（濾鏡、格式），例如把品牌色寫成 \\definecolor 的濾鏡。"""
     files = sorted(root.glob("_quarto*.y*ml"))
     d = src_dir
-    chain = []
+    chain, extensions = [], []
     while True:
         for name in ("_metadata.yml", "_metadata.yaml"):
             if (d / name).is_file():
                 chain.append(d / name)
+        extensions += _tree(d / "_extensions")
         if d == root or d.parent == d:
             break
         d = d.parent
@@ -294,7 +301,9 @@ def config_files(root: Path, src_dir: Path) -> list[Path]:
                 if cand.is_file() and cand not in extra and cand not in files:
                     extra.append(cand)
                     break
-    return files + extra
+    brand = sorted(root.glob("_brand.y*ml")) + _tree(root / "_brand")
+    seen = set(files + extra)
+    return files + extra + [p for p in brand + extensions if p not in seen]
 
 
 def snapshot(root: Path) -> set[Path]:

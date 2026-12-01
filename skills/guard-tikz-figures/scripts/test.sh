@@ -225,4 +225,26 @@ else
   echo "略過 quarto 模式：這台機器沒有 quarto"
 fi
 
+# 9. 前置快取的鍵：品牌與擴充改了也要失效（它們不以檔名出現在 _quarto.yml，卻會改前置）
+kp="$tmp/keyproj"
+mkdir -p "$kp/docs/_extensions/local" "$kp/_extensions/acme/brand-tex" "$kp/_brand"
+printf 'project:\n  type: default\n' > "$kp/_quarto.yml"
+printf 'format: pdf\n' > "$kp/docs/_metadata.yml"
+printf 'color:\n  palette:\n    blue: "#1E3A5F"\n' > "$kp/_brand.yml"
+printf 'logo: x\n' > "$kp/_brand/extra.yml"
+printf 'return {}\n' > "$kp/_extensions/acme/brand-tex/brand-tex.lua"
+printf 'title: local\n' > "$kp/docs/_extensions/local/_extension.yml"
+uv run -q --no-project python - "$PWD/scripts" "$kp" <<'PY'
+import sys
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+from check import config_files
+root = Path(sys.argv[2])
+got = [str(p.relative_to(root)) for p in config_files(root, root / "docs")]
+want = {"_quarto.yml", "docs/_metadata.yml", "_brand.yml", "_brand/extra.yml",
+        "_extensions/acme/brand-tex/brand-tex.lua", "docs/_extensions/local/_extension.yml"}
+assert set(got) == want and len(got) == len(want), got
+print("preamble key OK")
+PY
+
 echo "guard-tikz-figures tests passed"
