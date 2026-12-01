@@ -21,7 +21,7 @@ import subprocess
 import sys
 import tempfile
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
@@ -145,9 +145,12 @@ def _run_windows(exe: str, copy: Path, pdf: Path) -> subprocess.CompletedProcess
     )
 
 
-def _run_libreoffice(exe: str, copy: Path, pdf: Path) -> subprocess.CompletedProcess[str]:
+def _run_libreoffice(
+    exe: str, copy: Path, pdf: Path, env: Mapping[str, str] | None = None
+) -> subprocess.CompletedProcess[str]:
     """`soffice --headless --convert-to pdf`，另用一份暫存的使用者設定檔：使用者開著 LibreOffice 時，共用設定檔的
-    無頭轉檔會把工作交給那個行程、自己不轉檔就以 0 結束。輸出依副本檔名落在同資料夾，再搬到目標檔名。"""
+    無頭轉檔會把工作交給那個行程、自己不轉檔就以 0 結束。`env` 是資料檔為這個平台加的環境變數（macOS 要指定原生
+    繪圖後端才讀得到已安裝的品牌字型）。輸出依副本檔名落在同資料夾，再搬到目標檔名。"""
     produced = copy.with_suffix(".pdf")
     with tempfile.TemporaryDirectory(prefix="deckstyle-soffice-") as profile:
         run = subprocess.run(
@@ -162,6 +165,7 @@ def _run_libreoffice(exe: str, copy: Path, pdf: Path) -> subprocess.CompletedPro
                 str(copy.parent),
                 str(copy),
             ],
+            env={**os.environ, **(env or {})},
             stdin=subprocess.DEVNULL,
             capture_output=True,
             encoding="utf-8",
@@ -237,8 +241,9 @@ class Backend:
         return self.label if self.name == "powerpoint" else f"{self.label}（{self.exe}）"
 
     def run(self, platform: str, copy: Path, pdf: Path) -> subprocess.CompletedProcess[str]:
-        runner = _run_libreoffice if self.name == "libreoffice" else _DRIVERS[platform].run
-        return runner(self.exe, copy, pdf)
+        if self.name == "libreoffice":
+            return _run_libreoffice(self.exe, copy, pdf, platforms.env("libreoffice", platform))
+        return _DRIVERS[platform].run(self.exe, copy, pdf)
 
 
 def choose(platform: str = sys.platform, choice: str | None = None) -> Backend:

@@ -8,6 +8,7 @@ Windows 這條沒有在真的 Windows 上跑過，這裡只鎖住腳本與參數
 from __future__ import annotations
 
 import base64
+import os
 import subprocess
 from dataclasses import replace
 from pathlib import Path
@@ -316,8 +317,27 @@ def test_libreoffice_converts_the_copy_with_its_own_profile(
     assert {"--headless", "--norestore", "--convert-to", "pdf"} <= set(cmd)
     assert src.parent == deck.parent.resolve() and src.name.startswith("deckstyle-export-")
     assert seen["bytes"] == deck.read_bytes() and seen["kwargs"]["stdin"] is subprocess.DEVNULL
+    assert seen["kwargs"]["env"] == dict(os.environ)  # Linux 不另加環境變數
     assert compacted == [pdf] and pdf.read_bytes() == b"%PDF"
     assert sorted(p.name for p in tmp_path.iterdir()) == ["a.pptx", "out"]
+
+
+def test_libreoffice_on_macos_gets_the_environment_from_the_data_file(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    _powerpoint(monkeypatch, installed=False)
+    _libreoffice(monkeypatch)
+    seen: dict[str, Any] = {}
+
+    def fake_run(cmd: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        seen.update(kwargs)
+        (Path(cmd[cmd.index("--outdir") + 1]) / f"{Path(cmd[-1]).stem}.pdf").write_bytes(b"%PDF")
+        return subprocess.CompletedProcess(args=cmd, returncode=0, stdout="", stderr="")
+
+    monkeypatch.setattr(export.subprocess, "run", fake_run)
+    export.export_pdf(_deck(tmp_path), tmp_path / "a.pdf", platform="darwin")
+    assert seen["env"]["SAL_USE_VCLPLUGIN"] == platforms.env("libreoffice", "darwin")["SAL_USE_VCLPLUGIN"]
+    assert seen["env"]["PATH"] == os.environ["PATH"]  # 是加上去，不是取代整個環境
 
 
 def test_libreoffice_failure_keeps_nothing_behind(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
