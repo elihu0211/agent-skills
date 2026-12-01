@@ -38,10 +38,14 @@ def _builtin() -> list[ModuleType]:
 
 
 def _extra(folder: Path) -> list[ModuleType]:
+    """專案自己的檢查。`_` 開頭的是共用的輔助模組（檢查之間 `import _名稱` 取用），不當檢查載入。"""
     if not folder.is_dir():
         raise ConfigError(f"_quarto.yml 的 doc-lint.extra-checks 指向不存在的目錄：{folder}")
+    sys.path.insert(0, str(folder))
     out = []
     for p in sorted(folder.glob("*.py")):
+        if p.name.startswith("_"):
+            continue
         spec = importlib.util.spec_from_file_location(f"doclint_extra_{p.stem}", p)
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)

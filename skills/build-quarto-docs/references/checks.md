@@ -62,4 +62,6 @@ def run(root, args=None):
     return res
 ```
 
+幾支檢查共用的函式放在同目錄、名稱以 `_` 開頭的模組（如 `_repos.py`），檢查以 `import _repos` 取用；`_` 開頭的不當檢查載入。
+
 `lint.finding` 提供找庫、讀檔（`read_text`：遇到非法 UTF-8 回 2）、`sources`／`markdown_sources`、`frontmatter`、`config`、`pdf_for` 等共用函式。檢查丟出 `Blocked` 或任何例外都回 2，不會冒充內容違規。模組缺 `NAME`、`STAGE`、`HINT`、`run`，或名稱重複時，整個 `doclint` 都會停下。

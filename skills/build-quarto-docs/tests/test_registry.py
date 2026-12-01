@@ -51,6 +51,15 @@ def test_project_checks_run_with_the_built_in_ones(repo: Path, lib: Path):
     assert run_script(repo, "local-readme", str(lib)).returncode == 0
 
 
+def test_project_checks_share_private_helper_modules(repo: Path, lib: Path):
+    _project_with_extra(repo, LOCAL.replace("from lint.finding import", "from _shared import WANT\nfrom lint.finding import")
+                        .replace('"README.md"', "WANT"))
+    write(repo / "tools" / "checks" / "_shared.py", 'WANT = "NOTES.md"\n')  # 輔助模組：不是檢查，不缺 NAME 也不擋
+    write(lib / "README.md", "# 說明\n")
+    r = run_script(repo, "local-readme", str(lib))
+    assert r.returncode == 1 and "缺 README.md" in r.stderr, r.stderr
+
+
 def test_project_scope_runs_once_for_the_whole_project(repo: Path, lib: Path):
     code = LOCAL.replace('STAGE = "source"', 'STAGE = "source"\nSCOPE = "project"')
     _project_with_extra(repo, code)
