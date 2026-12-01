@@ -772,3 +772,78 @@ def test_edge_label_crossing_zone_border_stops_the_build(build_spec: Build) -> N
     }
     with pytest.raises(SpecError, match=r"標籤.*壓到區域邊框"):
         build_spec(one_slide([("arch_graph", graph)]))
+
+
+# 依內容取高度與整組置中：方框不撐到上限、用不完的高度給會撐滿的區塊、整頁內容矮就垂直置中
+_ONE_LINE = [{"kind": "blue", "title": f"步驟{i}", "body": "一行說明"} for i in range(3)]
+_THREE_LINES = [{"kind": "blue", "title": f"步驟{i}", "body": "第一行\n第二行\n第三行"} for i in range(3)]
+
+
+def _boxes(path: Path, titles: set[str]) -> list[Any]:
+    slide = Presentation(str(path)).slides[1]
+    return [sh for sh in slide.shapes if sh.has_text_frame and sh.text_frame.text.split("\n")[0] in titles]
+
+
+def _titles(items: list[dict[str, Any]]) -> set[str]:
+    return {it["title"] for it in items}
+
+
+def test_flow_box_height_follows_its_text(build_spec: Build, theme: Theme) -> None:
+    """沒寫 h 的流程方框依字數取高度：一行說明的方框比上限矮，三行說明的更高，都不超過上限。"""
+    short = _boxes(build_spec(one_slide([("flow", {"items": _ONE_LINE})])), _titles(_ONE_LINE))
+    tall = _boxes(build_spec(one_slide([("flow", {"items": _THREE_LINES})])), _titles(_THREE_LINES))
+    cap = Inches(theme.limits.flow_max_h)
+    assert short and tall and short[0].height < tall[0].height <= cap
+    assert short[0].height < cap - Inches(0.3)
+
+
+def test_explicit_h_still_fixes_the_flow_height(build_spec: Build) -> None:
+    boxes = _boxes(build_spec(one_slide([("flow", {"items": _ONE_LINE, "h": 2.0})])), _titles(_ONE_LINE))
+    assert all(_near(b.height, Inches(2.0)) for b in boxes)
+
+
+def test_auto_sized_cards_keep_the_large_type(build_spec: Build) -> None:
+    """卡片依內容取高度後放得下大字，不因方框變矮而改小字。"""
+    items = [{"kind": "blue", "title": "甲卡", "body": "一行"}, {"kind": "green", "title": "乙卡", "body": "一行"}]
+    box = _boxes(build_spec(one_slide([("cards", {"items": items})])), {"甲卡"})[0]
+    assert box.height < Inches(2.2)
+    assert box.text_frame.paragraphs[0].runs[0].font.size == Pt(18.5)
+
+
+def test_stack_shorter_than_the_page_is_centered(build_spec: Build, theme: Theme) -> None:
+    """流程加小表格比可用高度矮：整組垂直置中，上下留白相等。"""
+    table = {"rows": [["欄", "值"], ["一", "1"], ["二", "2"]], "col_w": [1, 1]}
+    out = build_spec(one_slide([("flow", {"items": _ONE_LINE}), ("table", table)]))
+    box = _boxes(out, _titles(_ONE_LINE))[0]
+    gf = _shape(out, 2, lambda sh: sh.has_table)
+    lay = theme.layout
+    top_gap = box.top - Inches(lay.top)
+    bottom_gap = Inches(lay.bottom) - (gf.top + gf.height)
+    assert top_gap > Inches(0.3) and abs(top_gap - bottom_gap) < Inches(0.02)
+
+
+def test_leftover_height_goes_to_the_block_that_fills(build_spec: Build, theme: Theme) -> None:
+    """流程只拿它需要的高度，剩下的全給架構圖：架構圖撐到內容區底部，不再兩者均分。"""
+    graph = {
+        "cols": 2,
+        "rows": 1,
+        "nodes": [
+            {"id": "a", "col": 0, "row": 0, "title": "甲節點"},
+            {"id": "b", "col": 1, "row": 0, "title": "乙節點"},
+        ],
+        "edges": [{"from": "a", "to": "b"}],
+    }
+    out = build_spec(one_slide([("flow", {"items": _ONE_LINE}), ("arch_graph", graph)]))
+    box = _boxes(out, _titles(_ONE_LINE))[0]
+    node = _boxes(out, {"甲節點"})[0]
+    assert box.height < Inches(theme.limits.flow_max_h) - Inches(0.3)
+    assert node.height > Inches((theme.layout.bottom - theme.layout.top) / 2)
+
+
+def test_figure_shorter_than_the_page_is_centered(build_spec: Build, theme: Theme) -> None:
+    """寬圖受卡片欄寬度限制、撐不滿高度時，圖與卡片欄整組垂直置中，不把空白全留在下方。"""
+    lay = theme.layout
+    _, pic = _figure_slide(build_spec, side=[{"kind": "blue", "title": "怎麼看", "body": "x"}])
+    top_gap = pic.top - Inches(lay.top)
+    bottom_gap = Inches(lay.bottom) - (pic.top + pic.height)
+    assert top_gap > Inches(0.05) and abs(top_gap - bottom_gap) < Inches(0.02)
