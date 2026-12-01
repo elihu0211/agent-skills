@@ -25,7 +25,7 @@ metadata:
 2. **查事實**：每個方塊的歸層、標準名稱、埠號、版本與發布狀態，回到一手來源（標準本文、官方登錄表、規格書）核對；協定依它自己的標準歸層，參考模型（如 OSI）只作對照。在規格檔頂端註解寫核對日期與來源。完成：每一句都追得到來源，查不到的就不寫進圖。
 3. **寫規格**：照 [references/spec.md](references/spec.md) 寫 YAML，放在圖檔旁、同名 `.yml`；方塊三行分工為標題（名詞）、重點（最該記住的一點）、補充（限定或例子）。執行 `uv run <技能目錄>/scripts/draw.py <規格> --check`。完成：結束碼 `0`。
 4. **輸出並目視**：去掉 `--check` 重跑，得到同名 `.png`（或用 `-o` 指定）；打開 PNG 看一遍。完成：PNG 尺寸是畫布的兩倍，重點落在對的層與欄，每個箭頭的方向就是想說的流向；重畫既有的圖時，原圖的節點與連線逐一對得上。
-5. **交付**：文件、簡報只引用 PNG；規格與 PNG 一起提交，消費端的建置說明寫上重畫指令。消費端有 pre-push 或 CI 時掛上 `draw.py --check --verify-png <目錄>`（見 [references/spec.md](references/spec.md)〈一次處理多份規格〉），不合格的規格、忘記重畫的 PNG 與引擎更新後過期的舊圖當場就擋下。完成：改圖的唯一做法是改規格後重跑。
+5. **交付**：文件、簡報只引用 PNG；規格與 PNG 一起提交，消費端的建置說明寫上重畫指令。消費端有 pre-push 或 CI 時掛上 `draw.py --check --verify-png <目錄>`（見 [references/spec.md](references/spec.md)〈一次處理多份規格〉），不合格的規格、忘記重畫的 PNG 與引擎更新後過期的舊圖當場就擋下；編輯當下的回饋照 [references/integration.md](references/integration.md) 在提交進 repo 的 `.claude/settings.json` 接 `scripts/hook.py`：改了規格就重畫 PNG 並跑版面守門，收尾前再依 git 驗一次。完成：改圖的唯一做法是改規格，PNG 由 hook 或重跑產生。
 
 ## 規則
 

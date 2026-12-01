@@ -248,7 +248,7 @@ BLOCK_SCHEMA: dict[str, dict[str, Any]] = {
 }
 
 TOP_REQUIRED = ("title", "subtitle", "category", "short_title", "slides")
-TOP_OPTIONAL = ("author", "date", "lang", "output_file", "meta", "notes", "lint")
+TOP_OPTIONAL = ("author", "date", "lang", "output_file", "meta", "notes", "lint", "facts")
 LINT_KEYS = ("deny", "allow")
 
 
