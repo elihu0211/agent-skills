@@ -60,6 +60,21 @@ def test_project_checks_share_private_helper_modules(repo: Path, lib: Path):
     assert r.returncode == 1 and "缺 README.md" in r.stderr, r.stderr
 
 
+def test_project_checks_may_define_dataclasses(repo: Path, lib: Path):
+    code = LOCAL.replace(
+        'NAME = "local-readme"',
+        'from dataclasses import dataclass\n\n\n@dataclass(frozen=True)\nclass Rule:\n    name: str\n\n\nNAME = "local-readme"',
+    )
+    _project_with_extra(repo, "from __future__ import annotations\n" + code)
+    assert run_script(repo, "local-readme", str(lib)).returncode == 1
+
+
+def test_a_project_check_that_fails_to_import_is_blocked(repo: Path, lib: Path):
+    _project_with_extra(repo, "import no_such_module_anywhere\n")
+    r = run_script(repo, "links", str(lib))
+    assert r.returncode == 2 and "載入專案檢查" in r.stderr, r.stderr
+
+
 def test_project_scope_runs_once_for_the_whole_project(repo: Path, lib: Path):
     code = LOCAL.replace('STAGE = "source"', 'STAGE = "source"\nSCOPE = "project"')
     _project_with_extra(repo, code)
