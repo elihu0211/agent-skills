@@ -156,6 +156,37 @@ def skipped_dirs(project: Path) -> frozenset[str]:
     return NON_CONTENT_DIRS | project_config(project).exclude_dirs
 
 
+def current_project() -> Path | None:
+    """目前工作目錄所在的專案根；不在任何專案裡回 None。"""
+    start = Path.cwd().resolve()
+    return next((d for d in (start, *start.parents) if project_file(d)), None)
+
+
+def _is_vendored(path: Path, base: Path) -> bool:
+    """path 屬於 base 底下、收在隱藏或非內容目錄裡的另一個 Quarto 專案。"""
+    resolved = path.resolve()
+    if not resolved.is_relative_to(base) or (root := project_root(resolved)) == base:
+        return False
+    skip = skipped_dirs(base)
+    return any(part.startswith(".") or part in skip for part in root.relative_to(base).parts)
+
+
+def split_vendored(paths: Iterable[str | Path]) -> tuple[list[str | Path], list[str | Path]]:
+    """把路徑分成（要檢查的, 屬於內部另一個專案的），後者如技能附的範本。
+
+    走訪目錄本來就不進隱藏與非內容目錄；直接給檔名（pre-commit 的檔案清單）要走同一條規則，否則那種範本
+    會被當成第二個專案。以目前工作目錄所在的專案為準：在那個內部專案或 worktree 裡執行時照常檢查它。
+    不是另一個專案的一般檔案不受影響；不存在的路徑原樣保留，打錯路徑仍由後面回報。
+    """
+    base = current_project()
+    keep: list[str | Path] = []
+    ignored: list[str | Path] = []
+    for p in paths:
+        inner = base is not None and Path(p).exists() and _is_vendored(Path(p), base)
+        (ignored if inner else keep).append(p)
+    return keep, ignored
+
+
 def libraries_in(folder: Path) -> list[Path]:
     """目錄底下所有文件庫的根目錄；隱藏目錄（如 .claude/ 底下別的 worktree）與非內容目錄不進去。"""
     project = project_root(folder)

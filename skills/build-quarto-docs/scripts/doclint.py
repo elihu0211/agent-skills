@@ -108,6 +108,12 @@ def main(argv: list[str] | None = None) -> int:
     args = ap.parse_args(argv)
     paths = args.paths or ["."]
     try:
+        paths, ignored = finding.split_vendored(paths)
+        if ignored:
+            print(f"⊘ doclint: 略過 {len(ignored)} 個路徑：屬於收在隱藏或非內容目錄裡的另一個 Quarto 專案", file=sys.stderr)
+        if not paths:
+            print("[]" if args.json else "⊘ doclint: 沒有要檢查的路徑")
+            return 0
         projects = finding.project_roots(paths)
         checks = registry(projects[0] if projects else None)
         if len(projects) > 1:
