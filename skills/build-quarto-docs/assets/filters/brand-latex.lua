@@ -115,6 +115,15 @@ local function set_fonts(meta)
   if filled_cjk and meta.CJKoptions == nil then
     meta.CJKoptions = pandoc.MetaList({ pandoc.MetaString("BoldFont=* Bold") })
   end
+  -- 字型組只寫一個時，英數也用那套中文字型，英數的粗體同樣指名 Bold（否則英數的粗體一樣會被挑成 Black）；
+  -- 英數另寫一套字型的，照它自己的字重選擇，不動
+  local single = { mainfontoptions = { base, "mainfont" }, sansfontoptions = { head, "sansfont" } }
+  for key, spec in pairs(single) do
+    local names, field = spec[1], spec[2]
+    if #names == 1 and meta[key] == nil and pandoc.utils.stringify(meta[field] or "") == names[1] then
+      meta[key] = pandoc.MetaList({ pandoc.MetaString("BoldFont=* Bold") })
+    end
+  end
   return meta
 end
 

@@ -24,6 +24,7 @@ typography:
 
 - 文件或設定自己寫了某個欄位，就照它的；濾鏡只填沒寫的欄位。
 - **中文粗體**：濾鏡填中文字型時，也把 `CJKoptions` 設為 `BoldFont=* Bold`。fontspec 會把 `*` 換成各自的家族名稱。不指名時，XeTeX 由作業系統挑粗體字重，同一套 Noto Sans CJK 在 macOS 會挑到 Black，在其他系統可能又不同。字型沒有「<家族> Bold」這個字重時，`doctor.py` 會點名；這時在 `_quarto.yml` 自己寫 `CJKoptions`。
+- 字型組只寫一個（英數也用那套中文字型）時，英數的粗體同樣指名「<家族> Bold」（`mainfontoptions`、`sansfontoptions`）；英數另寫一套字型的，照它自己的字重選擇。
 - Quarto 1.11 的 LaTeX 範本只讀 `CJKoptions`（套到全部中文字型），`CJKmainfontoptions` 這類鍵會被默默忽略（2026-12-01 於 Quarto 1.11.9 核對 `font-settings.latex`）。
 - 字型必須裝在編譯的那台機器上。可變字型（variable font）在 XeLaTeX 不能直接當粗體，要裝靜態字重。
 
