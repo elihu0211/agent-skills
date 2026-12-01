@@ -48,7 +48,12 @@ def _extra(folder: Path) -> list[ModuleType]:
             continue
         spec = importlib.util.spec_from_file_location(f"doclint_extra_{p.stem}", p)
         module = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(module)
+        sys.modules[spec.name] = module  # dataclass 等在載入當下就要從 sys.modules 找到模組
+        try:
+            spec.loader.exec_module(module)
+        except Exception as e:
+            del sys.modules[spec.name]
+            raise ConfigError(f"載入專案檢查 {p} 失敗：{type(e).__name__}: {e}") from e
         out.append(module)
     return out
 
