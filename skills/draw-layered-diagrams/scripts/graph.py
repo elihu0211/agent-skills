@@ -14,22 +14,21 @@ from xml.sax.saxutils import escape
 
 from base import (
     HEAD_Y,
-    INK,
     LABEL_GAP,
     LABEL_W,
     MARGIN,
-    MUTE,
-    PALETTE,
     Canvas,
     Issue,
     draw_band_frame,
     draw_footer,
     draw_title,
+    family_issue,
     is_text,
     unknown_key,
     width,
     wrap_svg,
 )
+from brand import FAMILIES, Theme
 
 GRID = 48
 MAX_LINES, EXTRA_LINE_H = 6, 27
@@ -51,7 +50,6 @@ BLOCK_SHAFT, BLOCK_HEAD_W, BLOCK_HEAD_H = 32, 64, 46
 ROW_GAP, BAND_PAD, BAND_GAP, BAND_MIN_H = 52, 24, 52, 132
 NAME_SIZE, EN_SIZE, NOTE_SIZE = 28, 20, 17
 SIDES = ("top", "bottom", "left", "right")
-EDGE_INK, EDGE_PILL_LINE = "#2F3A4C", "#CBD2DC"
 # 線寬、箭頭長、箭頭半寬
 WEIGHTS = {"normal": (2.4, 13, 7), "thick": (6.0, 20, 11)}
 # 群組框內距由最長的箭頭推得：從外面接到成員的箭頭要整支落在框線內，和框線之間還看得到一小段線身
@@ -108,7 +106,7 @@ def _bullets(raw, where: str, issues: list[Issue]) -> list[tuple] | None:
     for item in raw if ok else []:
         parts = [item] if isinstance(item, str) else item
         good = isinstance(parts, list) and 1 <= len(parts) <= 3 and all(is_text(s) for s in parts)
-        if not good or (len(parts) == 3 and parts[2] not in PALETTE):
+        if not good or (len(parts) == 3 and parts[2] not in FAMILIES):
             ok = False
             break
         out.append((parts[0], parts[1] if len(parts) > 1 else "", parts[2] if len(parts) > 2 else None))
@@ -139,7 +137,7 @@ def _rail(raw, where: str, count: int, issues: list[Issue]) -> dict | None:
         (text is not None, "text", "必填：1–8 行字串"),
         (title_lines is None or isinstance(title_lines, int) and 1 <= title_lines <= len(text or [""]),
          "title_lines", "要是 1 到行數之間的整數"),
-        (color in PALETTE, "color", f"色票只有：{', '.join(PALETTE)}"),
+        (color in FAMILIES, "color", f"色族只有：{', '.join(FAMILIES)}"),
     ):
         if not good:
             issues.append(Issue("schema", f"{where}.{key}", message))
@@ -174,8 +172,8 @@ def _node(raw, where: str, grid: int, band_color: str, band_dashed: bool, issues
         if "text" in raw or "bullets" in raw:
             issues.append(Issue("schema", f"{where}.block", "大型箭頭不放文字；說明寫在旁邊的節點"))
             ok = False
-        if color not in PALETTE:
-            issues.append(Issue("schema", f"{where}.color", f"色票只有：{', '.join(PALETTE)}"))
+        if color not in FAMILIES:
+            issues.append(family_issue(f"{where}.color"))
             ok = False
         return {"id": raw["id"], "at": raw["at"], "block": block, "color": color, "text": []} if ok else None
     bullets = _bullets(raw["bullets"], f"{where}.bullets", issues) if "bullets" in raw else []
@@ -196,8 +194,8 @@ def _node(raw, where: str, grid: int, band_color: str, band_dashed: bool, issues
         issues.append(Issue("schema", f"{where}.accent", "要是 true、行號或行號清單（從 1 起，不超過行數）"))
         ok = False
     color = raw.get("color", band_color)
-    if color not in PALETTE:
-        issues.append(Issue("schema", f"{where}.color", f"色票只有：{', '.join(PALETTE)}"))
+    if color not in FAMILIES:
+        issues.append(family_issue(f"{where}.color"))
         ok = False
     for key in ("dashed", "strong", "callout"):
         if key in raw and not isinstance(raw[key], bool):
@@ -207,8 +205,8 @@ def _node(raw, where: str, grid: int, band_color: str, band_dashed: bool, issues
         if key in raw and raw[key] not in allowed:
             issues.append(Issue("schema", f"{where}.{key}", f"只有：{', '.join(allowed)}"))
             ok = False
-    if "accent_color" in raw and raw["accent_color"] not in PALETTE:
-        issues.append(Issue("schema", f"{where}.accent_color", f"色票只有：{', '.join(PALETTE)}"))
+    if "accent_color" in raw and raw["accent_color"] not in FAMILIES:
+        issues.append(family_issue(f"{where}.accent_color"))
         ok = False
     divider = raw.get("divider")
     if divider is not None and not (isinstance(divider, int) and text and 1 <= divider < len(text)):
@@ -245,8 +243,8 @@ def _group(raw, where: str, members_here: set[str], band_color: str, issues: lis
         issues.append(Issue("schema", where, "群組要有 id 與 title"))
     elif not isinstance(wraps, list) or not wraps or not all(w in members_here for w in wraps):
         issues.append(Issue("schema", f"{where}.wraps", "要是同一層裡的節點 id 清單"))
-    elif color not in PALETTE:
-        issues.append(Issue("schema", f"{where}.color", f"色票只有：{', '.join(PALETTE)}"))
+    elif color not in FAMILIES:
+        issues.append(family_issue(f"{where}.color"))
     else:
         return {"id": raw["id"], "title": raw["title"], "wraps": wraps, "color": color,
                 "dashed": raw.get("dashed") is True}
@@ -294,8 +292,8 @@ def _edge(raw, where: str, ids: set[str], issues: list[Issue]) -> dict | None:
             issues.append(Issue("schema", f"{where}.{key}", f"只有：{', '.join(allowed)}"))
             ok = False
     for key in ("color", "label_color"):
-        if key in raw and raw[key] not in PALETTE:
-            issues.append(Issue("schema", f"{where}.{key}", f"色票只有：{', '.join(PALETTE)}"))
+        if key in raw and raw[key] not in FAMILIES:
+            issues.append(family_issue(f"{where}.{key}"))
             ok = False
     label = None
     if "label" in raw:
@@ -348,8 +346,8 @@ def validate(spec: dict) -> tuple[dict, list[Issue]]:
             continue
         _unknown(band, BAND_KEYS, where, issues)
         color = band.get("color")
-        if color not in PALETTE:
-            issues.append(Issue("schema", f"{where}.color", f"必填，色票只有：{', '.join(PALETTE)}"))
+        if color not in FAMILIES:
+            issues.append(family_issue(f"{where}.color", required=True))
             color = "gray"
         name = _lines(band.get("name"), 2)
         if name is None and (labels == "side" or "name" in band):
@@ -784,7 +782,7 @@ def _arrow_head(c: Canvas, tail, tip, color: str, weight: str) -> None:
 
 
 def draw_edge(c: Canvas, edge: dict, points, hops) -> None:
-    color = PALETTE[edge["color"]][3] if edge["color"] else EDGE_INK
+    color = c.theme.tone(edge["color"]).text if edge["color"] else c.theme.edge
     stroke, size, _ = WEIGHTS[edge["weight"]]
     shaft = list(points)
     # 線身縮到箭頭底部，粗線的方頭才不會從箭尖冒出來
@@ -810,10 +808,11 @@ def draw_edge(c: Canvas, edge: dict, points, hops) -> None:
 
 
 def draw_pill(c: Canvas, edge: dict, box: Box) -> None:
-    tone = edge["label_color"]
-    ink = PALETTE[tone][3] if tone else EDGE_INK
-    line = PALETTE[tone][2] if tone else EDGE_PILL_LINE
-    c.rect(box.x, box.y, box.w, box.h, min(17, box.h / 2), "#FFFFFF", line)
+    t, family = c.theme, edge["label_color"]
+    # 沒指定色族的標籤：字同連線的深灰，框用 gray 色族的框線
+    ink = t.tone(family).text if family else t.edge
+    line = t.tone(family or "gray").border
+    c.rect(box.x, box.y, box.w, box.h, min(17, box.h / 2), t.white, line)
     for k, s in enumerate(edge["label"]):
         c.text(box.cx, box.y + 23 + k * PILL_LINE_H, s, PILL_SIZE, ink, 700)
 
@@ -854,8 +853,9 @@ def _text_at(c: Canvas, x: float, y: float, s: str, size: int, weight: int, colo
 
 def draw_panel(c: Canvas, node: dict, box: Box) -> None:
     """條列面板：膠囊標題加數個「● 重點／說明」條目，整體靠左或靠右。"""
-    _, label_fill, soft, ink, _ = PALETTE[node["color"]]
-    c.rect(box.x, box.y, box.w, box.h, 18, "#FFFFFF", soft, 3)
+    t = c.theme
+    _, label_fill, soft, ink, _ = t.tone(node["color"])
+    c.rect(box.x, box.y, box.w, box.h, 18, t.white, soft, 3)
     right = node["align"] == "right"
     edge = box.x + box.w - 22 if right else box.x + 22
     title, name = node["text"][0], node["id"]
@@ -868,15 +868,16 @@ def draw_panel(c: Canvas, node: dict, box: Box) -> None:
     anchor, room = "end" if right else "start", box.w - 44
     for k, (head, detail, tone) in enumerate(node["bullets"]):
         top = box.y + PANEL_HEAD_H + k * pitch
-        _text_at(c, edge, top + 28, f"● {head}", PANEL_HEAD_SIZE, 800, INK, name, room, anchor)
+        _text_at(c, edge, top + 28, f"● {head}", PANEL_HEAD_SIZE, 800, t.ink, name, room, anchor)
         if detail:
-            color = PALETTE[tone][3] if tone else MUTE
+            color = t.tone(tone).text if tone else t.mute
             _text_at(c, edge, top + 57, detail, PANEL_DETAIL_SIZE, 700 if tone else 600, color, name, room, anchor)
 
 
 def draw_block(c: Canvas, node: dict, box: Box) -> None:
     """大型方向箭頭：表達一整段資料流的方向。"""
-    label_fill, ink = PALETTE[node["color"]][1], PALETTE[node["color"]][3]
+    tone = c.theme.tone(node["color"])
+    label_fill, ink = tone.panel, tone.text
     cx, top, bottom = box.cx, box.y, box.y + box.h
     s, h, d = BLOCK_SHAFT / 2, BLOCK_HEAD_W / 2, BLOCK_HEAD_H
     if node["block"] == "down":
@@ -891,17 +892,18 @@ def draw_block(c: Canvas, node: dict, box: Box) -> None:
 
 def draw_rail(c: Canvas, rail: dict, box: Box) -> None:
     """跨多層的側欄：淡色直欄，中央一張白卡寫它是誰。"""
-    fill, _, soft, _, line = PALETTE[rail["color"]]
+    t = c.theme
+    fill, _, soft, _, line = t.tone(rail["color"])
     c.rect(box.x, box.y, box.w, box.h, 18, fill, line, 2.5)
     sizes = [(TITLE_STYLE, 36) if k < rail["title_lines"] else (DETAIL_STYLE, 30) for k in range(len(rail["text"]))]
     card_h = sum(step for _, step in sizes) + 44
     cx, cy, cw = box.x + 20, box.cy - card_h / 2, box.w - 40
-    c.rect(cx, cy, cw, card_h, 14, "#FFFFFF", soft, 2)
+    c.rect(cx, cy, cw, card_h, 14, t.white, soft, 2)
     y = cy + 22
     for k, (s, ((size, weight), step)) in enumerate(zip(rail["text"], sizes, strict=True)):
         if k == rail["title_lines"]:
             y += 6
-        c.text(box.cx, y + step * 0.72, s, size, INK if k < rail["title_lines"] else MUTE, weight, rail["id"], cw - 14)
+        c.text(box.cx, y + step * 0.72, s, size, t.ink if k < rail["title_lines"] else t.mute, weight, rail["id"], cw - 14)
         y += step
 
 
@@ -912,10 +914,11 @@ def draw_node(c: Canvas, node: dict, box: Box) -> None:
     if node["bullets"]:
         draw_panel(c, node, box)
         return
-    fill, _, soft, ink, line = PALETTE[node["color"]]
-    strong_ink = PALETTE[node["accent_color"]][3]
+    t = c.theme
+    fill, _, soft, ink, line = t.tone(node["color"])
+    strong_ink = t.tone(node["accent_color"]).text
     dash = "8 6" if node["dashed"] else None
-    background = fill if node["fill"] == "tint" else "#FFFFFF"
+    background = fill if node["fill"] == "tint" else t.white
     if node["callout"]:
         c.rect(box.x, box.y, box.w, box.h, 14, background, soft, 2, dash)
     else:
@@ -934,13 +937,13 @@ def draw_node(c: Canvas, node: dict, box: Box) -> None:
     for k, (s, ly) in enumerate(zip(node["text"], ys, strict=True)):
         accented = k + 1 in node["accent"]
         if node["callout"]:
-            (size, weight), color = (DETAIL_STYLE[0], 700), strong_ink if accented else INK
+            (size, weight), color = (DETAIL_STYLE[0], 700), strong_ink if accented else t.ink
         elif k < node["title_lines"]:
-            (size, weight), color = TITLE_STYLE, strong_ink if accented else INK
+            (size, weight), color = TITLE_STYLE, strong_ink if accented else t.ink
         elif accented:
             (size, weight), color = ACCENT_STYLE, strong_ink
         else:
-            (size, weight), color = DETAIL_STYLE, MUTE
+            (size, weight), color = DETAIL_STYLE, t.mute
         if left:
             c.check(node["id"], s, size, True, box.w - TEXT_INSET - 14)
             c.parts.append(
@@ -959,19 +962,18 @@ def group_box(group: dict, boxes: dict[str, Box]) -> Box:
 
 
 def draw_group(c: Canvas, group: dict, box: Box) -> None:
-    line = PALETTE[group["color"]][4]
-    c.rect(box.x, box.y, box.w, box.h, 14, "#FFFFFF", line, 3, "8 6" if group["dashed"] else None)
-    c.text(box.cx, box.y + 31, group["title"], GROUP_TITLE_SIZE, INK, 800, group["id"], box.w - 20)
+    t = c.theme
+    c.rect(box.x, box.y, box.w, box.h, 14, t.white, t.tone(group["color"]).line, 3, "8 6" if group["dashed"] else None)
+    c.text(box.cx, box.y + 31, group["title"], GROUP_TITLE_SIZE, t.ink, 800, group["id"], box.w - 20)
 
 
-def _label_lines(band: dict) -> list[tuple[str, int, str, int, int]]:
-    """層名面板的各行：文字、字級、顏色、字重、行高。"""
-    ink = PALETTE[band["color"]][3]
-    lines = [(s, NAME_SIZE, ink, 800, 38) for s in band["name"]]
+def _label_lines(band: dict) -> list[tuple[str, int, bool, int, int]]:
+    """層名面板的各行：文字、字級、是否用層色（否則是說明灰）、字重、行高。只看結構、不看品牌，排版也用它算高度。"""
+    lines = [(s, NAME_SIZE, True, 800, 38) for s in band["name"]]
     for k, s in enumerate(band["en"]):
-        lines.append((s, EN_SIZE, ink, 700, 34 if k == len(band["en"]) - 1 else 27))
+        lines.append((s, EN_SIZE, True, 700, 34 if k == len(band["en"]) - 1 else 27))
     if band["note"]:
-        lines.append((band["note"], NOTE_SIZE, MUTE, 600, 30))
+        lines.append((band["note"], NOTE_SIZE, False, 600, 30))
     return lines
 
 
@@ -991,7 +993,7 @@ def header_box(band: dict, x0: float, x1: float, y: float) -> Box:
 
 def draw_open_band(c: Canvas, band: dict, x0: float, x1: float, y: float, height: float) -> None:
     """層內標題版型的層框：沒有左側面板，有層名的層用較深的框線。"""
-    fill, _, soft, ink, line = PALETTE[band["color"]]
+    fill, _, soft, ink, line = c.theme.tone(band["color"])
     c.rect(x0, y, x1 - x0, height, 18, fill, line if band["name"] else soft, 2.5 if band["name"] else 2,
            "10 7" if band["dashed"] else None)
     center = band["title_align"] == "center"
@@ -1715,7 +1717,9 @@ def paint(c: Canvas, m: dict, lay: Layout) -> None:
         draw_band_frame(c, lay.x0, lay.x1, top, height, band["color"], band["dashed"])
         lines = _label_lines(band)
         ly = top + (height - sum(line[4] for line in lines)) / 2
-        for s, size, color, weight, line_h in lines:
+        ink = c.theme.tone(band["color"]).text
+        for s, size, tinted, weight, line_h in lines:
+            color = ink if tinted else c.theme.mute
             c.text(lay.x0 + LABEL_W / 2, ly + line_h * 0.72, s, size, color, weight, f"bands[{i}].label", LABEL_W - 16)
             ly += line_h
 
@@ -1743,11 +1747,11 @@ def computed_ports(m: dict, lay: Layout) -> list[Issue]:
     return issues
 
 
-def overflows(m: dict, w: int) -> bool:
+def overflows(m: dict, w: int, theme: Theme) -> bool:
     """畫布寬 w 時有沒有字放不下（只看文字，不走線）。"""
     pm = prepare(m, w)
     lay = arrange(pm, initial_slots(pm))
-    c = Canvas()
+    c = Canvas(theme)
     draw_title(c, w, pm)
     draw_footer(c, w, lay.bottom, pm["footer"])
     paint(c, pm, lay)
@@ -1760,10 +1764,10 @@ def overflows(m: dict, w: int) -> bool:
     return bool(c.issues)
 
 
-def draw(m: dict, w: int) -> tuple[str, list[Issue], tuple[int, int]]:
+def draw(m: dict, w: int, theme: Theme) -> tuple[str, list[Issue], tuple[int, int]]:
     pm = prepare(m, w)
     lay, paths, pills, _ = settle(pm)
-    c = Canvas()
+    c = Canvas(theme)
     draw_title(c, w, pm)
     paint(c, pm, lay)
     h = draw_footer(c, w, lay.bottom, pm["footer"])
@@ -1787,15 +1791,15 @@ def draw(m: dict, w: int) -> tuple[str, list[Issue], tuple[int, int]]:
     return wrap_svg(c, w, h, pm["title"]), c.issues, (w, h)
 
 
-def render(m: dict) -> tuple[str, list[Issue], tuple[int, int]]:
+def render(m: dict, theme: Theme) -> tuple[str, list[Issue], tuple[int, int]]:
     """取放得下所有文字的最小寬；版面仍不乾淨時再試寬幾級（溢字與規格問題放寬也不會消失，直接回報）。"""
     sizes = range(WIDTH, WIDTH_MAX + 1, WIDTH_STEP)
-    fit = next((w for w in sizes if not overflows(m, w)), WIDTH)
-    first = draw(m, fit)
+    fit = next((w for w in sizes if not overflows(m, w, theme)), WIDTH)
+    first = draw(m, fit, theme)
     if not first[1] or any(i.rule != "layout" for i in first[1]):
         return first
     for w in range(fit + WIDTH_STEP, min(fit + 4 * WIDTH_STEP, WIDTH_MAX) + 1, WIDTH_STEP):
-        wider = draw(m, w)
+        wider = draw(m, w, theme)
         if not wider[1]:
             return wider
     return first

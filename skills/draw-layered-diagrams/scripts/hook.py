@@ -9,14 +9,15 @@
 - PostToolUse（預設）：從 stdin 讀 hook 的 JSON，`tool_input.file_path` 是分層圖規格就重畫那一張
   （`draw.py <規格>`：驗規格、文字寬度與版面，通過才輸出兩倍解析度 PNG）。圖與規格永遠同步，不必另記得重跑。
 - Stop（`--stop`）：依 git 列出工作樹裡還沒提交的規格，以 `draw.py --check --verify-png` 驗版面與 PNG 是否最新
-  （不需要 Chrome），連 sed、腳本或其他工具改的規格也不漏。
+  （不需要瀏覽器），連 sed、腳本或其他工具改的規格也不漏。品牌檔（`_brand.yml`）改了就驗整個專案的規格：
+  顏色與字型都從它來，每張 PNG 都可能因此過期。
 
 規格看內容判定、不看路徑：最上層有 `bands:` 的 YAML（與 draw.py 掃目錄的判定相同）。
 
 輸出依 Claude Code hooks 合約：
 - 通過，或改的不是分層圖規格：結束碼 0；PostToolUse 重畫後以 additionalContext 寫出 PNG 路徑與尺寸，方便目視。
 - 規格有誤、文字溢出、版面不乾淨或 PNG 過期：問題寫到 stderr，結束碼 2（PostToolUse 回饋給 agent；Stop 讓 agent 繼續修）。
-- 執行環境問題（找不到 uv 或 Chrome、逾時）：stdout 印 {"systemMessage": …}，結束碼 0，不擋工作。
+- 執行環境問題（找不到 uv 或瀏覽器、逾時）：stdout 印 {"systemMessage": …}，結束碼 0，不擋工作。
 
 用法（設定見 ../references/integration.md）：
   uv run hook.py            PostToolUse
@@ -34,6 +35,7 @@ import sys
 from pathlib import Path
 
 SPEC = re.compile(r"(?m)^bands:")
+BRAND = "_brand.yml"  # Quarto 的品牌檔：放在某層目錄，或該目錄的 _brand/ 下
 DRAW = Path(__file__).resolve().parent / "draw.py"
 LIMIT = 30  # 回饋給 agent 的問題行數上限
 
@@ -55,6 +57,8 @@ def draw(args: list[str], timeout: float) -> tuple[int, list[dict], str]:
             check=False,
             capture_output=True,
             text=True,
+            encoding="utf-8",  # draw.py 一律以 UTF-8 輸出；Windows 的預設字碼頁讀不了中文訊息
+            errors="replace",
             timeout=timeout,
         )
     except FileNotFoundError:
@@ -107,6 +111,8 @@ def changed_files(root: Path) -> list[Path]:
             cwd=root,
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             check=True,
         )
     except (FileNotFoundError, subprocess.CalledProcessError):
@@ -160,16 +166,18 @@ def post_tool_use(data: dict, root: Path, timeout: float) -> int:
 
 
 def stop(root: Path, timeout: float) -> int:
-    specs = [p for p in changed_files(root) if is_diagram(p)]
-    if not specs:
+    changed = changed_files(root)
+    # 品牌改了，專案裡每張圖的顏色或字型都可能變：交給 draw.py 掃整個專案
+    targets = [root] if any(p.name == BRAND for p in changed) else [p for p in changed if is_diagram(p)]
+    if not targets:
         return 0
-    code, results, rest = draw(["--check", "--verify-png", *map(str, specs)], timeout)
+    code, results, rest = draw(["--check", "--verify-png", *map(str, targets)], timeout)
     if code == 2:
         return emit_env(rest or "分層圖 hook 的執行環境有問題，收尾前沒有檢查")
     if code != 0:
         msg = _issues(results, root) or rest
         print(
-            f"改過的分層圖規格沒過版面守門或 PNG 不是最新，重畫（draw.py <規格>）修好再結束：\n{msg}",
+            f"改過的分層圖規格（或品牌）沒過版面守門或 PNG 不是最新，重畫（draw.py <規格或目錄>）修好再結束：\n{msg}",
             file=sys.stderr,
         )
         return 2

@@ -1,0 +1,33 @@
+# 備用品牌（Quarto brand.yml）：規格往上到專案根都找不到 _brand.yml 時，draw.py 才用這份，
+# 讓技能附的範例與測試在任何機器上都畫得出來。專案的顏色與字型寫在專案根自己的 _brand.yml，不要改這裡。
+# 分層圖讀哪些色票、色族怎麼換算成層帶、框線與字色：../references/brand.md。
+meta:
+  name: "draw-layered-diagrams-fallback"
+color:
+  palette:
+    ink: "#1B2433"
+    slate: "#4A5568"
+    slate-text: "#3D4A5C"
+    slate-mute: "#5B6577"
+    white: "#FFFFFF"
+    # 色族的基準色：面板、層帶、框線由引擎按比例和白色混出；-text 是層名與重點字色（引擎另保字色對面板至少 4.5:1）
+    rose: "#CA1035"
+    rose-text: "#C2334A"
+    blue: "#1D6CDD"
+    blue-text: "#1D5FC4"
+    purple: "#6F1ED1"
+    purple-text: "#7438BF"
+    teal: "#00919A"
+    teal-text: "#0F7780"
+    yellow: "#D58700"
+    yellow-text: "#946300"
+    orange: "#E15000"
+    orange-text: "#B9520B"
+    green: "#009A3D"
+    green-text: "#11804A"
+  foreground: ink
+  background: white
+typography:
+  base: "Source Sans 3, Noto Sans CJK TC"
+  headings: "Source Sans 3, Noto Sans CJK TC"
+  monospace: "JetBrains Mono"

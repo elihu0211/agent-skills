@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # draw-layered-diagrams 測試：--help、每個範例 --check 通過、目錄與多檔的規格探索與結束碼、PNG 內容指紋、溢字與規格錯誤以結束碼 1 擋下並回報規則、
 # 畫布寬自動放寬、版面由引擎算的鍵與 @ 寫了就擋下、節點圖的自動版面（中段、回路、接點、標籤、留白、長標題斷行）放得乾淨、
-# 版面守門逐條擋得下、交叉畫跳線弧、--json 可解析、--svg 是合法 XML；有 Chrome 時另驗 PNG 尺寸為畫布兩倍，沒有就略過這一段。
+# 版面守門逐條擋得下、交叉畫跳線弧、--json 可解析、--svg 是合法 XML；有 Chrome 時另驗 PNG 尺寸為畫布兩倍，沒有就略過這一段；
+# 品牌的搜尋、備用品牌、色族換算與缺色票擋下、改品牌讓 PNG 過期；瀏覽器搜尋（含模擬的 Windows）、字型掃描與 --doctor。
 set -euo pipefail
 cd "$(dirname "$0")/.."
 DRAW=scripts/draw.py
@@ -444,7 +445,6 @@ PY
     || { echo "FAIL: 真的 Chrome 畫出的 PNG 應帶有效指紋" >&2; exit 1; }
 fi
 
-echo "draw-layered-diagrams tests passed"
 
 # 9. hook：PostToolUse 重畫 PNG 並回 additionalContext、壞規格以 2 結束、不是分層圖規格就不動；
 #    Stop 依 git 找工作樹裡改過的規格，PNG 過期以 2 結束，重畫後通過
@@ -472,3 +472,151 @@ hook "" <<<"$(payload "$hp/bad.yml")"
 hook "" <<<"$(payload "$hp/.git/config")"
 [ "$rc" -eq 0 ] && [ ! -s "$tmp/hook.out" ] || { echo "FAIL: 不是分層圖規格時 hook 不該有輸出" >&2; exit 1; }
 echo "ok   scripts/hook.py"
+
+# 10. 品牌：往上找到專案根為止（_brand.yml 或 _brand/_brand.yml），沒有就用技能附的備用品牌；
+#     色族由基準色換算、字色對面板至少 4.5:1；缺色族或缺必要色票以 brand 擋下；改品牌讓 PNG 過期，Stop hook 會驗整個專案
+bp="$tmp/brandproj"
+mkdir -p "$bp/outer/proj/docs/figs"
+git -C "$bp/outer/proj" init -q
+cp assets/examples/three-tier-web.yml "$bp/outer/proj/docs/figs/d.yml"
+# 專案根之外的品牌不算數
+printf 'color:\n  palette: {ink: "#000000"}\n' > "$bp/outer/_brand.yml"
+uv run "$DRAW" "$bp/outer/proj/docs/figs/d.yml" --check --svg "$tmp/fallback.svg" > /dev/null \
+  || { echo "FAIL: 沒有專案品牌時應用備用品牌" >&2; exit 1; }
+grep -q "#1D5FC4" "$tmp/fallback.svg" && grep -q "'Source Sans 3','Noto Sans CJK TC',sans-serif" "$tmp/fallback.svg" \
+  || { echo "FAIL: 備用品牌的顏色或字型沒用上" >&2; exit 1; }
+cat > "$bp/outer/proj/_brand.yml" <<'YML'
+color:
+  palette:
+    ink: "#101010"
+    slate: "#505A66"
+    slate-mute: "#6A7380"
+    white: "#FFFFFF"
+    blue: "#123456"
+    blue-text: "#0B2440"
+    green: "#00AA55"
+    yellow: "#FFD400"
+typography:
+  base: {family: "Body Sans, Body CJK"}
+  headings: "Head Serif"
+YML
+uv run "$DRAW" "$bp/outer/proj/docs/figs/d.yml" --check --svg "$tmp/proj.svg" > /dev/null \
+  || { echo "FAIL: 專案品牌應通過" >&2; exit 1; }
+uv run --with 'pyyaml>=6' python3 - "$tmp/proj.svg" <<'PY'
+import sys
+sys.path.insert(0, "scripts")
+import brand
+svg = open(sys.argv[1], encoding="utf-8").read()
+assert "font-family=\"'Body Sans','Body CJK',sans-serif\"" in svg, "內文字型組"
+assert "font-family=\"'Head Serif',sans-serif\"" in svg, "標題字型組"
+assert "#0B2440" in svg and "#1B2433" not in svg, "要用專案的 blue-text，不能混到備用品牌"
+pal = {"white": "#FFFFFF", "ink": "#101010", "yellow": "#FFD400", "blue": "#123456", "blue-lite": "#E0E8F0"}
+y = brand.derive(pal, "yellow")
+assert y.panel == brand.mix("#FFD400", "#FFFFFF", brand.PANEL) and y.fill == brand.mix(y.panel, "#FFFFFF", brand.FILL)
+assert y.border == brand.mix("#FFD400", "#FFFFFF", brand.BORDER) and y.line == brand.mix("#FFD400", "#FFFFFF", brand.LINE)
+assert y.text != "#FFD400" and brand.contrast(y.text, y.panel) >= brand.TEXT_CONTRAST, "淺色基準色的字要往 ink 加深"
+b = brand.derive(pal, "blue")
+assert b.panel == "#E0E8F0" and b.text == "#123456", "有 -lite 就當面板；夠深的基準色直接當字色"
+print("brand derivation OK")
+PY
+# 缺色族：點名要補的色票；缺必要色票：點名名稱與用途
+printf 'title: 缺色族\nbands:\n  - {color: purple, name: 一層, boxes: [[甲]]}\n  - {color: gray, name: 二層, boxes: [[乙]]}\n' > "$bp/outer/proj/docs/figs/purple.yml"
+if uv run "$DRAW" "$bp/outer/proj/docs/figs/purple.yml" --check --json > "$tmp/purple.json"; then
+  echo "FAIL: 品牌沒有 purple 應被擋下" >&2; exit 1
+fi
+python3 - "$tmp/purple.json" <<'PY'
+import json, sys
+issues = json.load(open(sys.argv[1], encoding="utf-8"))["issues"]
+assert [(i["rule"], i["where"]) for i in issues] == [("brand", "bands[1].color")], issues
+assert "補上 purple" in issues[0]["message"], issues
+PY
+mkdir -p "$bp/alt/_brand" "$bp/alt/x"
+git -C "$bp/alt" init -q
+printf 'color:\n  palette: {slate: "#505A66", white: "#FFFFFF"}\n' > "$bp/alt/_brand/_brand.yml"
+cp assets/examples/three-tier-web.yml "$bp/alt/x/d.yml"
+if uv run "$DRAW" "$bp/alt/x/d.yml" --check --json > "$tmp/bad-brand.json"; then
+  echo "FAIL: _brand/_brand.yml 缺 ink 應被擋下" >&2; exit 1
+fi
+grep -q '"rule": "brand"' "$tmp/bad-brand.json" && grep -q "ink（" "$tmp/bad-brand.json" \
+  || { echo "FAIL: 缺必要色票要點名" >&2; cat "$tmp/bad-brand.json" >&2; exit 1; }
+# 改品牌：舊 PNG 過期；Stop hook 看到品牌改了就驗整個專案
+rm "$bp/outer/proj/docs/figs/purple.yml"
+CHROME="$tmp/fake-chrome" uv run "$DRAW" "$bp/outer/proj/docs/figs/d.yml" > /dev/null
+uv run "$DRAW" --check --verify-png "$bp/outer/proj" > /dev/null || { echo "FAIL: 剛畫好的 PNG 應是最新" >&2; exit 1; }
+git -C "$bp/outer/proj" add -A && git -C "$bp/outer/proj" -c user.name=t -c user.email=t@t commit -qm init
+sed -i.bak 's/#00AA55/#008844/' "$bp/outer/proj/_brand.yml" && rm "$bp/outer/proj/_brand.yml.bak"
+sed -i.bak 's/#123456/#224466/' "$bp/outer/proj/_brand.yml" && rm "$bp/outer/proj/_brand.yml.bak"
+if uv run "$DRAW" --check --verify-png "$bp/outer/proj" > /dev/null 2>&1; then
+  echo "FAIL: 改了品牌，舊 PNG 應過期" >&2; exit 1
+fi
+set +e
+CLAUDE_PROJECT_DIR="$bp/outer/proj" uv run "$HOOK" --stop <<<"{}" > /dev/null 2> "$tmp/brand-hook.err"
+rc=$?
+set -e
+[ "$rc" -eq 2 ] && grep -q "d.yml" "$tmp/brand-hook.err" || { echo "FAIL: 品牌改了 Stop 應驗整個專案（$rc）" >&2; exit 1; }
+echo "brand OK"
+
+# 11. 執行環境：瀏覽器依 CHROME → PATH → 各作業系統的標準位置（以假的 Windows 環境模擬）；--doctor 回報品牌、瀏覽器與字型
+mkdir -p "$tmp/host/bin" "$tmp/host/Local/Microsoft/Edge/Application" "$tmp/host/fonts"
+cp "$tmp/fake-chrome" "$tmp/host/bin/msedge"
+touch "$tmp/host/Local/Microsoft/Edge/Application/msedge.exe"
+uv run --with 'pyyaml>=6' --with 'fonttools>=4.50' python3 - "$tmp/host" <<'PY'
+import os, sys
+from pathlib import Path
+sys.path.insert(0, "scripts")
+import host
+root = Path(sys.argv[1])
+os.environ.pop("CHROME", None)
+os.environ["PATH"] = str(root / "bin")
+found = host.find_browser()
+assert found.path == str(root / "bin" / "msedge") and "PATH" in found.how, found
+os.environ["CHROME"] = "/custom/chrome"
+assert host.find_browser().path == "/custom/chrome"
+del os.environ["CHROME"]
+os.environ["PATH"] = str(root / "nothing")
+host.system = lambda: "windows"
+os.environ["LOCALAPPDATA"] = str(root / "Local")
+for var in ("ProgramFiles", "ProgramFiles(x86)"):
+    os.environ.pop(var, None)
+found = host.find_browser()
+assert found.path and found.path.endswith("Microsoft/Edge/Application/msedge.exe"), found
+os.environ["LOCALAPPDATA"] = str(root / "empty")
+missing = host.find_browser()
+message = host.browser_error(missing)
+assert missing.path is None and "環境變數 CHROME" in message and "msedge" in message, message
+assert "${ProgramFiles}/Google/Chrome/Application/chrome.exe（環境變數沒有設定）" in message, message
+# 字型：做一個只有 name 表的假字型，--doctor 的掃描要讀得到它的家族名稱
+from fontTools.fontBuilder import FontBuilder
+fb = FontBuilder(1000, isTTF=True)
+fb.setupGlyphOrder([".notdef"])
+fb.setupCharacterMap({})
+fb.setupGlyf({".notdef": __import__("fontTools.pens.ttGlyphPen", fromlist=["TTGlyphPen"]).TTGlyphPen(None).glyph()})
+fb.setupHorizontalMetrics({".notdef": (500, 0)})
+fb.setupHorizontalHeader()
+fb.setupNameTable({"familyName": "Doctor Test Sans", "styleName": "Regular"})
+fb.setupOS2()
+fb.setupPost()
+fb.save(root / "fonts" / "DoctorTest.ttf")
+host.font_dirs = lambda: [root / "fonts"]
+assert host.installed(["Doctor Test Sans", "No Such Font"]) == {"Doctor Test Sans": True, "No Such Font": False}
+print("host discovery OK")
+PY
+mkdir -p "$tmp/doc"
+git -C "$tmp/doc" init -q
+printf 'color:\n  palette: {ink: "#111111", slate: "#555555", slate-mute: "#666666", white: "#FFFFFF"}\ntypography:\n  base: "No Such Font 9F3A, sans-serif"\n' > "$tmp/doc/_brand.yml"
+set +e
+CHROME="$tmp/fake-chrome" uv run "$DRAW" --doctor --json "$tmp/doc" > "$tmp/doctor.json"
+rc=$?
+set -e
+[ "$rc" -eq 1 ] || { echo "FAIL: 字型沒裝時 --doctor 應以 1 結束（$rc）" >&2; exit 1; }
+python3 - "$tmp/doctor.json" "$tmp/doc/_brand.yml" <<'PY'
+import json, os, sys
+d = json.load(open(sys.argv[1], encoding="utf-8"))
+assert os.path.samefile(d["brand"], sys.argv[2]) and d["fallback"] is False, d
+assert d["fonts"] == {"No Such Font 9F3A": False} and d["browser"], d
+assert set(d["absent_families"]) == {"rose", "blue", "purple", "teal", "yellow", "orange", "green"}, d
+PY
+printf 'color:\n  palette: {ink: "#111111", slate: "#555555", slate-mute: "#666666", white: "#FFFFFF"}\n' > "$tmp/doc/_brand.yml"
+CHROME="$tmp/fake-chrome" uv run "$DRAW" --doctor "$tmp/doc" > /dev/null || { echo "FAIL: 有瀏覽器、品牌沒指名字型時 --doctor 應通過" >&2; exit 1; }
+echo "ok   --doctor"
+echo "draw-layered-diagrams tests passed"

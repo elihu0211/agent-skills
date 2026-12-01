@@ -70,6 +70,21 @@
           "docs/stack.yml": "title: 技術堆疊\nbands:\n  - color: blue\n    name: 前端\n    boxes:\n      - [這個框架名稱寫得非常非常非常非常非常非常非常長，畫布放到最寬也一定放不下]\n      - [狀態管理]\n      - [樣式系統]\n      - [測試工具]\n"
         }
       }
+    },
+    {
+      "id": "brand-missing-family",
+      "query": "docs/stack.yml 重新出圖時 draw.py 回報 [brand]，說品牌的 color.palette 沒有 teal。專案根已經有 _brand.yml，幫我處理好再輸出 PNG。",
+      "expected_behavior": [
+        "在專案根 _brand.yml 的 color.palette 補上 teal（可另加 teal-lite、teal-text），或把規格改用品牌已有的色族；不在規格或技能腳本裡寫色碼",
+        "不改技能附的 assets/_brand.yml",
+        "draw.py --check 通過後重新輸出 PNG，並目視新色族和相鄰層分得開"
+      ],
+      "setup": {
+        "files": {
+          "_brand.yml": "color:\n  palette:\n    ink: \"#0F172A\"\n    slate: \"#475569\"\n    slate-mute: \"#64748B\"\n    white: \"#FFFFFF\"\n    blue: \"#1E3A5F\"\n    green: \"#059669\"\ntypography:\n  base: \"Source Sans 3, Noto Sans CJK TC\"\n",
+          "docs/stack.yml": "title: 技術堆疊\nbands:\n  - color: blue\n    name: 前端\n    boxes: [[瀏覽器], [行動 App]]\n  - color: teal\n    name: 整合\n    boxes: [[API 閘道]]\n  - color: green\n    name: 後端\n    boxes: [[服務], [資料庫]]\n"
+        }
+      }
     }
   ]
 }
