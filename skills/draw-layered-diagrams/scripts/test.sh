@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # draw-layered-diagrams 測試：--help、每個範例 --check 通過、目錄與多檔的規格探索與結束碼、PNG 內容指紋、溢字與規格錯誤以結束碼 1 擋下並回報規則、
-# 節點圖的版面守門逐條擋得下、交叉畫跳線弧、--json 可解析、--svg 是合法 XML；有 Chrome 時另驗 PNG 尺寸為畫布兩倍，沒有就略過這一段。
+# 畫布寬自動放寬、版面由引擎算的鍵與 @ 寫了就擋下、節點圖的自動版面（中段、回路、接點、標籤、留白、長標題斷行）放得乾淨、
+# 版面守門逐條擋得下、交叉畫跳線弧、--json 可解析、--svg 是合法 XML；有 Chrome 時另驗 PNG 尺寸為畫布兩倍，沒有就略過這一段。
 set -euo pipefail
 cd "$(dirname "$0")/.."
 DRAW=scripts/draw.py
@@ -15,14 +16,14 @@ for spec in assets/examples/*.yml; do
   uv run "$DRAW" "$spec" --check > /dev/null
 done
 
-# 2. 溢字：四個方塊平分一欄，標題故意寫長，要以 overflow 擋下
+# 2. 溢字：四個方塊平分一欄，標題長到畫布放到最寬也放不下，要以 overflow 擋下
 cat > "$tmp/overflow.yml" <<'EOF'
 title: 溢字測試
 bands:
   - color: blue
     name: 一層
     boxes:
-      - [這個方塊的標題故意寫得非常非常長一定放不下]
+      - [這個方塊的標題故意寫得非常非常非常非常非常非常長，長到畫布放到最寬也一定放不下]
       - [短]
       - [短]
       - [短]
@@ -31,6 +32,23 @@ if uv run "$DRAW" "$tmp/overflow.yml" --check --json > "$tmp/overflow.json"; the
   echo "FAIL: overflow.yml 應被擋下" >&2
   exit 1
 fi
+
+# 畫布寬：放寬到放得下為止；規格寫了 width 就以 schema 擋下，舊規格不會照寫死的寬度畫
+sed 's/這個方塊.*放不下/這個方塊的標題比預設寬度能放的長一些/' "$tmp/overflow.yml" > "$tmp/wide.yml"
+uv run "$DRAW" "$tmp/wide.yml" --check --json > "$tmp/wide.json" || { echo "FAIL: wide.yml 應自動放寬後通過" >&2; exit 1; }
+printf 'width: 2000\n' | cat - "$tmp/wide.yml" > "$tmp/narrow.yml"
+if uv run "$DRAW" "$tmp/narrow.yml" --check --json > "$tmp/narrow.json"; then
+  echo "FAIL: 寫了 width 應被擋下" >&2
+  exit 1
+fi
+python3 - "$tmp/wide.json" "$tmp/narrow.json" <<'PY'
+import json, sys
+w, _ = json.load(open(sys.argv[1], encoding="utf-8"))["size"]
+assert 2000 < w <= 3000 and w % 100 == 0, w
+issues = json.load(open(sys.argv[2], encoding="utf-8"))["issues"]
+assert [(i["rule"], i["where"], i["message"]) for i in issues] == [("schema", "width", "畫布寬由引擎算，刪掉 width")], issues
+print("auto width OK:", w)
+PY
 
 # 3. 規格錯誤：不認得的色票、cells 格數不符、最後一層放說明框、方塊超過三行
 cat > "$tmp/schema.yml" <<'EOF'
@@ -84,24 +102,40 @@ two_rows = [[node("a", 1)], [node("b", 31)]]
 def two_bands(**edge):
     bands = [{"color": c, "name": n, "rows": [[node(i, 1)]]} for c, n, i in (("blue", "一層", "a"), ("teal", "二層", "b"))]
     return {"title": "守門測試", "bands": bands, "edges": [{"from": "a", "to": "b", "label": "跨層", **edge}]}
-def near_tip(dx):
-    """兩個相鄰節點之間的雙字標籤，中心放在箭尖左方 -dx 像素。"""
-    return spec([[node("a", 1), node("b", 10)]],
-                [{"from": "a", "to": "b", "label": "到達", "label_at": 1, "shift": [dx, 0]}])
+def with_rail(body, *edges):
+    """層名寫在層內上方、左側一條只跨第一層的側欄。"""
+    rail = {"id": "r", "side": "left", "bands": [1, 1], "text": ["欄"]}
+    return {**body, "labels": "top", "rails": [rail], "edges": list(edges)}
+# 版面由引擎算的鍵：每個都以 schema 擋下，訊息點名那個鍵
+computed = {
+    "width": {**spec([row]), "width": 2200},
+    "pad": spec([row], pad=[24, 24]),
+    "row_gap": spec(two_rows, row_gap=90),
+    "gap": spec([row], gap=20),
+    "title_lines": spec([[node("a", 1, title_lines=1)]]),
+    "channel": spec(two_rows, [{"from": "a.bottom@0.3", "to": "b.top@0.3", "channel": 0.5}]),
+    "depth": spec([row], [{"from": "a.top", "to": "c.top", "depth": 120}]),
+    "label_at": two_bands(label_at=0.5),
+    "shift": two_bands(shift=[0, 22]),
+}
 cases = {
-    # 版面
+    # 版面：引擎改不了的內容
     "through-node": (spec([row], [{"from": "a", "to": "c"}]), "layout", "穿過或貼到節點 b"),
     "node-overlap": (spec([[node("a", 1, 8), node("b", 8)]]), "layout", "重疊"),
-    "label-on-node": (spec([row], [{"from": "a", "to": "b", "label": "這個標籤比兩個節點之間的空隙寬很多很多"}]),
+    # 標籤寬到畫布放到最寬也塞不進兩個節點之間
+    "label-on-node": (spec([row], [{"from": "a", "to": "b", "label": "這個標籤比兩個節點之間的空隙寬很多很多，放寬畫布也塞不下"}]),
                       "layout", "壓到節點"),
     "short-arrow": (spec([[node("a", 1), node("b", 7.3)]], [{"from": "a", "to": "b"}]), "layout", "線段太短"),
-    "stacked-lines": (spec(two_rows, [{"from": "a.bottom@0.3", "to": "b.top@0.3"},
-                                      {"from": "a.bottom@0.7", "to": "b.top@0.7"}], row_gap=90),
-                      "layout", "疊在一起"),
-    "leaves-bands": (spec([row], [{"from": "a.top", "to": "c.top", "depth": 120}]), "layout", "跑出層帶區域"),
-    "into-panel": (spec([row], [{"from": "a.left", "to": "c.left", "depth": 60}]), "layout", "左側層名面板"),
-    "label-on-frame": (two_bands(shift=[0, 22]), "layout", "層框邊線"),
-    "label-on-arrowhead": (near_tip(-40), "layout", "蓋住自己的箭頭"),
+    "twin-edges": (spec(two_rows, [{"from": "a.bottom", "to": "b.top"}, {"from": "b.top", "to": "a.bottom"}]),
+                   "layout", "整條疊成一條線"),
+    # 第一欄的節點往左繞，最淺的回路也比層名面板與內容區之間的空隙深
+    "into-panel": (spec([row], [{"from": "a.left", "to": "c.left"}]), "layout", "左側層名面板"),
+    **{f"computed-{key}": (body, "schema", f"由引擎算，刪掉 {key}") for key, body in computed.items()},
+    # @ 只決定線從方框的哪一段出發；L 形線的接點、側欄對齊同高的層或節點由引擎算
+    "computed-corner-at": (spec(two_rows, [{"from": "a.right@0.3", "to": "b.top"}]), "schema",
+                           "L 形線的接點位置由引擎算，刪掉 @0.3"),
+    "computed-rail-at": (with_rail(spec([row]), {"from": "r.right@0.4", "to": "a.left"}), "schema",
+                         "側欄對齊同高的層或節點由引擎算，刪掉 @0.4"),
     # 規格
     "unknown-node": (spec([row], [{"from": "a", "to": "zz"}]), "schema", "沒有這個節點"),
     "bad-side": (spec([row], [{"from": "a.middle", "to": "b"}]), "schema", "邊只有"),
@@ -120,11 +154,22 @@ cases = {
                           "schema", "id 重複"),
     "bad-bullets": (spec([[node("a", 1, bullets=[["重點", "說明", "pink"]])]]), "schema", "1–6 個條目"),
     "block-with-text": (spec([[node("a", 1, block="down")]]), "schema", "不放文字"),
-    "header-on-node": ({**spec([row]), "labels": "top"}, "layout", "重疊"),
     "bridge-in-graph": (spec([row], bridge="節點圖模式沒有層間說明框"), "schema", "不認得的鍵"),
 }
-# 對照組：同樣的圖把標籤放開就要通過，守門才不是一律擋下
-for name, body in {"pass-between-bands": two_bands(), "pass-clear-of-arrowhead": near_tip(-60)}.items():
+# 對照組：引擎自己走線、放標籤、加大間距與畫布就要通過，守門才不是一律擋下；決定出發段的 @ 照常接受
+passes = {
+    "pass-between-bands": two_bands(),
+    "pass-auto-channels": spec(two_rows, [{"from": "a.bottom@0.3", "to": "b.top@0.3"},
+                                          {"from": "a.bottom@0.7", "to": "b.top@0.7"}]),
+    "pass-auto-pad": spec([row], [{"from": "a.top", "to": "c.top", "label": "回頭調整"}]),
+    "pass-auto-header": {**spec([row]), "labels": "top"},
+    "pass-auto-widen": spec([row], [{"from": "a", "to": "b", "label": "這個標籤比兩個節點之間的空隙寬很多很多"}]),
+    "pass-auto-corner": spec(two_rows, [{"from": "a.right", "to": "b.top", "label": "轉角"}]),
+    "pass-rail-aligned": with_rail(spec([row]), {"from": "r.right", "to": "a.left"}),
+    # 側欄接到不同高的節點：沒有同高的對象可對齊，@ 決定從側欄哪一段出發
+    "pass-rail-at-elsewhere": with_rail(two_bands(), {"from": "r.right@0.8", "to": "b.left"}),
+}
+for name, body in passes.items():
     (tmp / f"{name}.yml").write_text(json.dumps(body, ensure_ascii=False), encoding="utf-8")
 with open(tmp / "cases.tsv", "w", encoding="utf-8") as index:
     for name, (body, rule, needle) in cases.items():
@@ -149,16 +194,63 @@ for spec in "$tmp"/pass-*.yml; do
   uv run "$DRAW" "$spec" --check > /dev/null || { echo "FAIL: $(basename "$spec") 應通過" >&2; exit 1; }
 done
 
-# 層框守門給的 shift 照著改就要通過
-uv run python3 - "$tmp" "$DRAW" <<'PY'
-import json, re, subprocess, sys
-from pathlib import Path
-tmp, draw = Path(sys.argv[1]), sys.argv[2]
-message = json.load(open(tmp / "label-on-frame.json", encoding="utf-8"))["issues"][0]["message"]
-spec = json.load(open(tmp / "label-on-frame.yml", encoding="utf-8"))
-spec["edges"][0]["shift"] = json.loads(re.search(r"shift: (\[[^\]]*\])", message).group(1))
-(tmp / "frame-fixed.yml").write_text(json.dumps(spec, ensure_ascii=False), encoding="utf-8")
-subprocess.run(["uv", "run", draw, str(tmp / "frame-fixed.yml"), "--check"], check=True, stdout=subprocess.DEVNULL)
+# 引擎走線、放標籤、加大留白時會避開的情形，規格寫不出來；改用引擎擺好的節點，加上刻意放壞的線與標籤，直接驗守門
+uv run --with 'pyyaml>=6' python3 - <<'PY'
+import sys
+sys.path.insert(0, "scripts")
+import graph
+from graph import Box
+
+def node(i, col):
+    return {"id": i, "at": [col, 6], "text": [i]}
+
+def layout(bands, edges=(), **top):
+    """照規格擺節點，留白與間距停在預設值、不替放不下的東西加大；回傳模型、版面與每條線的起點走法。"""
+    raw = [{"color": c, "name": f"第{k}層", "rows": rows} for k, (c, rows) in enumerate(zip(("blue", "teal"), bands), 1)]
+    m, issues = graph.validate({"title": "守門", "bands": raw, "edges": list(edges), **top})
+    assert not issues, issues
+    m = graph.prepare(m, graph.WIDTH)
+    lay = graph.arrange(m, graph.initial_slots(m))
+    return m, lay, [graph.route(e, {**lay.boxes, **lay.ports}) for e in m["edges"]]
+
+def guard(m, lay, paths, pills=None):
+    pills = pills or [None] * len(paths)
+    return [i.message for i in graph.lint(m, lay.boxes, lay.members, paths, pills, lay.panel_right, lay.area, lay.band_frames)]
+
+def expect(name, messages, needle):
+    assert any(needle in s for s in messages), (name, needle, messages)
+
+def moved(pill, dx=0, dy=0):
+    return Box(pill.x + dx, pill.y + dy, pill.w, pill.h)
+
+# 兩條折線的中段都在兩端正中：橫段疊在一起
+m, lay, paths = layout([[[node("a", 1)], [node("b", 31)]]],
+                       [{"from": "a.bottom@0.3", "to": "b.top@0.3"}, {"from": "a.bottom@0.7", "to": "b.top@0.7"}])
+expect("stacked-lines", guard(m, lay, paths), "疊在一起")
+
+# ㄩ字回路比上留白深：跑出層帶區域
+m, lay, paths = layout([[[node("a", 1), node("b", 16), node("c", 31)]]], [{"from": "a.top", "to": "c.top"}])
+kind, start, end, info = graph.plan(m["edges"][0], lay.boxes)
+expect("leaves-bands", guard(m, lay, [graph.shape(kind, start, end, info, 120)]), "跑出層帶區域")
+
+# 層名寫在層內上方，第一列沒往下讓：層名和節點重疊
+m, lay, paths = layout([[[node("a", 1), node("b", 16)]]], labels="top")
+expect("header-on-node", guard(m, lay, paths), "重疊")
+
+# 層間標籤往下移到壓住下一層的框線
+m, lay, paths = layout([[[node("a", 1)]], [[node("b", 1)]]], [{"from": "a", "to": "b", "label": "跨層"}])
+pill = graph.pill_box(m["edges"][0], paths[0])
+assert guard(m, lay, paths, [pill]) == [], "放在層間正中的標籤應通過"
+expect("label-on-frame", guard(m, lay, paths, [moved(pill, dy=22)]), "層框邊線")
+
+# 相鄰兩節點之間的標籤：離箭尖 40 像素蓋住箭頭，60 像素就讓得開
+m, lay, paths = layout([[[node("a", 1), node("b", 10)]]], [{"from": "a", "to": "b", "label": "到達"}])
+tip = paths[0][-1]
+w, h = graph.pill_size(m["edges"][0])
+at_tip = Box(tip[0] - w / 2, tip[1] - h / 2, w, h)
+expect("label-on-arrowhead", guard(m, lay, paths, [moved(at_tip, dx=-40)]), "蓋住自己的箭頭")
+assert guard(m, lay, paths, [moved(at_tip, dx=-60)]) == [], "讓開箭頭的標籤應通過"
+print("graph guard geometry OK")
 PY
 
 # 群組框內距要容得下最長的箭頭：從外面接到成員時，箭頭和框線之間還看得到線身
@@ -169,6 +261,53 @@ import graph
 longest = max(head for _, head, _ in graph.WEIGHTS.values())
 assert graph.GROUP_PAD >= longest + 8, (graph.GROUP_PAD, longest)
 '
+
+# 自動版面回歸：多條帶標籤的跨層折線搶同一個層間距、首層上方與末層下方的ㄩ字回路、群組、層內置中標題、
+# 長標題與長說明（要斷行、要放寬畫布），全部不寫版面數字也要通過，而且畫布寬與標題斷行照預期
+cat > "$tmp/auto.yml" <<'EOF'
+title: 自動版面回歸
+labels: top
+bands:
+  - color: blue
+    name: 計畫層（層名置中）
+    title_align: center
+    rows:
+      - - {id: a, at: [1, 8], text: [主生產排程, 依訂單與預測排出最終產品的數量、交期與優先順序]}
+        - {id: b, at: [13, 6], text: [物料需求規劃、淨需求計算與計畫訂單發放, 展開用量算淨需求]}
+        - {id: c, at: [25, 8], text: [產能檢查, 檢核關鍵資源負荷]}
+        - {id: d, at: [37, 8], text: [發布, 下達指令]}
+  - color: yellow
+    name: 指令層
+    rows:
+      - - {id: p, at: [2, 8], text: [採購單, 對外]}
+        - {id: q, at: [13, 8], text: [出貨單, 揀貨]}
+        - {id: r, at: [25, 8], text: [製令, 對內]}
+    groups: [{id: g, title: 對外與出貨, wraps: [p, q]}]
+  - color: green
+    name: 現場層
+    rows:
+      - - {id: x, at: [1, 20], text: [倉儲, 收料與庫存]}
+        - {id: y, at: [25, 20], text: [製造執行, 派工與追蹤]}
+edges:
+  - {from: a.top, to: c.top, label: 確定訂單直接進排程}
+  - {from: b.bottom, to: p.top, label: 計畫訂單發放（外購）}
+  - {from: p.top@0.8, to: b.bottom@0.2, style: dashed, label: 預定接收量}
+  - {from: c.bottom, to: r.top, label: [製令下達, 連同途程]}
+  - {from: d.left, to: c.right}
+  - {from: r.bottom, to: y.top, weight: thick, label: 工單}
+  - {from: q.bottom, to: x.top, label: 揀貨指示}
+  - {from: y.bottom, to: x.bottom, label: 完工入庫}
+EOF
+uv run "$DRAW" "$tmp/auto.yml" --check --json --svg "$tmp/auto.svg" > "$tmp/auto.json" \
+  || { cat "$tmp/auto.json" >&2; echo "FAIL: 自動版面回歸規格應通過" >&2; exit 1; }
+python3 - "$tmp/auto.json" "$tmp/auto.svg" <<'PY'
+import json, sys
+w, _ = json.load(open(sys.argv[1], encoding="utf-8"))["size"]
+svg = open(sys.argv[2], encoding="utf-8").read()
+assert w > 2200, ("長說明要讓畫布放寬", w)
+assert ">物料需求規劃、</text>" in svg and ">淨需求計算與計畫訂單發放</text>" in svg, "長標題要斷在標點後"
+print("auto layout OK:", w)
+PY
 
 # 5. 交叉的線畫跳線弧；從同一點分岔的線不算交叉
 uv run "$DRAW" assets/examples/order-fulfilment-graph.yml --check --svg "$tmp/graph.svg" > /dev/null
