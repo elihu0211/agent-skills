@@ -1,32 +1,38 @@
 # 跨宿主整合與環境接線
 
-`scripts/hook.py` 透過 `--adapter auto|claude|cursor|gemini|plain` 自動適配不同 AI 開發工具與純 Git/CI 環境，核心邏輯與檢查完全獨立於特定廠商。
+`scripts/hook.py` 以 `--adapter auto|claude|cursor|gemini|plain` 接上不同的 AI 開發工具與純 Git／CI 環境；檢查本身與宿主無關。引擎怎麼接進專案（path 依賴，不另複製）見 [SKILL.md](../SKILL.md)〈流程〉第 1 步。
 
-建議優先由專案依賴（或全域工具）提供 `deckstyle`，避免把整包程式碼複製進各個消費端；需要自訂版面母片時，再複製 `assets/deck-template/` 為起始套件。
+hook 做的事：被改到的檔案若是簡報規格（最上層有 `slides:` 的 YAML），就建置到暫存檔，跑規格驗證、版面溢出、零折行與白話命名檢查。
+
+- **在哪個環境建置**：規格往上第一個依賴 `deckstyle` 的 `pyproject.toml` 所在的專案，以 `uv run --frozen` 執行：照專案的 `uv.lock` 跑、不改寫它；專案沒有 `uv.lock` 時 uv 直接報錯，hook 當成環境問題回報。找不到這樣的專案才用本技能附的引擎（`uv run --isolated`，不在技能目錄留下環境或鎖定檔）。
+- **會執行專案的程式**：規格宣告了 `facts: 模組:函式` 時，建置會匯入並呼叫那個函式（見 [declarations.md](declarations.md)），它做什麼 hook 不管；只在信任的專案接上這個 hook。
+- **收尾（`--stop`）不重跑沒變的規格**：依賴指紋（規格文字、引擎程式碼與 `design.yml`、專案的 `pyproject.toml` 與 `uv.lock`、往上的品牌與分層設定、規格以 `image:` 引用的圖片）和上次通過時相同就略過；宣告 `facts` 的規格每次都重建，供值函式讀哪些資料 hook 看不到。
 
 ## 目錄
 
-- Git / CI（Pre-commit 與命令行）
+- Git / CI（pre-commit 與命令列）
 - Claude Code（`PostToolUse` 與 `Stop`）
 - Cursor（`afterFileEdit` 與 `stop`）
 - Gemini CLI（`AfterTool` 與 `AfterAgent`）
 
-## 方式一：Git / CI（完全與 AI 工具無關）
+## 方式一：Git / CI（與 AI 工具無關）
 
-在 `.pre-commit-config.yaml` 或 CI 加入：
+在 `.pre-commit-config.yaml` 加入：
 
 ```yaml
 repos:
   - repo: local
     hooks:
-      - id: deckstyle-check
-        name: 技術簡報規格與版面檢查
-        entry: uv run --isolated --project .agents/skills/build-tech-deck/assets/deck-template deckstyle build --check
+      - id: deckstyle
+        name: 簡報規格建置與版面檢查
+        entry: uv run --quiet .agents/skills/build-tech-deck/scripts/hook.py --adapter plain --files
         language: system
-        files: (^|/)deck\.ya?ml$
+        types: [yaml]
 ```
 
-也可直接將 `scripts/hook.py --adapter plain --files <規格路徑>` 當成跨平台 CLI 檢查入口。
+pre-commit 把這次涉及的 YAML 檔名接在 `--files` 後面，一次可能好幾份；hook 依內容挑出規格（檔名不必叫 `deck.yml`），逐份檢查後一起回報。結束碼：0 通過，1 有規格沒過（訊息點名是哪一份），2 執行環境有問題（找不到 uv、專案沒有 `uv.lock`、逾時）。CI 或命令列直接跑同一行：`uv run .agents/skills/build-tech-deck/scripts/hook.py --adapter plain --files <規格…>`。
+
+要擋「版控裡交付的 .pptx 不是現在建得出來的那一份」，在專案自己的測試對每份交付檔跑 `deckstyle build <規格> -o <交付檔> --check`（或 `deckstyle.verify.stale_reason`）：交付檔在哪裡只有專案知道，hook 不猜。
 
 ## 方式二：Claude Code
 

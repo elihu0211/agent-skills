@@ -1,6 +1,7 @@
+#!/usr/bin/env -S uv run --script
 # /// script
 # requires-python = ">=3.11"
-# dependencies = ["python-pptx>=1.0,<2", "pyyaml>=6", "lxml>=5", "pillow>=10"]
+# dependencies = ["python-pptx>=1.0", "pyyaml>=6", "lxml>=5", "pillow>=10"]
 # ///
 """檢查簡報的零折行與白話命名：讀任何 .pptx（不限範本引擎建的）。
 
@@ -19,9 +20,13 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "assets" / "deck-template"))
 
-from deckstyle.cli import main  # noqa: E402
+def main() -> int:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "assets" / "deck-template"))
+    from deckstyle.cli import main as deckstyle
+
+    return deckstyle(["lint", *sys.argv[1:]])
+
 
 if __name__ == "__main__":
-    sys.exit(main(["lint", *sys.argv[1:]]))
+    sys.exit(main())

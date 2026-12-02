@@ -1,6 +1,6 @@
 # 版面字數上限、區塊欄位與擴充守則
 
-可執行的程式碼在 [`assets/deck-template/`](../assets/deck-template)，本檔只放數值、欄位與擴充規則。三份宣告見 [declarations.md](declarations.md)，版面與配色見 [style.md](style.md)。
+可執行的程式碼在 [`assets/deck-template/`](../assets/deck-template)，本檔只放數值、欄位與擴充規則。四份宣告見 [declarations.md](declarations.md)，版面與配色見 [style.md](style.md)。
 
 ## 目錄
 
