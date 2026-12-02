@@ -3,7 +3,12 @@
 # requires-python = ">=3.11"
 # dependencies = []
 # ///
-"""跨平台 PreToolUse hook：攔截 git add .、--no-verify、預設主幹直接推／提交與未加引號 heredoc。"""
+"""PreToolUse 守衛：擋下整批 `git add`、`--no-verify`、直接提交或推上受保護分支，以及 PR／MR 內文的未加引號 heredoc。
+
+受保護分支＝`origin/HEAD` 指向的預設分支，加上符合 `PROTECTED_BRANCHES_RE`（預設 `^(main|master)$`）的分支。
+repo 允許直接推主幹時，在 `.agents/open-pull-request.json` 寫 `{"direct_push": true}` 或設 `PR_ALLOW_DIRECT_PUSH=1`；
+確定要跳過 git hook 時設 `ALLOW_NO_VERIFY=1`。
+"""
 
 from __future__ import annotations
 
@@ -11,45 +16,37 @@ import argparse
 import json
 import os
 import re
-import shlex
 import subprocess
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _hook_runtime import add_host_args, emit_deny, emit_pass, read_context, utf8_stdio  # noqa: E402
+from _shell_cmd import commands, split_options  # noqa: E402
 
-_GIT_OPT_WITH_ARG = {"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--super-prefix"}
+DEFAULT_PROTECTED_RE = r"^(main|master)$"
+_PR_CREATE = re.compile(r"\b(gh\s+pr\s+create|glab\s+mr\s+create)\b")
+_UNQUOTED_HEREDOC = re.compile(r"<<-?\s*[A-Za-z_][A-Za-z0-9_]*\b")
+
+# 各子指令裡，值可以寫成下一個參數的選項；其餘選項不吃值
+_COMMIT_SHORT_VALUES = "mFCct"
+_COMMIT_LONG_VALUES = (
+    "--message", "--file", "--reuse-message", "--reedit-message", "--template", "--author",
+    "--date", "--fixup", "--squash", "--trailer", "--cleanup", "--pathspec-from-file",
+)
+_PUSH_SHORT_VALUES = "o"
+_PUSH_LONG_VALUES = ("--repo", "--push-option", "--receive-pack", "--exec")
+_ADD_LONG_VALUES = ("--chmod", "--pathspec-from-file")
+# 一次帶進整棵樹的 pathspec：`.`、`*`，或 `:/`、`:(top)` 開頭的同義寫法
+_WHOLE_TREE = re.compile(r"^(:/|:\(top[^)]*\))?(\.|\*)?/?$")
 
 
-def _default_branch(cwd: Path) -> str | None:
+def _git(cwd: Path, *args: str) -> str | None:
     try:
-        r = subprocess.run(
-            ["git", "-C", str(cwd), "symbolic-ref", "--short", "refs/remotes/origin/HEAD"],
-            capture_output=True,
-            text=True,
-            timeout=5,
-        )
-        if r.returncode == 0 and r.stdout.strip():
-            return r.stdout.strip().removeprefix("origin/")
+        r = subprocess.run(["git", "-C", str(cwd), *args], capture_output=True, text=True, timeout=5)
     except (OSError, subprocess.TimeoutExpired):
         return None
-    return None
-
-
-def _current_branch(cwd: Path) -> str | None:
-    try:
-        r = subprocess.run(
-            ["git", "-C", str(cwd), "branch", "--show-current"],
-            capture_output=True,
-            text=True,
-            timeout=5,
-        )
-        if r.returncode == 0:
-            return r.stdout.strip() or None
-    except (OSError, subprocess.TimeoutExpired):
-        return None
-    return None
+    return r.stdout.strip() if r.returncode == 0 else None
 
 
 def _allow_direct_push(project_root: Path) -> bool:
@@ -57,128 +54,114 @@ def _allow_direct_push(project_root: Path) -> bool:
     if cfg.is_file():
         try:
             data = json.loads(cfg.read_text(encoding="utf-8"))
-            if isinstance(data, dict) and data.get("direct_push") is True:
-                return True
-        except Exception:
-            pass
+        except (OSError, ValueError):
+            data = None
+        if isinstance(data, dict) and data.get("direct_push") is True:
+            return True
     return os.environ.get("PR_ALLOW_DIRECT_PUSH") == "1"
 
 
-def _split_segments(cmd: str) -> list[list[str]]:
-    normalized = re.sub(r"([;&|]+)", r" \1 ", cmd)
-    try:
-        tokens = shlex.split(normalized, comments=True, posix=True)
-    except ValueError:
-        tokens = normalized.split()
-    segments: list[list[str]] = []
-    cur: list[str] = []
-    for tok in tokens:
-        if tok in {";", "&&", "||", "|", "&"}:
-            if cur:
-                segments.append(cur)
-                cur = []
-            continue
-        cur.append(tok)
-    if cur:
-        segments.append(cur)
-    return segments
+def _is_protected(branch: str | None, repo: Path) -> bool:
+    if not branch:
+        return False
+    default = _git(repo, "symbolic-ref", "--short", "refs/remotes/origin/HEAD")
+    if default and branch == default.removeprefix("origin/"):
+        return True
+    return bool(re.search(os.environ.get("PROTECTED_BRANCHES_RE") or DEFAULT_PROTECTED_RE, branch))
 
 
-def _has_short_flag(tokens: list[str], char: str) -> bool:
-    for t in tokens:
-        if t == "--":
-            break
-        if t.startswith("-") and not t.startswith("--") and char in t[1:]:
-            return True
-    return False
-
-
-def _detect_violation(cmd: str, cwd: Path, project_root: Path) -> str | None:
-    if not cmd.strip():
+def _push_destination(refspec: str, current: str | None) -> str | None:
+    """refspec 會更新的遠端分支名（已去掉 `refs/heads/`）；目的地不是分支時回傳 None。"""
+    src, colon, dst = refspec.removeprefix("+").partition(":")
+    if not colon:
+        dst = current if src == "HEAD" else src
+    if not dst:
         return None
+    if dst.startswith("refs/"):
+        return dst.removeprefix("refs/heads/") if dst.startswith("refs/heads/") else None
+    return dst
 
-    # 檢查 gh pr create / glab mr create 是否使用了未加引號的 heredoc（例如 <<EOF 或 << EOF）
-    if re.search(r"\b(gh\s+pr\s+create|glab\s+mr\s+create)\b", cmd):
-        if re.search(r"<<-?\s*[A-Za-z_][A-Za-z0-9_]*\b", cmd):
-            return (
-                "PR／MR 內文禁用未加引號的 heredoc（例如 `<<EOF`），反引號與 `$` 會被 shell 展開；"
-                "請改用單引號 `<<'EOF'` 或 `--body-file`／`--description-file`。"
-            )
+
+def _check_add(args: list[str]) -> str | None:
+    opts, paths = split_options(args, long_values=_ADD_LONG_VALUES)
+    bulk = {"-A", "--all", "--no-ignore-removal", "-u", "--update"} & {name for name, _ in opts}
+    if bulk or any(p and _WHOLE_TREE.match(p) for p in paths):
+        return "禁用 `git add .`／`-A`／`-u`／`:/` 這類整批加入，請依明確檔名 add，以免誤將 `.env` 或憑證帶入。"
+    return None
+
+
+def _check_no_verify(sub: str, args: list[str]) -> str | None:
+    if sub == "commit":
+        opts, _ = split_options(args, short_values=_COMMIT_SHORT_VALUES, long_values=_COMMIT_LONG_VALUES)
+        skip = {"-n", "--no-verify"}
+    else:
+        opts, _ = split_options(args, short_values=_PUSH_SHORT_VALUES, long_values=_PUSH_LONG_VALUES)
+        skip = {"--no-verify"}  # push 的 -n 是 --dry-run
+    if skip & {name for name, _ in opts}:
+        return "禁用 `--no-verify`／`commit -n` 繞過 git hook：請先修好 pre-commit／pre-push 回報的問題再提交。"
+    return None
+
+
+def _check_push(args: list[str], current: str | None, repo: Path) -> str | None:
+    opts, operands = split_options(args, short_values=_PUSH_SHORT_VALUES, long_values=_PUSH_LONG_VALUES)
+    names = {name for name, _ in opts}
+    if names & {"--all", "--branches", "--mirror"}:
+        return "禁止 `git push --all`／`--mirror`：會一併推上受保護分支，請只推功能分支並開 PR／MR。"
+    refspecs = operands[1:]  # 第一個運算元是遠端
+    if refspecs:
+        targets = [_push_destination(r, current) for r in refspecs]
+    elif "--tags" in names:
+        return None  # 沒有 refspec 時 --tags 只推標籤
+    else:
+        targets = [current]
+    for dst in targets:
+        if dst and ("*" in dst or _is_protected(dst, repo)):
+            return f"禁止直接 push 到受保護分支 `{dst}`：請推功能分支並開 PR／MR。"
+    return None
+
+
+def detect_violation(cmd: str, cwd: Path, project_root: Path) -> str | None:
+    if _PR_CREATE.search(cmd) and _UNQUOTED_HEREDOC.search(cmd):
+        return (
+            "PR／MR 內文禁用未加引號的 heredoc（例如 `<<EOF`），反引號與 `$` 會被 shell 展開；"
+            "請改用單引號 `<<'EOF'` 或 `--body-file`／`--description-file`。"
+        )
 
     allow_no_verify = os.environ.get("ALLOW_NO_VERIFY") == "1"
     allow_direct = _allow_direct_push(project_root)
-
-    for seg in _split_segments(cmd):
-        idx = 0
-        while idx < len(seg) and (seg[idx] == "env" or ("=" in seg[idx] and not seg[idx].startswith("-"))):
-            idx += 1
-        if idx >= len(seg):
+    for c in commands(cmd):
+        if c.program != "git" or not c.args:
             continue
-        if Path(seg[idx]).name != "git":
+        sub, args = c.args[0], list(c.args[1:])
+        if sub == "add" and (reason := _check_add(args)):
+            return reason
+        if sub not in {"commit", "push"}:
             continue
-        rest = seg[idx + 1 :]
-        i = 0
-        git_cwd = cwd
-        while i < len(rest):
-            t = rest[i]
-            if t == "-C" and i + 1 < len(rest):
-                git_cwd = (cwd / rest[i + 1]).resolve()
-                i += 2
-                continue
-            if t in _GIT_OPT_WITH_ARG:
-                i += 2
-                continue
-            if any(t.startswith(p + "=") for p in _GIT_OPT_WITH_ARG):
-                i += 1
-                continue
-            if t.startswith("-"):
-                i += 1
-                continue
-            break
-        sub = rest[i:]
-        if not sub:
+        if not allow_no_verify and (reason := _check_no_verify(sub, args)):
+            return reason
+        if allow_direct:
             continue
-        sc = sub[0]
-        args = sub[1:]
-
-        if sc == "add":
-            if "." in args or "-A" in args or "--all" in args or _has_short_flag(args, "A"):
-                return "禁用 `git add .`／`-A`／`--all`，請依明確檔名 add 以免誤將 `.env` 或憑證帶入。"
-
-        if sc in {"commit", "push"} and not allow_no_verify:
-            if "--no-verify" in args or (sc == "commit" and _has_short_flag(args, "n")):
-                return "禁用 `--no-verify`／`commit -n` 繞過 hook：請先修復 pre-commit／pre-push 問題後再提交。"
-
-        if sc in {"commit", "push"} and not allow_direct:
-            def_br = _default_branch(git_cwd)
-            cur_br = _current_branch(git_cwd)
-            protected = {b for b in (def_br, "main", "master") if b}
-            if sc == "commit" and cur_br in protected:
-                return f"目前位於保護分支 `{cur_br}`：請先 `git switch -c <type/desc>` 再提交（或設定 `.agents/open-pull-request.json`）。"
-            if sc == "push":
-                target_refs = [a for a in args if not a.startswith("-")]
-                push_target_hit = any(
-                    any(ref == b or ref.endswith(f":{b}") or ref.endswith(f":{b}") for b in protected)
-                    for ref in target_refs
-                )
-                if push_target_hit or (cur_br in protected and not any(":" in r for r in target_refs)):
-                    return f"禁止直接 push 到預設主幹 `{def_br or cur_br}`：請改推功能分支並開 PR／MR。"
-
+        repo = (cwd / c.cwd).resolve() if c.cwd else cwd
+        current = _git(repo, "branch", "--show-current") or None
+        if sub == "commit" and _is_protected(current, repo):
+            return (
+                f"目前位於受保護分支 `{current}`：請先 `git switch -c <type/desc>` 再提交"
+                "（repo 允許直接提交時，在 `.agents/open-pull-request.json` 設定 `direct_push: true`）。"
+            )
+        if sub == "push" and (reason := _check_push(args, current, repo)):
+            return reason
     return None
 
 
 def main() -> int:
     utf8_stdio()
-    parser = argparse.ArgumentParser(description="open-pull-request 跨平台 PreToolUse hook")
-    parser.add_argument("--guard", action="store_true", help="檢查 shell 指令是否違反提交／PR 規範")
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     add_host_args(parser, files=False, command=True)
     args = parser.parse_args()
 
     ctx = read_context(adapter=args.adapter, event="pre_tool", cli_command=args.command)
-    reason = _detect_violation(ctx.command or "", ctx.work_dir, ctx.project_root)
-    if reason:
-        return emit_deny(ctx, reason)
-    return emit_pass(ctx)
+    reason = detect_violation(ctx.command or "", ctx.work_dir, ctx.project_root)
+    return emit_deny(ctx, reason) if reason else emit_pass(ctx)
 
 
 if __name__ == "__main__":
