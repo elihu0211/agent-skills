@@ -6,3 +6,7 @@ __pycache__/
 .ruff_cache/
 uv.lock
 *.egg-info/
+
+# 本機 agent 設定與並行 worktree
+.claude/worktrees/
+.claude/settings.local.json

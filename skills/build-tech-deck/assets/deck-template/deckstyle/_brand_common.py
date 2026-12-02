@@ -1,6 +1,6 @@
-"""跨技能共用的 Quarto `_brand.yml` 尋找、色碼正規化、混色換算與字型堆疊解析（零外部依賴）。
+"""Quarto `_brand.yml` 的尋找、色碼正規化、混色換算與字型堆疊解析（只用標準函式庫）。
 
-同時供 `build-tech-deck`、`draw-layered-diagrams`、`build-quarto-docs` 透過 `sync_shared.py` 共用。
+由 repo 的 `scripts/sync.py` 複製成 build-tech-deck 與 draw-layered-diagrams 裡的 `_brand_common.py`。
 """
 
 from __future__ import annotations
@@ -43,16 +43,16 @@ _CJK_FONT_HINT = re.compile(
 )
 
 
-def find_brand(start: Path, *, quarto_brand_ref: str | None = None) -> Path | None:
-    """從 `start` 往上依 Quarto 規則找第一份品牌檔（含 `.yaml` 與 `_brand/` 子目錄），到 `.git` 為止。"""
+def find_brand(start: Path) -> Path | None:
+    """從 `start` 往上找第一份品牌檔（檔名同 Quarto，含 `.yaml` 與 `_brand/` 子目錄），到含 `.git` 的目錄為止。
+
+    和 Quarto 不同：Quarto 只認專案根（`_quarto.yml` 旁）的品牌檔或 `brand:` 指定的路徑；
+    這裡取最近的一份，子目錄可以有自己的品牌。專案只在根目錄放一份時，兩者找到的是同一份。
+    """
     cur = start.resolve()
     if cur.is_file():
         cur = cur.parent
     for d in (cur, *cur.parents):
-        if quarto_brand_ref:
-            ref = (d / quarto_brand_ref).resolve()
-            if ref.is_file():
-                return ref
         for rel in BRAND_FILENAMES:
             candidate = d / rel
             if candidate.is_file():

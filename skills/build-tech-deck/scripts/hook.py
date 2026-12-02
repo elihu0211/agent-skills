@@ -27,7 +27,6 @@ import tempfile
 import time
 import tomllib
 from pathlib import Path
-from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import _hook_runtime as hr
@@ -225,35 +224,33 @@ def _find_specs_under(root: Path) -> list[Path]:
 def post_tool_use(ctx: hr.HookContext, timeout: float) -> int:
     if ctx.stdin_error:
         return hr.emit_env(ctx, ctx.stdin_error)
-    if ctx.file_path is None:
-        return hr.emit_pass(ctx)
-    spec = ctx.file_path
-    if not is_deck(spec):
+    specs = [p for p in ctx.files if is_deck(p)]
+    if not specs:
         return hr.emit_pass(ctx)
 
-    status, msg = check(spec, ctx.project_root, timeout)
-    if status == "env":
-        return hr.emit_env(ctx, msg)
-    if status == "fail":
-        return hr.emit_fail(ctx, f"簡報規格 {spec} 建置或版面檢查沒過：\n{msg}")
-
-    proj, _ = project_of(spec, ctx.project_root)
     cache_file = _cache(ctx.project_root)
     entries = _load_cache(cache_file)
-    entries.append(_dependency_stamp(spec, proj, ctx.project_root))
+    built: list[str] = []
+    deadline = time.monotonic() + timeout
+    for spec in specs:
+        status, msg = check(spec, ctx.project_root, max(deadline - time.monotonic(), 1.0))
+        if status == "env":
+            return hr.emit_env(ctx, msg)
+        if status == "fail":
+            return hr.emit_fail(ctx, f"簡報規格 {spec} 建置或版面檢查沒過：\n{msg}")
+        proj, _ = project_of(spec, ctx.project_root)
+        entries.append(_dependency_stamp(spec, proj, ctx.project_root))
+        built.append(f"{spec.name}（{msg}）")
     _save_cache(cache_file, entries)
     return hr.emit_pass(
         ctx,
-        f"簡報規格 {spec.name} 已建置（{msg}），規格驗證、版面溢出、零折行與白話命名檢查都通過。",
+        f"簡報規格 {'、'.join(built)} 已建置，規格驗證、版面溢出、零折行與白話命名檢查都通過。",
     )
 
 
 def stop(ctx: hr.HookContext, timeout: float) -> int:
     if ctx.stdin_error:
         return hr.emit_env(ctx, ctx.stdin_error)
-    if ctx.stop_hook_active:
-        # 避免宿主已重入 Stop loop 時反覆阻斷
-        pass
     changed = hr.git_changed_files(ctx.project_root, include_deleted=True)
     if changed is None:
         return hr.emit_env(ctx, "簡報 hook 無法執行 git status，略過收尾檢查")
@@ -299,9 +296,8 @@ def main(argv: list[str] | None = None) -> int:
     hr.utf8_stdio()
     ap = argparse.ArgumentParser(description="跨宿主簡報 Hook（PostToolUse / Stop）")
     ap.add_argument("--stop", action="store_true", help="Stop 事件：檢查工作樹裡改過、還沒提交的規格")
-    ap.add_argument("--adapter", choices=hr.ADAPTERS, default="auto", help="宿主協議（預設 auto）")
     ap.add_argument("--timeout", type=float, default=240, help="總檢查上限秒數（應小於宿主 hook timeout）")
-    ap.add_argument("--files", nargs="*", help="純 CLI 模式：直接指定要檢查的檔案")
+    hr.add_host_args(ap)
     args = ap.parse_args(argv)
 
     event = "stop" if args.stop else "post_tool"

@@ -21,7 +21,7 @@ repos:
     hooks:
       - id: layered-diagrams-check
         name: 分層圖規格與 PNG 新鮮度檢查
-        entry: uv run <技能路徑>/scripts/draw.py --check --verify-png
+        entry: uv run .agents/skills/draw-layered-diagrams/scripts/draw.py --check --verify-png
         language: system
         files: \.(ya?ml)$
 ```
@@ -36,12 +36,12 @@ repos:
     "PostToolUse": [
       {
         "matcher": "Edit|Write|MultiEdit",
-        "if": "Edit(**/*.{yml,yaml})",
         "hooks": [
           {
             "type": "command",
-            "command": "uv run --quiet <技能路徑>/scripts/hook.py --adapter claude",
-            "timeout": 120
+            "if": "Edit(**/*.yml)",
+            "command": "uv run --quiet \"$CLAUDE_PROJECT_DIR\"/.agents/skills/draw-layered-diagrams/scripts/hook.py --adapter claude",
+            "timeout": 300
           }
         ]
       }
@@ -51,7 +51,7 @@ repos:
         "hooks": [
           {
             "type": "command",
-            "command": "uv run --quiet <技能路徑>/scripts/hook.py --adapter claude --stop",
+            "command": "uv run --quiet \"$CLAUDE_PROJECT_DIR\"/.agents/skills/draw-layered-diagrams/scripts/hook.py --adapter claude --stop",
             "timeout": 300
           }
         ]
@@ -60,6 +60,8 @@ repos:
   }
 }
 ```
+
+`if` 寫在每個 handler 上，一次只放一條權限規則（[hooks 文件](https://code.claude.com/docs/en/hooks)，2026-12-02 核對）；規格用 `.yaml` 副檔名時再加一個 `Edit(**/*.yaml)` 的 handler。hook 會再依內容（最上層有 `bands:`）判斷是不是規格。`$CLAUDE_PROJECT_DIR` 由 Claude Code 帶入專案根目錄，agent 切到子目錄也找得到 hook；全域安裝把路徑改成 `$HOME/.agents/skills/draw-layered-diagrams`。
 
 ## 方式三：Cursor
 
@@ -71,12 +73,12 @@ repos:
   "hooks": {
     "afterFileEdit": [
       {
-        "command": "uv run --quiet <技能路徑>/scripts/hook.py --adapter cursor"
+        "command": "uv run --quiet \"$CURSOR_PROJECT_DIR\"/.agents/skills/draw-layered-diagrams/scripts/hook.py --adapter cursor"
       }
     ],
     "stop": [
       {
-        "command": "uv run --quiet <技能路徑>/scripts/hook.py --adapter cursor --stop"
+        "command": "uv run --quiet \"$CURSOR_PROJECT_DIR\"/.agents/skills/draw-layered-diagrams/scripts/hook.py --adapter cursor --stop"
       }
     ]
   }
@@ -96,7 +98,7 @@ repos:
         "hooks": [
           {
             "type": "command",
-            "command": "uv run --quiet <技能路徑>/scripts/hook.py --adapter gemini"
+            "command": "uv run --quiet \"$GEMINI_PROJECT_DIR\"/.agents/skills/draw-layered-diagrams/scripts/hook.py --adapter gemini"
           }
         ]
       }
@@ -106,7 +108,7 @@ repos:
         "hooks": [
           {
             "type": "command",
-            "command": "uv run --quiet <技能路徑>/scripts/hook.py --adapter gemini --stop"
+            "command": "uv run --quiet \"$GEMINI_PROJECT_DIR\"/.agents/skills/draw-layered-diagrams/scripts/hook.py --adapter gemini --stop"
           }
         ]
       }

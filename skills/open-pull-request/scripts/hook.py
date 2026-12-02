@@ -17,7 +17,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from _hook_runtime import ADAPTERS, emit_deny, emit_pass, read_context, utf8_stdio  # noqa: E402
+from _hook_runtime import add_host_args, emit_deny, emit_pass, read_context, utf8_stdio  # noqa: E402
 
 _GIT_OPT_WITH_ARG = {"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--super-prefix"}
 
@@ -171,13 +171,11 @@ def main() -> int:
     utf8_stdio()
     parser = argparse.ArgumentParser(description="open-pull-request 跨平台 PreToolUse hook")
     parser.add_argument("--guard", action="store_true", help="檢查 shell 指令是否違反提交／PR 規範")
-    parser.add_argument("--adapter", choices=ADAPTERS, default="auto", help="hook 協定介面（預設 auto）")
-    parser.add_argument("--command", default=None, help="直接指定 shell 指令（不讀 stdin 時用）")
+    add_host_args(parser, files=False, command=True)
     args = parser.parse_args()
 
-    ctx = read_context(adapter=args.adapter, event="pre_tool", read_stdin=(args.command is None))
-    cmd = args.command if args.command is not None else ctx.command
-    reason = _detect_violation(cmd or "", ctx.work_dir, ctx.project_root)
+    ctx = read_context(adapter=args.adapter, event="pre_tool", cli_command=args.command)
+    reason = _detect_violation(ctx.command or "", ctx.work_dir, ctx.project_root)
     if reason:
         return emit_deny(ctx, reason)
     return emit_pass(ctx)

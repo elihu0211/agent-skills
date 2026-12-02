@@ -35,7 +35,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "uv run --no-project .agents/skills/structure-docs/scripts/hook.py --stop --adapter claude"
+            "command": "uv run --no-project \"$CLAUDE_PROJECT_DIR\"/.agents/skills/structure-docs/scripts/hook.py --stop --adapter claude"
           }
         ]
       }
@@ -43,6 +43,8 @@
   }
 }
 ```
+
+路徑以專案安裝（`.agents/skills/structure-docs`）為例：`$CLAUDE_PROJECT_DIR`、`$CURSOR_PROJECT_DIR`、`$GEMINI_PROJECT_DIR` 由宿主帶入專案根目錄，agent 切到子目錄也找得到 hook；全域安裝改成 `$HOME/.agents/skills/structure-docs`。
 
 ## Cursor（`.cursor/hooks.json`）
 
@@ -52,7 +54,7 @@
   "hooks": {
     "stop": [
       {
-        "command": "uv run --no-project .agents/skills/structure-docs/scripts/hook.py --stop --adapter cursor"
+        "command": "uv run --no-project \"$CURSOR_PROJECT_DIR\"/.agents/skills/structure-docs/scripts/hook.py --stop --adapter cursor"
       }
     ]
   }
@@ -70,7 +72,7 @@
           {
             "name": "structure-docs-stop",
             "type": "command",
-            "command": "uv run --no-project .agents/skills/structure-docs/scripts/hook.py --stop --adapter gemini"
+            "command": "uv run --no-project \"$GEMINI_PROJECT_DIR\"/.agents/skills/structure-docs/scripts/hook.py --stop --adapter gemini"
           }
         ]
       }

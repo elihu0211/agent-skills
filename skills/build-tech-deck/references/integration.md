@@ -21,7 +21,7 @@ repos:
     hooks:
       - id: deckstyle-check
         name: 技術簡報規格與版面檢查
-        entry: uv run --isolated --project <技能路徑>/assets/deck-template deckstyle build --check
+        entry: uv run --isolated --project .agents/skills/build-tech-deck/assets/deck-template deckstyle build --check
         language: system
         files: (^|/)deck\.ya?ml$
 ```
@@ -38,11 +38,11 @@ repos:
     "PostToolUse": [
       {
         "matcher": "Edit|Write|MultiEdit",
-        "if": "Edit(**/*.{yml,yaml})",
         "hooks": [
           {
             "type": "command",
-            "command": "uv run --quiet <技能路徑>/scripts/hook.py --adapter claude",
+            "if": "Edit(**/*.yml)",
+            "command": "uv run --quiet \"$CLAUDE_PROJECT_DIR\"/.agents/skills/build-tech-deck/scripts/hook.py --adapter claude",
             "timeout": 300
           }
         ]
@@ -53,7 +53,7 @@ repos:
         "hooks": [
           {
             "type": "command",
-            "command": "uv run --quiet <技能路徑>/scripts/hook.py --adapter claude --stop",
+            "command": "uv run --quiet \"$CLAUDE_PROJECT_DIR\"/.agents/skills/build-tech-deck/scripts/hook.py --adapter claude --stop",
             "timeout": 600
           }
         ]
@@ -63,8 +63,7 @@ repos:
 }
 ```
 
-> [!NOTE]
-> `<技能路徑>` 請依實際安裝方式填寫（單人本機全域安裝通常在 `~/.agents/skills/build-tech-deck`，團隊專案安裝在 `.agents/skills/build-tech-deck`）；Windows 不支援 POSIX `$VAR` 展開時，請直接寫相對路徑或 Python 包裝。
+`if` 寫在每個 handler 上，一次只放一條權限規則（[hooks 文件](https://code.claude.com/docs/en/hooks)，2026-12-02 核對）；規格用 `.yaml` 副檔名時再加一個 `Edit(**/*.yaml)` 的 handler。hook 會再依內容（最上層有 `slides:`）判斷是不是規格。`$CLAUDE_PROJECT_DIR` 由 Claude Code 帶入專案根目錄，agent 切到子目錄也找得到 hook；全域安裝把路徑改成 `$HOME/.agents/skills/build-tech-deck`。
 
 ## 方式三：Cursor
 
@@ -76,12 +75,12 @@ repos:
   "hooks": {
     "afterFileEdit": [
       {
-        "command": "uv run --quiet <技能路徑>/scripts/hook.py --adapter cursor"
+        "command": "uv run --quiet \"$CURSOR_PROJECT_DIR\"/.agents/skills/build-tech-deck/scripts/hook.py --adapter cursor"
       }
     ],
     "stop": [
       {
-        "command": "uv run --quiet <技能路徑>/scripts/hook.py --adapter cursor --stop"
+        "command": "uv run --quiet \"$CURSOR_PROJECT_DIR\"/.agents/skills/build-tech-deck/scripts/hook.py --adapter cursor --stop"
       }
     ]
   }
@@ -101,7 +100,7 @@ repos:
         "hooks": [
           {
             "type": "command",
-            "command": "uv run --quiet <技能路徑>/scripts/hook.py --adapter gemini"
+            "command": "uv run --quiet \"$GEMINI_PROJECT_DIR\"/.agents/skills/build-tech-deck/scripts/hook.py --adapter gemini"
           }
         ]
       }
@@ -111,7 +110,7 @@ repos:
         "hooks": [
           {
             "type": "command",
-            "command": "uv run --quiet <技能路徑>/scripts/hook.py --adapter gemini --stop"
+            "command": "uv run --quiet \"$GEMINI_PROJECT_DIR\"/.agents/skills/build-tech-deck/scripts/hook.py --adapter gemini --stop"
           }
         ]
       }

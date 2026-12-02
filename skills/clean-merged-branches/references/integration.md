@@ -27,7 +27,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "uv run --no-project .agents/skills/clean-merged-branches/scripts/hook.py --session-start --adapter claude"
+            "command": "uv run --no-project \"$CLAUDE_PROJECT_DIR\"/.agents/skills/clean-merged-branches/scripts/hook.py --session-start --adapter claude"
           }
         ]
       }
@@ -37,7 +37,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "uv run --no-project .agents/skills/clean-merged-branches/scripts/hook.py --session-end --adapter claude"
+            "command": "uv run --no-project \"$CLAUDE_PROJECT_DIR\"/.agents/skills/clean-merged-branches/scripts/hook.py --session-end --adapter claude"
           }
         ]
       }
@@ -48,7 +48,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "uv run --no-project .agents/skills/clean-merged-branches/scripts/hook.py --guard --adapter claude"
+            "command": "uv run --no-project \"$CLAUDE_PROJECT_DIR\"/.agents/skills/clean-merged-branches/scripts/hook.py --guard --adapter claude"
           }
         ]
       }
@@ -56,6 +56,8 @@
   }
 }
 ```
+
+路徑以專案安裝（`.agents/skills/clean-merged-branches`）為例：`$CLAUDE_PROJECT_DIR`、`$CURSOR_PROJECT_DIR`、`$GEMINI_PROJECT_DIR` 由宿主帶入專案根目錄，agent 切到子目錄也找得到 hook；全域安裝改成 `$HOME/.agents/skills/clean-merged-branches`。
 
 ## Cursor（`.cursor/hooks.json`）
 
@@ -65,17 +67,17 @@
   "hooks": {
     "beforeShellExecution": [
       {
-        "command": "uv run --no-project .agents/skills/clean-merged-branches/scripts/hook.py --guard --adapter cursor"
+        "command": "uv run --no-project \"$CURSOR_PROJECT_DIR\"/.agents/skills/clean-merged-branches/scripts/hook.py --guard --adapter cursor"
       }
     ],
     "sessionStart": [
       {
-        "command": "uv run --no-project .agents/skills/clean-merged-branches/scripts/hook.py --session-start --adapter cursor"
+        "command": "uv run --no-project \"$CURSOR_PROJECT_DIR\"/.agents/skills/clean-merged-branches/scripts/hook.py --session-start --adapter cursor"
       }
     ],
     "sessionEnd": [
       {
-        "command": "uv run --no-project .agents/skills/clean-merged-branches/scripts/hook.py --session-end --adapter cursor"
+        "command": "uv run --no-project \"$CURSOR_PROJECT_DIR\"/.agents/skills/clean-merged-branches/scripts/hook.py --session-end --adapter cursor"
       }
     ]
   }
@@ -93,7 +95,7 @@
           {
             "name": "branch-lease-start",
             "type": "command",
-            "command": "uv run --no-project .agents/skills/clean-merged-branches/scripts/hook.py --session-start --adapter gemini"
+            "command": "uv run --no-project \"$GEMINI_PROJECT_DIR\"/.agents/skills/clean-merged-branches/scripts/hook.py --session-start --adapter gemini"
           }
         ]
       }
@@ -104,7 +106,7 @@
           {
             "name": "branch-lease-end",
             "type": "command",
-            "command": "uv run --no-project .agents/skills/clean-merged-branches/scripts/hook.py --session-end --adapter gemini"
+            "command": "uv run --no-project \"$GEMINI_PROJECT_DIR\"/.agents/skills/clean-merged-branches/scripts/hook.py --session-end --adapter gemini"
           }
         ]
       }
@@ -116,7 +118,7 @@
           {
             "name": "branch-delete-guard",
             "type": "command",
-            "command": "uv run --no-project .agents/skills/clean-merged-branches/scripts/hook.py --guard --adapter gemini"
+            "command": "uv run --no-project \"$GEMINI_PROJECT_DIR\"/.agents/skills/clean-merged-branches/scripts/hook.py --guard --adapter gemini"
           }
         ]
       }

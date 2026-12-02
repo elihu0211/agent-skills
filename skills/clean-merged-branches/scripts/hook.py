@@ -20,7 +20,14 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from _hook_runtime import ADAPTERS, HookContext, emit_deny, emit_pass, read_context, utf8_stdio  # noqa: E402
+from _hook_runtime import (  # noqa: E402
+    HookContext,
+    add_host_args,
+    emit_deny,
+    emit_pass,
+    read_context,
+    utf8_stdio,
+)
 
 
 def _git_common_dir(cwd: Path) -> Path | None:
@@ -237,9 +244,8 @@ def main() -> int:
     mode.add_argument("--session-start", action="store_true", help="登記當前 worktree 的 agent PID 租約")
     mode.add_argument("--session-end", action="store_true", help="移除當前 worktree 的 agent PID 租約")
     mode.add_argument("--guard", action="store_true", help="PreToolUse 守衛：攔截未經稽核的強刪分支／worktree 指令")
-    parser.add_argument("--adapter", choices=ADAPTERS, default="auto", help="hook 協定介面（預設 auto）")
     parser.add_argument("--pid", type=int, default=None, help="覆寫租約 PID（預設為父行程 PID，主要供測試用）")
-    parser.add_argument("--command", default=None, help="直接指定待檢查的 shell 指令（不讀 stdin 時用）")
+    add_host_args(parser, files=False, command=True)
     args = parser.parse_args()
 
     if args.session_start:
@@ -250,13 +256,8 @@ def main() -> int:
         return _handle_session_end(ctx, args.pid)
 
     # 預設模式或 --guard
-    ctx = read_context(
-        adapter=args.adapter,
-        event="pre_tool",
-        read_stdin=(args.command is None),
-    )
-    cmd = (args.command if args.command is not None else ctx.command) or ""
-    reason = _detect_dangerous_command(cmd)
+    ctx = read_context(adapter=args.adapter, event="pre_tool", cli_command=args.command)
+    reason = _detect_dangerous_command(ctx.command or "")
     if reason:
         return emit_deny(ctx, reason)
     return emit_pass(ctx)

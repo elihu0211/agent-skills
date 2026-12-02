@@ -120,10 +120,9 @@ def main(argv: list[str] | None = None) -> int:
     )
     ap.add_argument("--stop", action="store_true", help="Stop 事件：依 git 檢查工作樹改過且含 tikzpicture 的 .qmd／.tex")
     ap.add_argument("--static-on-edit", action="store_true", help="PostToolUse 只跑毫秒級靜態規則，完整 TeX 編譯留給 Stop")
-    ap.add_argument("--adapter", choices=hr.ADAPTERS, default="auto", help="宿主協議（預設 auto）")
     ap.add_argument("--limit", type=int, default=20, help="最多回饋幾個問題（預設 20）")
     ap.add_argument("--timeout", type=int, default=540, help="檢查時限秒數（預設 540）")
-    ap.add_argument("--files", nargs="*", help="純 CLI 模式：直接指定檔案或目錄")
+    hr.add_host_args(ap)
     args = ap.parse_args(own)
 
     event = "stop" if args.stop else "post_tool"
@@ -138,13 +137,8 @@ def main(argv: list[str] | None = None) -> int:
         targets = [p for p in changed if _has_tikz(p)]
         return _handle(ctx, targets, args, extra, static_only=False)
 
-    if args.files:
-        targets = [Path(f) if Path(f).is_absolute() else ctx.work_dir / f for f in args.files]
-        return _handle(ctx, [t for t in targets if _has_tikz(t)], args, extra, static_only=args.static_on_edit)
-
-    if ctx.file_path is None or not _has_tikz(ctx.file_path):
-        return hr.emit_pass(ctx)
-    return _handle(ctx, [ctx.file_path], args, extra, static_only=args.static_on_edit)
+    targets = [t for t in ctx.files if t.is_dir() or _has_tikz(t)]
+    return _handle(ctx, targets, args, extra, static_only=args.static_on_edit)
 
 
 if __name__ == "__main__":

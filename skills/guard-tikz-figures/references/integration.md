@@ -74,7 +74,7 @@ uv run <技能目錄>/scripts/check.py FILE_OR_DIR... [--mode auto|quarto|latex]
         "hooks": [
           {
             "type": "command",
-            "command": "uv run --quiet <技能路徑>/scripts/hook.py --adapter claude",
+            "command": "uv run --quiet \"$CLAUDE_PROJECT_DIR\"/.agents/skills/guard-tikz-figures/scripts/hook.py --adapter claude",
             "timeout": 600
           }
         ]
@@ -85,7 +85,7 @@ uv run <技能目錄>/scripts/check.py FILE_OR_DIR... [--mode auto|quarto|latex]
         "hooks": [
           {
             "type": "command",
-            "command": "uv run --quiet <技能路徑>/scripts/hook.py --adapter claude --stop",
+            "command": "uv run --quiet \"$CLAUDE_PROJECT_DIR\"/.agents/skills/guard-tikz-figures/scripts/hook.py --adapter claude --stop",
             "timeout": 600
           }
         ]
@@ -95,7 +95,9 @@ uv run <技能目錄>/scripts/check.py FILE_OR_DIR... [--mode auto|quarto|latex]
 }
 ```
 
-**Cursor（`.cursor/hooks.json`）**：`afterFileEdit` 跑 `uv run --quiet <技能路徑>/scripts/hook.py --adapter cursor`，`stop` 跑 `--adapter cursor --stop`。
+路徑以專案安裝（`.agents/skills/guard-tikz-figures`）為例：`$CLAUDE_PROJECT_DIR`、`$CURSOR_PROJECT_DIR`、`$GEMINI_PROJECT_DIR` 由宿主帶入專案根目錄，agent 切到子目錄也找得到 hook；全域安裝改成 `$HOME/.agents/skills/guard-tikz-figures`。
+
+**Cursor（`.cursor/hooks.json`）**：`afterFileEdit` 跑 `uv run --quiet "$CURSOR_PROJECT_DIR"/.agents/skills/guard-tikz-figures/scripts/hook.py --adapter cursor`，`stop` 跑 `--adapter cursor --stop`。
 
 **Gemini CLI（`.gemini/settings.json`）**：`AfterTool`（`write_file|replace`）與 `AfterAgent` 分別呼叫 `--adapter gemini` 與 `--adapter gemini --stop`。
 

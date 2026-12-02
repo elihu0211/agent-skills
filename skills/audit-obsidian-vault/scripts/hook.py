@@ -35,8 +35,7 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="跨宿主 Obsidian 知識庫稽核 Hook（Stop / pre-commit）")
     ap.add_argument("--stop", action="store_true", help="Stop 事件：僅在工作樹改過 .md/.base 時檢查知識庫")
     ap.add_argument("--strict", action="store_true", help="以 --strict 模式執行 audit.py")
-    ap.add_argument("--adapter", choices=hr.ADAPTERS, default="auto", help="宿主協議（預設 auto）")
-    ap.add_argument("--files", nargs="*", help="純 CLI／pre-commit 模式：指定改動檔案（非空即驗整個知識庫）")
+    hr.add_host_args(ap)
     args = ap.parse_args(argv)
 
     event = "stop" if args.stop else "post_tool"

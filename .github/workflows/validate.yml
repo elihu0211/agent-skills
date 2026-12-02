@@ -14,14 +14,24 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: astral-sh/setup-uv@07a047e608db84b3d8c06cd9a7c7dcc9c355c18e # v10.3.2
-      - name: 檢查共用模組同步（lib/ -> skills/*/scripts）
-        run: uv run scripts/sync_shared.py --check
-      - name: 驗證技能與 marketplace
+      - name: 驗證技能、評估、共用副本與 marketplace
         run: uv run scripts/validate.py
       - name: 描述可區分度（離線）
         run: uv run scripts/check_descriptions.py --strict
+      - name: Python 靜態檢查（未定義名稱、沒用到的匯入）
+        run: uvx ruff check --select F lib scripts skills
+      - name: 共用模組單元測試
+        run: uv run --isolated --with pytest pytest -q lib/tests
       - name: 技能腳本測試
-        run: for t in skills/*/scripts/test.sh; do [ -f "$t" ] && bash "$t"; done
+        run: |
+          # 每支都跑完再一起回報，前一支失敗不遮住後面的結果
+          failed=""
+          for t in skills/*/scripts/test.sh; do
+            echo "::group::$t"
+            bash "$t" || failed="$failed $t"
+            echo "::endgroup::"
+          done
+          if [ -n "$failed" ]; then echo "失敗：$failed"; exit 1; fi
       - name: skills/ 之外不得有 SKILL.md
         run: |
           # skills CLI 會掃整個 repo 找 SKILL.md；放在 skills/ 之外的（例如範本）
@@ -33,41 +43,44 @@ jobs:
           DISABLE_TELEMETRY: "1"
           NO_COLOR: "1"
         run: |
-          # 比對 CLI 輸出中的名稱，而不是解析版面（終端機與 CI 的版面不同）。
-          # CI 中名稱被 ANSI 色碼包住，色碼結尾的 "m" 會讓 grep -w 失效，所以先去掉色碼。
-          listed=$(npx --yes skills@1.7.4 add . --list < /dev/null 2>&1 | sed 's/\x1b\[[0-9;?]*[A-Za-z]//g')
+          # 1.9.1 的 add --list 不接受 --json；去掉色碼後比對「整行只有技能名稱」的那一行。
+          listed=$(npx --yes skills@1.9.1 add . --list < /dev/null 2>&1 | sed 's/\x1b\[[0-9;?]*[A-Za-z]//g')
           for dir in skills/*/; do
             name=$(basename "$dir")
-            grep -qw -- "$name" <<<"$listed" || { echo "skills CLI 沒有列出 $name"; exit 1; }
+            grep -qE "^[│ ]+${name}[[:space:]]*$" <<<"$listed" || { echo "skills CLI 沒有列出 $name"; exit 1; }
           done
 
-  windows-smoke:
+  windows:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: astral-sh/setup-uv@07a047e608db84b3d8c06cd9a7c7dcc9c355c18e # v10.3.2
-      - name: Windows 共用同步與規格驗證
+      # validate.py 會在只含單一技能的暫存目錄跑每支 hook.py --help，順便驗 Windows 路徑與編碼
+      - name: 規格驗證與描述可區分度
         run: |
-          uv run scripts/sync_shared.py --check
           uv run scripts/validate.py
           uv run scripts/check_descriptions.py --strict
-      - name: Windows Python hook 跨平台冒煙測試
+      - name: 命令列腳本冒煙測試
         shell: pwsh
         run: |
-          Get-ChildItem skills/*/scripts/hook.py | ForEach-Object {
-            uv run --no-project $_.FullName --help | Out-Null
+          foreach ($s in @(
+            "skills/draw-mermaid-diagrams/scripts/lint_mermaid.py",
+            "skills/name-files/scripts/lint_names.py",
+            "skills/structure-docs/scripts/check_docs.py"
+          )) {
+            uv run $s --help | Out-Null
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           }
-          uv run skills/draw-mermaid-diagrams/scripts/lint_mermaid.py --help | Out-Null
-          uv run skills/name-files/scripts/lint_names.py --help | Out-Null
-          uv run skills/structure-docs/scripts/check_docs.py --help | Out-Null
       # 平台差異（路徑分隔、字型目錄、檔案鎖、PowerShell 匯出腳本、CRLF）只在真的 Windows 上才看得出來
-      - name: Windows 簡報引擎單元測試
+      - name: 共用模組單元測試
+        if: ${{ !cancelled() }}
+        run: uv run --isolated --with pytest pytest -q lib/tests
+      - name: 簡報引擎單元測試
         if: ${{ !cancelled() }}
         shell: pwsh
         working-directory: skills/build-tech-deck/assets/deck-template
         run: uv run --isolated --with pytest --with jsonschema pytest -q
-      - name: Windows 文件守門單元測試
+      - name: 文件守門單元測試
         if: ${{ !cancelled() }}
         shell: pwsh
         working-directory: skills/build-quarto-docs

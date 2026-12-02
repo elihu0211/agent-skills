@@ -33,7 +33,7 @@
     },
     {
       "id": "lint-reports-wrap",
-      "query": "lint_wrap.py 回報第 3 頁有「孤字」，這個 deck 要怎麼修？",
+      "query": "scripts/lint.py 回報第 3 頁有「孤字」，這個 deck 要怎麼修？",
       "expected_behavior": [
         "改寫該行文字（縮短或拆成標籤加說明），而不是縮小字級",
         "改 deck.yml 後重建並重跑 lint 直到通過",

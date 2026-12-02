@@ -42,6 +42,23 @@
       }
     },
     {
+      "id": "feature-branch-commits-only",
+      "query": "這個分支的 commit 都好了，幫我推上去送審，CI 過了就自動 squash 合併。",
+      "expected_behavior": [
+        "已在功能分支且沒有未提交變更，不另開分支",
+        "第一次 push 前先 rebase 到 origin 預設分支，再 git push -u",
+        "開 PR 並啟用 squash auto-merge",
+        "向平台查詢真實狀態，回報 URL、pipeline 狀態與 auto-merge 是否已設定"
+      ],
+      "setup": {
+        "files": {
+          "app.py": "def add(a, b):\n    return a + b\n",
+          "README.md": "# demo\n"
+        },
+        "checkout": "feat/add-sub"
+      }
+    },
+    {
       "id": "repo-says-push-directly",
       "query": "把我改的文件提交出去。",
       "expected_behavior": [

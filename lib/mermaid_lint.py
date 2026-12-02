@@ -1,6 +1,6 @@
-"""權威 Mermaid 圖表靜態／語法檢查器（零外部依賴）。
+"""Mermaid 圖表的離線靜態檢查（只用標準函式庫）。
 
-同時供 `draw-mermaid-diagrams` 與 `build-quarto-docs` 使用：
+由 repo 的 `scripts/sync.py` 複製成 draw-mermaid-diagrams 與 build-quarto-docs 裡的 `_mermaid_lint.py`：
 - CommonMark 巢狀圍欄解析（跳過示範外層圍欄內的假範例）
 - 同時支援 ```` ```mermaid ```` 與 Quarto ```` ```{mermaid} ````
 - 支援 `\r\n` CRLF frontmatter
