@@ -20,11 +20,11 @@
 #          when: never
 
 .skills-update:
-  image: node:22-alpine
+  image: node:26-alpine
   rules:
     - if: $CI_PIPELINE_SOURCE == "schedule" && $SKILLS_UPDATE == "true"
   variables:
-    SKILLS_CLI_VERSION: "1.7.4"
+    SKILLS_CLI_VERSION: "1.10.0"
     SKILLS_UPDATE_BRANCH: chore/skills-update
     DISABLE_TELEMETRY: "1"
     GIT_DEPTH: "0"

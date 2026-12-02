@@ -13,7 +13,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: astral-sh/setup-uv@07a047e608db84b3d8c06cd9a7c7dcc9c355c18e # v10.3.2
+      - uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1
       - name: 驗證技能、評估、共用副本與 marketplace
         run: uv run scripts/validate.py
       - name: 描述可區分度（離線）
@@ -43,8 +43,8 @@ jobs:
           DISABLE_TELEMETRY: "1"
           NO_COLOR: "1"
         run: |
-          # 1.9.1 的 add --list 不接受 --json；去掉色碼後比對「整行只有技能名稱」的那一行。
-          listed=$(npx --yes skills@1.9.1 add . --list < /dev/null 2>&1 | sed 's/\x1b\[[0-9;?]*[A-Za-z]//g')
+          # 1.10.0 的 add --list 仍不接受 --json；去掉色碼後比對「整行只有技能名稱」的那一行。
+          listed=$(npx --yes skills@1.10.0 add . --list < /dev/null 2>&1 | sed 's/\x1b\[[0-9;?]*[A-Za-z]//g')
           for dir in skills/*/; do
             name=$(basename "$dir")
             grep -qE "^[│ ]+${name}[[:space:]]*$" <<<"$listed" || { echo "skills CLI 沒有列出 $name"; exit 1; }
@@ -54,7 +54,7 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: astral-sh/setup-uv@07a047e608db84b3d8c06cd9a7c7dcc9c355c18e # v10.3.2
+      - uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1
       # validate.py 會在只含單一技能的暫存目錄跑每支 hook.py --help，順便驗 Windows 路徑與編碼
       - name: 規格驗證與描述可區分度
         run: |
