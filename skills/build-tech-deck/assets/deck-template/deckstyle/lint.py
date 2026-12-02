@@ -11,7 +11,7 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterable, Iterator, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -264,3 +264,16 @@ def format_wrap(issue: dict[str, Any]) -> str:
 
 def format_names(issue: dict[str, Any]) -> str:
     return f"第 {issue['slide']} 頁 {issue['where']}：{issue['type']}「{issue['text']}」，改成白話的功能名稱"
+
+
+def issue_lines(wrap: Iterable[dict[str, Any]], names: Iterable[dict[str, Any]]) -> list[str]:
+    """兩項檢查的違規，每處一行。"""
+    return [*map(format_wrap, wrap), *map(format_names, names)]
+
+
+def summary_lines(wrap: Sequence[dict[str, Any]], names: Sequence[dict[str, Any]]) -> list[str]:
+    """兩項檢查各一行總結。"""
+    return [
+        "折行檢查：" + (f"違規 {len(wrap)} 處" if wrap else "未發現折行風險"),
+        "白話命名：" + (f"違規 {len(names)} 處" if names else "未發現倉庫或代碼名稱"),
+    ]

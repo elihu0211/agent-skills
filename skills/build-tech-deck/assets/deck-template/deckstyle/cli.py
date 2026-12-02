@@ -23,7 +23,6 @@ import io
 import json
 import shutil
 import sys
-import tempfile
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
@@ -74,10 +73,12 @@ def load_spec(path: Path) -> tuple[dict[str, Any], Path]:
     return config.resolve(spec, base), base
 
 
-def _report(label: str, issues: list[dict[str, Any]], fmt: Any, ok: str) -> None:
-    for i in issues:
-        print(fmt(i))
-    print(f"{label}：" + (f"違規 {len(issues)} 處" if issues else ok), file=sys.stderr)
+def _print_lint(issues: list[str], summary: list[str]) -> None:
+    """違規逐行印到標準輸出（可接管線），兩項檢查的總結印到標準錯誤。"""
+    for line in issues:
+        print(line)
+    for line in summary:
+        print(line, file=sys.stderr)
 
 
 def _lint_file(
@@ -90,8 +91,7 @@ def _lint_file(
     if as_json:
         print(json.dumps({"wrap": wrap, "names": names}, ensure_ascii=False, indent=2))
     else:
-        _report("折行檢查", wrap, lint.format_wrap, "未發現折行風險")
-        _report("白話命名", names, lint.format_names, "未發現倉庫或代碼名稱")
+        _print_lint(lint.issue_lines(wrap, names), lint.summary_lines(wrap, names))
     return 1 if wrap or names else 0
 
 
@@ -99,102 +99,38 @@ def _default_out(spec: dict[str, Any], base: Path) -> Path:
     return base / "_output" / f"{spec.get('output_file') or base.name}.pptx"
 
 
-def _lint_collect(spec: dict[str, Any], pptx: Path) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-    from . import lint
-
-    cfg = spec.get("lint", {})
-    return (
-        lint.lint_wrap(pptx),
-        lint.lint_names(pptx, cfg.get("deny", ()), cfg.get("allow", ()), True),
-    )
-
-
-def _lint_built(spec: dict[str, Any], pptx: Path) -> int:
-    from . import lint
-
-    wrap, names = _lint_collect(spec, pptx)
-    _report("折行檢查", wrap, lint.format_wrap, "未發現折行風險")
-    _report("白話命名", names, lint.format_names, "未發現倉庫或代碼名稱")
-    return 1 if wrap or names else 0
-
-
-def _emit_build_json(
-    spec_path: Path,
-    out: Path,
-    pages: int,
-    wrap: list[dict[str, Any]],
-    names: list[dict[str, Any]],
-    stale_reason: str | None = None,
-) -> int:
-    ok = not wrap and not names and not stale_reason
-    payload = {
-        "ok": ok,
-        "spec": str(spec_path),
-        "output": str(out),
-        "pages": pages,
-        "wrap": wrap,
-        "names": names,
-        "stale_reason": stale_reason,
-    }
-    print(json.dumps(payload, ensure_ascii=False, indent=2))
-    return 0 if ok else 1
-
-
-def _check(spec: dict[str, Any], spec_path: Path, base: Path, out: Path, *, lint: bool, as_json: bool = False) -> int:
-    """建到暫存檔跑同樣的檢查，再比對 `out`；不寫入 `out`。"""
-    from . import engine, verify
-
-    with tempfile.TemporaryDirectory(prefix="deck-check-") as tmp:
-        built = Path(tmp) / "check.pptx"
-        pages = engine.build(spec, built, base, Theme.load(base, spec["lang"]))
-        wrap, names = _lint_collect(spec, built) if lint else ([], [])
-        reason = verify.stale_reason(built, out)
-        if as_json:
-            return _emit_build_json(spec_path, out, pages, wrap, names, reason)
-        status = 0
-        if lint:
-            from . import lint as lint_mod
-
-            _report("折行檢查", wrap, lint_mod.format_wrap, "未發現折行風險")
-            _report("白話命名", names, lint_mod.format_names, "未發現倉庫或代碼名稱")
-            status = 1 if wrap or names else 0
-        if reason:
-            print(f"✗ {out}：{reason}；重建後一起提交", file=sys.stderr)
-            return 1
-    print(f"✓ {out} 是最新的", file=sys.stderr)
-    return status
-
-
 def cmd_build(args: argparse.Namespace) -> int:
-    from . import engine
+    from . import pipeline
     from .outline import export
 
     spec_path = find_spec(args.spec)
     spec, base = load_spec(spec_path)
     out = args.output or _default_out(spec, base)
-    as_json = getattr(args, "json", False)
+    run_lint = not args.no_lint
     if args.check:
-        return _check(spec, spec_path, base, out, lint=not args.no_lint, as_json=as_json)
-    pages = engine.build(spec, out, base, Theme.load(base, spec["lang"]))
-    if not as_json:
-        print(f"✓ {out}（{pages} 頁）", file=sys.stderr)
-    if args.outline:
-        args.outline.write_text(export(spec), encoding="utf-8")
-        if not as_json:
-            print(f"✓ {args.outline}", file=sys.stderr)
-    wrap, names = _lint_collect(spec, out) if not args.no_lint else ([], [])
-    if as_json:
-        status = _emit_build_json(spec_path, out, pages, wrap, names)
+        result = pipeline.check(spec, out, base, run_lint=run_lint)
     else:
-        status = 0 if args.no_lint else _lint_built(spec, out)
+        result = pipeline.build(spec, out, base, run_lint=run_lint)
+        if not args.json:
+            print(f"✓ {out}（{result.pages} 頁）", file=sys.stderr)
+        if args.outline:
+            args.outline.write_text(export(spec), encoding="utf-8")
+            if not args.json:
+                print(f"✓ {args.outline}", file=sys.stderr)
+    if args.json:
+        print(json.dumps({"spec": str(spec_path), **result.as_dict()}, ensure_ascii=False, indent=2))
+    elif run_lint:
+        _print_lint(result.issues(), result.summary())
+    if args.check and not args.json:
+        print(f"✗ {out}：{result.stale}；重建後一起提交" if result.stale else f"✓ {out} 是最新的", file=sys.stderr)
     if args.pdf:
         from .export import export_pdf
 
         pdf = out.with_suffix(".pdf")
         export_pdf(out, pdf)
-        if not as_json:
+        if not args.json:
             print(f"✓ {pdf}（{pdf.stat().st_size // 1024} KB）", file=sys.stderr)
-    return status
+    return 0 if result.ok else 1
 
 
 def cmd_lint(args: argparse.Namespace) -> int:

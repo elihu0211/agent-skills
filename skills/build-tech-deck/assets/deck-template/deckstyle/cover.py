@@ -27,12 +27,26 @@ from pptx.oxml.ns import qn
 
 from .draw import rect, seg, split, text_box
 from .measure import char_em, text_em
-from .spec import SpecError
+from .spec import SpecError, check_fields
 from .theme import Theme
 
 STYLES = ("node", "focus", "boundary")
-LAYER_KEYS = ("title", "sub", "tag", "note", "style", "items")
-ITEM_KEYS = ("title", "sub")
+#: `cover-figure` 的欄位表（spec 的格式）：驗證（`check`）與 JSON Schema 共用
+FIELDS = {
+    "req": ("layers",),
+    "opt": ("caption",),
+    "lists": {
+        "layers": {
+            "req": ("title",),
+            "opt": ("sub", "tag", "note", "style", "items"),
+            "enums": {"style": STYLES},
+            "lists": {"items": {"req": ("title",), "opt": ("sub",)}},
+        },
+    },
+}
+#: 欄位都是一行字（JSON Schema 用）
+TEXT_FIELDS = ("caption", "title", "sub", "tag", "note")
+MIN_LAYERS = 2
 
 # 尺寸（英吋）與字級（pt）
 _GAP = 0.56  # 層與層之間，放雙向箭頭
@@ -55,37 +69,26 @@ _MONO_EM = 0.6  # 等寬字型的半形字寬（em）：JetBrains Mono、IBM Ple
 
 
 def check(fig: Any) -> None:
-    """驗 `cover-figure`：至少兩層，每層有字串 title，鍵與 style 只用文件寫的那幾個。"""
-    if not isinstance(fig, Mapping):
-        raise SpecError("cover-figure：須為對應表（layers、caption）")
-    if unknown := set(fig) - {"layers", "caption"}:
-        raise SpecError(f"cover-figure：未知的鍵 {', '.join(sorted(map(str, unknown)))}")
-    layers = fig.get("layers")
-    if not isinstance(layers, list) or len(layers) < 2:
-        raise SpecError("cover-figure.layers：至少兩層，由上而下")
+    """驗 `cover-figure`：鍵、必填與 style 照 `FIELDS`；另外至少兩層、字都是非空字串，邊界只放 title，
+    只有焦點層放子方塊。"""
+    check_fields("cover-figure", fig, FIELDS)
+    layers = fig["layers"]
+    if len(layers) < MIN_LAYERS:
+        raise SpecError(f"cover-figure 的 layers：至少 {MIN_LAYERS} 層，由上而下")
     for i, layer in enumerate(layers, 1):
-        where = f"cover-figure.layers[{i}]"
-        if not isinstance(layer, Mapping) or not _text(layer.get("title")):
-            raise SpecError(f"{where}：須有字串 title")
-        if unknown := set(layer) - set(LAYER_KEYS):
-            raise SpecError(f"{where}：未知的鍵 {', '.join(sorted(map(str, unknown)))}")
+        where = f"cover-figure 的 layers[{i}]"
+        if bad := [k for k in ("title", "sub", "tag", "note") if k in layer and not _text(layer[k])]:
+            raise SpecError(f"{where}：{bad[0]} 須為非空字串")
         style = layer.get("style", "node")
-        if style not in STYLES:
-            raise SpecError(f"{where}.style：只能是 {'、'.join(STYLES)}")
-        for key in ("sub", "tag", "note"):
-            if key in layer and not _text(layer[key]):
-                raise SpecError(f"{where}.{key}：須為字串")
         if style == "boundary" and set(layer) - {"title", "style"}:
             raise SpecError(f"{where}：邊界只放 title")
-        items = layer.get("items", [])
-        if items and style != "focus":
-            raise SpecError(f"{where}.items：只有 style: focus 的層放子方塊")
-        if not isinstance(items, list) or any(
-            not isinstance(it, Mapping) or not _text(it.get("title")) or set(it) - set(ITEM_KEYS) for it in items
-        ):
-            raise SpecError(f"{where}.items：每個子方塊是 {{title, sub}}")
+        if layer.get("items") and style != "focus":
+            raise SpecError(f"{where}：items 只有 style: focus 的層才放")
+        for it in layer.get("items") or ():
+            if not _text(it["title"]) or ("sub" in it and not _text(it["sub"])):
+                raise SpecError(f"{where}：items 的子方塊是 {{title, sub}}，都是非空字串")
     if "caption" in fig and not _text(fig["caption"]):
-        raise SpecError("cover-figure.caption：須為字串")
+        raise SpecError("cover-figure：caption 須為非空字串")
 
 
 def _text(v: Any) -> bool:

@@ -104,13 +104,13 @@ def test_long_sub_moves_below_the_title(theme: Theme) -> None:
     ("figure", "message"),
     [
         ([], "對應表"),
-        ({"layers": [{"title": "a"}]}, "至少兩層"),
+        ({"layers": [{"title": "a"}]}, "至少 2 層"),
         ({"layers": [{"title": "a"}, {"tag": "x"}]}, "title"),
-        ({"layers": [{"title": "a"}, {"title": "b", "color": "red"}]}, "未知的鍵 color"),
+        ({"layers": [{"title": "a"}, {"title": "b", "color": "red"}]}, "未知欄位 color"),
         ({"layers": [{"title": "a"}, {"title": "b", "style": "glow"}]}, "style"),
         ({"layers": [{"title": "a"}, {"title": "b", "items": [{"title": "c"}]}]}, "focus"),
         ({"layers": [{"title": "a"}, {"title": "b", "style": "boundary", "sub": "c"}]}, "邊界只放 title"),
-        ({"layers": [{"title": "a"}, {"title": "b"}], "theme": "x"}, "未知的鍵 theme"),
+        ({"layers": [{"title": "a"}, {"title": "b"}], "theme": "x"}, "未知欄位 theme"),
     ],
 )
 def test_invalid_figure_is_rejected(figure: Any, message: str) -> None:

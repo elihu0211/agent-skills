@@ -1,0 +1,130 @@
+"""區塊的登記格式（`Block`）、Deck 帶給區塊的同頁值（`Context`），與幾個區塊共用的尺寸與排版輔助。
+
+一個區塊在自己的模組裡宣告一次 `BLOCK = Block(...)`：欄位表（驗證與 JSON Schema 都讀它）、繪圖函式、大綱文字，
+需要時再加欄位表以外的驗證、排版前的高度估算、右側卡片欄寬與類別標籤欄寬。區塊內的局部尺寸（卡片內距、圖內間距）
+留在各模組，跨區塊共用的版面、字級與高度上限在設計參數（`design.yml`）。"""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, Literal
+
+from pptx.enum.text import PP_ALIGN
+
+from ..draw import SIDE_PAD, card_text_height
+from ..measure import text_em
+from ..spec import SpecError, as_lines
+from ..theme import Theme
+
+
+@dataclass(frozen=True)
+class Context:
+    """Deck 帶給同一頁每個區塊、規格不寫的值。"""
+
+    assets: Path  # 簡報目錄：規格裡的圖片路徑相對於它
+    side_min: float = 0.0  # 同頁疊放的區塊共用的右側卡片欄寬：取最寬者，卡片左緣上下對齊
+    label_min: float = 0.0  # 同頁橫條圖共用的類別標籤欄寬：取最寬者，長條起點上下對齊
+
+
+#: 繪圖函式：`(t, slide, y, height, ctx, **欄位) -> 實際佔用的高度`；height 是頁面配給它的高度上限
+Draw = Callable[..., float]
+
+
+@dataclass(frozen=True)
+class Block:
+    """一種區塊的全部宣告。`name` 是內部的 snake_case 名稱（規格寫 kebab-case）。"""
+
+    name: str
+    #: 欄位表：req 必填、opt 選填、lists「欄位 → 元素的欄位表」（可巢狀）、kinds 值須為卡片 kind、enums 值須在名單內
+    fields: Mapping[str, Any]
+    draw: Draw
+    #: 規格 → Markdown 大綱的一段
+    outline: Callable[[Mapping[str, Any]], str]
+    #: JSON Schema：本區塊欄位（含巢狀元素）的型別；共用的欄位名（title、body、kind…）在 schema.py
+    types: Mapping[str, Any] = field(default_factory=dict)
+    #: 欄位表以外的驗證 `(where, 欄位)`，不合就丟 SpecError
+    check: Callable[[str, Mapping[str, Any]], None] | None = None
+    #: 配到高度 share 時實際會畫多高（Deck 據以分配與置中）；None 表示撐滿配額
+    height: Callable[[Theme, Mapping[str, Any], float], float] | None = None
+    #: 右側卡片欄需要多寬（英吋）；None 表示沒有卡片欄，或卡片欄另有算法
+    side: Callable[[Theme, Mapping[str, Any]], float] | None = None
+    #: 橫條圖左側類別標籤欄需要多寬（英吋）
+    label: Callable[[Mapping[str, Any]], float] | None = None
+    #: flow 依序疊放、分高度；fixed 先拿自己的高度（banner）；bottom 釘在內容區底部、不參與分配（note）
+    placement: Literal["flow", "fixed", "bottom"] = "flow"
+
+
+#: 帶標題的卡片（右側論證欄、泳道圖下方的論證卡片）
+TXT = {"req": ("title",), "opt": ("kind", "body"), "kinds": ("kind",)}
+#: 圖框區塊（流程、拓撲、時序圖）方框內文字的水平對齊
+NODE_ALIGNS = ("left", "center")
+
+
+ALIGN = {"left": PP_ALIGN.LEFT, "center": PP_ALIGN.CENTER, "right": PP_ALIGN.RIGHT}
+
+BADGE_GAP = 0.02  # 徽章與卡片文字之間至少留的空白（英吋）
+
+DOT_D = 0.25  # 圓形序號徽章直徑
+
+BOX_AIR = 0.36  # 英吋：流程與卡片方框裡文字上下各留的空白；方框依字數取高度，字少不撐到上限
+
+EDGE_INSET = 0.03  # 直向連線兩端離節點邊緣的距離
+
+
+def pad_top_below_badge(
+    t: Theme, what: str, w: float, h: float, drop: float, pad_x: float, pad_y: float, **text: Any
+) -> float | None:
+    """卡片上緣疊著徽章、徽章伸進卡片 `drop` 英吋時，文字框該用的上邊界（英吋）；不必調整回傳 None。
+
+    垂直置中的文字離上緣原本是（卡高 − 文字高）／2：夠遠就維持原樣；不夠就把整塊文字推到剛好離開徽章。
+    推了仍放不下就停在建置時，讓作者少放一行或加高，不把標題交給徽章蓋住。`text` 是 `card_text_height` 的文字參數。
+    """
+    need = card_text_height(t, w, pad_x=pad_x, **text)
+    clear = drop + BADGE_GAP
+    if need + clear + pad_y > h:
+        raise SpecError(
+            f"{what}放不下徽章：文字約 {need:.2f} 吋，徽章占掉卡片上緣 {clear:.2f} 吋，只剩 {h - clear - pad_y:.2f} 吋。"
+            "少放一行（如拿掉英文名稱 en）或縮短說明。"
+        )
+    gap = (h - need) / 2
+    return None if gap >= clear else pad_y + 2 * (clear - gap)
+
+
+def content_box_h(t: Theme, items: Sequence[dict[str, Any]], w: float, tfs: float, bfs: float, **text: Any) -> float:
+    """一排等寬方框依字最多的那格取高度：文字高加上下留白。`text` 是 `card_text_height` 的其餘參數。"""
+    bullet = text.pop("bullet", False)
+    need = max(
+        card_text_height(t, w, title=it["title"], body=it.get("body"), tfs=tfs, bfs=bfs, bullet=bullet, **text)
+        for it in items
+    )
+    return need + 2 * BOX_AIR
+
+
+SHOT_CAP = 12.0  # 圖說字級（pt）
+
+SIDE_MIN = 2.0  # 卡片欄最窄（英吋）：字很少時也留得出卡片的樣子
+
+
+def side_width(
+    t: Theme, side: Sequence[dict[str, Any]], it: dict[str, Any] | None = None, bullet: bool = False
+) -> float:
+    """卡片欄放得下每一行（卡片標題、說明與大圖圖說）不折行的最小寬度（英吋），照 lint 的估寬與安全係數算。"""
+    bold = 1 + t.lint.bold_extra
+    widths = []
+    for item in side:
+        mark = "・" if bullet else ""
+        widths.append(text_em(str(item.get("title", ""))) * t.type.panel_title * bold / 72 + 2 * SIDE_PAD)
+        widths += [
+            text_em(mark + line.replace("**", ""))
+            * t.type.panel_body
+            * ((1 + t.lint.bold_extra) if "**" in line else 1)
+            / 72
+            + 2 * SIDE_PAD
+            for line in as_lines(item.get("body"))
+        ]
+    if it is not None:
+        widths.append(text_em(str(it.get("title", ""))) * SHOT_CAP * bold / 72)
+        widths += [text_em(line) * SHOT_CAP / 72 for line in as_lines(it.get("body"))]
+    return max(SIDE_MIN, max(widths, default=0.0) / t.lint.safety + 0.05)

@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-import ast
 import copy
-from pathlib import Path
+import subprocess
+import sys
 from typing import Any
 
 import pytest
@@ -12,7 +12,6 @@ from conftest import one_slide
 
 from deckstyle import blocks
 from deckstyle.spec import (
-    BLOCK_SCHEMA,
     SpecError,
     as_lines,
     check_table,
@@ -28,8 +27,12 @@ def test_template_spec_is_valid(template_spec: dict[str, Any]) -> None:
     validate(template_spec)
 
 
-def test_schema_covers_exactly_the_engine_blocks() -> None:
-    assert set(BLOCK_SCHEMA) == set(blocks.BLOCKS)
+def test_every_block_declares_itself_in_one_place() -> None:
+    """每個區塊一個模組、一筆宣告：名稱、欄位表、繪圖與大綱都在 `BLOCK` 裡，登記表依名稱收齊。"""
+    for name, block in blocks.REGISTRY.items():
+        assert block.name == name
+        assert block.fields.get("req") and callable(block.draw) and callable(block.outline)
+    assert blocks.BLOCKS == {name: b.draw for name, b in blocks.REGISTRY.items()}
 
 
 def test_template_exercises_every_block(template_spec: dict[str, Any]) -> None:
@@ -169,20 +172,14 @@ def test_validate_does_not_mutate(template_spec: dict[str, Any]) -> None:
     assert template_spec == before
 
 
-def test_stdlib_only_modules_do_not_import_pptx() -> None:
-    """spec、design、config、outline、schema 只用標準庫與 PyYAML，沒有 python-pptx 的環境（守門）也要載得進來。"""
-    pkg = Path(blocks.__file__).parent
-    heavy = {"pptx", "lxml", "PIL"}
-    sibling_heavy = {"blocks", "draw", "engine", "theme", "template", "lint", "export", "cli", "preview"}
-    for name in ("spec", "design", "config", "outline", "schema", "yamlio"):
-        tree = ast.parse((pkg / f"{name}.py").read_text(encoding="utf-8"))
-        for node in ast.walk(tree):
-            if isinstance(node, ast.Import):
-                mods = {a.name.split(".")[0] for a in node.names}
-            elif isinstance(node, ast.ImportFrom):
-                top = (node.module or "").split(".")[0]
-                mods = {top} if node.level == 0 else {a.name for a in node.names} | ({top} if top else set())
-            else:
-                continue
-            assert not mods & heavy, f"{name}.py 匯入了 {mods & heavy}"
-            assert not mods & sibling_heavy, f"{name}.py 匯入了需要 python-pptx 的 {mods & sibling_heavy}"
+def test_settings_modules_load_without_pptx() -> None:
+    """讀設定與規格的模組（spec、design、config、yamlio、facts、outline、schema）匯入時不載入 python-pptx：
+    區塊登記表連同繪圖程式只在驗證、大綱與 schema 真正用到時才載入。"""
+    code = (
+        "import sys; import deckstyle.spec, deckstyle.design, deckstyle.config, deckstyle.yamlio, deckstyle.facts, "
+        "deckstyle.outline, deckstyle.schema; "
+        "heavy = sorted(m for m in sys.modules if m.split('.')[0] in ('pptx', 'lxml', 'PIL') or m == 'deckstyle.blocks'); "
+        "print(heavy); sys.exit(1 if heavy else 0)"
+    )
+    run = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=False)
+    assert run.returncode == 0, run.stdout + run.stderr

@@ -67,7 +67,7 @@
 
 `shots` 的圖依長寬比縮放、靠左；寬度沒用完時右邊留白。密集的架構圖或流程圖整頁只放一張時寫 `figure: true`：圖撐滿區塊高度，有 `side` 時卡片欄接在圖的右緣、延伸到內容區右緣，圖說（標題一行、說明一行）移到卡片欄底部、與圖底對齊，卡片欄的寬度由引擎依卡片與圖說最長一行算出（照零折行檢查的估寬），大圖拿走其餘，寬圖因此放得最大，規格不寫 `side-w`；沒有 `side` 時圖水平置中、圖說在圖下。一般截圖列與 `chart` 的右側卡片欄同樣依文字取寬度，同一頁疊放的這類區塊共用最寬的一欄，卡片左緣上下對齊；橫條圖（`type: bar`）的繪圖區由引擎釘位：左側類別標籤欄依最長標籤取寬、同頁疊放的橫條圖共用最寬者，長條起點上下對齊，右側留資料標籤的寬度；`arch-graph` 的論證欄以 `layout.side-w` 為準，文字放不下時才加寬。`figure` 只收一張圖；卡片欄寬由引擎依圖的長寬比算，換圖不必重調。圖檔自帶標題、副標或頁尾結論，又和投影片標題重複時，寫 `trim: [上, 下]` 依原圖高度比例裁掉上下緣（如 `[0.08, 0.04]`）：只裁投影片上的圖、不另存圖檔，文件照樣引用完整的圖，裁掉的高度讓給圖本身放大。
 
-表格列高依內容估算：首列（欄名）緊湊，只留字高加少許上下空白；內容列單行的等高，儲存格以 `\n` 分成兩三行的列自動撐高，總高照實際列高加總，置中與結論列位置都算得準；放不進可用高度時建置報錯，不會壓到結論列。`references` 的書目照原文寫成一整行，不要手動斷行：折在哪裡交給 PowerPoint，零折行檢查不管這個區塊；字串裡有半形逗號，YAML 要用 `- "..."` 逐行寫或整段加引號，不要寫進方括號清單。完整欄位表在引擎的 `deckstyle/spec.py`（`BLOCK_SCHEMA`），`deckstyle schema spec` 輸出同一份的 JSON Schema。
+表格列高依內容估算：首列（欄名）緊湊，只留字高加少許上下空白；內容列單行的等高，儲存格以 `\n` 分成兩三行的列自動撐高，總高照實際列高加總，置中與結論列位置都算得準；放不進可用高度時建置報錯，不會壓到結論列。`references` 的書目照原文寫成一整行，不要手動斷行：折在哪裡交給 PowerPoint，零折行檢查不管這個區塊；字串裡有半形逗號，YAML 要用 `- "..."` 逐行寫或整段加引號，不要寫進方括號清單。完整欄位表在各區塊的模組（`deckstyle/blocks/<區塊>.py` 的 `BLOCK.fields`），`deckstyle schema spec` 輸出同一份的 JSON Schema。
 
 ## 規格撰寫範式
 
@@ -91,22 +91,25 @@ slides:
 
 ## 引擎分層
 
-用語：規格裡的 `{block: …}` 叫**區塊**（`blocks.py`、`BLOCKS`）；`draw.py` 的文字、線、卡片這些繪製動作叫**繪圖原語**。繪圖函式與區塊的第一個參數都是 `t: Theme`，沒有模組層級的全域設定。
+用語：規格裡的 `{block: …}` 叫**區塊**（`blocks/` 套件，每種一個模組）；`draw.py` 的文字、線、卡片這些繪製動作叫**繪圖原語**。繪圖函式與區塊的第一個參數都是 `t: Theme`，沒有模組層級的全域設定。
 
 | 檔案 | 職責 | 何時改 |
 | :--- | :--- | :--- |
 | `brand.py`、`design.py`、`design.yml` | 讀品牌（`_brand.yml`）與設計參數並驗證 | 改約定的色票名稱、版面或字級 |
 | `theme.py` | 品牌加設計參數組成不可變的 `Theme`（色、卡片樣式、線寬） | 新增 `kind` |
 | `draw.py` | 繪圖原語：文字、線、圓角卡片、徽章、表格框線 | 新的畫法 |
-| `blocks.py` | 區塊與其高度規劃，`BLOCKS` 把區塊名對到函式 | 新增區塊 |
+| `blocks/` | 每種區塊一個模組，模組裡的 `BLOCK` 宣告欄位表、繪圖、大綱、額外驗證、高度估算與卡片欄寬；`REGISTRY` 收齊 | 新增或改區塊 |
 | `template.py` | 由 `Theme` 產生真正的 PPTX 範本：佈景主題、母片、七個具名版面 | 新增版面、換母片結構 |
 | `cover.py` | 分割封面右側的架構縮影（`cover-figure`）：驗證與依內容排版 | 縮影的層型變動 |
 | `engine.py` | 逐頁版面配置（`Deck`）與由規格產出整份簡報（`render`、`build`） | 版型變動 |
-| `spec.py`、`schema.py` | 規格的欄位表與驗證、由同一份欄位表產生 JSON Schema | 規格欄位變動 |
+| `pipeline.py` | 建置＋零折行與白話命名檢查＋與交付檔比對，回傳 `Result`；`deckstyle build` 與專案自己的建置腳本共用 | 檢查流程變動 |
+| `spec.py`、`schema.py` | 頁面與最上層的欄位、依區塊的欄位表驗證、由同一份欄位表產生 JSON Schema | 頁面或最上層欄位變動 |
 | `config.py`、`yamlio.py` | 讀 `_quarto.yml`／`_metadata.yml` 的分層合併；布林與數字照 YAML 1.2 核心結構載入 | 分層規則變動 |
 | `lint.py`、`outline.py`、`preview.py`、`export.py`、`pdffonts.py`、`cli.py` | 零折行與白話命名、規格轉 Markdown 大綱、逐頁預覽與監看、PDF 匯出、PDF 內嵌字型瘦身、命令列 | 工具變動 |
 
-`spec.py`、`design.py`、`config.py`、`outline.py`、`schema.py`、`yamlio.py` 不匯入 python-pptx，沒有簡報套件的環境（守門）也載得進來；測試會檢查。
+`spec.py`、`design.py`、`config.py`、`yamlio.py`、`facts.py`、`outline.py`、`schema.py` 匯入時不載入 python-pptx（測試會檢查）：只讀設定與作者的工具不必帶簡報套件。驗證區塊、輸出大綱與 schema 要讀區塊登記表，登記表和繪圖程式在一起，真正呼叫時才載入 python-pptx。
+
+專案自己的建置腳本（在程式裡組規格、或要一次建好幾份）用 `deckstyle.pipeline`：`build(spec, out, base)` 建置並檢查，`check(spec, 交付檔, base)` 另比對交付檔，回傳的 `Result` 有違規清單、`ok`、`issues()`（每處一行）與 `summary()`；規格先以 `config.resolve` 分層合併。不另把引擎與 lint 組一遍。
 
 ## 範本：佈景主題、母片、版面
 
@@ -128,12 +131,12 @@ slides:
 
 ## 擴充區塊的守則
 
-引擎目前的區塊如上表。要加新的區塊時，同步改這幾處並在範例加一頁示範；測試會在任一處漏掉時失敗：
+引擎目前的區塊如上表。要加新的區塊，在 `deckstyle/blocks/` 加一個模組、登記進 `REGISTRY`，再在範例加一頁示範；驗證、JSON Schema、大綱與版面配置都讀登記表，不必改別處。測試會檢查每個區塊的宣告齊全、範例用到每個區塊、大綱每個區塊都有輸出。模組裡的 `BLOCK = Block(...)`（定義在 `blocks/_base.py`）：
 
-1. `blocks.py`：函式簽章 `(t, slide, y, height=…, **欄位) -> 佔用高度`，登記進 `BLOCKS`；高度要特別算時補 `planned_height`。
-2. `spec.py`：`BLOCK_SCHEMA` 的欄位表（必填、選填、`kind` 欄位、列舉）。
-3. `schema.py`：欄位型別沒列在 `_TYPES` 的就補上（沒補只是編輯器不檢查該欄型別）。
-4. `outline.py`：`_block` 加一個分支。
+1. `fields`：欄位表（`req` 必填、`opt` 選填、`lists` 元素的欄位表、`kinds` 值須為 kind、`enums` 列舉），建置的驗證與 JSON Schema 都讀它；`types` 補本區塊欄位的 JSON 型別（沒補只是編輯器不檢查該欄型別）。
+2. `draw`：簽章 `(t, slide, y, height, ctx, *, 欄位…) -> 實際佔用的高度`；`height` 是頁面配給它的高度上限，`ctx`（`Context`）帶簡報目錄 `assets` 與同頁共用的卡片欄寬 `side_min`、類別標籤欄寬 `label_min`，規格不寫。
+3. `outline`：這個區塊在 Markdown 大綱裡的一段。
+4. 需要時：`check`（欄位表以外的驗證，如表格形狀）、`height`（配到某個高度時實際畫多高；不給就撐滿配額）、`side`（右側卡片欄要多寬）、`label`（橫條圖類別標籤欄寬）、`placement`（`fixed` 先拿自己的高度，`bottom` 釘在頁底）。
 5. `deckstyle/template/deck.yml`：加一頁示範。
 
 其餘規則：
