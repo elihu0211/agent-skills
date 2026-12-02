@@ -109,7 +109,7 @@ def _block(kind: str, kw: Mapping[str, Any]) -> str:
             head = [f"**{kw['title']}**"] if kw.get("title") else []
             return "\n\n".join([*head, "\n".join(f"- {r}" for r in as_lines(kw["items"]))])
         case "note":
-            return "_" + "".join(kw["lines"]) + "_"
+            return f"_{kw['lines'][0]}_"  # 驗證保證只有一行
     raise SpecError(f"簡報規格含未知區塊：{kind}")
 
 

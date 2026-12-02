@@ -1020,8 +1020,7 @@ def note(t: Theme, slide: Any, y: float, lines: Sequence[str], size: float | Non
     tf.margin_top = tf.margin_bottom = 0
     p = tf.paragraphs[0]
     p.line_spacing = 1.15
-    for l_text in lines:
-        runs(t, p, l_text, size, t.ink if bold else t.gray, bold=bold)
+    runs(t, p, lines[0], size, t.ink if bold else t.gray, bold=bold)  # 驗證保證只有一行
     return t.layout.note_h
 
 
@@ -1818,7 +1817,9 @@ def planned_height(t: Theme, kind: str, kw: dict[str, Any], share: float) -> flo
             return share  # 空表格由 table() 回報
         return sum(table_rows(t, kw["rows"], kw["col_w"], share, set(kw.get("highlight") or ()))[1])
     if kind == "banner":
-        return banner_box_h(t, kw["title"], kw.get("body"))
+        return banner_box_h(
+            t, kw["title"], kw.get("body"), kw.get("tfs", _BANNER_FONTS[0]), kw.get("bfs", _BANNER_FONTS[1])
+        )
     if kind == "flow":
         cap = t.limits.caption_h if kw.get("caption") else 0.0
         return min(share, flow_box_h(t, kw["items"], kw.get("edge_labels")) + cap)

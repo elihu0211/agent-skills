@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import Any
 
 from pptx import Presentation
-from pptx.enum.shapes import PP_PLACEHOLDER
+from pptx.enum.shapes import MSO_SHAPE_TYPE, PP_PLACEHOLDER
 from pptx.util import Emu
 
 from . import design
@@ -25,6 +25,7 @@ from .measure import REFLOW, char_em
 
 DEFAULT_PT = 18.0  # run 沒指定字級時的預設
 _DEFAULT_MARGIN = Emu(91440)  # 文字框沒指定邊距時，PowerPoint 的預設 0.1 英吋
+_INSETS = ("lIns", "rIns")  # bodyPr 的左、右內距屬性
 
 
 @dataclass(frozen=True)
@@ -33,7 +34,8 @@ class _Inherited:
 
     size: float = DEFAULT_PT
     bold: bool = False
-    inset: Emu = _DEFAULT_MARGIN
+    left: Emu = _DEFAULT_MARGIN
+    right: Emu = _DEFAULT_MARGIN
 
 
 def _inherited(slide: Any, shape: Any) -> _Inherited:
@@ -54,9 +56,9 @@ def _inherited(slide: Any, shape: Any) -> _Inherited:
     defs = [d for e in elems for d in e.xpath(".//a:lstStyle/a:lvl1pPr/a:defRPr")] + style
     size = next((int(d.get("sz")) / 100 for d in defs if d.get("sz")), DEFAULT_PT)
     bold = next((d.get("b") == "1" for d in defs if d.get("b") is not None), False)
-    insets = [e.xpath(".//a:bodyPr")[0].get("lIns") for e in elems if e.xpath(".//a:bodyPr")]
-    inset = next((Emu(int(v)) for v in insets if v is not None), _DEFAULT_MARGIN)
-    return _Inherited(size, bold, inset)
+    bodies = [b for e in elems for b in e.xpath(".//a:bodyPr")[:1]]
+    left, right = (next((Emu(int(v)) for b in bodies if (v := b.get(a)) is not None), _DEFAULT_MARGIN) for a in _INSETS)
+    return _Inherited(size, bold, left, right)
 
 
 _A = "{http://schemas.openxmlformats.org/drawingml/2006/main}"
@@ -87,9 +89,25 @@ def _para_width_pt(par: Any, bold_extra: float, base: _Inherited) -> tuple[float
 
 
 def _frame_width_pt(shape: Any, frame: Any, base: _Inherited) -> float:
-    left = frame.margin_left if frame.margin_left is not None else base.inset
-    right = frame.margin_right if frame.margin_right is not None else base.inset
+    """文字框的可用寬：框寬扣掉左右內距。內距讀 bodyPr 的屬性，沒寫就用繼承值；python-pptx 的 `margin_left`
+    在沒寫時回傳 OOXML 預設的 0.1 吋，會蓋掉 placeholder 從版面與母片繼承的內距。"""
+    body = frame._bodyPr
+    left, right = (
+        Emu(int(v)) if (v := body.get(a)) is not None else d for a, d in zip(_INSETS, (base.left, base.right))
+    )
     return Emu(shape.width - left - right).pt
+
+
+def _leaves(shapes: Iterable[Any]) -> Iterator[Any]:
+    """頁面上的每個形狀，群組拆開到最內層：群組裡的文字框也要檢查。
+
+    回傳 Any：python-pptx 的型別標註把 BaseShape 當成沒有 text_frame 與 table。
+    """
+    for shape in shapes:
+        if shape.shape_type == MSO_SHAPE_TYPE.GROUP:
+            yield from _leaves(shape.shapes)
+        else:
+            yield shape
 
 
 def _check_frame(
@@ -146,8 +164,7 @@ def lint_wrap(path: str | Path, safety: float | None = None) -> list[dict[str, A
     slide_w_pt = Emu(prs.slide_width or 0).pt
     out: list[dict[str, Any]] = []
     for no, slide in enumerate(prs.slides, 1):
-        for raw in slide.shapes:
-            shape: Any = raw  # python-pptx 的型別標註把 BaseShape 當成沒有 text_frame／table
+        for shape in _leaves(slide.shapes):
             if shape.name == REFLOW:  # 本來就該自動折行的文字（參考文獻）
                 continue
             if shape.has_text_frame:
@@ -210,11 +227,10 @@ def scan_names(text: str, deny: Iterable[str] = (), allow: Iterable[str] = ()) -
 
 def _texts(prs: Any, notes: bool) -> Iterator[tuple[int, str, str]]:
     for no, slide in enumerate(prs.slides, 1):
-        for raw in slide.shapes:
-            shape: Any = raw
+        for shape in _leaves(slide.shapes):
             if shape.has_text_frame:
                 yield no, "投影片", shape.text_frame.text
-            elif getattr(shape, "has_table", False) and shape.has_table:
+            elif shape.has_table:
                 for row in shape.table.rows:
                     for cell in row.cells:
                         yield no, "表格", cell.text_frame.text

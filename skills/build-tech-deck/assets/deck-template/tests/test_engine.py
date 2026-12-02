@@ -222,6 +222,15 @@ def test_banner_grows_with_its_body(build_spec: Build) -> None:
     assert two.height > one.height
 
 
+def test_banner_font_overrides_get_the_height_they_need(build_spec: Build, theme: Theme) -> None:
+    """頁面依排版前估的高度配置橫幅：估高要算進字級覆寫，不然加大的內文被壓在預設字級的高度裡。"""
+    kw = {"kind": "gray", "title": "主張", "body": ["第一行說明", "第二行說明"]}
+    plain = _boxes(build_spec(one_slide([("banner", kw)])), {"主張"})[0].height
+    big = _boxes(build_spec(one_slide([("banner", {**kw, "bfs": 20.0})])), {"主張"})[0].height
+    assert big > plain
+    assert big / 914400 == pytest.approx(blocks.banner_box_h(theme, kw["title"], kw["body"], bfs=20.0), abs=1e-3)
+
+
 def test_missing_screenshot_stops_the_build(build_spec: Build) -> None:
     shots = {"items": [{"image": "screens/not-there.png", "title": "缺圖"}]}
     with pytest.raises(FileNotFoundError, match="not-there"):

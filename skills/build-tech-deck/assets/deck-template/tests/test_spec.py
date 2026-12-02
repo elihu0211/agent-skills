@@ -105,6 +105,11 @@ def _page(*blocks_: dict[str, Any], title: str = "t") -> dict[str, Any]:
         (_page({"block": "nope"}), "未知區塊 nope"),
         (_page({"block": "note"}), "缺必填欄位 lines"),
         (_page({"block": "note", "lines": ["x"], "color": "red"}), "未知欄位 color"),
+        (_page({"block": "note", "lines": ["甲", "乙"]}), "lines 只放一行"),  # 兩行會黏成一行
+        (
+            _page({"block": "note", "lines": ["甲"]}, {"block": "note", "lines": ["乙"]}),
+            "一頁只放一個 note",
+        ),  # 畫在同一處
         (_page({"block": "banner", "kind": "purple", "title": "x"}), "不是合法的 kind"),
         (_page({"block": "cards", "items": []}), "items 不可為空"),
         (_page({"block": "cards", "items": [{"kind": "gray"}]}), r"cards 區塊的 items\[1\]"),

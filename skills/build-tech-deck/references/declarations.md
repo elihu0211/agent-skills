@@ -17,7 +17,7 @@
 | :--- | :--- | :--- |
 | 品牌：色票、語義色、字型 | 專案根的 `_brand.yml` | Quarto 的 [brand.yml](https://quarto.org/docs/authoring/brand.html) |
 | 作者、日期、語言、lint 名單 | 專案根的 `_quarto.yml`，往下各層的 `_metadata.yml` | Quarto 的專案中繼資料，同一套分層合併規則 |
-| 簡報內容 | 簡報目錄的 `deck.yml` | YAML（1.2 的布林），鍵用 kebab-case，附 JSON Schema |
+| 簡報內容 | 簡報目錄的 `deck.yml` | YAML（布林、整數與浮點照 1.2 核心結構），鍵用 kebab-case，附 JSON Schema |
 | 版面、字級、區塊高度、lint 門檻 | 引擎內的 `deckstyle/design.yml` | YAML，載入時逐項驗證 |
 
 品牌與作者讓 Quarto 文件與簡報讀同一份，顏色、字型與署名不必維護兩套。引擎沒有全域設定：每個繪圖函式明確收一個不可變的 `Theme`，品牌由簡報目錄往上搜尋，不同目錄的簡報可以有不同品牌。
@@ -94,7 +94,7 @@ category: "{{< meta course-name >}}｜期末報告"
 
 - 最上層：`title`、`subtitle`、`category`、`short-title`、`slides` 必填；`output-file`、`meta`（封面左下署名，每行一段：第一行粗體墨色、其後輔助灰；預設印作者姓名與單位兩行）、`notes`（封面講稿）、`facts`（佔位符的供值函式）、`cover-figure`（分割封面的架構縮影，見下）選填；`author`、`date`、`lang`、`lint` 可來自分層設定。
 - 每頁是一個 mapping：`type`（`content` 預設、`divider`、`closing`）、`ref`、`title`、`sub`、`meta`、`notes`，內容頁另有 `blocks`；每個區塊是 `{block: 名稱, ...欄位}`，表格儲存格的語義高亮寫成 `[文字, green]`。
-- YAML 的布林只認 `true`／`false`（YAML 1.2，同 Quarto）：`no`、`on` 不會被吃成布林。
+- 布林、整數與浮點照 YAML 1.2 的核心結構解析（[規格 10.3.2 節](https://yaml.org/spec/1.2.2/#1032-tag-resolution)，2026-12-02 核對），不是 PyYAML 預設的 1.1：`no`、`on` 是字串不是布林，`9:30` 是字串不是六十進位的 570，`010` 是十進位的 10。
 - 由程式算的數字寫成 `{名稱}` 佔位，最上層宣告 `facts: 套件.模組:函式`（從建置環境匯入）或 `facts: 路徑.py:函式`（相對簡報目錄）。函式不帶參數、回傳 `{名稱: 文字}`；引擎解析 YAML 前把佔位符換成文字（可以是一段 YAML，如接在表頭後的一串表格列），規格用到卻沒供應、供應了卻沒用到都停下。數字只有一個來源，不另寫腳本產生或改寫 `deck.yml`。`{名稱}` 只認小寫英數與底線，`{block: x}` 這類流式對應不受影響。
 - 編輯器補全與即時驗證：`uv run deckstyle schema spec -o spec.schema.json`，在 `deck.yml` 檔頭加 `# yaml-language-server: $schema=spec.schema.json`。schema 與建置時的驗證出自同一份欄位表。
 - 圖片路徑相對於簡報目錄，缺檔就停，不留空框。

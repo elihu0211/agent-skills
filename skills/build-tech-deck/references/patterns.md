@@ -17,7 +17,7 @@
 
 | 版面 | 每行上限（全形） | 超過的後果 |
 | :--- | :---: | :--- |
-| 主標題 | 24 | 折行或壓到版心外 |
+| 主標題 | 25 | 折行或壓到版心外 |
 | `note` 單行 | 46 | 壓迫頁尾 |
 | `banner` 標題／內文 | 38／48 | 折行 |
 | `cards` 2 欄（含條列符號） | 20 | 長句破壞整齊 |
@@ -52,7 +52,7 @@
 | `layers` | 分層金字塔（責任分界） | `tiers[{name,sub,kind,title,body}]`、`left-w` |
 | `shots` | 實際畫面截圖列；`figure: true` 放單張大圖 | `items[{image,title,body,alt,crop,trim}]`、`side`、`cap-h`、`figure` |
 | `references` | 參考文獻（書目自動折行、懸掛縮排） | `items`（每筆一個字串）、`title`、`size` |
-| `note` | 底部一行總結（對策、取捨） | `lines` |
+| `note` | 底部一行總結（對策、取捨）；一頁最多一個 | `lines`（只放一項） |
 
 邊的 `kind`：`forward`（一般）、`green`（確定）、`dashed`（候選）、`blocked`（攔截，帶 ✕）。同一對節點之間有來回兩個方向時寫一條邊加 `arrow: both`（雙向箭頭），不要疊兩條。節點可用 `row-span` 跨列（如代表整台主機的高方框）：它和左右鄰居的邊畫在鄰居的中心高度，每個鄰居一條水平線。`arch-graph` 的欄距與列距由版面上要放的東西決定：橫向邊的標籤比欄距寬時欄距加大，有直向的 `blocked` 邊時列距加大到放得下「✕」與箭頭，節點尺寸隨之略減。`arch-graph` 的節點兩行副標在 `rows: 4` 時會頂到框外，列數多就寫單行；`zones` 的標題會壓到第一列節點，自己留一列。節點的 `en` 是標題下一行小字英文（中英並列的專有名詞），整張圖要嘛每個節點都寫、要嘛都不寫；有 `en` 的節點副標寫一行。節點的 `badge` 壓在卡片上緣：文字離上緣太近時引擎會把整塊文字往下推到徽章下方，推了仍放不下（常見於三列圖的四行卡片：標題、`en`、兩行副標）就在建置時報錯，少放一行或少放一列。一個節點要標好幾種屬性（如部署位置：雲端、邊緣、兩端都有）時改寫 `badges: [[雲, blue], [邊, green]]`：每項一個圓形徽章，由左往右排在左上角，`[文字, kind]` 取該 kind 的線色、只寫文字的沿用節點顏色，每個徽章帶白色外圈，深色徽章壓在深底卡片上也分得開；每項最多兩個字，與 `badge` 擇一，代號的意思寫在備註或圖例。流程圖 `numbered` 與泳道圖的序號圓點同樣處理。
 
@@ -96,7 +96,7 @@ slides:
 | `cover.py` | 分割封面右側的架構縮影（`cover-figure`）：驗證與依內容排版 | 縮影的層型變動 |
 | `engine.py` | 逐頁版面配置（`Deck`）與由規格產出整份簡報（`render`、`build`） | 版型變動 |
 | `spec.py`、`schema.py` | 規格的欄位表與驗證、由同一份欄位表產生 JSON Schema | 規格欄位變動 |
-| `config.py`、`yamlio.py` | 讀 `_quarto.yml`／`_metadata.yml` 的分層合併；YAML 1.2 載入 | 分層規則變動 |
+| `config.py`、`yamlio.py` | 讀 `_quarto.yml`／`_metadata.yml` 的分層合併；布林與數字照 YAML 1.2 核心結構載入 | 分層規則變動 |
 | `lint.py`、`outline.py`、`preview.py`、`export.py`、`pdffonts.py`、`cli.py` | 零折行與白話命名、規格轉 Markdown 大綱、逐頁預覽與監看、PDF 匯出、PDF 內嵌字型瘦身、命令列 | 工具變動 |
 
 `spec.py`、`design.py`、`config.py`、`outline.py`、`schema.py`、`yamlio.py` 不匯入 python-pptx，沒有簡報套件的環境（守門）也載得進來；測試會檢查。

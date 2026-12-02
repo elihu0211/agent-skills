@@ -81,6 +81,7 @@ _BLOCK_TYPES: dict[tuple[str, str], dict[str, Any]] = {
     ("columns", "items"): _STRS,  # columns 的 items 在欄位元素層：條列
     ("kpi", "sub"): _TEXT,
     ("references", "items"): {**_STRS, "minItems": 1},  # 每筆書目一個字串，自動折行
+    ("note", "lines"): {**_STRS, "minItems": 1, "maxItems": 1},  # 底部一行總結
 }
 
 

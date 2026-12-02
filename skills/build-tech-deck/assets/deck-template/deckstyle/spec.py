@@ -360,6 +360,10 @@ def check_block(where: str, name: str, kw: Mapping[str, Any]) -> None:
         _check_table(f"{where}的 table 區塊", kw)
     if name == "arch_graph":
         _check_badges(f"{where}的 arch-graph 區塊", kw)
+    if name == "note" and len(kw["lines"]) != 1:
+        raise SpecError(
+            f"{where}的 note 區塊：lines 只放一行（底部一行總結），這裡有 {len(kw['lines'])} 行；多的移進講稿備註"
+        )
 
 
 def split_block(where: str, block: Any) -> tuple[str, dict[str, Any]]:
@@ -437,5 +441,7 @@ def validate(spec: Mapping[str, Any]) -> None:
             continue
         if not page["blocks"]:
             raise SpecError(f"{where}：blocks 不可空")
+        if sum(name == "note" for name, _ in page["blocks"]) > 1:
+            raise SpecError(f"{where}：一頁只放一個 note（都釘在頁底同一個位置）；合併成一行，多的移進講稿備註")
         for name, kw in page["blocks"]:
             check_block(where, name, kw)

@@ -41,7 +41,7 @@ def _table(cols: int, n: int) -> tuple[list[tuple[str, dict[str, Any]]], str]:
 
 # (名稱, 產生器, 上限)：與 patterns.md 的字數上限速查表同一份
 LIMITS: list[tuple[str, Callable[[int], tuple[list[tuple[str, dict[str, Any]]], str]], int]] = [
-    ("主標題", lambda n: ([("note", {"lines": ["x"]})], CH * n), 24),
+    ("主標題", lambda n: ([("note", {"lines": ["x"]})], CH * n), 25),
     ("note 單行", lambda n: ([("note", {"lines": [CH * n]})], "標題"), 46),
     ("banner 標題", lambda n: ([("banner", {"kind": "gray", "title": CH * n})], "標題"), 38),
     ("banner 內文", lambda n: ([("banner", {"kind": "gray", "title": "題", "body": CH * n})], "標題"), 48),
