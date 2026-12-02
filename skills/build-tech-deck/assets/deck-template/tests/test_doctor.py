@@ -15,7 +15,7 @@ from fontTools.fontBuilder import FontBuilder
 from fontTools.pens.ttGlyphPen import TTGlyphPen
 from fontTools.ttLib import TTCollection, TTFont
 
-from deckstyle import brand, cli, doctor, export, platforms
+from deckstyle import _machine, brand, cli, doctor, export, platforms
 
 BRAND_FONTS = ("Source Sans 3", "Noto Sans CJK TC", "JetBrains Mono")
 
@@ -54,7 +54,7 @@ def fonts_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """doctor 只掃這個暫存目錄，不看測試機器的系統字型；PDF 匯出與 pdftoppm 的探測固定成有。"""
     d = tmp_path / "fonts"
     d.mkdir()
-    monkeypatch.setattr(platforms, "font_dirs", lambda *_a, **_k: [d])
+    monkeypatch.setattr(_machine, "font_dirs", lambda *_a, **_k: [d])
     monkeypatch.setattr(doctor, "pdf_export", lambda *_a, **_k: doctor.Tool(True, "PowerPoint"))
     monkeypatch.setattr(doctor, "pdftoppm", lambda *_a, **_k: doctor.Tool(True, "pdftoppm"))
     return d
@@ -64,27 +64,44 @@ def fonts_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 
 
 def test_reads_family_and_typographic_family(tmp_path: Path) -> None:
-    """粗體等字重的 ID 1 常帶字重（如「Noto Sans CJK TC Bold」），ID 16 才是共同的家族名；兩個都要認。"""
+    """粗體等字重的 ID 1 常帶字重（如「Noto Sans CJK TC Bold」），ID 16 才是共同的家族名；兩個都要認，大小寫不分。"""
     _font(tmp_path / "a.ttf", "Noto Sans CJK TC Bold", "Regular", typographic="Noto Sans CJK TC")
-    assert doctor.installed_families([tmp_path]) == {"noto sans cjk tc bold", "noto sans cjk tc"}
+    assert _machine.font_names(tmp_path / "a.ttf") == {"noto sans cjk tc bold", "noto sans cjk tc"}
+    assert _machine.installed(["NOTO SANS CJK TC", "Noto Sans CJK TC Bold"], [tmp_path]) == {
+        "NOTO SANS CJK TC": True,
+        "Noto Sans CJK TC Bold": True,
+    }
 
 
 def test_reads_every_font_in_a_collection(tmp_path: Path) -> None:
     _collection(tmp_path / "cjk.ttc", "Noto Sans CJK TC", "Noto Sans CJK JP")
-    assert doctor.installed_families([tmp_path]) == {"noto sans cjk tc", "noto sans cjk jp"}
+    assert _machine.font_names(tmp_path / "cjk.ttc") == {"noto sans cjk tc", "noto sans cjk jp"}
 
 
 def test_scans_subdirectories_and_any_suffix_case(tmp_path: Path) -> None:
     _font(tmp_path / "nested" / "deeper" / "SOURCE.TTF", "Source Sans 3")
     _font(tmp_path / "mono.otf", "JetBrains Mono")  # 副檔名不決定格式：fontTools 看檔頭
-    assert doctor.installed_families([tmp_path]) == {"source sans 3", "jetbrains mono"}
+    assert _machine.installed(["Source Sans 3", "JetBrains Mono"], [tmp_path]) == {
+        "Source Sans 3": True,
+        "JetBrains Mono": True,
+    }
 
 
 def test_broken_files_and_missing_dirs_are_skipped(tmp_path: Path) -> None:
     write(tmp_path / "broken.ttf", "not a font")
     write(tmp_path / "readme.txt", "x")
     _font(tmp_path / "ok.ttf", "Source Sans 3")
-    assert doctor.installed_families([tmp_path, tmp_path / "missing"]) == {"source sans 3"}
+    assert _machine.installed(["Source Sans 3", "Inter"], [tmp_path, tmp_path / "missing"]) == {
+        "Source Sans 3": True,
+        "Inter": False,
+    }
+
+
+def test_full_names_count_only_when_asked(tmp_path: Path) -> None:
+    """XeTeX 另認完整名稱（ID 4）與「家族 字重」；CSS 與 PowerPoint 只比家族名稱，所以預設不收。"""
+    _font(tmp_path / "b.ttf", "Probe CJK", "Bold")
+    assert _machine.installed(["Probe CJK Bold"], [tmp_path]) == {"Probe CJK Bold": False}
+    assert _machine.installed(["Probe CJK Bold"], [tmp_path], full=True) == {"Probe CJK Bold": True}
 
 
 # ---- PDF 匯出與預覽工具（位置與探測本身在 test_platforms、test_export） ----

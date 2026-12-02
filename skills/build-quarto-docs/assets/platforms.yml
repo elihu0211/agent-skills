@@ -1,6 +1,7 @@
-# doctor.py 在各作業系統找工具與字型的位置，以及缺什麼時怎麼裝。程式碼不寫死任何路徑，要加位置改這裡。
-# 路徑一律用 /（Windows 也認得）；~ 是使用者家目錄，${VAR} 是環境變數（Windows 不分大小寫），
-# 變數沒有設定的那一條略過；含 * 的是 glob。平台鍵是 Python platform.system() 的小寫：darwin、windows、linux。
+# doctor.py 與 PDF 層檢查在各作業系統找工具的位置（PATH 找不到時再找的目錄），以及缺工具或字型時怎麼裝。
+# 程式碼不寫死任何路徑，要加位置改這裡。路徑一律用 /（Windows 也認得）；~ 是使用者家目錄，${VAR} 是環境變數
+# （Windows 不分大小寫），變數沒有設定的那一條略過；含 * 的是 glob。平台鍵：darwin、windows、linux（其他類 Unix 系統同 linux）。
+# Windows 的執行檔另照 PATHEXT 試副檔名（xelatex.exe、quarto.cmd）。掃描的系統字型目錄各技能共用，寫在 scripts/_machine.toml。
 
 tools:
   quarto:
@@ -56,25 +57,8 @@ tools:
       windows: winget install --id oschwartz10612.Poppler
       linux: 以套件管理員安裝 poppler-utils
 
-# 掃這些目錄（含子目錄）的 .ttf、.otf、.ttc、.otc，讀字型的家族名稱
-fonts:
-  darwin:
-    - /System/Library/Fonts
-    - /Library/Fonts
-    - ~/Library/Fonts
-    # 系統按需下載的字型（如蘋方）放在這裡，不在 /System/Library/Fonts
-    - /System/Library/AssetsV2/com_apple_MobileAsset_Font*
-  windows:
-    - ${WINDIR}/Fonts
-    # 「只為目前使用者安裝」的位置。TeX Live 的 XeTeX 在 Windows 經 fontconfig 讀 %SystemRoot%/fonts
-    # （tlpkg/tlpostcode/xetex.pl，2026-12-02 核對）；它讀不讀這裡未在 Windows 實測，所以裝法建議為所有使用者安裝
-    - ${LOCALAPPDATA}/Microsoft/Windows/Fonts
-  linux:
-    - /usr/share/fonts
-    - /usr/local/share/fonts
-    - ~/.local/share/fonts
-    - ~/.fonts
-
+# 缺品牌字型時怎麼裝。Windows 建議為所有使用者安裝：TeX Live 的 XeTeX 讀不讀「只為目前使用者安裝」的位置
+# 未在 Windows 實測（見 scripts/_machine.toml 的字型目錄）
 font_install:
   darwin: 在字型檔上按兩下用「字體簿」安裝，或放進 ~/Library/Fonts；Homebrew 有的字型可用 brew install --cask font-<名稱>
   windows: 在字型檔上按右鍵選「為所有使用者安裝」（裝進 %WINDIR%\Fonts，TeX Live 的 XeLaTeX 讀得到）

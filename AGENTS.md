@@ -7,7 +7,7 @@
 ## 技能內容
 
 - **規格與統一配置**：遵循 [Agent Skills 規格](https://agentskills.io/specification)；`description` 先寫做什麼，再寫「用於…」的觸發時機。Frontmatter 只用規格欄位，固定順序為 `name` → `description` → `license` → `compatibility`（含 `scripts/` 時必填）→ `metadata.author`；H1 標題不重複附加技能代稱。`README.md` 技能表依技能名稱字母排序；`.claude-plugin/marketplace.json` 由 `scripts/sync.py` 從各 `SKILL.md` 產生，不手改。
-- **漸進揭露與共用模組**：`SKILL.md` 放步驟與規則；細節放 `references/`，由 `SKILL.md` 直接連結、只深一層；agent 執行的程式碼放 `scripts/`；範本與資料放 `assets/`。跨技能共用的執行期模組只在 [`lib/`](lib/) 維護；技能內的 `_<名稱>.py` 是它的副本，由 `uv run scripts/sync.py` 單向覆寫（技能執行期不匯入 repo 根目錄，validate 會在只含單一技能的暫存目錄跑 hook 驗證）。repo 維護腳本共用的函式在 `scripts/_repo.py`。
+- **漸進揭露與共用模組**：`SKILL.md` 放步驟與規則；細節放 `references/`，由 `SKILL.md` 直接連結、只深一層；agent 執行的程式碼放 `scripts/`；範本與資料放 `assets/`。跨技能共用的執行期模組只在 [`lib/`](lib/) 維護；技能內的 `_<名稱>.py` 是它的副本，模組讀的同名資料檔（如 `lib/machine.toml`）跟著放成 `_<名稱>.toml`，都由 `uv run scripts/sync.py` 單向覆寫（技能執行期不匯入 repo 根目錄，validate 會在只含單一技能的暫存目錄跑 hook 驗證）。lib 模組只用標準函式庫（資料檔因此用 TOML），第三方套件用到時才載入、由技能宣告相依。repo 維護腳本共用的函式在 `scripts/_repo.py`。
 - **腳本與跨宿主 Hook**：腳本非互動執行、提供 `--help`、失敗時 stderr 說明原因、輸出長度可控、需解析時給 `--json`；相依以 PEP 723 inline 宣告（`uv run`）。提供主動／防呆檢查的技能應附 `scripts/hook.py`：匯入共用 `_hook_runtime.py`，以 `add_host_args` 宣告 `--adapter auto|claude|cursor|gemini|plain` 與 `--files`／`--command`，各宿主的輸出與結束碼只在 runtime 處理（含收尾 hook 重入時改為提醒）。接線文件的指令以宿主帶入的專案根（`$CLAUDE_PROJECT_DIR` 等）起算。測試入口固定為 `scripts/test.sh`，CI 只跑這個檔名。
 - **通用且可公開**：指令、路徑與技術棧交給消費端 repo 的 `AGENTS.md`，技能本文只寫通用流程，不出現本 repo 名稱（消費端經 `skills-lock.json` 找到來源）。內容限於可公開的知識，不含機密、內部網址、客戶或專案細節。
 - **事實先核對**：法規、標準、論文回到原始來源，記錄核對程度（全文、摘要、書目）與日期；會漂移的值（版本、筆數、修正日期）寫成「於某日核對」並附可重查的來源。

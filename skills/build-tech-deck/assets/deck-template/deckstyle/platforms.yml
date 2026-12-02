@@ -1,33 +1,18 @@
-# deckstyle 依作業系統而異的事：字型在哪裡掃、外部工具去哪裡找、缺了怎麼裝。程式碼不寫死任何路徑與安裝指令，
+# deckstyle 依作業系統而異的事：外部工具去哪裡找、執行時另加的環境變數、缺了怎麼裝。程式碼不寫死任何路徑與安裝指令，
 # 要加位置或換安裝方式改這裡。平台鍵：darwin、windows、linux（其他類 Unix 系統同 linux）。
 # 路徑一律用 /（Windows 也認得）；~ 是使用者家目錄，${VAR} 是環境變數，變數沒有設定的那一條略過；含 * 的是 glob，
-# 只收實際存在的路徑。
+# 只收實際存在的路徑。doctor 掃的系統字型目錄各技能共用，寫在同目錄的 _machine.toml。
 
 fonts:
-  # 字型目錄：系統與使用者兩層
-  dirs:
-    darwin:
-      - /System/Library/Fonts
-      - /Library/Fonts
-      - ~/Library/Fonts
-      # 系統按需下載的字型（如蘋方）不在 /System/Library/Fonts，而在 AssetsV2 底下各資產目錄
-      - /System/Library/AssetsV2/com_apple_MobileAsset_Font*
-    windows:
-      - ${WINDIR}/Fonts
-      # 不需系統管理員權限的「為我安裝」
-      - ${LOCALAPPDATA}/Microsoft/Windows/Fonts
-    linux:
-      - /usr/share/fonts
-      - /usr/local/share/fonts
-      - ~/.local/share/fonts
-      - ~/.fonts
+  # 缺品牌字型時怎麼裝
   install:
     darwin: 在字型檔上按兩下用「字體簿」安裝，或把字型檔放進 ~/Library/Fonts
     windows: 在字型檔上按右鍵選「安裝」（或「為所有使用者安裝」）
     linux: 把字型檔放進 ~/.local/share/fonts 後執行 fc-cache -f
 
-# 外部工具：先依序在 PATH 找 names，再看 locations（安裝程式的預設位置，常不在 PATH 上，例如從 Finder 或
-# 開始功能表啟動的編輯器繼承到的 PATH）。PowerPoint 不是執行檔，由平台自己的機制探測，這裡只寫怎麼裝。
+# 外部工具：先依序在 PATH 找 names，再到 homes 的目錄裡找這些名稱（安裝程式的預設位置，常不在 PATH 上，例如從 Finder
+# 或開始功能表啟動的編輯器繼承到的 PATH；Windows 照 PATHEXT 試副檔名）。PowerPoint 不是執行檔，由平台自己的機制探測，
+# 這裡只寫怎麼裝。
 
 powerpoint:
   install:
@@ -37,17 +22,17 @@ powerpoint:
 
 libreoffice:
   names: [soffice, libreoffice]
-  locations:
+  homes:
     darwin:
-      - /Applications/LibreOffice.app/Contents/MacOS/soffice
-      - ~/Applications/LibreOffice.app/Contents/MacOS/soffice
+      - /Applications/LibreOffice.app/Contents/MacOS
+      - ~/Applications/LibreOffice.app/Contents/MacOS
     windows:
-      - ${ProgramFiles}/LibreOffice/program/soffice.exe
-      - ${ProgramFiles(x86)}/LibreOffice/program/soffice.exe
+      - ${ProgramFiles}/LibreOffice/program
+      - ${ProgramFiles(x86)}/LibreOffice/program
     linux:
       # The Document Foundation 官方的 .deb／.rpm 裝在帶版本號的目錄，不放進 PATH
-      - /opt/libreoffice*/program/soffice
-      - /snap/bin/libreoffice
+      - /opt/libreoffice*/program
+      - /snap/bin
   # 執行時另加的環境變數。macOS：2026-12-01 實測不指定繪圖後端時，無頭匯出的 PDF 內嵌 LibreOffice 自帶的 DejaVu
   # 等字型、中文印成方框；指定原生後端（SAL_USE_VCLPLUGIN=osx）後內嵌的是已安裝的品牌字型。官方文件只說這個變數
   # 選擇繪圖外掛，沒寫無頭模式的預設（2026-12-02 核對）
@@ -63,15 +48,15 @@ libreoffice:
 
 pdftoppm:
   names: [pdftoppm]
-  locations:
+  homes:
     darwin:
       # Homebrew 的兩個前綴（Apple 晶片、Intel）
-      - /opt/homebrew/bin/pdftoppm
-      - /usr/local/bin/pdftoppm
+      - /opt/homebrew/bin
+      - /usr/local/bin
     windows:
       # winget 的 portable 套件把指令連到 Links（使用者與全機兩種安裝範圍）；剛裝好、還沒重開的終端機 PATH 看不到
-      - ${LOCALAPPDATA}/Microsoft/WinGet/Links/pdftoppm.exe
-      - ${ProgramFiles}/WinGet/Links/pdftoppm.exe
+      - ${LOCALAPPDATA}/Microsoft/WinGet/Links
+      - ${ProgramFiles}/WinGet/Links
     linux: []
   install:
     darwin: brew install poppler

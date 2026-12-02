@@ -7,6 +7,7 @@
 1. `lib/<名稱>.py` → 各技能裡同名的 `_<名稱>.py` 副本。單技能安裝（`npx skills add … --skill <名稱>`）
    只帶走 `skills/<名稱>/`，技能執行期只能匯入自己目錄內的副本。哪些技能用哪個模組由副本是否存在決定，
    不另外登記；新技能要用時先把 `lib/<名稱>.py` 複製成 `_<名稱>.py`，之後由本腳本維持一致。
+   模組讀的同名資料檔（如 `lib/<名稱>.toml`）跟著模組走：每份 `_<名稱>.py` 旁都有一份 `_<名稱>.toml`，缺了由本腳本補上。
 2. `.claude-plugin/marketplace.json` ← 各技能 `SKILL.md` 的 `name` 與 `description`。
 
 用法：
@@ -29,14 +30,20 @@ MARKETPLACE_DESCRIPTION = "跨專案共用、與廠商無關的 Agent Skills"
 
 
 def lib_copies() -> dict[Path, list[Path]]:
-    """{lib 模組: 技能裡的副本}；略過 `.venv` 這類本機產物。"""
+    """{lib 檔案: 技能裡的副本}：模組的副本是技能裡已有的 `_<名稱>.py`，同名資料檔的副本放在每份模組副本旁。
+
+    略過 `.venv` 這類本機產物。
+    """
     out: dict[Path, list[Path]] = {}
-    for src in sorted(LIB.glob("*.py")):
-        out[src] = sorted(
+    for module in sorted(LIB.glob("*.py")):
+        copies = sorted(
             p
-            for p in SKILLS.rglob(f"_{src.name}")
+            for p in SKILLS.rglob(f"_{module.name}")
             if not any(part.startswith(".") for part in p.relative_to(SKILLS).parts)
         )
+        out[module] = copies
+        for data in sorted(p for p in LIB.glob(f"{module.stem}.*") if p.is_file() and p != module):
+            out[data] = [c.with_name(f"_{data.name}") for c in copies]
     return out
 
 
@@ -66,7 +73,7 @@ def drift() -> list[tuple[Path, str]]:
     stale: list[tuple[Path, str]] = []
     for src, copies in lib_copies().items():
         want = src.read_bytes()
-        stale.extend((dst, str(src.relative_to(ROOT))) for dst in copies if dst.read_bytes() != want)
+        stale.extend((dst, str(src.relative_to(ROOT))) for dst in copies if not dst.is_file() or dst.read_bytes() != want)
     if not MARKETPLACE.is_file() or MARKETPLACE.read_text(encoding="utf-8") != marketplace():
         stale.append((MARKETPLACE, "skills/*/SKILL.md"))
     return stale
@@ -77,7 +84,7 @@ def write_all() -> int:
     for src, copies in lib_copies().items():
         want = src.read_bytes()
         for dst in copies:
-            if dst.read_bytes() != want:
+            if not dst.is_file() or dst.read_bytes() != want:
                 dst.write_bytes(want)
                 changed += 1
     text = marketplace()
@@ -96,7 +103,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.check:
         stale = drift()
         for dst, src in stale:
-            print(f"過期：{dst.relative_to(ROOT)}（來源 {src}；執行 uv run scripts/sync.py）", file=sys.stderr)
+            print(f"過期或缺少：{dst.relative_to(ROOT)}（來源 {src}；執行 uv run scripts/sync.py）", file=sys.stderr)
         if stale:
             return 1
         print("OK：共用模組副本與 marketplace.json 都是最新")

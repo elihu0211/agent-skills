@@ -40,11 +40,6 @@ def font_stack(value) -> list[str]:
     return [name for name in bc.parse_font_stack(value) if name.lower() not in bc.GENERIC_FONTS]
 
 
-def _split(names: list[str]) -> tuple[str, str]:
-    """第一個是英數字型、第二個是中文字型，只寫一個就兩者都用它；之後的不用：LaTeX 沒有 CSS 的逐字後備。"""
-    return names[0], names[1] if len(names) > 1 else names[0]
-
-
 def latex_fonts(typography: dict) -> dict[str, str]:
     """濾鏡會填的 Pandoc 字型欄位 → 字型家族。沒寫 base 就什麼都不填。"""
     base = font_stack(typography.get("base"))
@@ -53,8 +48,9 @@ def latex_fonts(typography: dict) -> dict[str, str]:
     head = font_stack(typography.get("headings")) or base
     mono = font_stack(typography.get("monospace"))
     fill = {}
-    fill["mainfont"], fill["CJKmainfont"] = _split(base)
-    fill["sansfont"], fill["CJKsansfont"] = _split(head)
+    # 第一個是英數字型、第二個是中文字型，只寫一個就兩者都用它，之後的不用（同濾鏡的 split）
+    fill["mainfont"], fill["CJKmainfont"] = bc.split_latin_cjk(base)
+    fill["sansfont"], fill["CJKsansfont"] = bc.split_latin_cjk(head)
     if mono:
         fill["monofont"] = mono[0]
     # 等寬字型組只寫一個時，程式碼裡的中文用正文的中文字型

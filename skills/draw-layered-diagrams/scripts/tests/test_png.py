@@ -8,7 +8,7 @@ import struct
 import subprocess
 import sys
 
-import machine
+import export
 import pytest
 from conftest import EXAMPLES, SCRIPTS, run_draw, tiny_png
 
@@ -47,7 +47,7 @@ def test_fingerprint_lifecycle(capsys, monkeypatch, tmp_path, fake_chrome):
     assert "不是 PNG" in _stale(capsys, tmp_path)
 
 
-@pytest.mark.skipif(machine.find_browser().path is None, reason="這台機器沒有 Chrome、Chromium 或 Edge")
+@pytest.mark.skipif(export.find_browser().path is None, reason="這台機器沒有 Chrome、Chromium 或 Edge")
 def test_real_browser_png_is_twice_the_canvas(capsys, tmp_path):
     _, (record,), _ = run_draw(capsys, EXAMPLES / "three-tier-web.yml", "--check", "--json")
     out = tmp_path / "web.png"

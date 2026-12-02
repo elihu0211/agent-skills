@@ -135,13 +135,23 @@ def test_load_error_names_the_file(tmp_path: Path) -> None:
         brand.load(path)
 
 
-def test_font_stack_splits_latin_and_cjk() -> None:
+@pytest.mark.parametrize(
+    ("stack", "expected"),
+    [
+        ("IBM Plex Sans, 'Noto Sans TC'", ("IBM Plex Sans", "Noto Sans TC")),
+        ("Noto Sans, Noto Sans CJK TC", ("Noto Sans", "Noto Sans CJK TC")),
+        ("Noto Sans CJK TC", ("Noto Sans CJK TC", "Noto Sans CJK TC")),
+        # 只看位置，不從名稱猜哪個是中文；第三個以後與通用家族都不用（同 PDF 文件的 brand-latex 濾鏡）
+        ("Noto Sans CJK TC, Inter", ("Noto Sans CJK TC", "Inter")),
+        ("Georgia, Source Han Sans TC, Noto Sans CJK TC", ("Georgia", "Source Han Sans TC")),
+        ("Georgia, serif", ("Georgia", "Georgia")),
+    ],
+)
+def test_font_stack_splits_latin_and_cjk_by_position(stack: str, expected: tuple[str, str]) -> None:
     """字型組照 CSS font-family 寫「英數字型, 中文字型」：主題的 latin 取第一個、ea 取第二個；只寫一個就共用。"""
     data = _data()
-    data["typography"]["base"] = "IBM Plex Sans, 'Noto Sans TC'"
-    assert brand.parse(data).base == brand.Typeface("IBM Plex Sans", "Noto Sans TC")
-    data["typography"]["base"] = "Noto Sans CJK TC"
-    assert brand.parse(data).base == brand.Typeface("Noto Sans CJK TC", "Noto Sans CJK TC")
+    data["typography"]["base"] = stack
+    assert brand.parse(data).base == brand.Typeface(*expected)
 
 
 def test_headings_and_base_are_separate_roles() -> None:

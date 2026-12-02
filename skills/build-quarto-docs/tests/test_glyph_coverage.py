@@ -11,7 +11,6 @@ import pytest
 from conftest import write
 from fontTools.fontBuilder import FontBuilder
 from fontTools.pens.ttGlyphPen import TTGlyphPen
-from lint import tools
 from lint.checks import glyph_coverage
 
 ASCII = "".join(chr(c) for c in range(0x20, 0x7F))
@@ -47,8 +46,7 @@ def fonts(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     _font(folder / "head.ttf", "Probe Head", ASCII)
     _font(folder / "mono.ttf", "Probe Mono", ASCII)
     _font(folder / "cjk.ttf", "Probe CJK", ASCII + HAN + "⁻")
-    table = {"tools": {}, "fonts": {tools.system(): [str(folder)]}, "font_install": {}}
-    monkeypatch.setattr(tools, "platforms", lambda: table)
+    monkeypatch.setattr(glyph_coverage._machine, "font_dirs", lambda *_a, **_k: [folder])
     return folder
 
 

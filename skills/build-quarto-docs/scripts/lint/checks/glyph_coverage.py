@@ -14,11 +14,13 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from functools import cache
 from pathlib import Path
+
+import _machine
 
 from lint.brand import brand_file, latex_fonts
 from lint.files import load_yaml, read_text
-from lint.fonts import charsets, system_font_dirs
 from lint.library import sources
 from lint.project import label, project_root
 from lint.result import Finding, Result
@@ -151,6 +153,38 @@ def bib_segments(text: str) -> list[tuple[int, str, str]]:
     return out
 
 
+@cache
+def charsets(families: tuple[str, ...], dirs: tuple[Path, ...]) -> dict[str, frozenset[int]]:
+    """每個家族收了哪些字元（Unicode 碼位）；這台機器沒有的家族不在結果裡。
+
+    字型以 name 表的家族名稱比對（大小寫不分），不看檔名：XeLaTeX 依家族名稱找字型，兩者一致。
+    同一家族有多套字重時取 Regular（字元表各字重通常相同，粗體也由同一家族供字）；沒有 Regular 就取先找到的那套。
+    掃一次目錄就把要的家族都找齊；每個家族都找到 Regular 就提早結束。
+    """
+    from fontTools.ttLib import TTLibError
+
+    want = {family.casefold(): family for family in families}
+    chosen: dict[str, tuple[Path, int, bool]] = {}
+    for path in _machine.font_files(dirs):
+        try:
+            with _machine.faces(path) as fonts:
+                for index, font in enumerate(fonts):
+                    names = _machine.names_by_id(font)
+                    regular = any("regular" in names.get(i, ()) for i in _machine.STYLE_NAME_IDS)
+                    for name in set().union(*(names.get(i, ()) for i in _machine.FAMILY_NAME_IDS)) & want.keys():
+                        if name not in chosen or (regular and not chosen[name][2]):
+                            chosen[name] = (path, index, regular)
+        except (TTLibError, *_machine.BAD_FONT):
+            continue
+        if len(chosen) == len(want) and all(r for _, _, r in chosen.values()):
+            break
+    out = {}
+    for name, (path, index, _) in chosen.items():
+        with _machine.faces(path) as fonts:
+            out[want[name]] = frozenset(fonts[index].getBestCmap() or {})
+    return out
+
+
 def _fonts(project: Path) -> dict[str, str] | None:
     brand = brand_file(project)
     if brand is None:
@@ -169,7 +203,7 @@ def run(root: Path, _args=None) -> Result:
         res.skipped = "品牌檔沒有 typography.base，濾鏡不填字型"
         return res
     families = tuple(sorted(set(fields.values())))
-    found = charsets(families, tuple(system_font_dirs()))
+    found = charsets(families, tuple(_machine.font_dirs()))
     if missing := [f for f in families if f not in found]:
         res.skipped = f"這台機器找不到品牌字型 {'、'.join(missing)}（doctor.py 會列出怎麼裝）"
         return res

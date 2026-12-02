@@ -12,7 +12,8 @@
 - Cursor（https://cursor.com/docs/hooks，轉址至 docs.grok.com/build/agents-window/hooks）：
   exit 0 讀 stdout JSON；exit 2 等同 `permission: "deny"`。權限類事件（beforeShellExecution、
   preToolUse 等）回傳的 JSON 不合格式會擋下動作，所以放行也回 `permission: "allow"`。
-  `stop` 以 `followup_message` 續跑，輸入帶 `loop_count`。
+  `stop` 以 `followup_message` 續跑，輸入帶 `loop_count`。每個 agent 事件的共同輸入欄位有 `conversation_id`
+  （整段對話不變；只有 sessionStart、sessionEnd 另帶 `session_id`，值與它相同），所以 Cursor 的 session 鍵取它。
 - Gemini CLI（https://geminicli.com/docs/hooks/）：exit 0 讀 stdout JSON，`decision: "deny"` 時
   `reason` 交給 agent（AfterTool 取代工具結果、AfterAgent 當成新提示要求重做）；exit 2 以 stderr 為理由。
 
@@ -53,7 +54,7 @@ class HookContext:
     content: str | None  # 整檔寫入工具（如 Write）要寫的內容；編輯片段的工具沒有
     work_dir: Path
     project_root: Path
-    session_id: str | None
+    session_id: str | None  # 這段對話的穩定識別；Cursor 取 conversation_id
     stop_hook_active: bool
     stdin_error: str | None = None
 
@@ -199,7 +200,7 @@ def read_context(
     # Cursor 的 stop 沒有 stop_hook_active，改看 loop_count（已自動續跑幾次）
     loop_count = data.get("loop_count")
     retrying = bool(data.get("stop_hook_active")) or (isinstance(loop_count, int) and loop_count > 0)
-    session = data.get("session_id")
+    session = data.get("conversation_id" if resolved == "cursor" else "session_id")
 
     return HookContext(
         adapter=resolved,

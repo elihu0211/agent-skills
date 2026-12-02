@@ -2,7 +2,7 @@
 
 `scripts/hook.py` 透過共用的 `_hook_runtime.py` 支援多種 agent harness 與獨立 CLI。三種模式擇一（必填）：
 
-1. **`--session-start`**：在 `<git-common-dir>/agent-leases/` 寫一份租約，記下這個 session（宿主給的 `session_id`）正在用目前的 worktree，並清掉過期的租約。
+1. **`--session-start`**：在 `<git-common-dir>/agent-leases/` 寫一份租約，記下這個 session（宿主給的 session 識別，見下表）正在用目前的 worktree，並清掉過期的租約。
 2. **`--guard`**（shell 指令執行前）：更新這個 session 在目前 worktree 的租約時間（心跳；還沒有租約就寫一份），並擋下未經 `audit.py`／`plan.sh` 的高風險指令：
    - 強刪分支：`git branch -D`、`--delete --force`、`git update-ref -d refs/heads/…`、`wt remove -D`
    - 強制移除 worktree：`git worktree remove --force`、`wt remove --force`
@@ -13,13 +13,13 @@
 
 `audit.py` 把未過期的租約當成佔用：租約檔的修改時間距今不超過 `LEASE_TTL_SECS`（預設 21600 秒）。session 被砍掉、沒跑到 `--session-end` 時，租約在最後一次心跳後 `LEASE_TTL_SECS` 秒失效。
 
-宿主沒給 `session_id` 時不寫租約，守衛照常運作。各宿主的情形（2026-12-02 核對官方文件）：
+宿主沒給 session 識別時不寫租約，守衛照常運作。各宿主的情形（2026-12-02 核對官方文件）：
 
-| 宿主 | `session_id` | 租約效果 |
+| 宿主 | session 識別 | 租約效果 |
 |------|--------------|----------|
-| Claude Code | 每個事件的共同輸入欄位（[hooks](https://code.claude.com/docs/en/hooks)） | 開始、心跳、結束都有 |
-| Gemini CLI | 每個事件的基本輸入欄位（[hooks reference](https://geminicli.com/docs/hooks/reference/)） | 開始、心跳、結束都有 |
-| Cursor | 只有 `sessionStart`、`sessionEnd` 有；`beforeShellExecution` 的共同欄位是 `conversation_id`（[hooks](https://cursor.com/docs/hooks)，轉址至 docs.grok.com） | 開始與結束有，沒有心跳：租約從 session 開始算起 `LEASE_TTL_SECS` 秒後過期 |
+| Claude Code | `session_id`，每個事件的共同輸入欄位（[hooks](https://code.claude.com/docs/en/hooks)） | 開始、心跳、結束都有 |
+| Gemini CLI | `session_id`，每個事件的基本輸入欄位（[hooks reference](https://geminicli.com/docs/hooks/reference/)） | 開始、心跳、結束都有 |
+| Cursor | `conversation_id`，每個 agent 事件的共同輸入欄位，整段對話不變；`sessionStart` 另帶的 `session_id` 與它相同（[hooks](https://cursor.com/docs/hooks)，轉址至 docs.grok.com/build/agents-window/hooks） | 開始、心跳、結束都有 |
 
 Claude Code 的 SessionEnd hook 預設只有 1.5 秒（同一份 hooks 文件）；`uv run` 第一次建環境可能超過，沒跑完的清理由 `LEASE_TTL_SECS` 收尾，要更穩可在該 hook 設 `timeout`。
 
