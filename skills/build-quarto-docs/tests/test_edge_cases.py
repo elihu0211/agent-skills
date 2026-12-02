@@ -585,6 +585,20 @@ def test_float_adjacency_reads_the_pages_of_the_including_document(repo: Path, l
     assert res.findings[0].file == parts[0]
 
 
+def test_float_pages_come_from_the_pdf_not_the_printed_page_numbers_in_aux(repo: Path, lib: Path, monkeypatch):
+    """`.aux` 記的是印出來的頁碼：封面與目次之後從 1 重新起算，和 PDF 的第幾頁混用會量錯頁差。"""
+    chapter = "這一段是導入圖表的說明文字內容。\n\n\\begin{figure}\n\\caption{遠離導入段落的那張圖}\\label{fig:far}\n\\end{figure}\n"
+    report, parts = _report(lib, monkeypatch, INCLUDE_A, a=chapter)
+    _built(report, [report, *parts])
+    write(report.with_suffix(".aux"), "\\newlabel{fig:far}{{1}{1}{遠離導入段落的那張圖}{figure.1}{}}\n")  # 印出的第 1 頁
+    pages = [None, None, "這一段是導入圖表的說明文字內容。", "別的內容", "遠離導入段落的那張圖"]
+    monkeypatch.setattr(float_adjacency, "_pages", lambda *_args: pages)
+
+    res = float_adjacency.run(lib)
+
+    assert [f.message.split(" ")[0] for f in res.findings] == ["fig:far"], res
+
+
 # ---- 收在隱藏或非內容目錄裡的另一個 Quarto 專案 ----
 # 走訪目錄本來就不進這些目錄；pre-commit 之類直接給檔名時要一致，不能把它當成第二個專案。
 

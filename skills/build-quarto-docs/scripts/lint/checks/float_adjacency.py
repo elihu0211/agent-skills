@@ -128,21 +128,6 @@ def _pages(exe: str, pdf: Path) -> list[str | None]:
     return out
 
 
-_AUX_LABEL = re.compile(r"\\newlabel\{([^}]+)\}\{\{[^}]*\}\{(\d+)\}")
-
-
-def _aux_pages(doc: Path) -> dict[str, int]:
-    """若同目錄存在 LaTeX `.aux`，直接讀精確的 0-based 頁碼，不依賴文字指紋猜頁。"""
-    aux = doc.with_suffix(".aux")
-    if not aux.is_file():
-        return {}
-    try:
-        text = aux.read_text(encoding="utf-8", errors="ignore")
-    except OSError:
-        return {}
-    return {m.group(1): int(m.group(2)) - 1 for m in _AUX_LABEL.finditer(text)}
-
-
 def _page_of(pages: list[str | None], needle: str, min_len: int, not_after: int | None = None) -> int | None:
     """`needle` 所在頁。給了 `not_after` 就取不超過該頁、且最靠近它的一次命中。"""
     if len(needle) < min_len:
@@ -226,19 +211,17 @@ def run(root: Path, _args=None) -> Result:
     limits = thresholds.of(root, NAME)
     min_len, min_gap = limits["min-fingerprint"], limits["min-page-gap"]
     page_cache: dict[Path, list[str | None]] = {}
-    aux_cache: dict[Path, dict[str, int]] = {}
     checked = undecided = 0
     for src, doc in ((src, doc) for src, docs in printed.items() for doc in docs):
         path = pdf.pdf_for(doc)
         if path not in page_cache:
             page_cache[path] = _pages(exe, path)
-            aux_cache[doc] = _aux_pages(doc)
         pages = page_cache[path]
-        aux_map = aux_cache.get(doc, {})
         for line, label, cap, leads in _floats(texts[src], limits):
             if label in referenced:
                 continue
-            cp = aux_map.get(label) if label in aux_map else _page_of(pages, cap, min_len)
+            # 頁次一律從 PDF 讀：.aux 記的是印出來的頁碼，封面與目次重新起算後就和 PDF 的第幾頁對不上
+            cp = _page_of(pages, cap, min_len)
             # 錨點以 caption 頁為上界解析：[H] 之下錨點不可能排在浮動體之後。
             lp = next((q for c in leads if (q := _page_of(pages, c, min_len, not_after=cp)) is not None), None)
             if cp is None or lp is None:
