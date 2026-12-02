@@ -2,7 +2,7 @@
 # open-pull-request 腳本測試（CI 以 skills/*/scripts/test.sh 執行）。
 # 不連網：gh、glab 換成記錄參數並回固定 JSON 的假程式，放在 PATH 最前面。
 set -uo pipefail
-cd "$(dirname "$0")"
+cd "$(dirname "$0")" || exit 1
 SCRIPTS="$PWD"
 unset CLAUDE_PROJECT_DIR CURSOR_PROJECT_DIR GEMINI_PROJECT_DIR CURSOR_VERSION GEMINI_CLI \
   PR_ALLOW_DIRECT_PUSH ALLOW_NO_VERIFY PROTECTED_BRANCHES_RE
