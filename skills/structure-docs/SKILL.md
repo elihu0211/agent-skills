@@ -28,18 +28,28 @@ metadata:
 1. **一個檔案一種類型**：需要兩種就拆開，用連結而非重複。
 2. **每份文件登記**在該 repo 的文件索引（預設 `docs/README.md`，目錄預設 `docs/`，可在 `AGENTS.md` 或 `.agents/structure-docs.json` 覆寫）並標明類型；索引不存在就建立。它是唯一索引，`AGENTS.md` 不列檔案。
 3. **會漂移的值指向來源檔**（版本、數量、主機名稱、檔案清單）。必須釘選的值只在使用它的步驟寫一次，並附理由。
-4. **決策只增不改**：每筆帶狀態（`已採用`／`Accepted`、`規劃中`／`Proposed`、`接受的缺口`／`Accepted Gap`、`已取代`／`Superseded`）。要改就新增一筆，並把舊的標為`已取代`／`Superseded`。
+4. **決策只增不改**：每筆帶狀態（`已採用`／`Accepted`、`規劃中`／`Proposed`、`接受的缺口`／`Accepted Gap`、`已棄用`／`Deprecated`、`已取代`／`Superseded`）。要改就新增一筆；舊的只改狀態為`已取代`／`Superseded`（或`已棄用`／`Deprecated`），並加一行指向取代者（如 `Superseded by ADR 3`，可附連結），本文不動。依據：Nygard〈Documenting Architecture Decisions〉（2011）：決策被推翻時保留舊檔、標為 superseded 並指向取代者（2026-12-02 核對原文）。
 5. **文件與它描述的程式碼或清單在同一個變更裡一起改。**
 6. **保持簡短**：讀者無法據以行動、也無法在別處查到的內容就刪；深入內容連到官方文件。
 
 ## 完成條件
 
-新增或審查後，每份文件都答得出三件事：它是哪一類型、登記在文件索引（如 `docs/README.md`）的哪一列、它描述的程式碼或清單是否已在同一個變更裡更新；執行 `python3 scripts/check_docs.py --json` 應全數通過。
-
-## repo 慣例優先
-
-消費端 repo 的 `AGENTS.md` 若自訂文件結構、目錄路徑、狀態用語或風格（語言、編號、建置工具），照它；工具設定可用 `.agents/structure-docs.json` 覆寫。文件是單一體裁出版物的 repo（例如專著文庫）不必套用四分法。
+新增或審查後，每份文件都答得出三件事：它是哪一類型、登記在文件索引（如 `docs/README.md`）的哪一列、它描述的程式碼或清單是否已在同一個變更裡更新；執行 `python3 scripts/check_docs.py` 結束碼為 `0`。
 
 ## 驗證腳本
 
-修改腳本後執行 `bash scripts/test.sh`。
+```bash
+python3 scripts/check_docs.py [--root 專案根] [--docs-dir docs] [--index docs/README.md] [--json] [--limit N]
+```
+
+只檢查文件目錄下的 `.md`（`.qmd`、`.mdx` 等不看）：
+
+- **索引登記**：索引裡要有一個相對連結指到該文件；只提到檔名的文字不算。
+- **相對連結**：連結目標要存在；支援 `<含 空白.md>`、`%20` 編碼、`#錨點` 與連結標題，略過程式碼區塊與外部網址。
+- **已採用 ADR 只增不改**：與 `HEAD` 比對，只允許改狀態行、加空行或指向取代者的行（`Superseded by …`、`已由 … 取代`）。ADR 指位於 `adr_dir`（設定檔）、`adr/`／`adrs/`／`decisions/` 目錄，或檔名有 `adr`／`decision` 字詞（或「決策」）的文件；其他文件即使有 `Status:` 行也不鎖。
+
+問題逐筆印到 stdout（`檔案:行: [規則] 說明`，`--limit` 只截斷文字）；`--json` 印 `{"ok", "count", "findings": [{"rule", "file", "line", "message"}], "docs_dir", "index_file", "doc_count"}`，列出全部。結束碼：`0` 無問題、`1` 有問題、`2` 用法或環境錯誤（文件目錄不存在、設定檔格式錯誤或有不認得的鍵）。`--docs-dir`、`--index` 與設定檔都相對於 `--root`。修改腳本後執行 `bash scripts/test.sh`。
+
+## repo 慣例優先
+
+消費端 repo 的 `AGENTS.md` 若自訂文件結構、目錄路徑、狀態用語或風格（語言、編號、建置工具），照它；工具設定可用 `.agents/structure-docs.json` 覆寫（鍵見 [references/integration.md](references/integration.md)）。文件是單一體裁出版物的 repo（例如專著文庫）不必套用四分法。
