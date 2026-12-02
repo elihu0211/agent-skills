@@ -4,14 +4,14 @@ description: >-
   把 .qmd／.tex 裡的每張 TikZ 圖單獨編譯（Quarto 專案沿用它的 LaTeX 前置），從 PDF 量出節點、連線與邊標籤的實際位置；節點互壓、連線穿過節點、label 蓋住節點或箭頭、字溢出節點、連線共線重疊或圖太寬，就列出位置與修法並以非零結束碼擋下；附跨宿主 hook 與建置、pre-push 接法。
   用於畫或修改 TikZ 的流程、架構、狀態與序列圖，修正 check.py 或 hook 回報的 node-overlap、edge-through-node、label-on-node、label-on-arrow、text-overflow 等問題，或替用 TikZ 的 LaTeX／Quarto 文件專案接上圖版面檢查時。
 license: MIT
-compatibility: 需要 uv（pymupdf、shapely 由腳本的 PEP 723 宣告安裝）與 TeX（xelatex 等，TeX Live、TinyTeX 或 MiKTeX；macOS、Linux、Windows 皆可）；quarto 模式另需 Quarto。
+compatibility: 需要 uv（pymupdf、shapely、pyyaml 由腳本的 PEP 723 宣告安裝）與 TeX（xelatex 等，TeX Live、TinyTeX 或 MiKTeX；macOS、Linux、Windows 皆可）；quarto 模式另需 Quarto。
 metadata:
   author: elihu0211
 ---
 
 # TikZ 圖版面守門
 
-`scripts/check.py` 把每張 `tikzpicture` 抽出來單獨編譯，量的是 PDF 裡真正畫出來的方框、線、箭頭和字，所以抓得到原始碼看不出的壓疊：標籤比線段長、菱形撐不住字、曲線切過別的節點。任何一條不過就以結束碼 1 擋下，訊息寫出檔案、行號、`\label{fig:…}`、相關節點的字與修法。守門是畫圖的回饋迴圈，不是畫完再補的檢查：每改一次圖就跑一次。
+`scripts/check.py` 把每張 `tikzpicture` 抽出來單獨編譯，量的是 PDF 裡真正畫出來的方框、線、箭頭和字，所以抓得到原始碼看不出的壓疊：標籤比線段長、菱形撐不住字、曲線切過別的節點。另讀原始碼擋下絕對座標、落在箭頭上的 `pos` 與寫錯的放行註記。任何一條不過就以結束碼 1 擋下，訊息寫出檔案、行號、`\label{fig:…}`、相關節點的字與修法。守門是畫圖的回饋迴圈，不是畫完再補的檢查：每改一次圖就跑一次。工具自稱 `tikz-guard`：放行註記、快取目錄與暫存檔都用這個名字。
 
 ## 先讀
 
@@ -47,11 +47,14 @@ metadata:
 | `edge-overlap` | 兩條連線有超過 6pt 共線重疊 | 錯開接點或轉折位置 |
 | `figure-width` | 圖寬超過 `--max-width`（有給才檢查） | 縮小 `node distance`、文字換行，或改直向排列 |
 | `compile` | 這張圖單獨編譯失敗 | 修 LaTeX 錯誤；圖用到正文裡定義的巨集時，把巨集移進前置檔 |
+| `abs-coord` | 原始碼用數值絕對座標（`at (1,2)`） | 改用 `positioning` 相對定位（`below=of a`） |
+| `pos-near-arrow` | 標籤的 `pos` 在 `0.85` 以上，落在箭頭上 | `pos` 移到 `0.4`～`0.6` |
+| `invalid-allow` | 放行註記的規則名拼錯、不能放行，或沒寫原因 | 改成正確的規則名，同一行以 `%` 寫原因 |
 
-每條規則的量法、例外與 TikZ 範例見 [references/rules.md](references/rules.md)。
+最後三條讀原始碼就判斷得了，不必編譯（`--static-only` 只跑它們）。每條規則的量法、例外與 TikZ 範例見 [references/rules.md](references/rules.md)。
 
 ## 規則
 
 - **修圖，不放寬門檻**：守門擋下就改圖；門檻是量過真實文件後定的，放寬會讓下一張圖帶著同樣的問題過關。
-- **放行要寫在圖上**：只有刻意的疊放（角標貼在卡片上之類）才在 `\begin{tikzpicture}` 上方或圖裡加 `% tikz-guard: allow <規則>`，同一行寫原因；它只放行該圖的那條規則。
+- **放行要寫在圖上**：只有刻意的疊放（角標貼在卡片上之類）才在 `\begin{tikzpicture}` 上方或圖裡加 `% tikz-guard: allow <規則>  % <原因>`；它只放行該圖的那條規則，規則名拼錯或沒寫原因以 `invalid-allow` 擋下。
 - **圖要能單獨編譯**：守門把每張圖抽出來單獨編，圖依賴的樣式、顏色與巨集都要在前置檔裡；回報 `compile` 而文件本身編得過，就是這個原因。

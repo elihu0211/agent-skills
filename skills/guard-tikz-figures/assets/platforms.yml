@@ -1,0 +1,22 @@
+# check.py 在 PATH 找不到 TeX 引擎（xelatex、lualatex、pdflatex）或 quarto 時，再找的標準安裝位置。
+# 程式碼不寫死任何路徑，要加位置改這裡。路徑一律用 /（Windows 也認得）；~ 是使用者家目錄，
+# ${VAR} 是環境變數，變數沒有設定的那一條略過；含 * 的是 glob。鍵是 Python platform.system() 的小寫。
+# Windows 的執行檔另照 PATHEXT 試副檔名（xelatex.exe、quarto.cmd）。
+
+homes:
+  darwin:
+    - ~/Library/TinyTeX/bin/*            # quarto install tinytex
+    - /Library/TeX/texbin                # MacTeX
+    - /usr/local/texlive/*/bin/*         # TeX Live 安裝程式
+    - /Applications/quarto/bin
+  windows:
+    - ${APPDATA}/TinyTeX/bin/*           # quarto install tinytex
+    - C:/texlive/*/bin/*                 # TeX Live 安裝程式
+    - ${LOCALAPPDATA}/Programs/MiKTeX/miktex/bin/*
+    - ${ProgramFiles}/MiKTeX/miktex/bin/*
+    - ${LOCALAPPDATA}/Programs/Quarto/bin
+    - ${ProgramFiles}/Quarto/bin
+  linux:
+    - ~/.TinyTeX/bin/*                   # quarto install tinytex
+    - /usr/local/texlive/*/bin/*         # TeX Live 安裝程式
+    - /opt/quarto/bin

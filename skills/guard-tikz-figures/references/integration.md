@@ -13,26 +13,27 @@
 ```
 uv run <技能目錄>/scripts/check.py FILE_OR_DIR... [--mode auto|quarto|latex] [--preamble FILE]...
        [--engine ENGINE] [--min-gap LEN] [--max-width LEN] [--json] [--limit N] [--timeout SEC]
-       [--cache-dir DIR | --no-cache] [--keep-pdf PDF | --from-pdf PDF]
+       [--cache-dir DIR | --no-cache] [--keep-pdf PDF | --from-pdf PDF] [--static-only]
 ```
 
 | 參數 | 說明 |
 |------|------|
-| `FILE_OR_DIR` | `.qmd`（只抽 `{=latex}`／`{=tex}` raw block 裡的圖）或 `.tex`；目錄遞迴找含 `tikzpicture` 的檔案，略過 `.` 與 `_` 開頭的目錄、`node_modules`、`*_files`。底線開頭的 `_*.qmd` 片段照常檢查 |
+| `FILE_OR_DIR` | `.qmd`（只抽 `{=latex}`／`{=tex}` raw block 裡的圖）或 `.tex`；目錄遞迴找含 `tikzpicture` 的檔案，略過 `.` 與 `_` 開頭的目錄、`node_modules`、`site_libs`（Quarto 網站的 JS／CSS）、`*_files` 與自己暫放的 `tikz-guard-*` 檔。底線開頭的 `_*.qmd` 片段照常檢查 |
 | `--mode` | `auto`（預設）：上層有 `_quarto.yml` 用 `quarto`，否則 `latex` |
 | `--preamble` | `latex` 模式的前置檔，可重複；也可給完整文件（取 `\begin{document}` 之前）。沒給時，來源本身是完整文件就用它的前置，否則只載入 `tikz` 與常用函式庫 |
-| `--engine` | TeX 引擎名稱或路徑；預設 `quarto` 模式沿用專案設定（由 Quarto 產出的 PDF 判斷），`latex` 模式 `xelatex`。PATH 找不到時另找 TinyTeX、TeX Live、MiKTeX 與 Quarto 在 macOS、Linux、Windows 的常見安裝位置（Windows 的 TinyTeX 在 `%APPDATA%\TinyTeX`） |
+| `--engine` | TeX 引擎名稱或路徑；預設 `quarto` 模式沿用專案設定（由 Quarto 產出的 PDF 判斷），`latex` 模式 `xelatex`。PATH 找不到時，另找 [`../assets/platforms.yml`](../assets/platforms.yml) 列的各作業系統標準安裝位置（TinyTeX、TeX Live、MiKTeX、Quarto；Windows 照 `PATHEXT` 試副檔名），要加位置改那份檔案 |
 | `--min-gap` | 節點最小間距，預設 `2pt`；單位 `pt`、`bp`、`mm`、`cm`、`in` |
 | `--max-width` | 圖寬上限，例如 `16cm`；不給就不檢查 |
 | `--json` | 單一 JSON 物件（欄位見下） |
 | `--limit` | 最多列幾個問題，預設 30；`0` 列全部 |
 | `--timeout` | 每次 Quarto／TeX 執行的秒數上限，預設 300 |
-| `--cache-dir`／`--no-cache` | 量測快取，預設 `${XDG_CACHE_HOME:-~/.cache}/tikz-guard` |
+| `--cache-dir`／`--no-cache` | 量測快取，預設 `${XDG_CACHE_HOME:-~/.cache}/tikz-guard`；Windows 沒設 `XDG_CACHE_HOME` 時是 `%LOCALAPPDATA%\tikz-guard` |
 | `--keep-pdf`／`--from-pdf` | 除錯用：另存編出的 PDF；或不編譯、直接量存下的 PDF。只能配一個來源檔 |
+| `--static-only` | 只跑讀原始碼的靜態規則（`abs-coord`、`pos-near-arrow`、`invalid-allow`），不需要 TeX；不加時完整檢查也跑這三條 |
 
 **結束碼**：`0` 通過｜`1` 圖有問題（含圖本身編譯失敗）｜`2` 執行環境問題（找不到檔案、TeX 或 Quarto，前置編不過，逾時）。
 
-**文字輸出**：問題寫到 stderr，一行一個：`✗ 檔案:行號 標籤 [規則] 訊息`，最後一行是總結；通過時 stdout 印 `✓ …：沒有壓疊`。警告（缺字、略過的圖）以 `!` 開頭。
+**文字輸出**：問題寫到 stderr，一行一個：`✗ 檔案:行號 標籤 [規則] 訊息`，最後一行是總結；通過時 stdout 印 `✓ N 張圖（M 個檔案，…）：沒有壓疊`，括號裡寫這次編譯幾張、其餘取自快取（`--static-only` 寫「只跑靜態規則」，`--from-pdf` 寫量自哪份 PDF）。警告（缺字、略過的圖、`.qmd` 裡 raw block 外的圖）以 `!` 開頭。
 
 **JSON 輸出**（stdout）：
 
@@ -46,24 +47,37 @@ uv run <技能目錄>/scripts/check.py FILE_OR_DIR... [--mode auto|quarto|latex]
 
 ## 編譯模式與快取
 
-- **quarto**：在來源檔旁暫放 `tikz-guard-<亂數>.qmd`（不能以 `_` 開頭，否則 Quarto 不套用專案設定），帶著來源 frontmatter 中會進 LaTeX 前置的鍵（`format`、字型、`geometry`、`include-in-header` 等），以 `quarto render --to pdf -M keep-tex:true` 取得專案實際的前置。結束時刪掉暫存檔、它的 `.tex`／PDF 與 `.quarto/` 下新出現的檔案，並還原 `.quarto/xref/INDEX`。前置依 `_quarto*.yml`、沿路的 `_metadata.yml`、它們提到的 `.tex`／`.sty`／`.lua`（含品牌濾鏡）與 `\input`/`\include`、品牌（`_brand.yml`、`_brand/`）、沿路 `_extensions/` 下的擴充與上述 frontmatter 的雜湊快取，設定沒變就不再呼叫 Quarto；改品牌色或濾鏡會讓前置與每張圖重新量。
+- **quarto**：在來源檔旁暫放 `tikz-guard-<亂數>.qmd`，帶著來源 frontmatter 中會進 LaTeX 前置的鍵（`format`、字型、`geometry`、`include-in-header` 等），以 `quarto render --to pdf -M keep-tex:true` 取得專案實際的前置。暫存檔不能以 `_` 開頭：Quarto 專案略過 `_` 開頭的檔案（[專案文件](https://quarto.org/docs/projects/quarto-projects.html)），明指這種檔名 render 時也不套用 `_quarto.yml` 的 `include-in-header`（2026-12-02 以 Quarto 1.11.9 實測）。結束時刪掉暫存檔、它的 `.tex`／PDF 與 `.quarto/` 下新出現的檔案，並還原 `.quarto/xref/INDEX`。
+- **前置快取**：依 Quarto 版本（它的 LaTeX 範本隨版本改）、`_quarto*.yml`、沿路的 `_metadata.yml`、它們提到的 `.tex`／`.sty`／`.lua`（含品牌濾鏡）與 `\input`/`\include`、品牌（`_brand.yml`、`_brand/`）、沿路 `_extensions/` 下的擴充與上述 frontmatter 的雜湊快取，都沒變就不再呼叫 Quarto；改品牌色、濾鏡或升級 Quarto 會讓前置與每張圖重新量。
 - **latex**：以前置檔加上大頁面設定直接編譯。
 - 共用同一份前置的圖在一次 TeX 執行裡編完；某張圖編不過就記成 `compile`，拿掉它重編其餘的。
-- 每張圖的量測依「前置、引擎、來源目錄、圖原始碼」的雜湊快取，只重編改過的圖；也支援 `--static-only` 跑毫秒級靜態預檢（絕對座標、`pos >= 0.85`、非法 allow 標記）。
+- **量測快取**：每張圖量出的圖形與字依「前置、引擎、PyMuPDF 版本、來源目錄、圖原始碼」的雜湊存起來，只重編改過的圖。圖形分類與規則判斷每次重算、不進快取，所以升級 Shapely 或改門檻不必清快取。
 
 ## hook.py
 
-跨宿主編輯器 Hook，支援 `--adapter auto|claude|cursor|gemini|plain`、`--stop`（收尾檢查 git 工作樹改過的圖檔）與 `--static-on-edit`（編輯時只跑靜態規則、收尾再跑 TeX 幾何檢查）。被改的檔案是 `.qmd`／`.tex` 且含 `\begin{tikzpicture}` 時才檢查：
+跨宿主編輯器 Hook。被改的檔案是 `.qmd`／`.tex` 且含 `\begin{tikzpicture}` 時才檢查：
 
 | 情況 | hook 的輸出 | 結束碼 |
 |------|-------------|--------|
-| 不是要檢查的檔、或圖都通過 | `additionalContext` 摘要（依宿主格式） | `0` |
-| 圖有壓疊 | 問題清單與 `references/rules.md` 依宿主格式回饋給 agent | `2`（`plain` 為 `1`） |
-| 執行環境問題（找不到 uv、Quarto、TeX，逾時，stdin 不是 JSON） | `{"systemMessage": "…"}` 警告不擋編輯（`plain` 為 `2`） | `0`（`plain` 為 `2`） |
+| 不是要檢查的檔、或圖都通過 | 有檢查時印通過摘要（Claude Code、Gemini CLI 以 `additionalContext` 交給 agent；`plain` 印到 stdout） | `0` |
+| 圖有壓疊 | 問題清單與 `references/rules.md` 的路徑，依宿主格式回饋給 agent：Claude Code 與 Cursor 編輯後寫到 stderr、Cursor 收尾用 `followup_message`、Gemini CLI 用 `decision: deny` | Claude Code `2`、Cursor 編輯後 `2`、其餘 `0`；`plain` 為 `1` |
+| 執行環境問題（找不到 uv、Quarto、TeX，逾時，stdin 不是 JSON） | 警告，不擋編輯：Claude Code、Gemini CLI 印 `{"systemMessage": "…"}`，Cursor 寫到 stderr | `0`（`plain` 為 `2`） |
 
-參數：`--limit N`（預設 20）、`--timeout SEC`（預設 540）、`--stop`、`--static-on-edit`、`--adapter`；`--` 之後原樣交給 `check.py`。
+收尾檢查已因這個 hook 續跑過一次仍沒過時，改成提醒、不再阻擋。
 
-**Claude Code（`.claude/settings.json`）**：
+| 參數 | 說明 |
+|------|------|
+| `--adapter` | `auto`（預設，依輸入判斷）、`claude`、`cursor`、`gemini`、`plain` |
+| `--files PATH...` | 不讀 stdin，直接檢查這些檔案或目錄（plain 模式，給 pre-commit 與命令列用） |
+| `--stop` | 收尾事件：依 git 檢查工作樹裡改過、新增或未追蹤且含 `tikzpicture` 的 `.qmd`／`.tex` |
+| `--static-on-edit` | 編輯後只跑靜態規則（不啟動 TeX），完整的量測留給 `--stop` |
+| `--limit N` | 最多回饋幾個問題，預設 20 |
+| `--timeout SEC` | 整次檢查的秒數上限，預設 540；要比宿主給 hook 的時限短，逾時才以警告收場而不是被宿主砍掉 |
+| `-- …` | 之後的參數原樣交給 `check.py`（例如 `-- --mode latex --preamble tex/preamble.tex --max-width 16cm`） |
+
+路徑以專案安裝（`.agents/skills/guard-tikz-figures`）為例：`$CLAUDE_PROJECT_DIR`、`$CURSOR_PROJECT_DIR`、`$GEMINI_PROJECT_DIR` 由宿主帶入專案根目錄，agent 切到子目錄也找得到 hook；全域安裝改成 `$HOME/.agents/skills/guard-tikz-figures`。下列宿主設定於 2026-12-02 依各宿主文件核對：[Claude Code hooks](https://code.claude.com/docs/en/hooks)、[Cursor hooks](https://cursor.com/docs/agent/hooks)、[Gemini CLI hooks](https://geminicli.com/docs/hooks/)。
+
+**Claude Code（`.claude/settings.json`）**：`timeout` 以秒計（command hook 預設 600）。PostToolUse 的結束碼 `2` 不會撤銷這次編輯，只把 stderr 交給 Claude 要它修；Stop 的結束碼 `2` 讓 Claude 繼續工作。`if` 只在工具事件（PostToolUse 等）生效，寫在 Stop 的 handler 上會讓它永遠不跑，所以 Stop 不寫 `if`。
 
 ```json
 {
@@ -95,11 +109,45 @@ uv run <技能目錄>/scripts/check.py FILE_OR_DIR... [--mode auto|quarto|latex]
 }
 ```
 
-路徑以專案安裝（`.agents/skills/guard-tikz-figures`）為例：`$CLAUDE_PROJECT_DIR`、`$CURSOR_PROJECT_DIR`、`$GEMINI_PROJECT_DIR` 由宿主帶入專案根目錄，agent 切到子目錄也找得到 hook；全域安裝改成 `$HOME/.agents/skills/guard-tikz-figures`。
+**Cursor（`.cursor/hooks.json`）**：`timeout` 以秒計，沒寫時用平台預設（文件沒給數字），所以明寫。
 
-**Cursor（`.cursor/hooks.json`）**：`afterFileEdit` 跑 `uv run --quiet "$CURSOR_PROJECT_DIR"/.agents/skills/guard-tikz-figures/scripts/hook.py --adapter cursor`，`stop` 跑 `--adapter cursor --stop`。
+```json
+{
+  "version": 1,
+  "hooks": {
+    "afterFileEdit": [
+      {"command": "uv run --quiet \"$CURSOR_PROJECT_DIR\"/.agents/skills/guard-tikz-figures/scripts/hook.py --adapter cursor", "timeout": 600}
+    ],
+    "stop": [
+      {"command": "uv run --quiet \"$CURSOR_PROJECT_DIR\"/.agents/skills/guard-tikz-figures/scripts/hook.py --adapter cursor --stop", "timeout": 600}
+    ]
+  }
+}
+```
 
-**Gemini CLI（`.gemini/settings.json`）**：`AfterTool`（`write_file|replace`）與 `AfterAgent` 分別呼叫 `--adapter gemini` 與 `--adapter gemini --stop`。
+**Gemini CLI（`.gemini/settings.json`）**：`timeout` 以毫秒計、預設 60000（一分鐘），比 TeX 編譯短，所以明寫十分鐘。
+
+```json
+{
+  "hooks": {
+    "AfterTool": [
+      {
+        "matcher": "write_file|replace",
+        "hooks": [
+          {"type": "command", "command": "uv run --quiet \"$GEMINI_PROJECT_DIR\"/.agents/skills/guard-tikz-figures/scripts/hook.py --adapter gemini", "timeout": 600000}
+        ]
+      }
+    ],
+    "AfterAgent": [
+      {
+        "hooks": [
+          {"type": "command", "command": "uv run --quiet \"$GEMINI_PROJECT_DIR\"/.agents/skills/guard-tikz-figures/scripts/hook.py --adapter gemini --stop", "timeout": 600000}
+        ]
+      }
+    ]
+  }
+}
+```
 
 ## 接到建置、pre-push 與 CI
 
@@ -110,12 +158,12 @@ uv run .agents/skills/guard-tikz-figures/scripts/check.py docs papers --max-widt
 ```
 
 - **建置檢查**：放在 render 之前，結束碼非 `0` 就停；結束碼 `2` 代表機器缺 TeX 或 Quarto，要修環境，不要略過。
-- **pre-push**：同一個指令；快取讓沒改的圖不重編，整個文件庫通常幾秒內跑完。要只看這次推送改到的檔案時，把 `git diff --name-only @{push}.. -- '*.qmd' '*.tex'` 的結果當參數。
-- **CI**：runner 要有 TeX（例如先 `quarto install tinytex`）；沒有 TeX 時 `check.py` 以結束碼 `2` 結束，不會默默通過。
+- **pre-push**：同一個指令；快取讓沒改的圖不重編。要只看這次推送改到的檔案時，把 `git diff --name-only @{push}.. -- '*.qmd' '*.tex'` 的結果當參數。
+- **CI**：runner 要有 TeX（例如先 `quarto install tinytex`）；沒有 TeX 時 `check.py` 以結束碼 `2` 結束，不會默默通過。只想在沒有 TeX 的 runner 擋靜態規則時用 `--static-only`。
 
 ## 測試與 fixture
 
-`scripts/test.sh` 以 `assets/fixtures/` 驗證：`clean.tex` 每張圖都要通過，`rules.tex` 每條規則各有一張違規圖，`doc.qmd` 驗 raw block 抽圖、行號與標籤；每張圖以 `% expect: <規則>` 標出預期，測試比對回報的規則集合是否完全相同。有 TeX 時重新編譯並確認夾帶的 PDF 沒有過期，另驗快取、目錄掃描、hook 與 quarto 模式不留暫存檔；沒有 TeX 的 CI 改量夾帶的 PDF。改了 fixture 要重產 PDF：
+`scripts/test.sh` 跑 ruff、兩支腳本的 `--help` 與 `scripts/tests/` 的 pytest。fixture 在 `assets/fixtures/`：`clean.tex` 每張圖都要通過，`rules.tex` 每條幾何規則各有一張違規圖，`doc.qmd` 驗 raw block 抽圖、行號與標籤；每張圖以 `% expect: <規則>` 標出預期，測試比對回報的規則集合是否完全相同。有 TeX 時重新編譯並確認夾帶的 PDF 沒有過期，另驗快取、hook 擋下與 quarto 模式不留暫存檔；沒有 TeX 的 CI 改量夾帶的 PDF。改了 fixture 要重產 PDF：
 
 ```bash
 uv run scripts/check.py assets/fixtures/rules.tex --mode latex --no-cache --keep-pdf assets/fixtures/rules.pdf

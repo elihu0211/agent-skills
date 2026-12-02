@@ -2,7 +2,7 @@
 \input{styles.tex}
 \begin{document}
 
-% 每張圖只犯一條規則；test.sh 比對每張圖回報的規則集合與 expect 是否相同。
+% 每張圖只犯一條幾何規則（pos 落在箭頭上的那張另犯靜態規則 pos-near-arrow）；測試比對每張圖回報的規則集合與 expect 是否相同。
 
 % expect: node-overlap
 \begin{tikzpicture}
@@ -59,7 +59,7 @@
   \draw[flow] (a) -- node[lab, pos=0.45] {first} node[lab, pos=0.52] {second} (b);
 \end{tikzpicture}
 
-% expect: label-on-arrow
+% expect: label-on-arrow, pos-near-arrow
 \begin{tikzpicture}
   \node[box] (a) {A};
   \node[box, right=50mm of a] (b) {B};
