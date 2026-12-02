@@ -33,7 +33,7 @@
     },
     {
       "name": "clean-merged-branches",
-      "description": "稽核並刪除 GitHub 或 GitLab 上 PR／MR 已合併的遠端分支、失效的本機追蹤分支與各分支的 git worktree， 並逐檔驗證內容確實進了預設分支。用於清理或刪除舊分支與 worktree、整理工作區， 或 git branch -d 對 squash 合併的分支回報「未完全合併」時。",
+      "description": "稽核並刪除 GitHub PR 或 GitLab MR 已合併、遠端分支也已刪除的本機分支與它們的 git worktree， 刪除前逐檔驗證內容確實進了預設分支。用於清理或刪除舊分支與 worktree、整理工作區， 或 git branch -d 對 squash 合併的分支回報「未完全合併」時。",
       "source": "./",
       "skills": [
         "./skills/clean-merged-branches"
