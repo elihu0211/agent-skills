@@ -3,7 +3,7 @@
 # requires-python = ">=3.11"
 # dependencies = []
 # ///
-"""跨平台 PreToolUse hook：攔截誤建 CLAUDE.md / .cursorrules 與修改 skills-lock.json 鎖定副本。"""
+"""PreToolUse hook：寫入或編輯檔案前，以 guard.py 擋下會讓 AGENTS.md 失效的指示檔與 skills-lock.json 鎖定的技能副本。"""
 
 from __future__ import annotations
 
@@ -18,23 +18,16 @@ from guard import check_target  # noqa: E402
 
 def main() -> int:
     utf8_stdio()
-    parser = argparse.ArgumentParser(description="maintain-agent-context 跨平台 PreToolUse 守衛")
-    parser.add_argument("--guard", action="store_true", help="檢查即將寫入／編輯的目標檔案是否違規")
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     add_host_args(parser)
     args = parser.parse_args()
 
     ctx = read_context(adapter=args.adapter, event="pre_tool", cli_files=args.files)
-    targets = [p.resolve() for p in ctx.files]
-    if not targets:
-        return emit_pass(ctx)
-
-    issues = []
-    for t in targets:
-        issues.extend(check_target(t, ctx.project_root))
-
+    # content 只有整檔寫入工具（如 Write）才有；一次寫多個檔時無從對應，各檔改看磁碟上的現況
+    content = ctx.content if len(ctx.files) == 1 else None
+    issues = [it for f in ctx.files for it in check_target(f, ctx.project_root, content)]
     if issues:
-        msg = "\n".join(f"- {it['message']}" for it in issues)
-        return emit_deny(ctx, msg)
+        return emit_deny(ctx, "\n".join(f"- {it['message']}" for it in issues))
     return emit_pass(ctx)
 
 

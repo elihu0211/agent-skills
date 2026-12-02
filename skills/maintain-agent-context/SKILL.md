@@ -4,7 +4,7 @@ description: >-
   決定 agent 指示寫進哪個檔並維護這些檔：預設只用與廠商無關的 AGENTS.md、不建 CLAUDE.md 或 CLAUDE.local.md，個人偏好放 ~/.claude/CLAUDE.md，已安裝的技能改來源、不改副本。
   用於要把建置、測試指令或規範寫進 CLAUDE.md、AGENTS.md、.cursorrules 或 .cursor/rules，新增、搬移或整理這些指示檔，或修正 .agents/skills 下已安裝的技能（含錯字；skills-lock.json 所列的技能要改來源）時。
 license: MIT
-compatibility: 需要 python3（≥ 3.11）；選用 npx skills 管理已安裝技能。
+compatibility: 需要 uv（腳本只用 Python 3.11 以上的標準函式庫）；選用 npx skills 管理已安裝技能。
 metadata:
   author: elihu0211
 ---
@@ -22,7 +22,7 @@ metadata:
 ## 規則
 
 1. **`AGENTS.md` 是單一基準，預設不建專屬檔。** 專案共用的建置、測試、規範與子目錄覆寫都寫在根目錄或巢狀 `AGENTS.md`；任何其他規則或技能只連結它，不複製內容。
-2. **避免蓋過 `AGENTS.md` 與舊制設定。** 建立 `CLAUDE.md`、`.claude/CLAUDE.md`、`CLAUDE.local.md` 會讓部分工具停止讀取 `AGENTS.md`；`.cursorrules` 則是舊制。確有必要才寫廠商專屬檔（如帶 `globs:` 且 `alwaysApply: false` 的 `.cursor/rules/*.mdc`，或寫 `@AGENTS.md` 的轉接檔）。詳細行為與例外條件見 [references/harnesses.md](references/harnesses.md)。
+2. **避免蓋過 `AGENTS.md` 與舊制設定。** 工作目錄或上層有 `CLAUDE.md`、`.claude/CLAUDE.md`、`CLAUDE.local.md` 時，Claude Code 就不讀 `AGENTS.md`；`.cursorrules` 則是 Cursor 的舊制。確有必要才寫廠商專屬檔（如帶 `globs:` 且 `alwaysApply: false` 的 `.cursor/rules/*.mdc`，或第一行只寫匯入 `AGENTS.md` 的 `@路徑` 的轉接檔）。各工具的行為與來源見 [references/harnesses.md](references/harnesses.md)。
 3. **個人覆寫不入庫**，改放使用者自己的設定目錄（如 `~/.claude/CLAUDE.md`、`.claude/settings.local.json`、`~/.codex/AGENTS.md` 或 `~/.gemini/`）。
 4. **技能實檔只存在 `.agents/skills/<name>/`**；若工具僅掃 `.claude/skills/` 等特定路徑，改建「逐技能」軟連結（`.claude/skills/<name>` → `../../.agents/skills/<name>`），不整體連結 `skills/` 目錄。
 5. **共用技能預設全域安裝，改來源不改副本。** 單人本機用 `npx skills add <來源> --skill <name> -g -y`；僅團隊共用或雲端環境無法讀全域目錄時才裝進 `.agents/skills/` 並以 `skills-lock.json` 追蹤來源。列於 `skills-lock.json` 的副本必須回 `source` 修改再更新。
