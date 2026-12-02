@@ -263,6 +263,7 @@ def test_rules_are_off_by_default():
         (root / "T" / "雜.md").write_text("---\ntype: whatever\nfoo: 1\nupdated: 2026-01-01\ntags: [孤]\n---\n[[庫首頁]]\n", encoding="utf-8")
         r = diagnose(root)
         assert r.of("bad-type") == [] and r.of("bad-keys") == [] and r.of("lone-tag") == []
+        assert r.of("missing-keys") == [] and r.of("non-integer") == []
 
 
 def test_vocabulary_rules():
@@ -277,6 +278,26 @@ def test_vocabulary_rules():
         assert any("標籤 孤" in f.message for f in r.of("lone-tag"))
         assert ("T/雜.md", "缺所屬主題標籤 T") in rules_of(r, "missing-topic-tag")
         assert quiet(root) == 0  # 詞彙規則只是警告
+        assert run_audit_with(root, rules, strict=True) == 1
+
+
+def test_required_and_integer_keys():
+    with tempfile.TemporaryDirectory() as d:
+        root = Path(d)
+        make_vault(root, "[[甲]] [[乙]] [[丙]] [[丁]]\n")
+        note = "---\nupdated: 2026-01-01\n{}---\n"
+        (root / "T" / "甲.md").write_text(note.format("order: 203\n"), encoding="utf-8")
+        (root / "T" / "乙.md").write_text(note.format(""), encoding="utf-8")
+        (root / "T" / "丙.md").write_text(note.format("order: 2.5\n"), encoding="utf-8")
+        (root / "T" / "丁.md").write_text(note.format("order: [1, 2]\n"), encoding="utf-8")
+        rules = {"required_keys": ["order"], "integer_keys": ["order"]}
+        r = diagnose(root, rules=rules)
+        missing = files_of(r, "missing-keys")
+        assert "T/乙.md" in missing and "T/甲.md" not in missing
+        assert "Index.md" not in missing  # 總入口不檢查必填
+        assert rules_of(r, "non-integer") == [("T/丁.md", "order 須為整數（實際：1、2）"), ("T/丙.md", "order 須為整數（實際：2.5）")]
+        assert all(f.level == "warning" for f in r.of("missing-keys") + r.of("non-integer"))
+        assert run_audit_with(root, rules) == 0
         assert run_audit_with(root, rules, strict=True) == 1
 
 
