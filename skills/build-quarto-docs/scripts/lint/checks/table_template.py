@@ -40,7 +40,7 @@ HINT = (
     "  短表 tabularx 的 caption 須在 \\begin{tabularx} 之前；xltabular 需有 endhead 與 endlastfoot。"
 )
 
-# tabularx 撐得住的列數上限是門檻（thresholds.yml 的 table-template）。
+# tabularx 撐得住的列數上限與找 caption 的範圍是門檻（thresholds.yml 的 table-template）。
 
 ENV = re.compile(r"\\begin\{(xltabular|tabularx)\}(.*?)\\end\{\1\}", re.DOTALL)
 FLOAT_OPEN = re.compile(r"\\begin\{table\}(?:\[[^\]]*\])?")
@@ -49,27 +49,28 @@ FLOAT_CLOSE = "\\end{table}"
 CAPTION = re.compile(r"\\caption\*?(?:\[[^\]]*\])?\{")
 
 
-def _float_scope(text: str, start: int, end: int) -> tuple[str, str]:
+def _float_scope(text: str, start: int, end: int, limits: dict) -> tuple[str, str]:
     """回傳（表格之前的浮動體內文, 表格之後的浮動體內文）。
 
-    非浮動體的 ``xltabular`` 取表前一小段與表後一小段作為近似範圍——它的
-    caption 本來就寫在表內，這兩段只用來確認沒有把 caption 漏在外面。
+    往前後各看 `float-scope-chars` 個字元找表格所在的 table 浮動體。非浮動體的 ``xltabular`` 取表前、表後各
+    `loose-scope-chars` 個字元作為近似範圍——它的 caption 本來就寫在表內，這兩段只用來確認沒有把 caption 漏在外面。
     """
-    head = text[max(0, start - 800) : start]
+    wide, near = limits["float-scope-chars"], limits["loose-scope-chars"]
+    head = text[max(0, start - wide) : start]
     opens = list(FLOAT_OPEN.finditer(head))
     if opens and FLOAT_CLOSE not in head[opens[-1].end() :]:
         before = head[opens[-1].end() :]  # 表在這個浮動體裡
     else:
         # 不在浮動體裡：近似範圍不越過前一個浮動體的結尾，免得借到別張表的 caption
-        before = head[-300:]
+        before = head[-near:]
         before = before[before.rfind(FLOAT_CLOSE) + len(FLOAT_CLOSE) :] if FLOAT_CLOSE in before else before
-    tail = text[end : end + 800]
+    tail = text[end : end + wide]
     stop = tail.find(FLOAT_CLOSE)
     nxt = FLOAT_OPEN.search(tail)
     if stop >= 0 and (nxt is None or nxt.start() > stop):
         after = tail[:stop]
     else:
-        after = tail[: min(300, nxt.start())] if nxt else tail[:300]
+        after = tail[: min(near, nxt.start())] if nxt else tail[:near]
     return before, after
 
 
@@ -83,7 +84,7 @@ def run(root: Path, _args=None) -> Result:
         for m in ENV.finditer(text):
             env, body = m.group(1), m.group(2)
             line = line_of(text, m.start())
-            before, after = _float_scope(text, m.start(), m.end())
+            before, after = _float_scope(text, m.start(), m.end(), limits)
             rows = body.count("\\\\")
 
             cap_body, cap_before, cap_after = (bool(CAPTION.search(s)) for s in (body, before, after))

@@ -13,6 +13,7 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+from lint import thresholds
 from lint.files import Blocked, read_text
 from lint.library import sources
 from lint.project import label
@@ -41,8 +42,11 @@ IN_TEXT_ARXIV = re.compile(r"arXiv:([0-9]{4}\.[0-9]{4,5})")
 # [@a; @b, p. 3] 之中的每一個鍵，以及正文裡的敘述式引用 @key（「@key 指出」）。
 # Quarto 交叉引用（@fig-x 等）不是文獻；前面接字母數字的是 email，接 \\ 的是 LaTeX 內部指令。
 CITE_KEY = re.compile(rf"(?<![\w\\@])@{NOT_QUARTO_REF}([A-Za-z0-9_][\w:.-]*)")
-# 手寫作者年份：（Kelsen, 1991）、（Robertson \& Zaragoza, 2009）、(Chen et al., 2024)
-HANDWRITTEN = re.compile(r"[（(][A-Z][^（）()\n]{0,80}?,\s*(?:19|20)\d{2}[a-z]?[）)]")
+
+
+def _handwritten(author_chars: int) -> re.Pattern:
+    """手寫作者年份：（Kelsen, 1991）、（Robertson \\& Zaragoza, 2009）、(Chen et al., 2024)；作者部分的長度上限是門檻。"""
+    return re.compile(rf"[（(][A-Z][^（）()\n]{{0,{author_chars}}}?,\s*(?:19|20)\d{{2}}[a-z]?[）)]")
 
 
 class _Bibliographies:
@@ -75,6 +79,7 @@ def run(root: Path, _args=None) -> Result:
         res.skipped = "本庫與其中的文件都沒有宣告書目（bibliography）"
         return res
     bibs = _Bibliographies()
+    handwritten = _handwritten(thresholds.of(root, NAME)["handwritten-author-chars"])
 
     used: set[str] = set()
     for path, text in texts.items():
@@ -86,7 +91,7 @@ def run(root: Path, _args=None) -> Result:
         missing = sorted(cited - keys)
         if missing:
             res.findings.append(Finding(f"引用了書目沒有的鍵：{', '.join(missing)}", path))
-        for m in HANDWRITTEN.finditer(body):
+        for m in handwritten.finditer(body):
             line = line_of(body, m.start())
             res.findings.append(Finding(f"手寫作者年份引用「{m.group(0)}」，應改為 [@key]", path, line))
         lines = text.split("\n")

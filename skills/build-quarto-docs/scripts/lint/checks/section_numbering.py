@@ -14,6 +14,7 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+from lint import thresholds
 from lint.files import read_text
 from lint.library import documents, libraries_in, sources
 from lint.project import label, project_config, project_root
@@ -36,8 +37,6 @@ HINT = "  章節編號：補回缺少的章節或重編使其連續；懸空引�
 
 # 散文引用。三條規則的取捨都是為了不誤報，理由見各自註解。
 ANY_HEADING = re.compile(r"^#{2,4} (\d+(?:\.\d+)*)[.\s、]", re.MULTILINE)
-#: 跨檔：markdown 連結或短代號，後面緊跟 §N。窗格只給 12 字元且不得跨句讀。
-PROSE_LINK = re.compile(r"\(([^()\s#]+?\.(?:qmd|md))(?:#[^()\s]*)?\)([^§\n。；;]{0,12}?)§\s?(\d+(?:\.\d+)*)")
 #: 同檔：只驗帶小數點的 §N.M。法條的 § 用「§159 II 二」「§26 III」這種寫法，
 #: 條號本身不帶小數點，故限定小數形式即可把法條引用整批排除，不必維護法規名清單。
 PROSE_SELF = re.compile(r"§\s?(\d+\.\d+(?:\.\d+)*)")
@@ -52,11 +51,15 @@ OTHER_DOC = re.compile(r"\.(?:qmd|md)(?:#[^()\s]*)?\)")
 SELF_MARK = ("本篇", "本卷", "本文")
 
 
-def _code_patterns(code: str) -> tuple[re.Pattern, re.Pattern]:
-    """散文裡以短代號指別份文件的 §引用，與「前文剛提過別份文件的短代號」；短代號樣式由專案設定。"""
-    prose = re.compile(rf"\\texttt\{{({code})\}}([^§\n。；;]{{0,12}}?)§\s?(\d+(?:\.\d+)*)", re.IGNORECASE)
-    skip = re.compile(rf"\\texttt\{{(?:{code})\}}[^§\n]{{0,12}}$", re.IGNORECASE)
-    return prose, skip
+def _patterns(code: str, gap: int) -> tuple[re.Pattern, re.Pattern, re.Pattern]:
+    """跨檔的 §引用：（markdown 連結後緊跟 §N, 短代號後緊跟 §N, 「前文剛提過別份文件的短代號」）。
+
+    連結或短代號與 §N 之間最多隔 `gap` 個字元（門檻 prose-gap）且不跨句讀；短代號樣式由專案設定。
+    """
+    link = re.compile(rf"\(([^()\s#]+?\.(?:qmd|md))(?:#[^()\s]*)?\)([^§\n。；;]{{0,{gap}}}?)§\s?(\d+(?:\.\d+)*)")
+    prose = re.compile(rf"\\texttt\{{({code})\}}([^§\n。；;]{{0,{gap}}}?)§\s?(\d+(?:\.\d+)*)", re.IGNORECASE)
+    skip = re.compile(rf"\\texttt\{{(?:{code})\}}[^§\n]{{0,{gap}}}$", re.IGNORECASE)
+    return link, prose, skip
 
 
 def _short(stem: str, code: str) -> str | None:
@@ -82,11 +85,11 @@ def _refers_to_self(pre: str) -> bool:
     return last_self > last_skip
 
 
-def _prose_refs(path, text, by_path, by_short, patterns) -> list[Finding]:
-    """散文式 §引用是否指向存在的節。"""
+def _prose_refs(path, text, by_path, by_short, patterns, context: int) -> list[Finding]:
+    """散文式 §引用是否指向存在的節；本檔的 §N.M 看它前面 `context` 個字元（門檻 self-context）判斷指誰。"""
     out: list[Finding] = []
-    prose_code, self_skip_code = patterns
-    for m in PROSE_LINK.finditer(text):
+    prose_link, prose_code, self_skip_code = patterns
+    for m in prose_link.finditer(text):
         target, gap, num = m.group(1), m.group(2), m.group(3)
         if any(k in gap for k in SELF_MARK):
             continue
@@ -110,7 +113,7 @@ def _prose_refs(path, text, by_path, by_short, patterns) -> list[Finding]:
             out.append(Finding(f"散文引用 {short} §{num}，該文件無此節", path, line_of(text, m.start())))
     own = by_path.get(path.resolve(), set())
     for m in PROSE_SELF.finditer(text):
-        pre = text[max(0, m.start() - 24) : m.start()]
+        pre = text[max(0, m.start() - context) : m.start()]
         other = any(k in pre for k in SELF_SKIP) or OTHER_DOC.search(pre) or self_skip_code.search(pre)
         if not _refers_to_self(pre) and other:
             continue
@@ -127,6 +130,8 @@ def run(root: Path, _args=None) -> Result:
     headings: dict = {}
     project = project_root(root)
     code = project_config(project).short_code
+    limits = thresholds.of(root, NAME)
+    patterns = _patterns(code, limits["prose-gap"])
     for path in sources(root):
         texts[path] = read_text(path)
         # 章節標題、錨點與散文引用只認圍欄外；raw LaTeX 圍欄（表格、圖）原樣進 PDF，其中的 \label 是真的錨點
@@ -163,7 +168,7 @@ def run(root: Path, _args=None) -> Result:
         dangling = sorted({ref for pool in pools_of[path] for ref in refs - pool})
         if dangling:
             res.findings.append(Finding(f"交叉引用指向不存在的錨點：{', '.join(dangling)}", path))
-        res.findings.extend(_prose_refs(path, body_for_refs, by_path, by_short, _code_patterns(code)))
+        res.findings.extend(_prose_refs(path, body_for_refs, by_path, by_short, patterns, limits["self-context"]))
     res.summary = f"{n} 份編號連續、錨點與散文 §引用皆不懸空"
     return res
 

@@ -150,6 +150,7 @@ def _floats(text: str, limits: dict | None = None) -> list[tuple[int, str, str, 
     """
     limits = limits or thresholds.defaults()[NAME]
     size, min_len = limits["fingerprint"], limits["min-fingerprint"]
+    span, lookback = limits["float-span-lines"], limits["lead-lookback-lines"]
     lines = text.splitlines()
     out = []
     for i, ln in enumerate(lines):
@@ -157,7 +158,7 @@ def _floats(text: str, limits: dict | None = None) -> list[tuple[int, str, str, 
             continue
         # 範圍到這個浮動體自己的 \\end 為止：沒有 label 的浮動體不能借下一個浮動體的 label
         env = FLOAT_OPEN.search(ln).group(1) or "xltabular"
-        end = next((k for k in range(i, min(i + 120, len(lines))) if f"\\end{{{env}}}" in lines[k]), i + 119)
+        end = next((k for k in range(i, min(i + span, len(lines))) if f"\\end{{{env}}}" in lines[k]), i + span - 1)
         block = "\n".join(lines[i : end + 1])
         lab = LABEL.search(block)
         if not lab:
@@ -172,8 +173,8 @@ def _floats(text: str, limits: dict | None = None) -> list[tuple[int, str, str, 
         # 搜尋一路退到前一張表的儲存格，量出一個不存在的頁差——實測 04-02 的
         # `tbl:oidc-realm-config` 因此被誤報為相隔四頁，實際上它就在標題正下方。
         lead: tuple[str, ...] = ()
-        # 往回最多看 29 行，含檔案第一行：章節片段沒有前言區，第一行就可能是導入段落
-        for j in range(i - 1, max(-1, i - 30), -1):
+        # 往回最多看 lead-lookback-lines 行，含檔案第一行：章節片段沒有前言區，第一行就可能是導入段落
+        for j in range(i - 1, max(-1, i - 1 - lookback), -1):
             s = lines[j].strip()
             if not s or s.startswith(("\\", "```", "{", "-", "|", ":", "%")):
                 continue
