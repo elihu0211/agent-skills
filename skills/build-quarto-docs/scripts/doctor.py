@@ -7,8 +7,9 @@
 用法：uv run doctor.py [專案目錄或其下任一路徑] [--json]
 結束碼：0 必要的都齊｜1 缺必要的工具或品牌字型｜2 找不到 Quarto 專案（_quarto.yml）或品牌檔讀不懂。
 
-各作業系統要找的位置與安裝指令寫在 ../assets/platforms.yml，這裡只有找法：PATH → 資料檔列的標準安裝位置。
-字型以字型檔 name 表的家族名稱比對（大小寫不分），不看檔名；XeLaTeX 依家族名稱找字型，兩者一致。
+各作業系統要找的工具位置與安裝指令寫在 ../assets/platforms.yml；找法（PATH → 資料檔列的標準安裝位置）與系統字型目錄
+是各技能共用的 `_machine`。字型以字型檔 name 表的名稱比對（大小寫不分），不看檔名：家族名稱，加上 XeLaTeX 也認的
+完整名稱與「家族 字重」，兩者一致。
 """
 
 from __future__ import annotations
@@ -24,10 +25,10 @@ import yaml
 sys.dont_write_bytecode = True  # 不在技能目錄或專案裡留下 __pycache__
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import _machine
 from lint import tools
 from lint.brand import CJK_FIELDS, brand_file, font_stack, latex_fonts
 from lint.files import Blocked, ConfigError
-from lint.fonts import font_dirs, installed
 from lint.project import project_root
 
 # ---------- 品牌 ----------
@@ -70,17 +71,17 @@ class Item:
 
 def check(start: Path) -> tuple[Path, Path | None, list[Item]]:
     root = project_root(start)
-    data, here = tools.platforms(), tools.system()
+    data, here = tools.platforms(), _machine.system()
     items = []
     for name, spec in data["tools"].items():
-        path = tools.find_tool(name, spec["homes"].get(here, []))
+        path = _machine.find_tool([name], spec["homes"].get(here, []))
         items.append(Item("tool", name, path is not None, bool(spec["required"]), path or spec["role"],
                           spec["install"].get(here, "")))
     brand = brand_file(root)
     if brand is not None:
         roles, cjk = brand_fonts(brand)
         bolds = {f"{name} Bold": name for name in sorted(cjk)}
-        present = installed([*roles, *bolds], font_dirs(data["fonts"].get(here, [])))
+        present = _machine.installed([*roles, *bolds], _machine.font_dirs(), full=True)
         hint = data["font_install"].get(here, "")
         items += [Item("font", name, present[name], True, "、".join(roles[name]), hint) for name in roles]
         items += [
@@ -107,20 +108,20 @@ def main(argv: list[str] | None = None) -> int:
         root, brand, items = check(args.path)
     except (Blocked, ConfigError) as e:
         if args.json:
-            print(json.dumps({"project": None, "brand": None, "platform": tools.system(), "ok": False, "error": str(e), "items": []}, ensure_ascii=False, indent=2))
+            print(json.dumps({"project": None, "brand": None, "platform": _machine.system(), "ok": False, "error": str(e), "items": []}, ensure_ascii=False, indent=2))
         else:
             print(f"✗ {e}", file=sys.stderr)
         return 2
     except Exception as e:  # noqa: BLE001 — 環境檢查本身出錯是「跑不起來」，不是「缺東西」
         msg = f"doctor 本身出錯（{type(e).__name__}: {e}）"
         if args.json:
-            print(json.dumps({"project": None, "brand": None, "platform": tools.system(), "ok": False, "error": msg, "items": []}, ensure_ascii=False, indent=2))
+            print(json.dumps({"project": None, "brand": None, "platform": _machine.system(), "ok": False, "error": msg, "items": []}, ensure_ascii=False, indent=2))
         else:
             print(f"✗ {msg}", file=sys.stderr)
         return 2
     missing = [i for i in items if i.required and not i.ok]
     if args.json:
-        print(json.dumps({"project": str(root), "brand": str(brand) if brand else None, "platform": tools.system(),
+        print(json.dumps({"project": str(root), "brand": str(brand) if brand else None, "platform": _machine.system(),
                           "ok": not missing, "items": [asdict(i) for i in items]}, ensure_ascii=False, indent=2))
         return 1 if missing else 0
     print(f"專案：{root}")

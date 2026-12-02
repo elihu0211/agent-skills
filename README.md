@@ -23,7 +23,7 @@
 
 ```
 skills/<name>/                      SKILL.md（+ references/、scripts/、assets/）
-lib/                                技能執行期共用模組的唯一來源（複製成各技能的 _<名稱>.py）
+lib/                                技能執行期共用模組的唯一來源（複製成各技能的 _<名稱>.py，同名資料檔一併複製）
 evals/<name>.json                   每個技能至少 3 個應觸發的評估情境（不隨技能安裝）
 evals/_negatives.json               不該觸發任何技能的對照情境
 template/                           新技能的起點
@@ -101,7 +101,7 @@ skills-update:
 
 1. 名稱用「動詞＋受詞」（`open-pull-request`），與目錄同名；`description` 第三人稱，先寫做什麼，再寫「用於…」，關鍵用途放前段。複製 [`template/`](template) 為 `skills/<name>/`，並把 `SKILL.template.md` 改名為 `SKILL.md`。範本不叫 `SKILL.md`，因為 skills CLI 會把它當成可安裝技能。規範見 [`AGENTS.md`](AGENTS.md)。
 2. 新增 `evals/<name>.json`，至少 3 個應觸發的情境（`query`、`expected_behavior`）。先從「沒有此技能時 agent 會做錯的任務」寫起，再寫技能本文。
-3. 有 hook 時把 `lib/hook_runtime.py` 複製成 `scripts/_hook_runtime.py`，參數用 `add_host_args`；其他 `lib/` 模組同理（`_<名稱>.py`）。
+3. 有 hook 時把 `lib/hook_runtime.py` 複製成 `scripts/_hook_runtime.py`，參數用 `add_host_args`；其他 `lib/` 模組同理（`_<名稱>.py`；模組有同名資料檔時由 sync 一併放上）。
 4. `uv run scripts/sync.py` 更新共用副本與 marketplace.json，再跑 `uv run scripts/validate.py`；技能有腳本時加跑 `bash skills/<name>/scripts/test.sh`（CI 只執行這個檔名）。
 5. 離線檢查描述可區分度（不耗額度、結果固定，CI 也跑）：`uv run scripts/check_descriptions.py --strict`。量測真實觸發率：`uv run scripts/run_evals.py --runner claude --runs 3 [--only <name>]`（可換 `gemini`／`codex`／`cmd`，耗模型額度）。
 6. 開 PR。

@@ -1,17 +1,24 @@
-"""SVG → PNG：以 headless Chrome（或 Chromium、Edge）截圖，並在 PNG 蓋上內容指紋，--verify-png 靠它判斷 PNG 是不是最新的。"""
+"""SVG → PNG：以 headless Chrome（或 Chromium、Edge）截圖，並在 PNG 蓋上內容指紋，--verify-png 靠它判斷 PNG 是不是最新的。
+
+瀏覽器依環境變數 → PATH → 各作業系統的標準安裝位置找；位置寫在 ../assets/platforms.yml，找法是各技能共用的 `_machine`。
+"""
 
 from __future__ import annotations
 
 import hashlib
+import os
 import platform
 import struct
 import subprocess
 import tempfile
 import zlib
+from dataclasses import dataclass
 from pathlib import Path
 
-import machine
+import _machine
+import yaml
 
+PLATFORMS = Path(__file__).resolve().parent.parent / "assets" / "platforms.yml"
 PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 # 指紋放在 PNG 的 tEXt 區塊，開頭是關鍵字與分隔用的 NUL
 FINGERPRINT_KEY = b"draw-layered-diagrams\0"
@@ -59,13 +66,51 @@ def stale_reason(out: Path, digest: str) -> str | None:
     return None if found == digest else "不是由目前的規格與引擎畫出"
 
 
+# ---------- 瀏覽器 ----------
+
+
+@dataclass
+class Browser:
+    path: str | None
+    how: str  # 怎麼找到的；找不到時是「找不到」
+    searched: list[str]  # 找不到時找過的地方
+
+
+def _browser_table() -> dict:
+    return yaml.safe_load(PLATFORMS.read_text(encoding="utf-8"))["browser"]
+
+
+def find_browser() -> Browser:
+    """環境變數（資料檔的 browser.env）指定的執行檔 → PATH 上的名稱 → 這個作業系統標準安裝位置的目錄。"""
+    table = _browser_table()
+    var, names = table["env"], table["names"]
+    if env := os.environ.get(var):
+        return Browser(env, f"環境變數 {var}", [])
+    if found := _machine.find_tool(names, []):
+        return Browser(found, f"PATH 上的 {Path(found).name}", [])
+    homes = table["homes"].get(_machine.system(), [])
+    if found := _machine.find_tool(names, homes):
+        return Browser(found, "標準安裝位置", [])
+    searched = [f"環境變數 {var}", f"PATH：{', '.join(names)}"]
+    searched += [_machine.expand(home) or f"{home}（環境變數沒有設定）" for home in homes]
+    return Browser(None, "找不到", searched)
+
+
+def browser_error(found: Browser) -> str:
+    lines = "\n".join(f"  - {where}" for where in found.searched)
+    return (
+        f"找不到 Chrome、Chromium 或 Edge；找過：\n{lines}\n"
+        f"安裝其中一個後重跑，或以環境變數 {_browser_table()['env']} 指定執行檔"
+    )
+
+
 # ---------- 輸出 ----------
 
 
 def to_png(svg: str, size: tuple[int, int], scale: int, out: Path) -> None:
-    browser = machine.find_browser()
+    browser = find_browser()
     if not browser.path:
-        raise RuntimeError(machine.browser_error(browser))
+        raise RuntimeError(browser_error(browser))
     w, h = size
     # Windows 上瀏覽器的子行程可能還握著設定檔，暫存目錄刪不乾淨不該讓已截好的圖失敗
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:

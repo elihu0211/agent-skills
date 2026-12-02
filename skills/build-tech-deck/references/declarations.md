@@ -55,7 +55,7 @@
 - 標題與內文都照 CSS 的 font-family 寫「英數字型, 中文字型」（如 `Source Sans 3, Noto Sans CJK TC`）：佈景主題的 latin（與 cs）取第一個、ea 取第二個，只寫一個就英數與中文共用，第三個以後不用；`serif` 這類通用家族不算。只看位置、不從字型名稱猜哪個是中文，與 PDF 文件的品牌濾鏡同一條規則。也可照 brand.yml 寫成 `{family: ..., weight: ...}`，沒有 `family`（例如只設顏色）就當沒寫。等寬只取第一個家族。
 - `typography.fonts` 列出用到的家族（系統安裝的寫 `source: system`）；Quarto 文件據此載入字型，`deckstyle doctor` 也一併檢查。
 - **PPTX 不內嵌字型**：引擎產出的 .pptx 只記字型家族名稱，檢視、投影與匯出 PDF 的機器都要裝同一套字型；沒裝的由 PowerPoint 換成替代字型，字寬一變，版面與零折行檢查的結論都失準。要給沒裝字型的人看，給匯出的 PDF（字型內嵌在 PDF 裡）。
-- 換一台機器第一次建置前跑 `uv run deckstyle doctor`：從目前目錄（或給的簡報目錄）往上找品牌，掃作業系統的字型目錄（各平台的位置與安裝方式寫在引擎的資料檔 `deckstyle/platforms.yml`，程式碼不寫死路徑），以字型檔名稱表的家族名（含 .ttc 集合）比對上面每個角色與 `typography.fonts` 的每個家族，並回報能不能匯出 PDF、預覽。缺字型時列出要裝什麼並以結束碼 1 結束；`--json` 給程式讀。
+- 換一台機器第一次建置前跑 `uv run deckstyle doctor`：從目前目錄（或給的簡報目錄）往上找品牌，掃作業系統的字型目錄（各平台的位置寫在引擎的資料檔 `deckstyle/_machine.toml`，是與其他技能共用的副本；缺字型的裝法寫在 `deckstyle/platforms.yml`；程式碼不寫死路徑），以字型檔名稱表的家族名（含 .ttc 集合）比對上面每個角色與 `typography.fonts` 的每個家族，並回報能不能匯出 PDF、預覽。缺字型時列出要裝什麼並以結束碼 1 結束；`--json` 給程式讀。
 
 品牌同時寫進 PPTX 的佈景主題：`dk1`＝foreground、`lt1`＝background、`accent1`＝primary、`accent2`＝success、`accent3`＝warning、`accent4`＝danger、`accent5`＝secondary、`accent6`＝tertiary，標題字型＝headings、內文字型＝base，PowerPoint 的色票與字型選單就是品牌色與品牌字型。`deckstyle template -o brand.pptx` 輸出空的品牌範本，在 PowerPoint 裡手工做頁面時用同一套主題、母片與版面。
 
@@ -152,5 +152,5 @@ cover-figure:
 - PowerPoint 裝了卻匯出失敗（卡在對話框、檔案壞掉）就照實停下，訊息帶它的錯誤（AppleScript 錯誤碼或 COM 的 HRESULT），卡在對話框、PowerPoint 忙碌或沒裝桌面版這幾類附處置；不改用 LibreOffice，免得默默產出字型與形狀都不同的 PDF。兩個都沒有時以結束碼 2 停下，說明這個平台要裝什麼，`.pptx` 照常產出。
 - 另存後引擎就地瘦身 PDF 的內嵌字型：PowerPoint for Mac 把 OpenType（CFF）字型的子集連同整套共用字形程式（subroutine）一起嵌入、每頁各一份。2026-12-01 實測一份 19 頁、用 Noto Sans CJK 的簡報匯出 13.4 MB；展開共用程式（desubroutinize）後只留用到字形的輪廓，同一份降到 558 KB，19 頁逐點相同。TrueType 與讀不了的字型原樣保留。
 - `preview` 另需 poppler 的 `pdftoppm` 轉逐頁 PNG。`deckstyle doctor` 回報這台會用哪個匯出程式、`pdftoppm` 在哪裡。
-- LibreOffice 與 `pdftoppm` 去哪裡找（PATH 上的名稱、各平台安裝程式的預設位置，如 macOS 的 `LibreOffice.app`、Windows 的 Program Files 與 winget 的 Links）、各平台執行時要加的環境變數，以及缺了怎麼裝，都寫在引擎的資料檔 `deckstyle/platforms.yml`，與字型目錄同一份；程式碼不寫死路徑與安裝指令，要多找一個位置改這份資料檔。
+- LibreOffice 與 `pdftoppm` 去哪裡找（PATH 上的名稱、各平台安裝程式的預設位置，如 macOS 的 `LibreOffice.app`、Windows 的 Program Files 與 winget 的 Links）、各平台執行時要加的環境變數，以及缺了怎麼裝，都寫在引擎的資料檔 `deckstyle/platforms.yml`（PATH 找不到時，到各平台列的目錄找同樣的名稱；Windows 照 `PATHEXT` 試副檔名）；程式碼不寫死路徑與安裝指令，要多找一個位置改這份資料檔。
 - Windows 這條路徑以單元測試鎖住送出的 PowerShell 腳本與參數，於 2026-12-01 尚未在 Windows 實機上跑過。

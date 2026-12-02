@@ -1,9 +1,10 @@
-# draw.py 在各作業系統找瀏覽器與字型的位置。程式碼不寫死任何路徑，要加位置改這裡。
+# draw.py 在各作業系統找截圖用瀏覽器的位置。程式碼不寫死任何路徑，要加位置改這裡。
 # 路徑一律用 /（Windows 也認得）；~ 是使用者家目錄，${VAR} 是環境變數（Windows 不分大小寫），
-# 變數沒有設定的那一條略過；含 * 的是 glob。鍵是 Python platform.system() 的小寫：darwin、windows、linux。
+# 變數沒有設定的那一條略過；含 * 的是 glob。鍵是平台鍵：darwin、windows、linux（其他類 Unix 系統同 linux）。
+# --doctor 掃的系統字型目錄各技能共用，寫在 scripts/_machine.toml。
 
 browser:
-  # 找的順序：環境變數（指定執行檔）→ PATH 上的這些名稱 → 下面各平台的標準安裝位置。
+  # 找的順序：環境變數（指定執行檔）→ PATH 上的這些名稱 → 下面各平台標準安裝位置的目錄裡的這些名稱。
   # 環境變數用 CHROME_PATH：Google 的 chrome-launcher、Lighthouse 等工具共用的名稱，設一次各工具都認得
   env: CHROME_PATH
   names:
@@ -15,43 +16,31 @@ browser:
     - microsoft-edge
     - microsoft-edge-stable
     - msedge
-  locations:
+    # macOS 的 .app 套件裡的執行檔名稱
+    - Google Chrome
+    - Chromium
+    - Microsoft Edge
+  # 安裝程式放執行檔的目錄，依序找；Windows 照 PATHEXT 試副檔名（chrome.exe、msedge.exe）
+  homes:
     darwin:
-      - /Applications/Google Chrome.app/Contents/MacOS/Google Chrome
-      - ~/Applications/Google Chrome.app/Contents/MacOS/Google Chrome
-      - /Applications/Chromium.app/Contents/MacOS/Chromium
-      - ~/Applications/Chromium.app/Contents/MacOS/Chromium
-      - /Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge
-      - ~/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge
+      - /Applications/Google Chrome.app/Contents/MacOS
+      - ~/Applications/Google Chrome.app/Contents/MacOS
+      - /Applications/Chromium.app/Contents/MacOS
+      - ~/Applications/Chromium.app/Contents/MacOS
+      - /Applications/Microsoft Edge.app/Contents/MacOS
+      - ~/Applications/Microsoft Edge.app/Contents/MacOS
     windows:
-      - ${ProgramFiles}/Google/Chrome/Application/chrome.exe
-      - ${ProgramFiles(x86)}/Google/Chrome/Application/chrome.exe
-      - ${LOCALAPPDATA}/Google/Chrome/Application/chrome.exe
-      - ${LOCALAPPDATA}/Chromium/Application/chrome.exe
+      - ${ProgramFiles}/Google/Chrome/Application
+      - ${ProgramFiles(x86)}/Google/Chrome/Application
+      - ${LOCALAPPDATA}/Google/Chrome/Application
+      - ${LOCALAPPDATA}/Chromium/Application
       # Windows 10、11 預設內建 Edge：前面都沒有時通常還找得到它
-      - ${ProgramFiles(x86)}/Microsoft/Edge/Application/msedge.exe
-      - ${ProgramFiles}/Microsoft/Edge/Application/msedge.exe
-      - ${LOCALAPPDATA}/Microsoft/Edge/Application/msedge.exe
+      - ${ProgramFiles(x86)}/Microsoft/Edge/Application
+      - ${ProgramFiles}/Microsoft/Edge/Application
+      - ${LOCALAPPDATA}/Microsoft/Edge/Application
     linux:
-      - /opt/google/chrome/chrome
-      - /opt/microsoft/msedge/msedge
-      - /snap/bin/chromium
-      - /usr/lib/chromium/chromium
-      - /usr/lib/chromium-browser/chromium-browser
-
-# --doctor 掃這些目錄（含子目錄）的 .ttf、.otf、.ttc、.otc，讀字型的家族名稱
-fonts:
-  darwin:
-    - /System/Library/Fonts
-    - /Library/Fonts
-    - ~/Library/Fonts
-    # 系統按需下載的字型（如蘋方）放在這裡，不在 /System/Library/Fonts
-    - /System/Library/AssetsV2/com_apple_MobileAsset_Font*
-  windows:
-    - ${WINDIR}/Fonts
-    - ${LOCALAPPDATA}/Microsoft/Windows/Fonts
-  linux:
-    - /usr/share/fonts
-    - /usr/local/share/fonts
-    - ~/.local/share/fonts
-    - ~/.fonts
+      - /opt/google/chrome
+      - /opt/microsoft/msedge
+      - /snap/bin
+      - /usr/lib/chromium
+      - /usr/lib/chromium-browser

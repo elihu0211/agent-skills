@@ -20,8 +20,9 @@ def test_finds_windows_tinytex_by_pathext(monkeypatch, tmp_path):
     bin_dir = tmp_path / "AppData" / "TinyTeX" / "bin" / "windows"
     bin_dir.mkdir(parents=True)
     (bin_dir / "xelatex.exe").touch()
-    monkeypatch.setattr(toolchain, "system", lambda: "windows")
-    monkeypatch.setattr(toolchain.shutil, "which", lambda name: None)
+    (bin_dir / "xelatex.exe").chmod(0o755)
+    monkeypatch.setattr(toolchain._machine, "system", lambda *_: "windows")
+    monkeypatch.setenv("PATH", str(tmp_path / "empty"))
     monkeypatch.setenv("APPDATA", str(tmp_path / "AppData"))
     for var in ("LOCALAPPDATA", "ProgramFiles"):
         monkeypatch.delenv(var, raising=False)

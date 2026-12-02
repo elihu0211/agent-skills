@@ -1,0 +1,25 @@
+# 各作業系統的系統與使用者字型目錄：技能的環境檢查掃這些目錄（含子目錄）的 .ttf、.otf、.ttc、.otc，讀字型的家族名稱。
+# 程式碼不寫死路徑，要加位置改這裡（machine.py 的資料檔）。路徑一律用 /（Windows 也認得）；開頭的 ~ 是使用者家目錄，
+# ${VAR} 是環境變數（Windows 不分大小寫），變數沒有設定的那一條略過；含 * 的是 glob。只收實際存在的目錄。
+# 鍵是 machine.system() 的平台鍵：darwin、windows、linux（其他類 Unix 系統同 linux）。
+
+[fonts]
+darwin = [
+  "/System/Library/Fonts",
+  "/Library/Fonts",
+  "~/Library/Fonts",
+  # 系統按需下載的字型（如蘋方）不在 /System/Library/Fonts，而在 AssetsV2 底下各資產目錄
+  "/System/Library/AssetsV2/com_apple_MobileAsset_Font*",
+]
+windows = [
+  "${WINDIR}/Fonts",
+  # 不需系統管理員權限的「只為目前使用者安裝」。TeX Live 的 XeTeX 在 Windows 經 fontconfig 讀 %SystemRoot%/fonts
+  # （tlpkg/tlpostcode/xetex.pl，2026-12-02 核對）；它讀不讀這裡未在 Windows 實測
+  "${LOCALAPPDATA}/Microsoft/Windows/Fonts",
+]
+linux = [
+  "/usr/share/fonts",
+  "/usr/local/share/fonts",
+  "~/.local/share/fonts",
+  "~/.fonts",
+]

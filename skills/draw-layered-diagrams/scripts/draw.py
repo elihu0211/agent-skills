@@ -32,11 +32,11 @@ import sys
 from dataclasses import asdict
 from pathlib import Path
 
+import _machine
 import brand
 import export
 import graph
 import layered
-import machine
 import specs
 import yaml
 from base import Issue
@@ -123,8 +123,8 @@ def doctor(start: Path, as_json: bool) -> int:
             print(json.dumps({"ok": False, "error": str(e)}, ensure_ascii=False))
         print(f"✗ {e}", file=sys.stderr)
         return 1
-    browser = machine.find_browser()
-    fonts = machine.installed(list(theme.fonts)) if theme.fonts else {}
+    browser = export.find_browser()
+    fonts = _machine.installed(theme.fonts, _machine.font_dirs()) if theme.fonts else {}
     ok = bool(browser.path) and all(fonts.values())
     if as_json:
         print(json.dumps({
@@ -146,7 +146,7 @@ def doctor(start: Path, as_json: bool) -> int:
     if browser.path:
         print(f"✓ 瀏覽器：{browser.path}（{browser.how}）")
     else:
-        print(f"✗ {machine.browser_error(browser)}")
+        print(f"✗ {export.browser_error(browser)}")
     for family, found in fonts.items():
         if found:
             print(f"✓ 字型：{family}")
