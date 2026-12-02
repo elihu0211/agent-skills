@@ -165,9 +165,9 @@ def _horizontal_zone_pads(
 
 
 def _check_edge_clear(
-    ed: dict[str, Any],
-    nodes: dict[str, Rect],
-    titles: dict[str, str],
+    ed: Mapping[str, Any],
+    nodes: Mapping[str, Rect],
+    titles: Mapping[str, str],
     segments: Sequence[tuple[tuple[float, float], tuple[float, float]]],
     label: Rect | None,
     zones: Sequence[Rect] = (),
@@ -215,6 +215,197 @@ def _node_row_h(t: Theme, nodes: Sequence[dict[str, Any]], cw: float, has_side: 
     return need + 2 * BOX_AIR
 
 
+def _column_gaps(
+    t: Theme,
+    placed: Mapping[str, dict[str, Any]],
+    edges: Sequence[dict[str, Any]],
+    zones: Sequence[dict[str, Any]] | None,
+    cols: int,
+    has_side: bool,
+) -> list[float]:
+    """各欄間隙：依實際經過該間隙的邊標籤與區域邊框決定，再從較鬆的間隙回收餘裕，免得單一長標籤擠窄全圖的卡片。"""
+    ends = [(ed, placed.get(ed["from"]), placed.get(ed["to"])) for ed in edges]
+    base_gap = 0.78 if (not has_side and cols == 3) else 0.68
+    need = [0.0] * max(cols - 1, 0)
+    for ed, a, b in ends:
+        if ed.get("label") and a is not None and b is not None and _is_adjacent_horizontal(a, b):
+            left_nd = a if a["col"] < b["col"] else b
+            gap_idx = left_nd["col"] + left_nd.get("col_span", 1) - 1
+            lp, rp = _horizontal_zone_pads(a, b, zones)
+            w_em = text_em(str(ed["label"])) * t.type.label * (1 + t.lint.bold_extra) / 72
+            need[gap_idx] = max(need[gap_idx], w_em + 2 * _LABEL_MARGIN + lp + rp)
+    c_gaps = [max(base_gap, n) for n in need]
+    excess = sum(c_gaps) - base_gap * len(c_gaps)
+    if excess > 0:
+        for i in range(len(c_gaps)):
+            slack = c_gaps[i] - max(_MIN_COL_GAP, need[i])
+            if slack > 0:
+                take = min(slack, excess)
+                c_gaps[i] -= take
+                excess -= take
+                if excess <= 0:
+                    break
+    return c_gaps
+
+
+def _draw_node(t: Theme, slide: Any, nd: Mapping[str, Any], box: Rect, has_side: bool, align: str) -> None:
+    """一個節點：卡片、圓形徽章列（`badges`）或單一徽章（`badge`：兩字以內圓形、三字以上膠囊）。"""
+    nx, ny, nw, nh = box
+    b_str = str(nd["badge"]) if nd.get("badge") else ""
+    b_kind = nd.get("kind", "dark")
+    dots = badge_items(nd)
+    text = {
+        "title": nd["title"],
+        "body": nd.get("sub"),
+        "tfs": nd.get("tfs", t.size("arch-graph", "title", has_side)),
+        "bfs": nd.get("bfs", t.size("arch-graph", "body", has_side)),
+        "en": nd.get("en"),
+    }
+    pad_top = None
+    if dots:
+        pad_top = pad_top_below_badge(t, f"節點「{nd['title']}」", nw, nh, 0.02 + DOT_D / 2, 0.10, 0.06, **text)
+    elif b_str:
+        drop = (0.02 + DOT_D / 2) if len(b_str) <= 2 else _PILL_H / 2
+        pad_top = pad_top_below_badge(t, f"節點「{nd['title']}」", nw, nh, drop, 0.10, 0.06, **text)
+    card(
+        t,
+        slide,
+        nx,
+        ny,
+        nw,
+        nh,
+        nd.get("kind", "gray"),
+        valign=MSO_ANCHOR.MIDDLE,
+        pad_x=0.10,
+        pad_y=0.06,
+        pad_top=pad_top,
+        align=ALIGN[align],
+        **text,
+    )
+    # 多個徽章由左往右排在卡片左上角，各自取 kind 的線色；沒寫 kind 的沿用節點顏色
+    for i, (text_i, kind_i) in enumerate(dots):
+        k = kind_i or b_kind
+        dot = badge(
+            t,
+            slide,
+            nx + 0.02 + i * (DOT_D + _BADGE_ROW_GAP),
+            ny + 0.02,
+            text_i,
+            fill=badge_fill(t, k),
+            ink=t.ink if k == "solid_dark" else t.white,
+            d=DOT_D,
+            fs=t.type.label,
+        )
+        # 白色外圈把徽章和卡片隔開：同色的徽章壓在同色卡片或框線上也看得出圓形
+        dot.line.color.rgb = t.white
+        dot.line.width = Pt(t.line_strong)
+    if b_str:
+        if len(b_str) <= 2:
+            badge(
+                t,
+                slide,
+                nx + 0.02,
+                ny + 0.02,
+                b_str,
+                fill=badge_fill(t, b_kind),
+                ink=t.ink if b_kind == "solid_dark" else t.white,
+                d=DOT_D,
+                fs=t.type.label,
+            )
+        else:
+            pw = max(0.62, min(nw - 0.16, 0.16 + 0.11 * sum(1.35 if ord(c) > 127 else 0.72 for c in b_str)))
+            pill(
+                t,
+                slide,
+                nx + 0.06,
+                ny - _PILL_H / 2,
+                pw,
+                _PILL_H,
+                b_str,
+                kind=pill_kind(b_kind),
+                fs=t.size("arch-graph", "pill"),
+            )
+
+
+def _draw_edge(
+    t: Theme,
+    slide: Any,
+    ed: Mapping[str, Any],
+    placed: Mapping[str, dict[str, Any]],
+    node_boxes: Mapping[str, Rect],
+    titles: Mapping[str, str],
+    zones: Sequence[dict[str, Any]] | None,
+    zone_boxes: Sequence[Rect],
+) -> None:
+    """一條邊：水平、垂直或 L 型直角連線，加阻斷的「✕」與邊標籤；字被擋住就停在建置時（`_check_edge_clear`）。"""
+    ax, ay, aw, ah = node_boxes[ed["from"]]
+    bx, by, bw, bh = node_boxes[ed["to"]]
+    blocked = ed.get("kind") == "blocked"
+    ecolor, edash = edge_style(t, ed.get("kind"))
+    label = ed.get("label")
+    both = ed.get("arrow") == "both"  # 來回兩個方向畫成一條雙向箭頭
+
+    level_y = _span_level(placed[ed["from"]], node_boxes[ed["from"]], placed[ed["to"]], node_boxes[ed["to"]])
+    if level_y is not None or abs((ay + ah / 2) - (by + bh / 2)) < 0.25:  # 水平連線
+        my = (ay + ah / 2 + by + bh / 2) / 2 if level_y is None else level_y
+        lp, rp = _horizontal_zone_pads(placed[ed["from"]], placed[ed["to"]], zones)
+        x1, x2 = (ax + aw + EDGE_INSET, bx - EDGE_INSET) if bx > ax else (ax - EDGE_INSET, bx + bw + EDGE_INSET)
+        gap_left = (ax + aw if bx > ax else bx + bw) + lp
+        gap_right = max(ax, bx) - rp
+        seg(t, slide, x1, my, x2, my, color=ecolor, dash=edash, start_arrow=both)
+        text_at = (gap_left - 0.22, my - (0.34 if blocked else 0.28), (gap_right - gap_left) + 0.44, 0.22)
+        _edge_overlay(
+            t,
+            slide,
+            blocked,
+            ecolor,
+            ((gap_left + gap_right) / 2, my),
+            label,
+            text_at,
+            align=PP_ALIGN.CENTER,
+        )
+        segments = [((x1, my), (x2, my))]
+        text_rect = _label_rect(t, label, text_at, centered=True, middle=False) if label else None
+    elif abs((ax + aw / 2) - (bx + bw / 2)) < _SAME_COLUMN:  # 垂直連線
+        mx = (ax + aw / 2 + bx + bw / 2) / 2
+        y1, y2 = (ay + ah + EDGE_INSET, by - EDGE_INSET) if by > ay else (ay - EDGE_INSET, by + bh + EDGE_INSET)
+        seg(t, slide, mx, y1, mx, y2, color=ecolor, dash=edash, start_arrow=both)
+        text_at = (mx + (0.16 if blocked else 0.08), min(y1, y2), 1.80, abs(y2 - y1))
+        _edge_overlay(
+            t,
+            slide,
+            blocked,
+            ecolor,
+            (mx, (y1 + y2) / 2),
+            label,
+            text_at,
+            anchor=MSO_ANCHOR.MIDDLE,
+        )
+        segments = [((mx, y1), (mx, y2))]
+        text_rect = _label_rect(t, label, text_at, centered=False, middle=True) if label else None
+    else:  # L 型正交連線：由起點右側／左側水平連至終點中線，再垂直進入終點
+        ay_m = ay + ah / 2
+        bx_m = bx + bw / 2
+        x_start = (ax + aw + 0.02) if bx_m > ax + aw / 2 else (ax - 0.02)
+        y_end = (by - EDGE_INSET) if by > ay else (by + bh + EDGE_INSET)
+        seg(t, slide, x_start, ay_m, bx_m, ay_m, color=ecolor, dash=edash, arrow=False, start_arrow=both)
+        seg(t, slide, bx_m, ay_m, bx_m, y_end, color=ecolor, dash=edash)
+        text_at = (min(x_start, bx_m), ay_m - 0.25, abs(bx_m - x_start), 0.22)
+        _edge_overlay(
+            t,
+            slide,
+            blocked,
+            ecolor,
+            (bx_m, (ay_m + y_end) / 2),
+            label,
+            text_at,
+            align=PP_ALIGN.CENTER,
+        )
+        segments = [((x_start, ay_m), (bx_m, ay_m)), ((bx_m, ay_m), (bx_m, y_end))]
+        text_rect = _label_rect(t, label, text_at, centered=True, middle=False) if label else None
+    _check_edge_clear(ed, node_boxes, titles, segments, text_rect, zone_boxes)
+
+
 def draw(
     t: Theme,
     slide: Any,
@@ -239,28 +430,7 @@ def draw(
 
     hdr_h = 0.42 if col_headers else 0.0
     placed = {nd["id"]: nd for nd in nodes}
-    ends = [(ed, placed.get(ed["from"]), placed.get(ed["to"])) for ed in edges or []]
-    # 各欄間隙依實際經過該間隙的標籤與區域邊框決定，再從較鬆間隙回收餘裕，避免單一長標籤擠窄全圖卡片
-    base_gap = 0.78 if (not has_side and cols == 3) else 0.68
-    need = [0.0] * max(cols - 1, 0)
-    for ed, a, b in ends:
-        if ed.get("label") and a is not None and b is not None and _is_adjacent_horizontal(a, b):
-            left_nd = a if a["col"] < b["col"] else b
-            gap_idx = left_nd["col"] + left_nd.get("col_span", 1) - 1
-            lp, rp = _horizontal_zone_pads(a, b, zones)
-            w_em = text_em(str(ed["label"])) * t.type.label * (1 + t.lint.bold_extra) / 72
-            need[gap_idx] = max(need[gap_idx], w_em + 2 * _LABEL_MARGIN + lp + rp)
-    c_gaps = [max(base_gap, n) for n in need]
-    excess = sum(c_gaps) - base_gap * len(c_gaps)
-    if excess > 0:
-        for i in range(len(c_gaps)):
-            slack = c_gaps[i] - max(_MIN_COL_GAP, need[i])
-            if slack > 0:
-                take = min(slack, excess)
-                c_gaps[i] -= take
-                excess -= take
-                if excess <= 0:
-                    break
+    c_gaps = _column_gaps(t, placed, edges or (), zones, cols, has_side)
     cw = (graph_w - sum(c_gaps)) / cols
     col_x = [t.layout.left + c * cw + sum(c_gaps[:c]) for c in range(cols)]
     for c_idx, h_text in enumerate(col_headers or []):
@@ -328,80 +498,7 @@ def draw(
     for nd in nodes:
         nx, ny, nw, nh = cell_rect(nd["col"], nd["row"], nd.get("col_span", 1), nd.get("row_span", 1))
         node_boxes[nd["id"]] = (nx, ny, nw, nh)
-        b_str = str(nd["badge"]) if nd.get("badge") else ""
-        b_kind = nd.get("kind", "dark")
-        dots = badge_items(nd)
-        text = {
-            "title": nd["title"],
-            "body": nd.get("sub"),
-            "tfs": nd.get("tfs", t.size("arch-graph", "title", has_side)),
-            "bfs": nd.get("bfs", t.size("arch-graph", "body", has_side)),
-            "en": nd.get("en"),
-        }
-        pad_top = None
-        if dots:
-            pad_top = pad_top_below_badge(t, f"節點「{nd['title']}」", nw, nh, 0.02 + DOT_D / 2, 0.10, 0.06, **text)
-        elif b_str:
-            drop = (0.02 + DOT_D / 2) if len(b_str) <= 2 else _PILL_H / 2
-            pad_top = pad_top_below_badge(t, f"節點「{nd['title']}」", nw, nh, drop, 0.10, 0.06, **text)
-        card(
-            t,
-            slide,
-            nx,
-            ny,
-            nw,
-            nh,
-            nd.get("kind", "gray"),
-            valign=MSO_ANCHOR.MIDDLE,
-            pad_x=0.10,
-            pad_y=0.06,
-            pad_top=pad_top,
-            align=ALIGN[align],
-            **text,
-        )
-        # 多個徽章由左往右排在卡片左上角，各自取 kind 的線色；沒寫 kind 的沿用節點顏色
-        for i, (text_i, kind_i) in enumerate(dots):
-            k = kind_i or b_kind
-            dot = badge(
-                t,
-                slide,
-                nx + 0.02 + i * (DOT_D + _BADGE_ROW_GAP),
-                ny + 0.02,
-                text_i,
-                fill=badge_fill(t, k),
-                ink=t.ink if k == "solid_dark" else t.white,
-                d=DOT_D,
-                fs=t.type.label,
-            )
-            # 白色外圈把徽章和卡片隔開：同色的徽章壓在同色卡片或框線上也看得出圓形
-            dot.line.color.rgb = t.white
-            dot.line.width = Pt(t.line_strong)
-        if b_str:
-            if len(b_str) <= 2:
-                badge(
-                    t,
-                    slide,
-                    nx + 0.02,
-                    ny + 0.02,
-                    b_str,
-                    fill=badge_fill(t, b_kind),
-                    ink=t.ink if b_kind == "solid_dark" else t.white,
-                    d=DOT_D,
-                    fs=t.type.label,
-                )
-            else:
-                pw = max(0.62, min(nw - 0.16, 0.16 + 0.11 * sum(1.35 if ord(c) > 127 else 0.72 for c in b_str)))
-                pill(
-                    t,
-                    slide,
-                    nx + 0.06,
-                    ny - _PILL_H / 2,
-                    pw,
-                    _PILL_H,
-                    b_str,
-                    kind=pill_kind(b_kind),
-                    fs=t.size("arch-graph", "pill"),
-                )
+        _draw_node(t, slide, nd, node_boxes[nd["id"]], has_side, align)
 
     # 3. 繪製有向邊與邊標籤
     titles = {nd["id"]: str(nd["title"]) for nd in nodes}
@@ -411,72 +508,7 @@ def draw(
                 raise SpecError(
                     f"邊 {ed['from']}→{ed['to']} 的 {end} 不是節點 id：{ed[end]}（節點：{', '.join(node_boxes)}）"
                 )
-        ax, ay, aw, ah = node_boxes[ed["from"]]
-        bx, by, bw, bh = node_boxes[ed["to"]]
-        blocked = ed.get("kind") == "blocked"
-        ecolor, edash = edge_style(t, ed.get("kind"))
-        label = ed.get("label")
-        both = ed.get("arrow") == "both"  # 來回兩個方向畫成一條雙向箭頭
-
-        level_y = _span_level(placed[ed["from"]], node_boxes[ed["from"]], placed[ed["to"]], node_boxes[ed["to"]])
-        if level_y is not None or abs((ay + ah / 2) - (by + bh / 2)) < 0.25:  # 水平連線
-            my = (ay + ah / 2 + by + bh / 2) / 2 if level_y is None else level_y
-            lp, rp = _horizontal_zone_pads(placed[ed["from"]], placed[ed["to"]], zones)
-            x1, x2 = (ax + aw + EDGE_INSET, bx - EDGE_INSET) if bx > ax else (ax - EDGE_INSET, bx + bw + EDGE_INSET)
-            gap_left = (ax + aw if bx > ax else bx + bw) + lp
-            gap_right = max(ax, bx) - rp
-            seg(t, slide, x1, my, x2, my, color=ecolor, dash=edash, start_arrow=both)
-            text_at = (gap_left - 0.22, my - (0.34 if blocked else 0.28), (gap_right - gap_left) + 0.44, 0.22)
-            _edge_overlay(
-                t,
-                slide,
-                blocked,
-                ecolor,
-                ((gap_left + gap_right) / 2, my),
-                label,
-                text_at,
-                align=PP_ALIGN.CENTER,
-            )
-            segments = [((x1, my), (x2, my))]
-            text_rect = _label_rect(t, label, text_at, centered=True, middle=False) if label else None
-        elif abs((ax + aw / 2) - (bx + bw / 2)) < _SAME_COLUMN:  # 垂直連線
-            mx = (ax + aw / 2 + bx + bw / 2) / 2
-            y1, y2 = (ay + ah + EDGE_INSET, by - EDGE_INSET) if by > ay else (ay - EDGE_INSET, by + bh + EDGE_INSET)
-            seg(t, slide, mx, y1, mx, y2, color=ecolor, dash=edash, start_arrow=both)
-            text_at = (mx + (0.16 if blocked else 0.08), min(y1, y2), 1.80, abs(y2 - y1))
-            _edge_overlay(
-                t,
-                slide,
-                blocked,
-                ecolor,
-                (mx, (y1 + y2) / 2),
-                label,
-                text_at,
-                anchor=MSO_ANCHOR.MIDDLE,
-            )
-            segments = [((mx, y1), (mx, y2))]
-            text_rect = _label_rect(t, label, text_at, centered=False, middle=True) if label else None
-        else:  # L 型正交連線：由起點右側／左側水平連至終點中線，再垂直進入終點
-            ay_m = ay + ah / 2
-            bx_m = bx + bw / 2
-            x_start = (ax + aw + 0.02) if bx_m > ax + aw / 2 else (ax - 0.02)
-            y_end = (by - EDGE_INSET) if by > ay else (by + bh + EDGE_INSET)
-            seg(t, slide, x_start, ay_m, bx_m, ay_m, color=ecolor, dash=edash, arrow=False, start_arrow=both)
-            seg(t, slide, bx_m, ay_m, bx_m, y_end, color=ecolor, dash=edash)
-            text_at = (min(x_start, bx_m), ay_m - 0.25, abs(bx_m - x_start), 0.22)
-            _edge_overlay(
-                t,
-                slide,
-                blocked,
-                ecolor,
-                (bx_m, (ay_m + y_end) / 2),
-                label,
-                text_at,
-                align=PP_ALIGN.CENTER,
-            )
-            segments = [((x_start, ay_m), (bx_m, ay_m)), ((bx_m, ay_m), (bx_m, y_end))]
-            text_rect = _label_rect(t, label, text_at, centered=True, middle=False) if label else None
-        _check_edge_clear(ed, node_boxes, titles, segments, text_rect, zone_boxes)
+        _draw_edge(t, slide, ed, placed, node_boxes, titles, zones, zone_boxes)
 
     # 4. 右側結構化論證面板（side_thesis）
     if side_thesis:
