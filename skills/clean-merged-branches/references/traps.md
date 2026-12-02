@@ -78,7 +78,7 @@ pathspec，diff 靜默回空。用 `-z` / `xargs -0`。
 |------|--------|--------|
 | `git status --porcelain` | 寫過但未提交 | 只讀著沒改的 session |
 | `lsof +D` | 此刻 cwd 落在該樹的行程 | 單次快照。實測命中 0，五分鐘後同一棵是 8 |
-| agent 租約 | 接了 hook 的 session（每次 shell 指令前更新心跳） | 沒接 hook 的 agent、沒給 `session_id` 的宿主；超過 `LEASE_TTL_SECS` 沒心跳就不算 |
+| agent 租約 | 接了 hook 的 session（每次 shell 指令前更新心跳） | 沒接 hook 的 agent、沒給 session 識別的宿主；超過 `LEASE_TTL_SECS` 沒心跳就不算 |
 | `wt` 的 🤖 標記 | agent 執行中 | Ctrl+C 中斷或 session 被砍後殘留 |
 | worktree 私有 `logs/HEAD` mtime | 最近做過 git 操作 | 純輪詢／編輯中但沒下 git 指令的 session |
 
@@ -86,7 +86,7 @@ pathspec，diff 靜默回空。用 `-z` / `xargs -0`。
 
 **行程層級的事實未必能證明佔用**：許多 agent session 的 cwd 是容器目錄，靠
 `git -C <path>` 操作 worktree，`lsof` 看不到它。所以 `ACTIVE_WINDOW_SECS` 這個啟發式消不掉，真正的
-根治是每個 session 主動聲明佔用：hook 依宿主的 `session_id` 寫租約（見 [integration.md](integration.md)）。
+根治是每個 session 主動聲明佔用：hook 依宿主給的 session 識別寫租約（見 [integration.md](integration.md)）。
 舊版記的是 hook 父行程的 PID；宿主以 `sh -c "uv run …"` 起 hook，那個 PID 是 uv，hook 一結束就消失，
 租約從來沒有擋下任何東西。
 

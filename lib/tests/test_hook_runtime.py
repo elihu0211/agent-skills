@@ -79,6 +79,28 @@ def test_cursor_loop_count_counts_as_retry(monkeypatch: pytest.MonkeyPatch) -> N
     assert (c.adapter, c.stop_hook_active) == ("cursor", True)
 
 
+@pytest.mark.parametrize(
+    "payload",
+    [
+        # beforeShellExecution 這類事件只有共同欄位 conversation_id，沒有 session_id
+        {"conversation_id": "conv-1", "command": "git status", "cwd": "/"},
+        # sessionStart 另帶 session_id，值與 conversation_id 相同；鍵仍取 conversation_id，各事件才對得上
+        {"conversation_id": "conv-1", "session_id": "conv-1", "is_background_agent": False},
+    ],
+)
+def test_cursor_session_is_the_conversation_id(monkeypatch: pytest.MonkeyPatch, payload: dict) -> None:
+    feed(monkeypatch, payload)
+    assert hr.read_context(adapter="cursor", event="pre_tool").session_id == "conv-1"
+
+
+def test_conversation_id_only_counts_for_cursor(monkeypatch: pytest.MonkeyPatch) -> None:
+    """其他宿主的 session 鍵是 session_id：沒有就是 None，不拿別的欄位頂替。"""
+    feed(monkeypatch, {"conversation_id": "conv-1", "tool_name": "Bash"})
+    assert hr.read_context(adapter="claude", event="pre_tool").session_id is None
+    feed(monkeypatch, {"session_id": "s1", "conversation_id": "conv-1"})
+    assert hr.read_context(adapter="gemini", event="pre_tool").session_id == "s1"
+
+
 def test_bad_json_is_reported_not_raised(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(sys, "stdin", io.StringIO("{oops"))
     assert hr.read_context().stdin_error

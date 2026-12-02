@@ -568,6 +568,20 @@ lease_hook --session-end "$SESSION_JSON"
 lease_hook --session-start "$(printf '{"cwd":"%s"}' "$WT_LEASE")"
 N=$(find "$LEASES" -name '*.json' 2>/dev/null | wc -l | tr -d ' ')
 [ "$N" = 0 ] && ok "宿主沒給 session_id 時不寫租約" || bad "沒有 session_id 不該寫租約" "有 $N 個租約檔"
+# Cursor：shell 指令前的事件只有共同欄位 conversation_id，sessionStart 另帶值相同的 session_id；三種事件要對到同一份租約
+cursor_hook() {  # cursor_hook <模式> <stdin JSON>
+  printf '%s' "$2" | sh -c "uv run --quiet --no-project '$HOOK' $1 --adapter cursor" >/dev/null
+}
+cursor_hook --session-start "$(printf '{"conversation_id":"conv-c","session_id":"conv-c","cwd":"%s"}' "$WT_LEASE")"
+touch -t 200001010000 "$LEASES"/*.json
+cursor_hook --guard "$(printf '{"conversation_id":"conv-c","command":"git status","cwd":"%s","sandbox":false}' "$WT_LEASE")"
+R=$(LEASE_TTL_SECS=3600 busy "$WT_LEASE")
+N=$(find "$LEASES" -name '*.json' 2>/dev/null | wc -l | tr -d ' ')
+case "$R:$N" in *租約*:1) ok "Cursor 的 shell 指令事件以 conversation_id 更新同一份租約的心跳";;
+                     *) bad "Cursor 守衛應更新同一份租約" "實得 '${R:-無}'，$N 個租約檔";; esac
+cursor_hook --session-end "$(printf '{"conversation_id":"conv-c","session_id":"conv-c","reason":"completed","cwd":"%s"}' "$WT_LEASE")"
+R=$(busy "$WT_LEASE")
+[ "$R" = FREE ] && ok "Cursor session 結束後租約釋放" || bad "Cursor session 結束應釋放租約" "實得 '${R:-無}'"
 git -C "$REPO" worktree remove -f "$WT_LEASE" 2>/dev/null || rm -rf "$WT_LEASE"
 git -C "$REPO" worktree prune 2>/dev/null
 
