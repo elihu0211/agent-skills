@@ -24,7 +24,7 @@ metadata:
 ### 兩種模式共用
 
 - **錯誤**：總入口 `Index.md` 存在；`[[wikilink]]` 找得到目標；筆記能以 UTF-8 讀取。
-- **警告**：`updated` 為 ISO 日期；`aliases` 不與其他別名或檔名撞名；選用的 `types`、`allowed_keys` 詞彙。
+- **警告**：`updated` 為 ISO 日期；`aliases` 不與其他別名或檔名撞名；選用的 `types`、`allowed_keys` 詞彙；選用的 `required_keys` 必填（總入口不檢查）與 `integer_keys` 須為整數。
 
 ### 模式 A：`template`（預設）
 
@@ -73,6 +73,7 @@ uv run scripts/audit.py [vault-path] [--layout template|graph] [--config 檔案]
 |----|------|------|
 | `layout` | 共用 | `"template"` 或 `"graph"` |
 | `types`、`allowed_keys` | 共用 | `type` 詞彙；允許的 frontmatter 鍵 |
+| `required_keys`、`integer_keys` | 共用 | 每篇筆記必填的鍵（總入口除外）；出現時值須為整數的鍵，如排序用的 `order` |
 | `ignored_dirs` | 共用 | 不當筆記檢查、也不當主題的目錄名稱（任何深度）；`graph` 模式另外固定略過 `_templates`、`_assets` |
 | `doc_files` | 共用 | 不當筆記的說明檔名，加在 `README.md`、`AGENTS.md`、`CLAUDE.md` 之外 |
 | `min_tag_uses`、`require_topic_tag`、`home_keys` | template | 標籤至少幾篇使用；筆記要帶所屬主題標籤；主題首頁必備欄位 |
@@ -99,7 +100,7 @@ uv run scripts/audit.py [vault-path] [--layout template|graph] [--config 檔案]
 
 1. **結構與檔名**：依版面模式補齊目錄／移除禁用殼檔、確保檔名全域唯一；搬移筆記一律 `git mv` 保留歷史。
 2. **連結與 Bases**：批次更新搬移／改名後的 `[[wikilink]]`，修正 Bases 的縮排、view 類型與大寫 `ASC`／`DESC`。
-3. **圖譜與元數據**：補齊 `topics`、`platforms`、`updated` 與 `type`/`status`；撞名的 `aliases` 改成唯一。
+3. **圖譜與元數據**：補齊 `topics`、`platforms`、`updated`、`type`/`status` 與 `required_keys` 列出的欄位；撞名的 `aliases` 改成唯一。
 4. **重跑腳本**：所有錯誤與警告為 0 才算完成。
 
 ## 規則
