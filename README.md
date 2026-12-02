@@ -23,41 +23,41 @@
 
 ```
 skills/<name>/                      SKILL.md（+ references/、scripts/、assets/）
-lib/                                跨技能共用模組原始來源（sync_shared.py 單向同步到 skills/）
-evals/<name>.json                   每個技能至少 3 個評估情境（不隨技能安裝）
+lib/                                技能執行期共用模組的唯一來源（複製成各技能的 _<名稱>.py）
+evals/<name>.json                   每個技能至少 3 個應觸發的評估情境（不隨技能安裝）
+evals/_negatives.json               不該觸發任何技能的對照情境
 template/                           新技能的起點
-.claude-plugin/marketplace.json     Claude Code plugin marketplace
-scripts/sync_shared.py              檢查與同步 lib/ -> skills/*/scripts
-scripts/validate.py                 規格、共用同步與 repo 規則驗證
-scripts/run_evals.py                觸發率量測（支援多種 CLI runner，耗額度）
+.claude-plugin/marketplace.json     Claude Code plugin marketplace（由 scripts/sync.py 產生）
+scripts/sync.py                     同步 lib/ 副本、產生 marketplace.json（--check 只檢查）
+scripts/validate.py                 規格、Claude 平台限制與 repo 規則驗證
 scripts/check_descriptions.py       描述可區分度（離線）
-.github/workflows/validate.yml      PR 驗證（Ubuntu + Windows 跨平台冒煙測試）
+scripts/run_evals.py                觸發率量測（支援多種 CLI runner，耗額度）
+scripts/_repo.py                    上面幾支腳本共用的路徑與讀檔函式
+.github/workflows/validate.yml      PR 驗證（Ubuntu 全套、Windows 單元測試與冒煙測試）
 .github/workflows/skills-update.yml GitHub 消費端用的可重用 workflow
 ci/skills-update.gitlab-ci.yml      GitLab 消費端用的 CI 範本
 ```
 
 ## 安裝
 
-單人單機先裝全域；只有團隊共用或雲端 session 才裝進專案。Claude Code 的個人技能（`~/.claude/skills/`）對本機所有專案生效，同名時蓋過專案層；雲端 session 讀不到它，只讀專案層（[技能文件](https://code.claude.com/docs/en/skills)，2026-11-17 核對）。
+單人單機先裝全域；只有團隊共用或雲端 session 才裝進專案。Claude Code 的個人技能（`~/.claude/skills/`）對本機所有專案生效，同名時蓋過專案層；雲端 session 讀不到它，只讀專案層（[技能文件](https://code.claude.com/docs/en/skills)，2026-12-02 核對）。
+
+用 [`skills` CLI](https://github.com/vercel-labs/skills) 安裝，`-a` 列出要用的 agent。同時列 `claude-code` 與 `codex` 時，技能放在 `.agents/skills/<name>/`（Codex、Cursor、GitHub Copilot、Gemini CLI、Antigravity 讀這裡），CLI 另建相對連結 `.claude/skills/<name> → ../../.agents/skills/<name>` 給 Claude Code；只列 `claude-code` 時直接複製到 `.claude/skills/<name>/`（skills 1.9.1 實測，2026-12-02）。不要手動複製技能目錄：鎖定檔不認得，更新時會被當成未追蹤。
 
 ### 全域（單人單機）
 
 ```bash
-DISABLE_TELEMETRY=1 npx skills add elihu0211/agent-skills --skill <name> -g -y   # 裝到 ~/.agents/skills，來源與雜湊記在 ~/.agents/.skill-lock.json
-DISABLE_TELEMETRY=1 npx skills update -g -y                                     # 更新
+DISABLE_TELEMETRY=1 npx skills add elihu0211/agent-skills --skill <name> -a claude-code codex -g -y   # 裝到 ~/.agents/skills，來源與雜湊記在 ~/.agents/.skill-lock.json
+DISABLE_TELEMETRY=1 npx skills update -g -y                                                         # 更新
 ```
-
-Claude Code 讀 `~/.claude/skills/`，讓它指向 `~/.agents/skills`（符號連結）就不必另外複製；不要手動複製技能目錄，鎖定檔不認得，更新時會被當成未追蹤。
 
 ### 專案（團隊或雲端）
 
-用 [`skills` CLI](https://github.com/vercel-labs/skills) 安裝；它寫入 `.agents/skills/<name>/`，並把來源與內容雜湊釘在 `skills-lock.json`：
-
 ```bash
-DISABLE_TELEMETRY=1 npx skills add elihu0211/agent-skills --skill <name> -y
+DISABLE_TELEMETRY=1 npx skills add elihu0211/agent-skills --skill <name> -a claude-code codex -y   # 來源與內容雜湊釘在 skills-lock.json
 ```
 
-Codex、Cursor、GitHub Copilot、Gemini CLI、Antigravity 讀 `.agents/skills/`。Claude Code 只掃 `.claude/skills/`，需逐一連結：`.claude/skills/<name> → ../../.agents/skills/<name>`（[官方文件](https://code.claude.com/docs/en/skills)只涵蓋技能項目的 symlink，不涵蓋整個 `skills` 目錄）。各技能的跨宿主 Hook 整合（Claude Code、Cursor、Gemini CLI、純 CLI）皆收於各技能的 `references/integration.md`（或 `references/setup.md`）。
+各技能的跨宿主 hook 接法（Claude Code、Cursor、Gemini CLI、純 CLI）寫在該技能的 `references/integration.md`（build-quarto-docs 是 `references/setup.md`）。
 
 ### Claude Code 全域
 
@@ -100,15 +100,15 @@ skills-update:
 ## 開發
 
 1. 名稱用「動詞＋受詞」（`open-pull-request`），與目錄同名；`description` 第三人稱，先寫做什麼，再寫「用於…」，關鍵用途放前段。複製 [`template/`](template) 為 `skills/<name>/`，並把 `SKILL.template.md` 改名為 `SKILL.md`。範本不叫 `SKILL.md`，因為 skills CLI 會把它當成可安裝技能。規範見 [`AGENTS.md`](AGENTS.md)。
-2. 加進 [`.claude-plugin/marketplace.json`](.claude-plugin/marketplace.json)。
-3. 新增 `evals/<name>.json`，至少 3 個情境（`query`、`expected_behavior`）。先從「沒有此技能時 agent 會做錯的任務」寫起，再寫技能本文。
-4. 驗證：`uv run scripts/sync_shared.py --check`、`uv run scripts/validate.py`；技能有腳本時加跑 `bash skills/<name>/scripts/test.sh`。測試入口一律命名 `scripts/test.sh`（CI 只執行這個檔名，validate 會檢查）；腳本須能非互動執行並提供 `--help`；hook 一律經 `_hook_runtime.py` 支援 `--adapter claude|cursor|gemini|plain`。
+2. 新增 `evals/<name>.json`，至少 3 個應觸發的情境（`query`、`expected_behavior`）。先從「沒有此技能時 agent 會做錯的任務」寫起，再寫技能本文。
+3. 有 hook 時把 `lib/hook_runtime.py` 複製成 `scripts/_hook_runtime.py`，參數用 `add_host_args`；其他 `lib/` 模組同理（`_<名稱>.py`）。
+4. `uv run scripts/sync.py` 更新共用副本與 marketplace.json，再跑 `uv run scripts/validate.py`；技能有腳本時加跑 `bash skills/<name>/scripts/test.sh`（CI 只執行這個檔名）。
 5. 離線檢查描述可區分度（不耗額度、結果固定，CI 也跑）：`uv run scripts/check_descriptions.py --strict`。量測真實觸發率：`uv run scripts/run_evals.py --runner claude --runs 3 [--only <name>]`（可換 `gemini`／`codex`／`cmd`，耗模型額度）。
 6. 開 PR。
 
 ### 觸發率量測
 
-每個情境在全新的暫時 git repo 中把全部技能放進 `.agents/skills/`（並為 `.claude/skills/<name>` 建立逐技能軟連結），以唯讀／plan 模式執行指定 CLI runner（`claude`、`gemini`、`codex` 或 `--runner-cmd`），統計 agent 是否載入預期技能；另有 7 個不該觸發的對照情境（含 3 個主題相鄰的近似誤觸發）。runner 執行失敗（額度用盡、未登入）時整批中止並印出原因，不會把失敗當成 0% 觸發率。
+每個情境在全新的暫時 git repo 中，把版控裡的技能檔放進 `.agents/skills/`（並建立 `.claude/skills/<name>` 逐技能連結），執行指定 CLI runner，統計 agent 是否載入預期技能；另跑 `evals/_negatives.json` 的對照情境量測誤觸發。`claude` 以 plan 模式並禁用 Bash、Edit、Write，`codex` 以 read-only 沙箱，`gemini` 與 `--runner-cmd` 沿用該 CLI 的預設；`claude` 讀串流事件判定，其餘以輸出中出現 `skills/<name>/SKILL.md` 判定，可能低估。runner 執行失敗（額度用盡、未登入）時整批中止並印出原因，不會把失敗當成 0% 觸發率。
 
 情境欄位：
 
@@ -118,7 +118,9 @@ skills-update:
 | `setup.files` | 先 commit 的檔案 |
 | `setup.dirty` | 未提交的變更 |
 | `setup.branches` | 額外建立的分支 |
-| `trigger: false` | 不要求觸發 |
+| `setup.worktrees` | 額外建立的 worktree（各開一個同名分支） |
+| `setup.checkout` | 建好後切到這個新分支 |
+| `trigger: false` | 不要求觸發（不計入最少 3 個應觸發情境） |
 
 結果有隨機性，看多次的趨勢。`check_descriptions.py` 以 TF-IDF 比對情境與各技能的 name + description，檢查預期技能是否排第一；它只衡量描述的區別度，不代表 agent 一定會載入技能。
 

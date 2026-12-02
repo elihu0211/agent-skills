@@ -13,7 +13,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _hook_runtime import (  # noqa: E402
-    ADAPTERS,
+    add_host_args,
     emit_fail,
     emit_pass,
     git_changed_files,
@@ -29,7 +29,7 @@ def main() -> int:
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--stop", action="store_true", help="Stop hook：僅當工作樹有異動 docs 目錄／索引時執行檢查")
     mode.add_argument("--check", action="store_true", help="無條件執行文件檢查")
-    parser.add_argument("--adapter", choices=ADAPTERS, default="auto", help="hook 協定介面（預設 auto）")
+    add_host_args(parser, files=False)
     parser.add_argument("--docs-dir", default=None, help="覆寫文件目錄")
     parser.add_argument("--index", default=None, help="覆寫索引檔路徑")
     args = parser.parse_args()
@@ -44,8 +44,6 @@ def main() -> int:
     index_path = (root / index_rel).resolve()
 
     if event == "stop":
-        if ctx.stop_hook_active:
-            return emit_pass(ctx)
         changed = git_changed_files(root)
         if changed is not None:
             touched_docs = any(

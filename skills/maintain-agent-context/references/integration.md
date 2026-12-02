@@ -18,7 +18,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "uv run --no-project .agents/skills/maintain-agent-context/scripts/hook.py --guard --adapter claude"
+            "command": "uv run --no-project \"$CLAUDE_PROJECT_DIR\"/.agents/skills/maintain-agent-context/scripts/hook.py --guard --adapter claude"
           }
         ]
       }
@@ -26,6 +26,8 @@
   }
 }
 ```
+
+路徑以專案安裝（`.agents/skills/maintain-agent-context`）為例：`$CLAUDE_PROJECT_DIR`、`$CURSOR_PROJECT_DIR`、`$GEMINI_PROJECT_DIR` 由宿主帶入專案根目錄，agent 切到子目錄也找得到 hook；全域安裝改成 `$HOME/.agents/skills/maintain-agent-context`。
 
 ## Cursor（`.cursor/hooks.json`）
 
@@ -35,7 +37,7 @@
   "hooks": {
     "beforeShellExecution": [
       {
-        "command": "uv run --no-project .agents/skills/maintain-agent-context/scripts/hook.py --guard --adapter cursor"
+        "command": "uv run --no-project \"$CURSOR_PROJECT_DIR\"/.agents/skills/maintain-agent-context/scripts/hook.py --guard --adapter cursor"
       }
     ]
   }
@@ -56,7 +58,7 @@
           {
             "name": "agent-context-guard",
             "type": "command",
-            "command": "uv run --no-project .agents/skills/maintain-agent-context/scripts/hook.py --guard --adapter gemini"
+            "command": "uv run --no-project \"$GEMINI_PROJECT_DIR\"/.agents/skills/maintain-agent-context/scripts/hook.py --guard --adapter gemini"
           }
         ]
       }

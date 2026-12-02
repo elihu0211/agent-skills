@@ -82,6 +82,6 @@ PY
 
 # Stop hook 應攔截並輸出各 adapter 錯誤格式
 OUT_GEM=$(printf '{"cwd":"%s","stop_hook_active":false}' "$TMP" | python3 hook.py --stop --adapter gemini 2>/dev/null || true)
-grep -q '"decision": "block"' <<<"$OUT_GEM"
+grep -q '"decision": "deny"' <<<"$OUT_GEM"
 
 echo "structure-docs test.sh OK"

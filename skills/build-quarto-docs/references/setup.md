@@ -85,7 +85,7 @@ project:
   type: default
   output-dir: _output
   post-render:
-    - "uv run --quiet <技能路徑>/scripts/doclint.py --stage pdf ."
+    - "uv run --quiet .agents/skills/build-quarto-docs/scripts/doclint.py --stage pdf ."
 ```
 
 2. **Git / CI（pre-commit / pre-push）**：
@@ -96,20 +96,22 @@ repos:
     hooks:
       - id: doclint
         name: 文件守門（來源層）
-        entry: uv run --quiet <技能路徑>/scripts/doclint.py
+        entry: uv run --quiet .agents/skills/build-quarto-docs/scripts/doclint.py
         language: system
         files: \.(qmd|md|bib)$|(^|/)_(metadata|quarto)\.ya?ml$|(^|/)_brand\.ya?ml$
         require_serial: true
         stages: [pre-push]
 ```
 
-不用 pre-commit 時，也可在 `.githooks/pre-push`（`git config core.hooksPath .githooks`）呼叫 `uv run --quiet <技能路徑>/scripts/doclint.py .`。
+不用 pre-commit 時，也可在 `.githooks/pre-push`（`git config core.hooksPath .githooks`）呼叫 `uv run --quiet .agents/skills/build-quarto-docs/scripts/doclint.py .`。
 
 3. **AI 編輯器即時 Hook（選用，支援 Claude Code／Cursor／Gemini CLI）**：
 
-- Claude Code（`.claude/settings.json`）：`PostToolUse` / `Stop` 執行 `uv run --quiet <技能路徑>/scripts/hook.py --adapter claude [--stop]`
-- Cursor（`.cursor/hooks.json`）：`afterFileEdit` / `stop` 執行 `uv run --quiet <技能路徑>/scripts/hook.py --adapter cursor [--stop]`
-- Gemini CLI（`.gemini/settings.json`）：`AfterTool` / `AfterAgent` 執行 `uv run --quiet <技能路徑>/scripts/hook.py --adapter gemini [--stop]`
+- Claude Code（`.claude/settings.json`）：`PostToolUse` / `Stop` 執行 `uv run --quiet "$CLAUDE_PROJECT_DIR"/.agents/skills/build-quarto-docs/scripts/hook.py --adapter claude [--stop]`
+- Cursor（`.cursor/hooks.json`）：`afterFileEdit` / `stop` 執行 `uv run --quiet "$CURSOR_PROJECT_DIR"/.agents/skills/build-quarto-docs/scripts/hook.py --adapter cursor [--stop]`
+- Gemini CLI（`.gemini/settings.json`）：`AfterTool` / `AfterAgent` 執行 `uv run --quiet "$GEMINI_PROJECT_DIR"/.agents/skills/build-quarto-docs/scripts/hook.py --adapter gemini [--stop]`
+
+路徑以專案安裝（`.agents/skills/build-quarto-docs`）為例：`$CLAUDE_PROJECT_DIR`、`$CURSOR_PROJECT_DIR`、`$GEMINI_PROJECT_DIR` 由宿主帶入專案根目錄，agent 切到子目錄也找得到 hook；全域安裝改成 `$HOME/.agents/skills/build-quarto-docs`。
 
 ## Windows 與換電腦
 

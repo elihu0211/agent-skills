@@ -18,17 +18,14 @@ name + description 最像（agent 在挑技能時看到的就是這兩個欄位�
 from __future__ import annotations
 
 import argparse
-import importlib.util
 import json
 import math
 import re
 import sys
 from collections import Counter
-from pathlib import Path
 
-import yaml
+from _repo import eval_files, frontmatter, negatives, skill_dirs, utf8_stdio
 
-ROOT = Path(__file__).resolve().parents[1]
 CJK = re.compile(r"[\u3400-\u9fff]")
 WORD = re.compile(r"[a-z0-9][a-z0-9.\-_]+", re.I)
 
@@ -44,31 +41,14 @@ def tokens(text: str) -> list[str]:
 
 def load_descriptions() -> dict[str, str]:
     docs = {}
-    for skill in sorted((ROOT / "skills").iterdir()):
-        head = (skill / "SKILL.md").read_text(encoding="utf-8")[4:].partition("\n---\n")[0]
-        meta = yaml.safe_load(head)
+    for skill in skill_dirs():
+        meta, _ = frontmatter(skill / "SKILL.md")
         docs[skill.name] = f"{meta['name']} {meta['description']}"
     return docs
 
 
-def negatives() -> list[str]:
-    spec = importlib.util.spec_from_file_location("run_evals", ROOT / "scripts" / "run_evals.py")
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return list(mod.NEGATIVES)
-
-
-def _utf8_stdio() -> None:
-    for stream in (sys.stdin, sys.stdout, sys.stderr):
-        if hasattr(stream, "reconfigure"):
-            try:
-                stream.reconfigure(encoding="utf-8")
-            except (OSError, ValueError):
-                pass
-
-
 def main() -> int:
-    _utf8_stdio()
+    utf8_stdio()
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--strict", action="store_true", help="預期技能沒排第一就失敗")
     ap.add_argument("--json", action="store_true", help="輸出 JSON")
@@ -91,7 +71,7 @@ def main() -> int:
         return sorted(((n, sum(w * d.get(t, 0.0) for t, w in q.items())) for n, d in dvec.items()), key=lambda x: -x[1])
 
     rows = []
-    for f in sorted((ROOT / "evals").glob("*.json")):
+    for f in eval_files():
         data = json.loads(f.read_text(encoding="utf-8"))
         for c in data["cases"]:
             if c.get("trigger") is False:

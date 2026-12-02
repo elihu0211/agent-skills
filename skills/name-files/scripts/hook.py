@@ -12,7 +12,14 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from _hook_runtime import ADAPTERS, emit_deny, emit_fail, emit_pass, read_context, utf8_stdio  # noqa: E402
+from _hook_runtime import (  # noqa: E402
+    add_host_args,
+    emit_deny,
+    emit_fail,
+    emit_pass,
+    read_context,
+    utf8_stdio,
+)
 from lint_names import check_path, load_config  # noqa: E402
 
 
@@ -22,22 +29,14 @@ def main() -> int:
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--guard", action="store_true", help="PreToolUse 守衛：攔截新建不合規檔名")
     mode.add_argument("--check", action="store_true", help="檢查指定檔案（不含既有白名單例外）")
-    parser.add_argument("--adapter", choices=ADAPTERS, default="auto", help="hook 協定介面（預設 auto）")
     parser.add_argument("--strict-existing", action="store_true", help="連既有的檔案也一併攔截（預設僅擋新建檔案）")
-    parser.add_argument("--files", nargs="*", default=None, help="明確指定要檢查的檔案")
+    add_host_args(parser)
     args = parser.parse_args()
 
     event = "pre_tool" if args.guard or not args.check else "post_tool"
     ctx = read_context(adapter=args.adapter, event=event, cli_files=args.files)
 
-    targets: list[Path] = []
-    if args.files:
-        for f in args.files:
-            p = Path(f)
-            targets.append(p if p.is_absolute() else (ctx.work_dir / p).resolve())
-    elif ctx.file_path is not None:
-        targets.append(ctx.file_path)
-
+    targets = [p.resolve() for p in ctx.files]
     if not targets:
         return emit_pass(ctx)
 

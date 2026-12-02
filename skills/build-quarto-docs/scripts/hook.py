@@ -87,9 +87,8 @@ def main(argv: list[str] | None = None) -> int:
     hr.utf8_stdio()
     ap = argparse.ArgumentParser(description="跨宿主 Quarto 文件來源層 Hook（PostToolUse / Stop）")
     ap.add_argument("--stop", action="store_true", help="Stop 事件：檢查工作樹改動過的庫")
-    ap.add_argument("--adapter", choices=hr.ADAPTERS, default="auto", help="宿主協議（預設 auto）")
     ap.add_argument("--timeout", type=float, default=60, help="doclint 上限秒數")
-    ap.add_argument("--files", nargs="*", help="純 CLI 模式：直接指定檔案或目錄")
+    hr.add_host_args(ap)
     args = ap.parse_args(argv)
 
     event = "stop" if args.stop else "post_tool"
@@ -104,13 +103,7 @@ def main(argv: list[str] | None = None) -> int:
         targets = [p for p in changed if _is_doc_target(p)]
         return _handle(ctx, targets, args.timeout)
 
-    if args.files:
-        targets = [Path(f) if Path(f).is_absolute() else ctx.work_dir / f for f in args.files]
-        return _handle(ctx, [t for t in targets if t.exists()], args.timeout)
-
-    if ctx.file_path is None or not _is_doc_target(ctx.file_path):
-        return hr.emit_pass(ctx)
-    return _handle(ctx, [ctx.file_path], args.timeout)
+    return _handle(ctx, [t for t in ctx.files if t.is_dir() or _is_doc_target(t)], args.timeout)
 
 
 if __name__ == "__main__":

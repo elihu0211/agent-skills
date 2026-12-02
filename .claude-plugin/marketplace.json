@@ -4,113 +4,101 @@
     "name": "elihu0211"
   },
   "metadata": {
-    "description": "Vendor-neutral Agent Skills shared across my projects"
+    "description": "跨專案共用、與廠商無關的 Agent Skills"
   },
   "plugins": [
     {
       "name": "audit-obsidian-vault",
-      "description": "Audit Obsidian vaults in template or flat-bucket graph/Bases mode for broken links, orphans, frontmatter, and aliases",
+      "description": "唯讀稽核 Obsidian 技術知識庫：支援傳統章節模板（template）與現代平桶圖譜（graph：唯一檔名、Properties、原生 Bases 與圖譜連通），檢查斷鏈、孤兒筆記、Frontmatter 與 aliases 撞名，輸出文字或 JSON 健康報告與修復順序。 用於檢查、診斷、修復知識庫結構，或健檢誤報 wikilink（如程式碼區塊裡的 `[[ ]]`）、搬移筆記後連結失效、驗證內嵌 Bases 語法時。",
       "source": "./",
-      "strict": false,
       "skills": [
         "./skills/audit-obsidian-vault"
       ]
     },
     {
       "name": "build-quarto-docs",
-      "description": "Shared engine for Quarto + XeLaTeX report and paper libraries: brand colours and fonts into PDF, semantic TikZ styles, CSL styles, one doclint entry for source and PDF checks, and a cross-platform doctor",
+      "description": "Quarto＋XeLaTeX 報告、論文與專論文件庫的共用引擎：品牌濾鏡把 _brand.yml 的色票與字型（含中文粗體）帶進 PDF，附語意色 TikZ 樣式與佈局約定、Chicago 與 APA 書目樣式，單一入口的文件守門（死連結、章節編號、文獻鍵、表格欄型、全形標點、禁用字元、PDF 版面）與跨平台環境檢查。 用於新建或整併 Quarto 文件庫、讓 PDF 文件的字型與色碼改讀品牌、修正 doclint 回報的死連結、章節跳號、書目沒有的引用鍵、表格欄被壓扁，在 Windows 或新電腦確認編得出文件，或把專案自己的文件檢查接到同一套介面時。",
       "source": "./",
-      "strict": false,
       "skills": [
         "./skills/build-quarto-docs"
       ]
     },
     {
       "name": "build-tech-deck",
-      "description": "Declarative YAML technical decks as PPTX: Quarto brand.yml palette and layered authors, real PPTX template layouts, diagram, chart and screenshot blocks, no-wrap and plain-name lints",
+      "description": "以 deckstyle 引擎（python-pptx）把宣告式 YAML 規格（deck.yml）建成高密度技術簡報（PPTX）：紙感底色、細框小圓角、不畫裝飾分隔線、連線標籤透明不留白底、藍綠琥珀玫紅語義色票（品牌讀 Quarto 的 brand.yml）、真正的 PPTX 範本與具名版面、圖表、大數字與實際畫面截圖區塊、單行不折行與白話命名，附可執行的範本、規格驗證與零折行 lint。 用於製作、重排或美化技術提案、專題報告、工程架構與客戶說明投影片，把實際畫面截圖放進簡報，更換品牌色或作者；修正既有簡報的換行雜亂、孤字、折行檢查回報、配色不一致與內容口語不聚焦；把投影片與講稿裡客戶看不懂的路徑、設定鍵、程式識別字與倉庫名稱改成白話；或 deckstyle build 回報某頁某區塊（如 arch-graph、表格、截圖）規格錯誤、欄位寫錯時。",
       "source": "./",
-      "strict": false,
       "skills": [
         "./skills/build-tech-deck"
       ]
     },
     {
       "name": "clean-merged-branches",
-      "description": "Audit and delete merged branches and worktrees with a verified plan",
+      "description": "稽核並刪除 GitHub 或 GitLab 上 PR／MR 已合併的遠端分支、失效的本機追蹤分支與各分支的 git worktree， 並逐檔驗證內容確實進了預設分支。用於清理或刪除舊分支與 worktree、整理工作區， 或 git branch -d 對 squash 合併的分支回報「未完全合併」時。",
       "source": "./",
-      "strict": false,
       "skills": [
         "./skills/clean-merged-branches"
       ]
     },
     {
       "name": "draw-layered-diagrams",
-      "description": "Draw layered architecture and layer-by-layer comparison diagrams from a YAML spec as 2x PNG in one consistent pastel-band style, stopping on text overflow",
+      "description": "以 YAML 宣告畫分層圖並直接輸出兩倍解析度 PNG：淡色層帶、左側層名面板、圓角方塊、層間說明框或跨層的直角接線與 ★ 結論，整個系列風格一致；顏色與字型讀專案的 _brand.yml（Quarto brand.yml），走線中段、標籤位置、留白、間距與畫布寬由引擎自動排，文字溢出或版面壓疊就停。 用於畫分層架構圖、有跨層與回饋關係的分層系統圖（關係畫成線，不只用文字說明）、協定堆疊（如 OSI 七層）、多套系統的分層對照或願景藍圖等文件與報告插圖，把風格不一的示意圖重畫成同一系列，換了品牌色或字型後重畫，或修正 draw.py 回報的 overflow、layout、brand 後重新出圖時。",
       "source": "./",
-      "strict": false,
       "skills": [
         "./skills/draw-layered-diagrams"
       ]
     },
     {
       "name": "draw-mermaid-diagrams",
-      "description": "Write and lint dark/light-adaptive Mermaid diagrams (look: neo YAML frontmatter, transparent subgraph fills with semantic borders, zero hardcoded text/background colors)",
+      "description": "在 Markdown 文件撰寫與優化支援深／淺色主題自動切換的 Mermaid 圖表（frontmatter look: neo、subgraph 以 fill:transparent 配語意邊框、零寫死字色與背景色），並附離線 lint 腳本驗證。 用於新增或優化 Mermaid 架構圖、時序圖（sequenceDiagram）、ER 圖（erDiagram）、狀態圖（stateDiagram）與類別圖，或修正 Mermaid 在暗黑模式紫底藍字撞色、黑字配黑底看不見與語法錯誤時。",
       "source": "./",
-      "strict": false,
       "skills": [
         "./skills/draw-mermaid-diagrams"
       ]
     },
     {
       "name": "guard-tikz-figures",
-      "description": "Compile each TikZ figure in .qmd/.tex on its own and block overlapping nodes, edges through nodes, labels on nodes or arrowheads, text overflow and stacked edges, with cross-harness hooks",
+      "description": "把 .qmd／.tex 裡的每張 TikZ 圖單獨編譯（Quarto 專案沿用它的 LaTeX 前置），從 PDF 量出節點、連線與邊標籤的實際位置；節點互壓、連線穿過節點、label 蓋住節點或箭頭、字溢出節點、連線共線重疊或圖太寬，就列出位置與修法並以非零結束碼擋下；附跨宿主 hook 與建置、pre-push 接法。 用於畫或修改 TikZ 的流程、架構、狀態與序列圖，修正 check.py 或 hook 回報的 node-overlap、edge-through-node、label-on-node、label-on-arrow、text-overflow 等問題，或替用 TikZ 的 LaTeX／Quarto 文件專案接上圖版面檢查時。",
       "source": "./",
-      "strict": false,
       "skills": [
         "./skills/guard-tikz-figures"
       ]
     },
     {
       "name": "maintain-agent-context",
-      "description": "Keep AGENTS.md the single baseline (no CLAUDE.md by default) and installed skills vendor-neutral and non-duplicated",
+      "description": "決定 agent 指示寫進哪個檔並維護這些檔：預設只用與廠商無關的 AGENTS.md、不建 CLAUDE.md 或 CLAUDE.local.md，個人偏好放 ~/.claude/CLAUDE.md，已安裝的技能改來源、不改副本。 用於要把建置、測試指令或規範寫進 CLAUDE.md、AGENTS.md、.cursorrules 或 .cursor/rules，新增、搬移或整理這些指示檔，或修正 .agents/skills 下已安裝的技能（含錯字；skills-lock.json 所列的技能要改來源）時。",
       "source": "./",
-      "strict": false,
       "skills": [
         "./skills/maintain-agent-context"
       ]
     },
     {
       "name": "name-files",
-      "description": "Portable lowercase-ASCII file and directory names, and the layout of documentation-heavy repos",
+      "description": "讓檔案與目錄命名可攜，並規劃文件為主的 repo 結構（論文、報告、共用資源）。 用於建立、改名或搬移檔案與目錄，把含空白、大寫、版本字樣或中文的檔名改成符合慣例的名稱、統一命名慣例（含判斷 README.md、Dockerfile 等工具規定名稱能不能改），決定文件、論文或報告該放哪裡， 把 repo 從非 ASCII 或含空白的路徑遷移出來，或在 PR 中審查命名時。",
       "source": "./",
-      "strict": false,
       "skills": [
         "./skills/name-files"
       ]
     },
     {
       "name": "open-pull-request",
-      "description": "Open a PR or MR on GitHub or GitLab with squash auto-merge and verified state",
+      "description": "把目前工作樹帶到已開啟的 GitHub PR 或 GitLab MR：分支、conventional commit、push、squash auto-merge，並向平台查驗真實狀態。 用於開 PR／MR、把改動提交並送審、設定自動合併，或在 main 等預設分支上改了檔案要送出時。",
       "source": "./",
-      "strict": false,
       "skills": [
         "./skills/open-pull-request"
       ]
     },
     {
       "name": "structure-docs",
-      "description": "Organize a repo's documentation with the Diátaxis framework",
+      "description": "以 Diátaxis 架構組織 repo 的文件。用於新增、拆分、整理、更新或審查 docs/ 下的文件， 撰寫維運手冊、指南、參考或決策紀錄，更新既有決策，在文件寫入版本或清單， 或一份文件把操作步驟與背景理由混在一起時。",
       "source": "./",
-      "strict": false,
       "skills": [
         "./skills/structure-docs"
       ]
     },
     {
       "name": "write-dsrm-technical-report",
-      "description": "Write or review a DSRM technical report, including Taiwanese master's technical reports",
+      "description": "撰寫或審查以設計科學研究方法論（DSRM）組織的技術報告，包括取代學位論文的臺灣碩士技術報告 （學位授予法 §7、認定準則 §10）。用於起草、重整或審查「關於已建成系統或產物」的報告， 撰寫評估章與貢獻，把章節對應到 DSRM 活動，為評估分類（FEDS，形成性或總結性）， 判斷報告能否主張目標已達成，以及學位審查或發表前的檢核。",
       "source": "./",
-      "strict": false,
       "skills": [
         "./skills/write-dsrm-technical-report"
       ]

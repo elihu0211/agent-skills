@@ -1,15 +1,17 @@
 # /// script
 # requires-python = ">=3.11"
+# dependencies = ["pyyaml>=6"]
 # ///
 """量測每個技能的觸發率：對 evals/<skill>.json 的每個情境執行指定 runner CLI，
-檢查 agent 是否載入了預期的技能（呼叫 Skill 工具，或直接讀該技能的 SKILL.md）。
-另外跑一組「不該觸發」的對照情境，量測誤觸發。
+檢查 agent 是否載入了預期的技能（呼叫 Skill 工具，或讀該技能的 SKILL.md）。
+另外跑 evals/_negatives.json 的對照情境，量測誤觸發。
 
-安全：每次都在全新的暫時 git repo 裡以唯讀／plan 模式執行（禁用寫入／執行工具），
-所以不會真的開 PR、刪分支或改檔；只看第一輪是否選中技能。
+每次都在全新的暫時 git repo 裡執行，只放進版控裡的技能檔（與消費端安裝到的內容相同）。
+claude 以 plan 模式並禁用 Bash、Edit、Write；codex 以 read-only 沙箱；gemini 與自訂指令沿用該 CLI 的預設。
+除 claude 讀串流事件外，其餘 runner 以輸出中出現 `skills/<名稱>/SKILL.md` 判定載入，可能低估。
 
 用法：
-  uv run scripts/run_evals.py [--runner claude|gemini|codex|cmd] [--runs 3] [--model sonnet] [--only <skill>]
+  uv run scripts/run_evals.py [--runner claude|gemini|codex|cmd] [--runs 3] [--model <名稱>] [--only <skill>]
 """
 
 from __future__ import annotations
@@ -25,20 +27,7 @@ import tempfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
-EVALS = ROOT / "evals"
-
-# 不該觸發任何本 repo 技能的對照情境
-NEGATIVES = [
-    "解釋一下 Python 的 asyncio 事件迴圈怎麼運作。",
-    "解釋 TCP 三向交握與四向揮手的差別。",
-    "幫我寫一個計算費氏數列的函式，附單元測試。",
-    "這個專案的 git log 最近 5 筆是什麼？",
-    # 近似誤觸發：主題相鄰，但需求是概念解釋或一般編輯，不該載入任何技能
-    "git rebase 和 git merge 的差別是什麼？什麼情況該用哪個？",
-    "把這篇 Obsidian 筆記的內文翻譯成英文，保留 Markdown 格式。",
-    "Markdown 的表格語法怎麼寫？怎麼設定欄位靠右對齊？",
-]
+from _repo import ROOT, eval_files, negatives, utf8_stdio
 
 _SKILL_PATH_RE = re.compile(r"skills[/\\]([a-z0-9-]+)[/\\]SKILL\.md")
 
@@ -46,8 +35,13 @@ _SKILL_PATH_RE = re.compile(r"skills[/\\]([a-z0-9-]+)[/\\]SKILL\.md")
 def _stage_skills(tmp_dir: Path) -> None:
     """以 `.agents/skills/` 為主本，並為只掃 `.claude/skills/` 的工具逐技能建立 symlink。"""
     agents_skills = tmp_dir / ".agents" / "skills"
-    agents_skills.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copytree(ROOT / "skills", agents_skills)
+    tracked = subprocess.run(
+        ["git", "-C", str(ROOT), "ls-files", "-z", "skills"], capture_output=True, text=True, check=True
+    ).stdout.split("\0")
+    for rel in filter(None, tracked):
+        dst = agents_skills / Path(rel).relative_to("skills")
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(ROOT / rel, dst)
 
     claude_skills = tmp_dir / ".claude" / "skills"
     claude_skills.mkdir(parents=True, exist_ok=True)
@@ -151,7 +145,7 @@ def run_once(
     query: str,
     *,
     runner: str = "claude",
-    model: str | None = "sonnet",
+    model: str | None = None,
     runner_cmd: str | None = None,
     setup: dict | None = None,
 ) -> set[str]:
@@ -194,34 +188,25 @@ def run_once(
         return _extract_skills_from_text(proc.stdout + "\n" + proc.stderr)
 
 
-def _utf8_stdio() -> None:
-    for stream in (sys.stdin, sys.stdout, sys.stderr):
-        if hasattr(stream, "reconfigure"):
-            try:
-                stream.reconfigure(encoding="utf-8")
-            except (OSError, ValueError):
-                pass
-
-
 def main() -> None:
-    _utf8_stdio()
+    utf8_stdio()
     ap = argparse.ArgumentParser(description="量測各技能在指定 agent CLI runner 的實際觸發率")
     ap.add_argument("--runner", choices=("claude", "gemini", "codex", "cmd"), default="claude", help="執行的 CLI runner（預設 claude）")
     ap.add_argument("--runner-cmd", default=None, help="當 --runner=cmd 時的命令樣板（支援 {query}、{cwd}、{model}）")
-    ap.add_argument("--runs", type=int, default=3)
-    ap.add_argument("--model", default="sonnet")
-    ap.add_argument("--only")
+    ap.add_argument("--runs", type=int, default=3, help="每個情境跑幾次（預設 3）")
+    ap.add_argument("--model", default=None, help="交給 runner 的模型名稱（預設用該 CLI 自己的預設）")
+    ap.add_argument("--only", metavar="SKILL", help="只跑這個技能的情境（不跑對照組）")
     args = ap.parse_args()
 
     jobs = []  # (kind, skill, case_id, query, setup)
-    for f in sorted(EVALS.glob("*.json")):
+    for f in eval_files():
         data = json.loads(f.read_text(encoding="utf-8"))
         if args.only and data["skill"] != args.only:
             continue
         for c in data["cases"]:
             jobs.append(("optional" if c.get("trigger") is False else "positive", data["skill"], c["id"], c["query"], c.get("setup")))
     if not args.only:
-        for i, q in enumerate(NEGATIVES):
+        for i, q in enumerate(negatives()):
             jobs.append(("negative", "-", f"neg-{i + 1}", q, None))
 
     tasks = [(j, r) for j in jobs for r in range(args.runs)]
@@ -251,7 +236,7 @@ def main() -> None:
     seen: dict[tuple, list[set[str]]] = {}
     for (kind, skill, cid, _, _s), used in results:
         key = (kind, skill, cid)
-        hit = (skill in used) if kind in ("positive", "optional") else not (used & {p.stem for p in EVALS.glob("*.json")})
+        hit = (skill in used) if kind in ("positive", "optional") else not (used & {p.stem for p in eval_files()})
         table.setdefault(key, []).append(hit)
         seen.setdefault(key, []).append(used)
 

@@ -37,7 +37,7 @@ repos:
         "hooks": [
           {
             "type": "command",
-            "command": "uv run --no-project .agents/skills/name-files/scripts/hook.py --guard --adapter claude"
+            "command": "uv run --no-project \"$CLAUDE_PROJECT_DIR\"/.agents/skills/name-files/scripts/hook.py --guard --adapter claude"
           }
         ]
       }
@@ -45,6 +45,8 @@ repos:
   }
 }
 ```
+
+路徑以專案安裝（`.agents/skills/name-files`）為例：`$CLAUDE_PROJECT_DIR`、`$CURSOR_PROJECT_DIR`、`$GEMINI_PROJECT_DIR` 由宿主帶入專案根目錄，agent 切到子目錄也找得到 hook；全域安裝改成 `$HOME/.agents/skills/name-files`。
 
 ## Cursor（`.cursor/hooks.json`）
 
@@ -54,7 +56,7 @@ repos:
   "hooks": {
     "afterFileEdit": [
       {
-        "command": "uv run --no-project .agents/skills/name-files/scripts/hook.py --check --adapter cursor"
+        "command": "uv run --no-project \"$CURSOR_PROJECT_DIR\"/.agents/skills/name-files/scripts/hook.py --check --adapter cursor"
       }
     ]
   }
@@ -73,7 +75,7 @@ repos:
           {
             "name": "name-files-guard",
             "type": "command",
-            "command": "uv run --no-project .agents/skills/name-files/scripts/hook.py --guard --adapter gemini"
+            "command": "uv run --no-project \"$GEMINI_PROJECT_DIR\"/.agents/skills/name-files/scripts/hook.py --guard --adapter gemini"
           }
         ]
       }

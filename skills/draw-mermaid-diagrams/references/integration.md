@@ -10,7 +10,7 @@ repos:
     hooks:
       - id: mermaid-lint
         name: Mermaid 深淺色切換檢查
-        entry: python3 <技能路徑>/scripts/lint_mermaid.py --require-frontmatter
+        entry: uv run --quiet .agents/skills/draw-mermaid-diagrams/scripts/lint_mermaid.py --require-frontmatter
         language: system
         files: \.(md|qmd)$
 ```
@@ -28,7 +28,7 @@ repos:
         "hooks": [
           {
             "type": "command",
-            "command": "python3 <技能路徑>/scripts/hook.py --adapter claude --require-frontmatter"
+            "command": "uv run --quiet \"$CLAUDE_PROJECT_DIR\"/.agents/skills/draw-mermaid-diagrams/scripts/hook.py --adapter claude --require-frontmatter"
           }
         ]
       }
@@ -38,7 +38,7 @@ repos:
         "hooks": [
           {
             "type": "command",
-            "command": "python3 <技能路徑>/scripts/hook.py --adapter claude --stop --require-frontmatter"
+            "command": "uv run --quiet \"$CLAUDE_PROJECT_DIR\"/.agents/skills/draw-mermaid-diagrams/scripts/hook.py --adapter claude --stop --require-frontmatter"
           }
         ]
       }
@@ -47,7 +47,9 @@ repos:
 }
 ```
 
+路徑以專案安裝（`.agents/skills/draw-mermaid-diagrams`）為例：`$CLAUDE_PROJECT_DIR`、`$CURSOR_PROJECT_DIR`、`$GEMINI_PROJECT_DIR` 由宿主帶入專案根目錄，agent 切到子目錄也找得到 hook；全域安裝改成 `$HOME/.agents/skills/draw-mermaid-diagrams`。
+
 ## 方式三：Cursor / Gemini CLI
 
-- **Cursor（`.cursor/hooks.json`）**：`afterFileEdit` 執行 `python3 <技能路徑>/scripts/hook.py --adapter cursor --require-frontmatter`，`stop` 加 `--stop`。
+- **Cursor（`.cursor/hooks.json`）**：`afterFileEdit` 執行 `uv run --quiet "$CURSOR_PROJECT_DIR"/.agents/skills/draw-mermaid-diagrams/scripts/hook.py --adapter cursor --require-frontmatter`，`stop` 加 `--stop`。
 - **Gemini CLI（`.gemini/settings.json`）**：`AfterTool`（`write_file|replace`）與 `AfterAgent` 分別呼叫 `--adapter gemini` 與 `--adapter gemini --stop`。

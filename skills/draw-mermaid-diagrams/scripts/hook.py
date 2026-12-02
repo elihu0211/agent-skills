@@ -62,8 +62,7 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="跨宿主 Mermaid 圖表檢查 Hook（PostToolUse / Stop）")
     ap.add_argument("--stop", action="store_true", help="Stop 事件：檢查工作樹改過的 .md／.qmd")
     ap.add_argument("--require-frontmatter", action="store_true", help="要求每個區塊皆宣告 look: neo YAML frontmatter")
-    ap.add_argument("--adapter", choices=hr.ADAPTERS, default="auto", help="宿主協議（預設 auto）")
-    ap.add_argument("--files", nargs="*", help="純 CLI 模式：直接指定檔案")
+    hr.add_host_args(ap)
     args = ap.parse_args(argv)
 
     event = "stop" if args.stop else "post_tool"
@@ -77,13 +76,7 @@ def main(argv: list[str] | None = None) -> int:
             return hr.emit_env(ctx, "Mermaid hook 無法執行 git status，略過收尾檢查")
         return _check_paths(ctx, changed, require_frontmatter=args.require_frontmatter)
 
-    if args.files:
-        paths = [Path(f) if Path(f).is_absolute() else ctx.work_dir / f for f in args.files]
-        return _check_paths(ctx, paths, require_frontmatter=args.require_frontmatter)
-
-    if ctx.file_path is None:
-        return hr.emit_pass(ctx)
-    return _check_paths(ctx, [ctx.file_path], require_frontmatter=args.require_frontmatter)
+    return _check_paths(ctx, list(ctx.files), require_frontmatter=args.require_frontmatter)
 
 
 if __name__ == "__main__":

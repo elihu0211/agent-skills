@@ -92,30 +92,23 @@ def _issues(results: list[dict], root: Path) -> str:
 def post_tool_use(ctx: hr.HookContext, timeout: float, *, render_on_edit: bool) -> int:
     if ctx.stdin_error:
         return hr.emit_env(ctx, ctx.stdin_error)
-    if ctx.file_path is None:
-        return hr.emit_pass(ctx)
-    spec = ctx.file_path
-    if not is_diagram(spec):
+    specs = [p for p in ctx.files if is_diagram(p)]
+    if not specs:
         return hr.emit_pass(ctx)
 
-    cmd_args = [str(spec)] if render_on_edit else ["--check", str(spec)]
-    code, results, rest = draw(cmd_args, timeout)
+    names = "、".join(s.name for s in specs)
+    code, results, rest = draw([*([] if render_on_edit else ["--check"]), *map(str, specs)], timeout)
     has_fail = any(not r.get("ok") for r in results)
     if code == 2 and not has_fail:
-        return hr.emit_env(ctx, rest or f"分層圖 hook 的執行環境有問題，沒有檢查 {spec.name}")
+        return hr.emit_env(ctx, rest or f"分層圖 hook 的執行環境有問題，沒有檢查 {names}")
     if code != 0 or has_fail:
-        return hr.emit_fail(
-            ctx,
-            f"分層圖規格 {spec} 沒過版面守門：\n{_issues(results, ctx.project_root) or rest}",
-        )
+        return hr.emit_fail(ctx, f"分層圖規格 {names} 沒過版面守門：\n{_issues(results, ctx.project_root) or rest}")
 
-    res = results[0] if results else {}
-    size = res.get("size")
-    shown = f"（{size[0]}×{size[1]}）" if isinstance(size, list) and len(size) == 2 else ""
     if render_on_edit:
-        msg = f"分層圖 {spec.name} 已重畫成 {res.get('output') or spec.with_suffix('.png')}{shown}，規格、文字寬度與版面守門都通過。"
+        outputs = "、".join(str(r.get("output")) for r in results if r.get("output")) or "PNG"
+        msg = f"分層圖 {names} 已重畫成 {outputs}，規格、文字寬度與版面守門都通過。"
     else:
-        msg = f"分層圖 {spec.name} 規格、文字寬度與版面守門通過{shown}（收尾或執行 draw.py 時會輸出 PNG）。"
+        msg = f"分層圖 {names} 規格、文字寬度與版面守門通過（收尾或執行 draw.py 時會輸出 PNG）。"
     return hr.emit_pass(ctx, msg)
 
 
@@ -158,9 +151,8 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="編輯後立即呼叫瀏覽器重畫 PNG（預設 PostToolUse 只跑純 CPU --check）",
     )
-    ap.add_argument("--adapter", choices=hr.ADAPTERS, default="auto", help="宿主協議（預設 auto）")
     ap.add_argument("--timeout", type=float, default=240, help="draw.py 上限秒數（應小於宿主 hook timeout）")
-    ap.add_argument("--files", nargs="*", help="純 CLI 模式：直接指定要檢查的規格檔")
+    hr.add_host_args(ap)
     args = ap.parse_args(argv)
 
     event = "stop" if args.stop else "post_tool"
