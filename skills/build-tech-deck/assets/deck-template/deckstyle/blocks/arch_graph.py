@@ -8,17 +8,16 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from typing import Any
 
+from pptx.dml.color import RGBColor
 from pptx.enum.text import MSO_ANCHOR, PP_ALIGN
 from pptx.util import Pt
 
 from ..draw import (
-    BLOCK_MARK_D,
     badge,
     badge_fill,
     card,
     card_stack,
     card_text_height,
-    edge_overlay,
     edge_style,
     pill,
     pill_kind,
@@ -56,8 +55,29 @@ _MIN_COL_GAP = 0.50  # 回收鬆散欄距時的最小保留寬度（英吋）
 
 _ZONE_PAD = 0.10  # 區域容器外擴邊距（英吋）
 
+_BLOCK_MARK_D = 0.22  # 阻斷邊「✕」徽章直徑（英吋）
+
+
+def _edge_overlay(
+    t: Theme,
+    slide: Any,
+    blocked: bool,
+    color: RGBColor,
+    mark: tuple[float, float],
+    label: str | None,
+    box: tuple[float, float, float, float],
+    **text_kw: Any,
+) -> None:
+    """連線上的附加物：阻斷邊中點的「✕」徽章，與邊標籤（box 是標籤的 x, y, w, h）。"""
+    if blocked:
+        fs = t.size("arch-graph", "blocked_mark")
+        badge(t, slide, *mark, "✕", fill=t.tones["red"].line, ink=t.white, d=_BLOCK_MARK_D, fs=fs)
+    if label:
+        text_box(t, slide, *box, label, size=t.type.label, color=color, bold=True, **text_kw)
+
+
 #: 直向阻斷邊需要的列距：標準大小的「✕」放在連線中點，箭頭仍完整露出
-_BLOCKED_ROW_GAP = BLOCK_MARK_D + 2 * (_ARROW_ROOM + EDGE_INSET)
+_BLOCKED_ROW_GAP = _BLOCK_MARK_D + 2 * (_ARROW_ROOM + EDGE_INSET)
 
 _OVERLAP_TOL = 0.01  # 邊界相貼不算重疊（英吋）
 
@@ -186,8 +206,8 @@ def _node_row_h(t: Theme, nodes: Sequence[dict[str, Any]], cw: float, has_side: 
                 cw * nd.get("col_span", 1),
                 title=nd["title"],
                 body=nd.get("sub"),
-                tfs=nd.get("tfs", 14.5 if not has_side else 13.5),
-                bfs=nd.get("bfs", 11.8 if not has_side else 11.2),
+                tfs=nd.get("tfs", t.size("arch-graph", "title", has_side)),
+                bfs=nd.get("bfs", t.size("arch-graph", "body", has_side)),
                 pad_x=0.10,
                 en=nd.get("en"),
             ),
@@ -244,7 +264,9 @@ def draw(
     cw = (graph_w - sum(c_gaps)) / cols
     col_x = [t.layout.left + c * cw + sum(c_gaps[:c]) for c in range(cols)]
     for c_idx, h_text in enumerate(col_headers or []):
-        text_box(t, slide, col_x[c_idx], y, cw, 0.28, h_text, size=12.5, color=t.muted, bold=True)
+        text_box(
+            t, slide, col_x[c_idx], y, cw, 0.28, h_text, size=t.size("arch-graph", "header"), color=t.muted, bold=True
+        )
 
     gy = y + hdr_h
     gh = height - hdr_h
@@ -294,8 +316,8 @@ def draw(
             z.get("kind", "gray"),
             z.get("title", ""),
             z.get("sub"),
-            tfs=14.0,
-            bfs=11.5,
+            tfs=t.size("arch-graph", "zone_title"),
+            bfs=t.size("arch-graph", "zone_body"),
             valign=MSO_ANCHOR.TOP,
             pad_x=0.12,
             pad_y=0.08,
@@ -312,8 +334,8 @@ def draw(
         text = {
             "title": nd["title"],
             "body": nd.get("sub"),
-            "tfs": nd.get("tfs", 14.5 if not has_side else 13.5),
-            "bfs": nd.get("bfs", 11.8 if not has_side else 11.2),
+            "tfs": nd.get("tfs", t.size("arch-graph", "title", has_side)),
+            "bfs": nd.get("bfs", t.size("arch-graph", "body", has_side)),
             "en": nd.get("en"),
         }
         pad_top = None
@@ -369,7 +391,17 @@ def draw(
                 )
             else:
                 pw = max(0.62, min(nw - 0.16, 0.16 + 0.11 * sum(1.35 if ord(c) > 127 else 0.72 for c in b_str)))
-                pill(t, slide, nx + 0.06, ny - _PILL_H / 2, pw, _PILL_H, b_str, kind=pill_kind(b_kind), fs=9.0)
+                pill(
+                    t,
+                    slide,
+                    nx + 0.06,
+                    ny - _PILL_H / 2,
+                    pw,
+                    _PILL_H,
+                    b_str,
+                    kind=pill_kind(b_kind),
+                    fs=t.size("arch-graph", "pill"),
+                )
 
     # 3. 繪製有向邊與邊標籤
     titles = {nd["id"]: str(nd["title"]) for nd in nodes}
@@ -395,7 +427,7 @@ def draw(
             gap_right = max(ax, bx) - rp
             seg(t, slide, x1, my, x2, my, color=ecolor, dash=edash, start_arrow=both)
             text_at = (gap_left - 0.22, my - (0.34 if blocked else 0.28), (gap_right - gap_left) + 0.44, 0.22)
-            edge_overlay(
+            _edge_overlay(
                 t,
                 slide,
                 blocked,
@@ -412,7 +444,7 @@ def draw(
             y1, y2 = (ay + ah + EDGE_INSET, by - EDGE_INSET) if by > ay else (ay - EDGE_INSET, by + bh + EDGE_INSET)
             seg(t, slide, mx, y1, mx, y2, color=ecolor, dash=edash, start_arrow=both)
             text_at = (mx + (0.16 if blocked else 0.08), min(y1, y2), 1.80, abs(y2 - y1))
-            edge_overlay(
+            _edge_overlay(
                 t,
                 slide,
                 blocked,
@@ -432,7 +464,7 @@ def draw(
             seg(t, slide, x_start, ay_m, bx_m, ay_m, color=ecolor, dash=edash, arrow=False, start_arrow=both)
             seg(t, slide, bx_m, ay_m, bx_m, y_end, color=ecolor, dash=edash)
             text_at = (min(x_start, bx_m), ay_m - 0.25, abs(bx_m - x_start), 0.22)
-            edge_overlay(
+            _edge_overlay(
                 t,
                 slide,
                 blocked,

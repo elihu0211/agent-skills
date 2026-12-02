@@ -18,6 +18,7 @@ from pptx.oxml.ns import qn
 from pptx.oxml.xmlchemy import OxmlElement
 from pptx.util import Inches, Pt
 
+from .. import design
 from ..chartdata import StableChartData, stable
 from ..draw import alt_text, card_stack, kind_line, text_box
 from ..measure import text_em
@@ -83,7 +84,7 @@ def draw(
     area_w = t.layout.width - ((side_w + t.layout.side_gap) if side else 0.0)
     top = y
     if title:
-        text_box(t, slide, t.layout.left, y, area_w, 0.28, title, size=13.5, color=t.ink, bold=True)
+        text_box(t, slide, t.layout.left, y, area_w, 0.28, title, size=t.size("chart", "title"), color=t.ink, bold=True)
         top += 0.34
     data = StableChartData()
     data.categories = list(categories)
@@ -97,14 +98,14 @@ def draw(
         f"{title or '圖表'}（{_CHART_NAMES[type]}）：類別 {'、'.join(categories)}；系列 {'、'.join(i['name'] for i in series)}",
     )
     ch = gf.chart
-    ch.font.size = Pt(12)  # 字型繼承主題
+    ch.font.size = Pt(t.size("chart", "text"))  # 字型繼承主題
     ch.font.color.rgb = t.gray
     ch.has_title = False
     ch.has_legend = (len(series) > 1 or type == "pie") if legend is None else legend
     if ch.has_legend:
         ch.legend.position = XL_LEGEND_POSITION.BOTTOM
         ch.legend.include_in_layout = False
-        ch.legend.font.size = Pt(12)
+        ch.legend.font.size = Pt(t.size("chart", "text"))
     plot = ch.plots[0]
     if type != "pie":
         va, ca = ch.value_axis, ch.category_axis
@@ -112,14 +113,14 @@ def draw(
         va.major_gridlines.format.line.color.rgb = t.rule
         va.major_gridlines.format.line.width = Pt(t.line_hair)
         va.format.line.fill.background()
-        va.tick_labels.font.size = Pt(11)
+        va.tick_labels.font.size = Pt(t.size("chart", "value"))
         va.tick_labels.number_format, va.tick_labels.number_format_is_linked = fmt, False
         if vmin is not None:
             va.minimum_scale = vmin
         if vmax is not None:
             va.maximum_scale = vmax
         ca.format.line.color.rgb = t.rule
-        ca.tick_labels.font.size = Pt(12)
+        ca.tick_labels.font.size = Pt(t.size("chart", "text"))
         ca.has_major_gridlines = False
         ca.tick_label_position = XL_TICK_LABEL_POSITION.LOW
         if type == "bar":
@@ -152,16 +153,16 @@ def draw(
             dl = s.data_labels
             dl.show_value = True
             dl.number_format, dl.number_format_is_linked = fmt, False
-            dl.font.size = Pt(11)
+            dl.font.size = Pt(t.size("chart", "value"))
             dl.font.color.rgb = t.ink
             dl.position = {
                 "line": XL_LABEL_POSITION.ABOVE,
                 "pie": XL_LABEL_POSITION.OUTSIDE_END,
             }.get(type, XL_LABEL_POSITION.OUTSIDE_END)
     if type == "bar":
-        label_w = max(bar_label_need(categories), ctx.label_min)
+        label_w = max(bar_label_need(categories, t.size("chart", "text")), ctx.label_min)
         value_w = max((text_em(_value_text(float(v), fmt)) for it in series for v in it["values"]), default=0.0)
-        value_w = value_w * _CHART_VALUE_PT / 72 + _CHART_PAD if labels else _CHART_PAD
+        value_w = value_w * t.size("chart", "value") / 72 + _CHART_PAD if labels else _CHART_PAD
         frame_h = box_h - (top - y)
         bottom = _CHART_LEGEND_H if ch.has_legend else _CHART_PAD
         _plot_layout(gf, area_w, frame_h, label_w, _CHART_AXIS_H, value_w, bottom)
@@ -170,10 +171,6 @@ def draw(
     return box_h
 
 
-_CHART_LABEL_PT = 12  # 類別標籤字級（pt），與 chart() 設的一致
-
-_CHART_VALUE_PT = 11  # 資料標籤與數值軸字級（pt）
-
 _CHART_PAD = 0.12  # 標籤與繪圖區之間、繪圖區與圖框邊緣的留白（英吋）
 
 _CHART_AXIS_H = 0.3  # 橫條圖上緣的數值軸標籤列高（英吋）
@@ -181,9 +178,13 @@ _CHART_AXIS_H = 0.3  # 橫條圖上緣的數值軸標籤列高（英吋）
 _CHART_LEGEND_H = 0.4  # 圖例列高（英吋）
 
 
-def bar_label_need(categories: Sequence[str]) -> float:
-    """橫條圖左側類別標籤欄的寬度（英吋）：最長一個標籤不折行，照 lint 的估寬（略寬於實際字形）。"""
-    return max((text_em(str(c)) for c in categories), default=0.0) * _CHART_LABEL_PT / 72 + _CHART_PAD
+def bar_label_need(categories: Sequence[str], size: float | None = None) -> float:
+    """橫條圖左側類別標籤欄的寬度（英吋）：最長一個標籤不折行，照 lint 的估寬（略寬於實際字形）。
+
+    `size` 是類別標籤的字級（pt），省略時取套件 `design.yml` 的 `blocks.chart.text`。
+    """
+    size = design.load().size("chart", "text") if size is None else size
+    return max((text_em(str(c)) for c in categories), default=0.0) * size / 72 + _CHART_PAD
 
 
 def _value_text(v: float, fmt: str) -> str:
@@ -258,5 +259,5 @@ BLOCK = Block(
     outline=_outline,
     height=lambda t, kw, share: min(share, t.limits.chart_max_h),
     side=lambda t, kw: side_width(t, kw["side"]) if kw.get("side") else 0.0,
-    label=lambda kw: bar_label_need(kw["categories"]) if kw.get("type") == "bar" else 0.0,
+    label=lambda t, kw: bar_label_need(kw["categories"], t.size("chart", "text")) if kw.get("type") == "bar" else 0.0,
 )

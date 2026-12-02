@@ -14,18 +14,17 @@ from ..theme import Theme
 from ._base import ALIGN, DOT_D, NODE_ALIGNS, Block, Context, content_box_h, pad_top_below_badge
 
 
-def _flow_layout(n: int, edge_labels: Sequence[str] | None) -> tuple[float, float, float]:
-    """flow 的方框間距與標題、內文字級：依步驟數與有無邊標籤。"""
+def _flow_layout(t: Theme, n: int, edge_labels: Sequence[str] | None) -> tuple[float, float, float]:
+    """flow 的方框間距與標題、內文字級：間距依步驟數與有無邊標籤，字級 4 步以內第一階、5 步第二階、6 步以上第三階。"""
     gap = (0.68 if n <= 4 else 0.42) if edge_labels else 0.28
-    tfs = 16.0 if n <= 4 else (14.5 if n == 5 else 13.5)
-    bfs = 12.5 if n <= 4 else (11.5 if n == 5 else 11.0)
-    return gap, tfs, bfs
+    tier = 0 if n <= 4 else (1 if n == 5 else 2)
+    return gap, t.size("flow", "title", tier), t.size("flow", "body", tier)
 
 
 def flow_box_h(t: Theme, items: Sequence[dict[str, Any]], edge_labels: Sequence[str] | None = None) -> float:
     """`flow` 方框的高度：依內容，最高到 `flow-max-h`。"""
     n = len(items)
-    gap, tfs, bfs = _flow_layout(n, edge_labels)
+    gap, tfs, bfs = _flow_layout(t, n, edge_labels)
     cw = split(t.layout.left, t.layout.width, n, gap)[0][1]
     return min(t.limits.flow_max_h, content_box_h(t, items, cw, tfs, bfs, pad_x=0.10))
 
@@ -46,9 +45,20 @@ def draw(
     """水平流程與架構管線圖：支援步驟節點、有向箭頭、邊標籤與編號徽章。"""
     cap_h = t.limits.caption_h if caption else 0.0
     if caption:
-        text_box(t, slide, t.layout.left, y, t.layout.width, 0.26, caption, size=13, color=t.gray, bold=True)
+        text_box(
+            t,
+            slide,
+            t.layout.left,
+            y,
+            t.layout.width,
+            0.26,
+            caption,
+            size=t.size("flow", "caption"),
+            color=t.gray,
+            bold=True,
+        )
     n = len(items)
-    gap, tfs, bfs = _flow_layout(n, edge_labels)
+    gap, tfs, bfs = _flow_layout(t, n, edge_labels)
     box_h = min(height - cap_h, flow_box_h(t, items, edge_labels))
     by = y + cap_h
     for i, ((x, cw), it) in enumerate(zip(split(t.layout.left, t.layout.width, n, gap), items, strict=True)):

@@ -17,7 +17,7 @@ from ..outline import md_titled
 from ..schema import BOOL, NUM, STR
 from ..spec import SpecError
 from ..theme import Theme
-from ._base import SHOT_CAP, TXT, Block, Context, side_width
+from ._base import TXT, Block, Context, side_width
 
 
 def _image_aspect(path: Path) -> float:
@@ -119,7 +119,9 @@ def draw(
             ih = height - cap
             iw = ih / aspect
         _shot_picture(t, slide, path, it, (ix, y, iw, ih), aspect, full)
-        text_box(t, slide, ix, y + ih + 0.08, iw, cap - 0.08, _shot_label(it), size=SHOT_CAP, color=t.gray)
+        text_box(
+            t, slide, ix, y + ih + 0.08, iw, cap - 0.08, _shot_label(it), size=t.size("shots", "caption"), color=t.gray
+        )
         used = max(used, ih + cap)
     if has_side:
         card_stack(t, slide, t.layout.left + area_w + gap_side, y, side_w, used, side, bullet=False)
@@ -158,9 +160,23 @@ def _figure(
         cap = (
             cap_h
             if cap_h is not None
-            else (len(lines) * line_height(SHOT_CAP, t.type.line_em, 1.15) + (len(lines) - 1) * space / 72.0)
+            else (
+                len(lines) * line_height(t.size("shots", "caption"), t.type.line_em, 1.15)
+                + (len(lines) - 1) * space / 72.0
+            )
         )
-        text_box(t, slide, sx, y + ih - cap, sw, cap, lines, size=SHOT_CAP, color=t.gray, anchor=MSO_ANCHOR.BOTTOM)
+        text_box(
+            t,
+            slide,
+            sx,
+            y + ih - cap,
+            sw,
+            cap,
+            lines,
+            size=t.size("shots", "caption"),
+            color=t.gray,
+            anchor=MSO_ANCHOR.BOTTOM,
+        )
         card_stack(t, slide, sx, y, sw, ih - cap - lay.stack_gap, side, bullet=False)
         return ih
     cap = 0.56 if cap_h is None else cap_h
@@ -176,7 +192,7 @@ def _figure(
         iw,
         cap - 0.08,
         _shot_label(it),
-        size=SHOT_CAP,
+        size=t.size("shots", "caption"),
         color=t.gray,
         align=PP_ALIGN.CENTER,
     )

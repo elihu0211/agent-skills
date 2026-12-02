@@ -16,7 +16,7 @@ _KPI_TOP = 0.14  # 語義色粗線到大數字
 
 _KPI_LABEL = 0.40  # 標題一行（含與副說明的間距）
 
-_KPI_SUB, _KPI_SUB_GAP = 12.5, 4.0  # 副說明字級與段距（pt）
+_KPI_SUB_GAP = 4.0  # 副說明的段距（pt）
 
 
 def _kpi_value_size(t: Theme, n: int) -> float:
@@ -27,7 +27,7 @@ def kpi_box_h(t: Theme, items: Sequence[dict[str, Any]]) -> float:
     """大數字列依內容取高度：粗線、大數字、標題，加上最多行的副說明；文字畫多高就配多高，不設上限截斷。"""
     head = _KPI_TOP + _kpi_value_size(t, len(items)) / 72 * 1.3 + 0.10 + _KPI_LABEL
     subs = max((len(as_lines(it.get("sub"))) for it in items), default=0)
-    sub_h = subs * line_height(_KPI_SUB, t.type.line_em, 1.15) + max(0, subs - 1) * _KPI_SUB_GAP / 72
+    sub_h = subs * line_height(t.size("kpi", "sub"), t.type.line_em, 1.15) + max(0, subs - 1) * _KPI_SUB_GAP / 72
     return head + sub_h + (BOX_AIR / 2 if subs else 0.0)
 
 
@@ -65,7 +65,7 @@ def draw(
             line_spacing=1.0,
         )
         ty = y + 0.14 + vsize / 72 * 1.3 + 0.10
-        text_box(t, slide, x, ty, cw, 0.36, it["label"], size=16.0, color=t.ink, bold=True)
+        text_box(t, slide, x, ty, cw, 0.36, it["label"], size=t.size("kpi", "label"), color=t.ink, bold=True)
         if it.get("sub"):
             text_box(
                 t,
@@ -75,7 +75,7 @@ def draw(
                 cw,
                 max(0.3, box_h - (ty - y) - _KPI_LABEL),
                 as_lines(it["sub"]),
-                size=_KPI_SUB,
+                size=t.size("kpi", "sub"),
                 color=t.gray,
                 space=_KPI_SUB_GAP,
             )

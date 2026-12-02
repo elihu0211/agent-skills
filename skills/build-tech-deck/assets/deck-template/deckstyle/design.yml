@@ -1,16 +1,17 @@
-# 簡報引擎的設計參數：版面、字級、區塊高度上限、頁框幾何、轉場、頁尾與 lint 門檻。
+# 簡報引擎的設計參數：版面、字級（頁面框架與各區塊）、區塊高度上限、頁框幾何、轉場、頁尾與 lint 門檻。
 # 顏色與字型不在這裡：它們來自 Quarto 官方的 _brand.yml（brand.py 讀取），這裡只管版面。
 # 改這裡就改全部簡報；`uv run deckstyle theme` 驗證，改完重建要交付的簡報。
 schema: 1
 
-# 幾何：圓角與線寬（pt）。投影要較粗，所以線寬取 0.75／1.0／1.5。
+# 幾何：圓角與線寬（pt）。投影要較粗，所以線寬取 0.75／1.0／1.5；表格的格線更細，免得格子比字搶眼。
 geometry:
   radius-pt: 1.5      # 2px 以內：方框幾近直角，不做大圓角卡片或膠囊標籤
   hair-pt: 0.75
   normal-pt: 1.0
   strong-pt: 1.5
+  cell-pt: 0.5        # 表格儲存格的框線
 
-# 版面（英吋）：版心、區塊間距與頁尾。區塊內的局部尺寸（卡片內距、圖內間距）留在引擎。
+# 版面（英吋）：版心、區塊間距與頁尾。區塊內的局部尺寸（卡片內距、圖內間距）留在各區塊的模組（deckstyle/blocks/）。
 layout:
   slide-w: 13.333
   slide-h: 7.5
@@ -49,13 +50,14 @@ frame:
   closing-title-h: 1.4
   closing-sub-h: 0.8
 
-# 字級（pt）：頁面框架與跨區塊共用的幾階；區塊內的局部字級留在引擎。line-em 是行高倍數，不是字級。
+# 字級（pt）：頁面框架與跨區塊共用的幾階；各區塊自己的字級在下面的 blocks。line-em 是行高倍數，不是字級。
 type:
   cover-category: 11     # 眉標（單位｜場合）
   cover-title: 38        # 封面標題（50 px），最多兩行
   cover-subtitle: 15     # 封面副標（20 px）
   cover-author: 11.5     # 封面與結語頁左下的署名（粗體墨色）
   cover-meta: 10.5       # 署名下的單位、指導與日期（輔助灰）
+  divider-ref: 12        # 分隔頁的章節標籤
   divider-title: 34
   divider-sub: 18
   closing-title: 40
@@ -67,7 +69,8 @@ type:
   panel-body: 11.8
   label: 10.0         # 連線標籤與序號徽章的小字
   kpi-value: 40       # kpi 區塊的大數字
-  body: 18            # 範本「標題與內容」版面的內文第一層；往下每層遞減
+  body: 18            # 範本「標題與內容」版面的內文第一層，往下每層小 2 pt；手工加的文字框也用它
+  body-min: 12        # 內文往下遞減的下限
   title-line: 1.22     # 封面、分隔頁、結語頁大標題的行高倍數
   title-tracking: 0.02 # 大標題的字距（em）：中文字距微調 +2%
   subtitle-line: 1.55  # 封面副標的行高倍數
@@ -92,8 +95,39 @@ page:
   footer: true
 
 # lint 門檻。safety 是可用寬度的安全係數（全形 1.0 em、半形 0.55 em 估寬，再乘它）；
-# orphan-chars 是折行後末行 <= 此字數視為孤字；bold-extra 是粗體多估的寬度比例。
+# orphan-chars 是折行後末行 <= 此字數視為孤字；bold-extra 是粗體多估的寬度比例；
+# single-line 是不折行的單行框（標題、章節標籤）可用到框寬的比例，不受 safety 影響。
 lint:
   safety: 0.8
   orphan-chars: 4
   bold-extra: 0.05
+  single-line: 0.95
+
+# 各區塊的局部字級（pt），鍵是規格裡的區塊名稱。寫成清單的依項目多寡分階，第一階給項目最少的：
+# cards 3 欄以內／4 欄以上，flow 4 個以內／5 個／6 個以上，columns 2 欄／3 欄以上，arch-graph 沒有／有右側論證欄，
+# table 的內文是基準列高夠高／不夠高。cards 的 small-* 是配到的高度比內容需要的矮時改用的小一號。
+# 改了就重跑 tests/test_limits.py，字數上限表（references/patterns.md）跟著更新。
+blocks:
+  banner: {title: 16.5, body: 13.5}
+  cards: {title: [18.5, 15.5], body: [14.5, 12.5], small-title: [15.5, 14.0], small-body: [12.5, 11.5]}
+  flow: {title: [16.0, 14.5, 13.5], body: [12.5, 11.5, 11.0], caption: 13.0}
+  swimlane: {lane: 13.0, title: 13.5, body: 11.0, thesis-title: 13.5, thesis-body: 11.5}
+  arch-graph:
+    title: [14.5, 13.5]
+    body: [11.8, 11.2]
+    zone-title: 14.0
+    zone-body: 11.5
+    header: 12.5        # 欄標題
+    pill: 9.0           # 三字以上的徽章
+    blocked-mark: 9.5   # 阻斷邊中點的「✕」
+  bench-chart: {title: 13.5, label: 11.5}
+  timeline-diagram: {track: 14.5, time: 11.0, title: 13.5, body: 11.5}
+  table: {head: 13.0, body: [13.5, 12.5]}
+  steps: {num: 38.0, title: 18.5, body: 14.0}
+  columns: {title: [20.0, 18.5], body: [14.5, 13.8]}
+  shots: {caption: 12.0}
+  layers: {name: 20.0, sub: 12.5, title: 16.0, body: 12.5}
+  kpi: {label: 16.0, sub: 12.5}
+  chart: {title: 13.5, text: 12.0, value: 11.0}   # text：圖例與類別標籤；value：數值軸與資料標籤
+  references: {size: 14.0}
+  cover-figure: {tag: 7.5, boundary: 8.5, title: 12.5, sub: 9.0, one-row-title: 10.5, item: 10.0, item-sub: 7.0, caption: 7.0}

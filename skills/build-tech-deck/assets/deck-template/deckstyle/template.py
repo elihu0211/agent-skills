@@ -16,7 +16,8 @@ placeholder，不是漂在空白頁上的文字框。這樣 PowerPoint 的大綱
 | `Closing` | 結語頁 | 標題、副標、底部說明（idx 14） |
 | `Blank` | 空白 | 頁尾、頁碼 |
 
-色票、字型、版心、字級與頁框幾何全部取自 `Theme`（品牌來自 `_brand.yml`，其餘來自 `design.yml`）；本檔不寫死數值。
+色票、字型、版心、字級與頁框幾何取自 `Theme`（品牌來自 `_brand.yml`，其餘來自 `design.yml`）；母片與版面的細部
+（頁尾三格與章節標籤框的寬高、內文各層的縮排與段距、標題的行距百分比）是本檔的局部常數。
 `build(t)` 每次回傳全新的空簡報，`deckstyle template` 可把它存成檔案，讓人在 PowerPoint 裡手工做出同一套品牌的頁面。
 """
 
@@ -246,7 +247,7 @@ def _tx_styles(t: Theme) -> str:
     body = "".join(
         _lvl(
             i + 1,
-            max(t.type.body - 2 * i, 12),
+            max(t.type.body - 2 * i, t.type.body_min),
             None if i == 0 else _hex(t, "slate"),
             line=120,
             bullet="・",
@@ -255,7 +256,7 @@ def _tx_styles(t: Theme) -> str:
         )
         for i in range(5)
     )
-    other = "".join(_lvl(i, 18) for i in range(1, 10))
+    other = "".join(_lvl(i, t.type.body) for i in range(1, 10))  # 在 PowerPoint 手工加的文字框
     return (
         f"<p:txStyles><p:titleStyle>{_lvl(1, t.type.slide_title, bold=True, line=105, font='mj')}</p:titleStyle>"
         f"<p:bodyStyle>{body}</p:bodyStyle><p:otherStyle>{other}</p:otherStyle></p:txStyles>"
@@ -431,7 +432,7 @@ def _layout_trees(t: Theme) -> dict[str, tuple[str, str, bool]]:
             _sp(t, ids, "標題", 'type="title"', "按一下以編輯章名",
                 geom=(lay.left, fr.divider_title_y, lay.width, fr.divider_title_h), lst=ink_title(ty.divider_title), anchor="t"),
             _sub_ph(t, ids, "body", fr.divider_sub_y, fr.divider_sub_h, ty.divider_sub, "一句說明"),
-            _ref_ph(t, ids, fr.divider_ref_y, ty.slide_ref + 1, 8, "章節標籤"),
+            _ref_ph(t, ids, fr.divider_ref_y, ty.divider_ref, 8, "章節標籤"),
             _footer_phs(t, ids, with_geom=False),
         ]),
         True,

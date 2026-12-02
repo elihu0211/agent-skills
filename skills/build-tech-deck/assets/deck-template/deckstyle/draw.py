@@ -59,7 +59,8 @@ def text_box(
     w: float,
     h: float,
     paras: str | Sequence[str],
-    size: float = 14,
+    *,
+    size: float,
     color: RGBColor | None = None,
     bold: bool = False,
     align: PP_ALIGN = PP_ALIGN.LEFT,
@@ -203,13 +204,14 @@ def badge(
     cx: float,
     cy: float,
     text: str,
+    *,
+    d: float,
+    fs: float,
     fill: RGBColor | None = None,
     ink: RGBColor | None = None,
     line_color: RGBColor | None = None,
-    d: float = 0.28,
-    fs: float = 10.5,
 ) -> Any:
-    """繪製圓形序號或狀態徽章（置中於 cx, cy）。"""
+    """繪製圓形序號或狀態徽章（置中於 cx, cy），直徑 `d` 英吋、字級 `fs` pt。"""
     fill, ink = fill or t.ink, ink or t.white
     sh = _shape(slide, MSO_SHAPE.OVAL, cx - d / 2, cy - d / 2, d, d, fill, line_color or fill, t.line_normal)
     tf = sh.text_frame
@@ -222,9 +224,7 @@ def badge(
     return sh
 
 
-def pill(
-    t: Theme, slide: Any, x: float, y: float, w: float, h: float, text: str, kind: str = "green_fill", fs: float = 11.5
-) -> Any:
+def pill(t: Theme, slide: Any, x: float, y: float, w: float, h: float, text: str, *, kind: str, fs: float) -> Any:
     """繪製狀態標籤：圓角取 geometry.radius-pt（2px 以內），不做膠囊形。"""
     spec = t.cards.get(kind, t.cards["gray"])
     sh = _rounded(t, slide, x, y, w, h, spec.fill, spec.line, t.line_normal)
@@ -257,8 +257,9 @@ def card(
     kind: str,
     title: str,
     body: str | Sequence[str] | None = None,
-    tfs: float = 16.0,
-    bfs: float = 13.0,
+    *,
+    tfs: float,
+    bfs: float,
     bullet: bool = False,
     valign: MSO_ANCHOR = MSO_ANCHOR.TOP,
     pad_x: float = 0.13,
@@ -309,9 +310,9 @@ def card_text_height(
     t: Theme,
     w: float,
     title: str,
-    body: str | Sequence[str] | None = None,
-    tfs: float = 16.0,
-    bfs: float = 13.0,
+    body: str | Sequence[str] | None,
+    tfs: float,
+    bfs: float,
     bullet: bool = False,
     pad_x: float = 0.13,
     en: str | None = None,
@@ -378,26 +379,6 @@ def card_stack(
         )
 
 
-BLOCK_MARK_D = 0.22  # 阻斷邊「✕」徽章直徑（英吋）
-
-
-def edge_overlay(
-    t: Theme,
-    slide: Any,
-    blocked: bool,
-    color: RGBColor,
-    mark: tuple[float, float],
-    label: str | None,
-    box: tuple[float, float, float, float],
-    **text_kw: Any,
-) -> None:
-    """連線上的附加物：阻斷邊中點的「✕」徽章，與邊標籤（box 是標籤的 x, y, w, h）。"""
-    if blocked:
-        badge(t, slide, *mark, "✕", fill=t.tones["red"].line, ink=t.white, d=BLOCK_MARK_D, fs=9.5)
-    if label:
-        text_box(t, slide, *box, label, size=t.type.label, color=color, bold=True, **text_kw)
-
-
 # ---- 依 kind 取色 ----
 
 
@@ -437,9 +418,10 @@ def pill_kind(kind: str | None) -> str:
 # ---- 表格儲存格框線 ----
 
 
-def cell_border(t: Theme, cell: Any, color: RGBColor | None = None, width: int = 6350) -> None:
-    """儲存格四邊細框線；框線元素須排在 tcPr 的最前面（填色之前）。"""
+def cell_border(t: Theme, cell: Any, color: RGBColor | None = None) -> None:
+    """儲存格四邊細框線（`design.yml` 的 `geometry.cell-pt`）；框線元素須排在 tcPr 的最前面（填色之前）。"""
     color = color or t.rule
+    width = Pt(t.design.geometry.cell_pt)
     tc_pr = cell._tc.get_or_add_tcPr()
     for i, tag in enumerate(("a:lnL", "a:lnR", "a:lnT", "a:lnB")):
         for old in tc_pr.findall(qn(tag)):

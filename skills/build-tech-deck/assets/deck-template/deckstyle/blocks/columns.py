@@ -34,7 +34,7 @@ def draw(
             cw,
             0.46,
             col["title"],
-            size=18.5 if n >= 3 else 20.0,
+            size=t.size("columns", "title", n >= 3),
             color=kind_head(t, col.get("kind")),
             bold=True,
         )
@@ -46,7 +46,7 @@ def draw(
             cw,
             h - 0.72,
             as_lines(col.get("items")),
-            size=13.8 if n >= 3 else 14.5,
+            size=t.size("columns", "body", n >= 3),
             color=t.ink,
             bullet=True,
             space=8 if n >= 3 else 12,

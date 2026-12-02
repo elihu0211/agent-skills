@@ -46,7 +46,7 @@ def draw(
             t.layout.width - 0.32,
             0.28,
             tr["title"],
-            size=14.5,
+            size=t.size("timeline-diagram", "track"),
             color=t.ink,
             bold=True,
         )
@@ -60,7 +60,17 @@ def draw(
         ):
             # 頂部時序／波次膠囊標籤
             tag_h = 0.28
-            pill(t, slide, px, py, pw, tag_h, ph_info["time"], kind=pill_kind(ph_info.get("kind")), fs=11.0)
+            pill(
+                t,
+                slide,
+                px,
+                py,
+                pw,
+                tag_h,
+                ph_info["time"],
+                kind=pill_kind(ph_info.get("kind")),
+                fs=t.size("timeline-diagram", "time"),
+            )
 
             # 下方階段卡片
             card_y = py + tag_h + 0.06
@@ -75,8 +85,8 @@ def draw(
                 ph_info.get("kind", "white" if ti % 2 == 0 else "gray"),
                 ph_info["title"],
                 ph_info.get("body"),
-                tfs=13.5,
-                bfs=11.5,
+                tfs=t.size("timeline-diagram", "title"),
+                bfs=t.size("timeline-diagram", "body"),
                 valign=MSO_ANCHOR.MIDDLE,
                 pad_x=0.10,
                 pad_y=0.04,

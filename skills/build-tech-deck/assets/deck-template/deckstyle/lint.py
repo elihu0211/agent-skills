@@ -118,22 +118,21 @@ def _check_frame(
     slide_w_pt: float,
     left_pt: float,
     wraps: bool,
+    cfg: design.Lint,
     safety: float,
-    orphan_chars: float,
-    bold_extra: float,
     base: _Inherited = _Inherited(),
 ) -> Iterator[dict[str, Any]]:
     for par in frame.paragraphs:
         text = "".join(r.text for r in par.runs)
         if not text.strip():
             continue
-        width, size = _para_width_pt(par, bold_extra, base)
+        width, size = _para_width_pt(par, cfg.bold_extra, base)
         if wraps:
             limit = avail_pt * safety
             if width > limit:
                 lines = int(width // avail_pt) + 1
                 tail = width - (lines - 1) * avail_pt
-                kind = "孤字" if lines >= 2 and tail <= orphan_chars * size else "折行"
+                kind = "孤字" if lines >= 2 and tail <= cfg.orphan_chars * size else "折行"
                 yield {
                     "slide": no,
                     "where": label,
@@ -143,8 +142,8 @@ def _check_frame(
                     "limit_pt": round(limit),
                 }
         else:
-            # 不折行的單行框（標題、分類標籤）：超過框寬（留 5% 餘裕）就會壓到版心外；不受安全係數影響
-            limit = min(avail_pt * 0.95, slide_w_pt - left_pt)
+            # 不折行的單行框（標題、分類標籤）：超過框寬的 single-line 比例就會壓到版心外；不受安全係數影響
+            limit = min(avail_pt * cfg.single_line, slide_w_pt - left_pt)
             if width > limit:
                 yield {
                     "slide": no,
@@ -178,9 +177,8 @@ def lint_wrap(path: str | Path, safety: float | None = None) -> list[dict[str, A
                     slide_w_pt,
                     Emu(shape.left or 0).pt,
                     frame.word_wrap is not False,
+                    cfg,
                     safety,
-                    cfg.orphan_chars,
-                    cfg.bold_extra,
                     base,
                 )
             elif shape.has_table:
@@ -195,9 +193,8 @@ def lint_wrap(path: str | Path, safety: float | None = None) -> list[dict[str, A
                             slide_w_pt,
                             0,
                             True,
+                            cfg,
                             safety,
-                            cfg.orphan_chars,
-                            cfg.bold_extra,
                         )
     return out
 

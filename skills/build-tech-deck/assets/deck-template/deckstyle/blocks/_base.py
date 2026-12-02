@@ -51,7 +51,7 @@ class Block:
     #: 右側卡片欄需要多寬（英吋）；None 表示沒有卡片欄，或卡片欄另有算法
     side: Callable[[Theme, Mapping[str, Any]], float] | None = None
     #: 橫條圖左側類別標籤欄需要多寬（英吋）
-    label: Callable[[Mapping[str, Any]], float] | None = None
+    label: Callable[[Theme, Mapping[str, Any]], float] | None = None
     #: flow 依序疊放、分高度；fixed 先拿自己的高度（banner）；bottom 釘在內容區底部、不參與分配（note）
     placement: Literal["flow", "fixed", "bottom"] = "flow"
 
@@ -102,8 +102,6 @@ def content_box_h(t: Theme, items: Sequence[dict[str, Any]], w: float, tfs: floa
     return need + 2 * BOX_AIR
 
 
-SHOT_CAP = 12.0  # 圖說字級（pt）
-
 SIDE_MIN = 2.0  # 卡片欄最窄（英吋）：字很少時也留得出卡片的樣子
 
 
@@ -125,6 +123,7 @@ def side_width(
             for line in as_lines(item.get("body"))
         ]
     if it is not None:
-        widths.append(text_em(str(it.get("title", ""))) * SHOT_CAP * bold / 72)
-        widths += [text_em(line) * SHOT_CAP / 72 for line in as_lines(it.get("body"))]
+        cap = t.size("shots", "caption")
+        widths.append(text_em(str(it.get("title", ""))) * cap * bold / 72)
+        widths += [text_em(line) * cap / 72 for line in as_lines(it.get("body"))]
     return max(SIDE_MIN, max(widths, default=0.0) / t.lint.safety + 0.05)

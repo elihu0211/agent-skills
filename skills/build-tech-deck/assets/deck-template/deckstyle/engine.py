@@ -41,7 +41,7 @@ def _context(t: Theme, main: Sequence[tuple[str, dict[str, Any]]], assets: Path)
     讓卡片左緣與長條起點上下對齊。"""
     blocks = [(REGISTRY[k], kw) for k, kw in main]
     side = max((b.side(t, kw) for b, kw in blocks if b.side), default=0.0)
-    label = max((b.label(kw) for b, kw in blocks if b.label), default=0.0)
+    label = max((b.label(t, kw) for b, kw in blocks if b.label), default=0.0)
     return Context(assets=assets, side_min=side, label_min=label)
 
 

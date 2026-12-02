@@ -15,13 +15,17 @@ from ._base import Block, Context
 
 _BANNER_H = 0.68  # 只有一行主張的橫幅高度
 
-_BANNER_FONTS = (16.5, 13.5)
+
+def _fonts(t: Theme, tfs: float | None, bfs: float | None) -> tuple[float, float]:
+    """規格沒覆寫的字級取 `design.yml` 的 `blocks.banner`。"""
+    return (t.size("banner", "title") if tfs is None else tfs, t.size("banner", "body") if bfs is None else bfs)
 
 
 def banner_box_h(
-    t: Theme, title: str, body: str | Sequence[str] | None, tfs: float = _BANNER_FONTS[0], bfs: float = _BANNER_FONTS[1]
+    t: Theme, title: str, body: str | Sequence[str] | None, tfs: float | None = None, bfs: float | None = None
 ) -> float:
     """橫幅依內容取高度：一行主張是 `_BANNER_H`，有內文就加上內文多出的高度。"""
+    tfs, bfs = _fonts(t, tfs, bfs)
     if not body:
         return _BANNER_H
     w = t.layout.width
@@ -38,9 +42,10 @@ def draw(
     kind: str,
     title: str,
     body: str | Sequence[str] | None = None,
-    tfs: float = _BANNER_FONTS[0],
-    bfs: float = _BANNER_FONTS[1],
+    tfs: float | None = None,
+    bfs: float | None = None,
 ) -> float:
+    tfs, bfs = _fonts(t, tfs, bfs)
     box_h = min(banner_box_h(t, title, body, tfs, bfs), height)
     card(
         t, slide, t.layout.left, y, t.layout.width, box_h, kind, title, body, tfs=tfs, bfs=bfs, valign=MSO_ANCHOR.MIDDLE
@@ -49,9 +54,7 @@ def draw(
 
 
 def _height(t: Theme, kw: Mapping[str, Any], share: float) -> float:
-    return banner_box_h(
-        t, kw["title"], kw.get("body"), kw.get("tfs", _BANNER_FONTS[0]), kw.get("bfs", _BANNER_FONTS[1])
-    )
+    return banner_box_h(t, kw["title"], kw.get("body"), kw.get("tfs"), kw.get("bfs"))
 
 
 def _outline(kw: Mapping[str, Any]) -> str:

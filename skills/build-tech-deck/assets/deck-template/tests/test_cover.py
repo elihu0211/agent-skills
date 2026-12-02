@@ -97,7 +97,7 @@ def test_long_sub_moves_below_the_title(theme: Theme) -> None:
     short = {"tag": "L4", "note": "x", "title": "雲端", "sub": "短"}
     long = {**short, "sub": "跨廠派工與主檔同步再加上很長很長的一段補充說明"}
     inner = 3.5
-    assert cover._height(long, inner, theme.lint.safety) > cover._height(short, inner, theme.lint.safety)
+    assert cover._height(theme, long, inner) > cover._height(theme, short, inner)
 
 
 @pytest.mark.parametrize(

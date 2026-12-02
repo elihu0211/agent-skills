@@ -102,6 +102,10 @@ class Theme:
     def lint(self) -> Lint:
         return self.design.lint
 
+    def size(self, block: str, name: str, tier: int = 0) -> float:
+        """區塊的局部字級（pt，`design.yml` 的 `blocks`）；分階的取第 `tier` 階。"""
+        return self.design.size(block, name, tier)
+
     @property
     def radius_pt(self) -> float:
         return self.design.geometry.radius_pt

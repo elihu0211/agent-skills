@@ -15,8 +15,6 @@ from ..spec import SpecError, as_lines
 from ..theme import Theme
 from ._base import Block, Context
 
-_REF_SIZE = 14.0  # 參考文獻的預設字級（pt）
-
 _REF_HANG = 0.40  # 懸掛縮排（英吋）：續行比首行內縮這麼多
 
 _REF_SPACING = 1.15
@@ -52,9 +50,9 @@ def draw(
 
     書目照原文寫成一整行，不手動斷行：折在哪裡由 PowerPoint 依字寬決定，所以不會留下只有一兩個詞的殘行。
     高度依折行估算（`measure.wrap_count`）；文字框命名為 `measure.REFLOW`，零折行檢查不把它的折行當違規。
-    `title` 是一行灰色小標（如「APA 第 7 版，依第一作者字母排序」）；`size` 預設 14 pt。
+    `title` 是一行灰色小標（如「APA 第 7 版，依第一作者字母排序」）；`size` 預設取 `design.yml` 的 `blocks.references.size`。
     """
-    size = _REF_SIZE if size is None else size
+    size = t.size("references", "size") if size is None else size
     entries = as_lines(items)
     if not entries:
         raise SpecError("references 沒有書目")
@@ -97,6 +95,6 @@ BLOCK = Block(
     draw=draw,
     outline=_outline,
     height=lambda t, kw, share: _references_height(
-        t, as_lines(kw["items"]), kw.get("title"), kw.get("size") or _REF_SIZE
+        t, as_lines(kw["items"]), kw.get("title"), kw.get("size") or t.size("references", "size")
     ),
 )

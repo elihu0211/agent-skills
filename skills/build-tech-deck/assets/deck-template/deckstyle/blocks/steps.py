@@ -25,10 +25,21 @@ def draw(
     h = min(height, t.limits.steps_max_h)
     for i, ((x, cw), it) in enumerate(zip(split(t.layout.left, t.layout.width, len(items), 0.25), items, strict=True)):
         line(t, slide, x, y, cw, color=t.accent, weight=t.line_strong)
-        text_box(t, slide, x, y + 0.15, cw, 0.70, str(it.get("num", i + 1)), size=38, color=t.accent_text, bold=True)
-        text_box(t, slide, x, y + 0.92, cw, 0.45, it["title"], size=18.5, color=t.ink, bold=True)
+        text_box(
+            t,
+            slide,
+            x,
+            y + 0.15,
+            cw,
+            0.70,
+            str(it.get("num", i + 1)),
+            size=t.size("steps", "num"),
+            color=t.accent_text,
+            bold=True,
+        )
+        text_box(t, slide, x, y + 0.92, cw, 0.45, it["title"], size=t.size("steps", "title"), color=t.ink, bold=True)
         if body := as_lines(it.get("body")):
-            text_box(t, slide, x, y + 1.50, cw, h - 1.50, body, size=14.0, color=t.gray, space=8)
+            text_box(t, slide, x, y + 1.50, cw, h - 1.50, body, size=t.size("steps", "body"), color=t.gray, space=8)
     return h
 
 
