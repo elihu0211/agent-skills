@@ -3,7 +3,12 @@
 # requires-python = ">=3.11"
 # dependencies = []
 # ///
-"""可攜式檔名與目錄命名檢查器（小寫 ASCII kebab-case + 工具規定名稱白名單）。"""
+"""可攜式檔名與目錄命名檢查器：小寫 ASCII kebab-case、Windows 命名限制與工具規定名稱。
+
+規則資料（工具規定名稱、依語言慣例命名的副檔名、略過的目錄、路徑長度上限）在
+`assets/naming-rules.json`；專案的 `.agents/name-files.json` 可再追加。輸出合約在 `_doc_checker.py`。
+結束碼：0 無問題；1 有問題；2 用法或環境錯誤（路徑不存在、設定檔格式錯誤）。
+"""
 
 from __future__ import annotations
 
@@ -13,294 +18,186 @@ import json
 import os
 import re
 import sys
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
 
-DEFAULT_IGNORE_DIRS = {
-    ".git",
-    ".hg",
-    ".svn",
-    "node_modules",
-    ".venv",
-    "venv",
-    "__pycache__",
-    ".pytest_cache",
-    ".ruff_cache",
-    ".quarto",
-    "_site",
-    "_output",
-    "dist",
-    "build",
-    "target",
-    ".next",
-    ".cache",
-}
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import _doc_checker as dc
+import _hook_runtime as hr
 
-TOOL_ALLOWLIST = {
-    "README",
-    "README.md",
-    "README.txt",
-    "AGENTS.md",
-    "CLAUDE.md",
-    "CLAUDE.local.md",
-    "GEMINI.md",
-    "SKILL.md",
-    "SKILL.template.md",
-    "REFERENCE.md",
-    "CHANGELOG.md",
-    "CONTRIBUTING.md",
-    "CODE_OF_CONDUCT.md",
-    "SECURITY.md",
-    "CODEOWNERS",
-    "LICENSE",
-    "LICENSE.md",
-    "LICENSE.txt",
-    "NOTICE",
-    "Dockerfile",
-    "Containerfile",
-    "Makefile",
-    "GNUmakefile",
-    "Justfile",
-    "Procfile",
-    "Gemfile",
-    "Rakefile",
-    "CMakeLists.txt",
-    "Cargo.toml",
-    "Cargo.lock",
-    "Package.swift",
-    "Pipfile",
-    "Brewfile",
-    "_quarto.yml",
-    "_quarto.yaml",
-    "_brand.yml",
-    "_brand.yaml",
-    "_metadata.yml",
-    "_metadata.yaml",
-    "_variables.yml",
-    "_variables.yaml",
-    "index.qmd",
-    "index.md",
-    "pyproject.toml",
-    "package.json",
-    "tsconfig.json",
-    "skills-lock.json",
-    "uv.lock",
-}
+RULES_FILE = Path(__file__).resolve().parent.parent / "assets" / "naming-rules.json"
+CONFIG_NAME = ".agents/name-files.json"
+CONFIG_SCHEMA = {"allow_names": "list[str]", "ignore_dirs": "list[str]", "ignore_globs": "list[str]", "max_path_length": "int"}
 
-SOURCE_EXTS = {
-    ".py",
-    ".pyi",
-    ".go",
-    ".java",
-    ".kt",
-    ".kts",
-    ".swift",
-    ".cs",
-    ".ts",
-    ".tsx",
-    ".js",
-    ".jsx",
-    ".mjs",
-    ".cjs",
-    ".rs",
-    ".c",
-    ".h",
-    ".cpp",
-    ".hpp",
-    ".cc",
-    ".lua",
-    ".rb",
-    ".php",
-    ".scala",
-    ".ex",
-    ".exs",
-    ".tex",
-    ".sty",
-    ".cls",
-    ".bib",
-    ".csl",
-    ".sh",
-    ".bash",
-    ".zsh",
-    ".ps1",
-}
-
-_VERSION_RE = re.compile(r"(?i)(?:^|[-_.])(final|copy|bak|old|v\d+)(?:$|[-_.])")
-_KEBAB_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
+# Microsoft Learn〈Naming Files, Paths, and Namespaces〉（ms.date 2024-08-28，2026-12-02 核對）：
+# 保留裝置名稱加副檔名也等同裝置（NUL.txt）；名稱不可以空白或句點結尾；保留字元與控制字元不可用；
+# 不要假設區分大小寫（OSCAR、Oscar、oscar 視為同名）。
+_WIN_RESERVED = {"CON", "PRN", "AUX", "NUL"} | {f"{p}{d}" for p in ("COM", "LPT") for d in "123456789¹²³"}
+_WIN_CHARS = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
+_KEBAB = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
+# 只看結尾的版本／複本字樣：copy-editing-guide、old-growth-forest、期末報告的 final/ 都不是版本
+_VERSION_MARK = re.compile(r"^(?:final|copy|old|bak|v\d+)$")
 
 
-def _utf8_stdio() -> None:
-    for s in (sys.stdin, sys.stdout, sys.stderr):
-        if hasattr(s, "reconfigure"):
-            try:
-                s.reconfigure(encoding="utf-8")
-            except (OSError, ValueError):
-                pass
+@dataclass(frozen=True)
+class Rules:
+    allow_names: frozenset[str]
+    language_exts: frozenset[str]
+    ignore_dirs: frozenset[str]
+    ignore_globs: tuple[str, ...]
+    max_path_length: int
 
 
-def load_config(root: Path) -> dict[str, Any]:
-    cfg_path = root / ".agents" / "name-files.json"
-    if not cfg_path.is_file():
-        return {}
-    try:
-        data = json.loads(cfg_path.read_text(encoding="utf-8"))
-        return data if isinstance(data, dict) else {}
-    except Exception:
-        return {}
+def load_rules(root: Path) -> Rules:
+    """技能內建的規則資料，加上專案 `.agents/name-files.json` 追加的名稱、目錄與樣式。"""
+    base = json.loads(RULES_FILE.read_text(encoding="utf-8"))
+    cfg = dc.load_json_config(root / CONFIG_NAME, CONFIG_SCHEMA)
+    return Rules(
+        allow_names=frozenset(base["tool_names"]) | frozenset(cfg.get("allow_names", ())),
+        language_exts=frozenset(base["language_exts"]),
+        ignore_dirs=frozenset(base["ignore_dirs"]) | frozenset(cfg.get("ignore_dirs", ())),
+        ignore_globs=tuple(cfg.get("ignore_globs", ())),
+        max_path_length=cfg.get("max_path_length", base["max_path_length"]),
+    )
 
 
-def _check_segment(
-    seg: str,
-    *,
-    is_file: bool,
-    allow_names: set[str],
-) -> list[tuple[str, str]]:
-    """檢查單一路徑節點，回傳 [(code, reason), ...]。"""
-    if not seg or seg.startswith("."):
+def segment_issues(seg: str, *, is_file: bool, rules: Rules) -> list[tuple[str, str]]:
+    """單一路徑節點的問題：[(規則, 說明)]。`.` 開頭的名稱與工具規定名稱不檢查。"""
+    if not seg or seg.startswith(".") or seg in rules.allow_names:
         return []
-    if seg in TOOL_ALLOWLIST or seg in allow_names:
-        return []
-
-    errs: list[tuple[str, str]] = []
+    out: list[tuple[str, str]] = []
+    if seg.split(".")[0].upper() in _WIN_RESERVED:
+        out.append(("windows-reserved", f"'{seg}' 是 Windows 保留裝置名稱（加副檔名也一樣）"))
+    if seg[-1] in " .":
+        out.append(("windows-trailing", f"'{seg}' 以空白或句點結尾，Windows 殼層與介面不支援"))
+    if _WIN_CHARS.search(seg):
+        out.append(("windows-char", f"'{seg}' 含 Windows 保留字元（< > : \" / \\ | ? *）或控制字元"))
     if any(ch.isspace() for ch in seg):
-        errs.append(("whitespace", f"'{seg}' 含空白字元"))
+        out.append(("whitespace", f"'{seg}' 含空白字元"))
     if not seg.isascii():
-        errs.append(("non-ascii", f"'{seg}' 含非 ASCII 字元"))
+        out.append(("non-ascii", f"'{seg}' 含非 ASCII 字元"))
+    # 程式原始碼依語言慣例（snake_case 模組、PascalCase 元件），只套用上面的可攜規則
+    if is_file and Path(seg).suffix.lower() in rules.language_exts:
+        return out
 
-    if is_file:
-        p = Path(seg)
-        ext = p.suffix
-        stem = p.stem
-        # 程式原始碼檔案遵循各自語言慣例（如 snake_case / PascalCase），僅要求無空白與純 ASCII
-        if ext.lower() in SOURCE_EXTS:
-            return errs
-        # Quarto 片段檔以 _ 開頭，檢查後續名稱（允許標準 kebab-case）
-        if stem.startswith("_") and ext.lower() in {".qmd", ".md", ".yml", ".yaml", ".scss", ".css"}:
-            stem = stem[1:]
-        if _VERSION_RE.search(stem):
-            errs.append(("version-word", f"'{seg}' 含版本／複本字樣（應改交給 git 管理）"))
-        if not errs and (not _KEBAB_RE.match(stem) or (ext and ext != ext.lower())):
-            errs.append(("not-kebab-case", f"'{seg}' 應改用小寫 ASCII kebab-case（a-z、0-9、-）"))
-    else:
-        if _VERSION_RE.search(seg):
-            errs.append(("version-word", f"目錄 '{seg}' 含版本字樣"))
-        if not errs and not _KEBAB_RE.match(seg):
-            errs.append(("not-kebab-case", f"目錄 '{seg}' 應改用小寫 ASCII kebab-case"))
-
-    return errs
+    # 開頭的 `_` 是工具標記（Quarto 片段、_extensions、Jekyll 的 _posts），其後照常檢查
+    parts = (seg[1:] if seg.startswith("_") else seg).split(".")
+    tokens = re.split(r"[-_ ]+", parts[0].lower())
+    if len(tokens) > 1 and _VERSION_MARK.match(tokens[-1]):
+        out.append(("version-word", f"'{seg}' 結尾帶版本／複本字樣（版本交給 git）"))
+    # 多段副檔名（archive.tar.gz、site.min.css）逐段檢查
+    if not out and not all(_KEBAB.match(p) for p in parts):
+        kind = "檔名" if is_file else "目錄"
+        out.append(("not-kebab-case", f"{kind} '{seg}' 應改用小寫 ASCII kebab-case（a-z、0-9、-，副檔名用 .）"))
+    return out
 
 
-def check_path(
-    target: Path,
-    root: Path,
-    *,
-    cfg: dict[str, Any] | None = None,
-) -> list[dict[str, str]]:
-    cfg = cfg if cfg is not None else load_config(root)
-    allow_names = set(cfg.get("allow_names") or [])
-    ignore_dirs = DEFAULT_IGNORE_DIRS | set(cfg.get("ignore_dirs") or [])
-    ignore_globs = [str(g) for g in (cfg.get("ignore_globs") or [])]
-
-    root_res = root.resolve()
-    try:
-        rel = target.resolve().relative_to(root_res)
-    except ValueError:
+def _relative(target: Path, root: Path) -> tuple[Path, Path]:
+    """(基準目錄, 相對路徑)；`root` 之外的檔案只看檔名。"""
+    for candidate in (target.resolve(), target):
         try:
-            rel = target.relative_to(root)
+            return root, candidate.relative_to(root)
         except ValueError:
-            rel = Path(target.name)
+            continue
+    return target.parent, Path(target.name)
 
+
+def _case_twins(parent: Path, name: str, siblings: list[str]) -> list[str]:
+    """同目錄裡只差大小寫的其他名稱；不分大小寫的檔案系統上，指向同一個檔案的寫法不算。"""
+    twins = []
+    for s in siblings:
+        if s == name or s.casefold() != name.casefold():
+            continue
+        try:
+            if os.path.samefile(parent / s, parent / name):
+                continue
+        except OSError:
+            pass
+        twins.append(s)
+    return sorted(twins)
+
+
+def check_path(target: Path, root: Path, rules: Rules, listings: dict[Path, list[str]] | None = None) -> list[dc.Finding]:
+    """檢查 `target` 相對 `root` 的每一段；目錄的問題報在目錄路徑上，掃整個目錄時只算一次。"""
+    listings = {} if listings is None else listings
+    base, rel = _relative(target, root)
     rel_posix = rel.as_posix()
-    for pat in ignore_globs:
-        if fnmatch.fnmatch(rel_posix, pat) or fnmatch.fnmatch(target.name, pat):
-            return []
-
+    if any(fnmatch.fnmatch(rel_posix, g) or fnmatch.fnmatch(target.name, g) for g in rules.ignore_globs):
+        return []
     parts = rel.parts
-    for d in parts[:-1]:
-        if d in ignore_dirs:
-            return []
+    # `.` 開頭目錄裡是工具設定（.github/ISSUE_TEMPLATE），與目錄掃描的剪枝一致
+    if any(p.startswith(".") or p in rules.ignore_dirs for p in parts[:-1]):
+        return []
+    if parts and parts[-1] in rules.ignore_dirs and target.is_dir():
+        return []
 
-    # 資料夾名稱檢查（略過頂層技能/工具常見 dotdir 與受保護祖先）
-    findings: list[dict[str, str]] = []
+    findings: list[dc.Finding] = []
     for i, part in enumerate(parts):
-        is_file = i == len(parts) - 1
-        # 若最後一段為既有目錄（例如傳入目錄路徑），視為目錄
-        if is_file and target.exists() and target.is_dir():
-            is_file = False
-        for code, reason in _check_segment(part, is_file=is_file, allow_names=allow_names):
-            findings.append({"code": code, "path": rel_posix, "segment": part, "message": reason})
-            break
+        where = "/".join(parts[: i + 1])
+        is_file = i == len(parts) - 1 and not target.is_dir()
+        findings.extend(dc.Finding(rule, where, None, msg) for rule, msg in segment_issues(part, is_file=is_file, rules=rules))
+        parent = base.joinpath(*parts[:i])
+        if parent not in listings:
+            listings[parent] = os.listdir(parent) if parent.is_dir() else []
+        twins = _case_twins(parent, part, listings[parent])
+        if twins and not part.startswith("."):
+            findings.append(
+                dc.Finding("case-collision", where, None, f"與 {', '.join(twins)} 只差大小寫；Windows 不分大小寫，會視為同名")
+            )
+    if len(rel_posix) > rules.max_path_length:
+        findings.append(
+            dc.Finding(
+                "path-too-long",
+                rel_posix,
+                None,
+                f"相對路徑 {len(rel_posix)} 字元，超過上限 {rules.max_path_length}（Windows MAX_PATH 260 還要算進 clone 位置）",
+            )
+        )
     return findings
 
 
-def scan_paths(
-    paths: list[Path],
-    root: Path,
-    *,
-    limit: int = 50,
-) -> tuple[list[dict[str, str]], int]:
-    cfg = load_config(root)
-    ignore_dirs = DEFAULT_IGNORE_DIRS | set(cfg.get("ignore_dirs") or [])
-    all_findings: list[dict[str, str]] = []
-    seen: set[tuple[str, str]] = set()
-
+def scan_paths(paths: list[Path], root: Path, rules: Rules) -> tuple[list[dc.Finding], int]:
+    """回傳 (去重後的問題, 檢查的檔案數)。目錄只往下展開，不檢查 `.` 開頭與 ignore_dirs 的子目錄。"""
     targets: list[Path] = []
     for p in paths:
         if p.is_dir():
             for cur, dirs, files in os.walk(p):
-                dirs[:] = sorted(d for d in dirs if d not in ignore_dirs and not d.startswith("."))
-                for f in sorted(files):
-                    targets.append(Path(cur) / f)
+                dirs[:] = sorted(d for d in dirs if d not in rules.ignore_dirs and not d.startswith("."))
+                targets.extend(Path(cur) / f for f in sorted(files))
         else:
             targets.append(p)
 
+    listings: dict[Path, list[str]] = {}
+    seen: set[tuple[str, str]] = set()
+    findings: list[dc.Finding] = []
     for t in targets:
-        for item in check_path(t, root, cfg=cfg):
-            key = (item["path"], item["code"])
-            if key not in seen:
-                seen.add(key)
-                all_findings.append(item)
-
-    total = len(all_findings)
-    if limit > 0 and total > limit:
-        return all_findings[:limit], total - limit
-    return all_findings, 0
+        for f in check_path(t, root, rules, listings):
+            if (f.rule, f.file) not in seen:
+                seen.add((f.rule, f.file))
+                findings.append(f)
+    return findings, len(targets)
 
 
 def main() -> int:
-    _utf8_stdio()
-    parser = argparse.ArgumentParser(description="檢查檔案與目錄路徑是否符合可攜小寫 ASCII kebab-case 規範")
-    parser.add_argument("paths", nargs="*", default=["."], help="待檢查的檔案或目錄（預設掃描當前目錄）")
-    parser.add_argument("--root", default=".", help="專案根目錄（預設目前目錄）")
-    parser.add_argument("--limit", type=int, default=50, help="最多顯示幾筆違規（預設 50，0 為不限）")
-    parser.add_argument("--json", action="store_true", help="以 JSON 格式輸出")
+    hr.utf8_stdio()
+    parser = argparse.ArgumentParser(description="檢查檔案與目錄路徑是否符合可攜小寫 ASCII kebab-case 與 Windows 命名限制")
+    parser.add_argument("paths", nargs="*", default=["."], help="待檢查的檔案或目錄（預設 .；相對路徑以 --root 為基準）")
+    parser.add_argument("--root", default=".", help="專案根目錄（預設目前目錄）：讀它的 .agents/name-files.json，回報路徑也相對於它")
+    parser.add_argument("--limit", type=int, default=50, help="文字輸出最多列幾筆（預設 50，0 為全部）")
+    parser.add_argument("--json", action="store_true", help=dc.JSON_HELP)
     args = parser.parse_args()
 
-    root = Path(args.root).resolve()
-    resolved = [(Path(p) if Path(p).is_absolute() else (root / p)) for p in args.paths]
-    findings, truncated = scan_paths(resolved, root, limit=args.limit)
-
-    if args.json:
-        print(
-            json.dumps(
-                {
-                    "ok": len(findings) == 0 and truncated == 0,
-                    "count": len(findings) + truncated,
-                    "truncated": truncated,
-                    "findings": findings,
-                },
-                ensure_ascii=False,
-                indent=2,
-            )
-        )
-    elif findings:
-        for f in findings:
-            print(f"[{f['code']}] {f['path']}: {f['message']}", file=sys.stderr)
-        if truncated:
-            print(f"... 另有 {truncated} 筆未顯示（可用 --limit 調整）", file=sys.stderr)
-
-    return 1 if (findings or truncated) else 0
+    root = dc.require_path(Path(args.root), "專案根目錄").resolve()
+    rules = load_rules(root)
+    paths = [dc.require_path(p if p.is_absolute() else root / p) for p in map(Path, args.paths)]
+    findings, checked = scan_paths(paths, root, rules)
+    return dc.emit_report(
+        findings,
+        as_json=args.json,
+        limit=args.limit,
+        summary=f"檢查 {checked} 個檔案，發現 {len(findings)} 個命名問題",
+    )
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    raise SystemExit(dc.run(main))

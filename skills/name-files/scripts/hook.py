@@ -12,51 +12,45 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from _hook_runtime import (  # noqa: E402
-    add_host_args,
-    emit_deny,
-    emit_fail,
-    emit_pass,
-    read_context,
-    utf8_stdio,
-)
-from lint_names import check_path, load_config  # noqa: E402
+import _doc_checker as dc  # noqa: E402
+import _hook_runtime as hr  # noqa: E402
+from lint_names import check_path, load_rules  # noqa: E402
 
 
 def main() -> int:
-    utf8_stdio()
+    hr.utf8_stdio()
     parser = argparse.ArgumentParser(description="name-files 跨平台 opt-in hook（檔名可攜檢查）")
     mode = parser.add_mutually_exclusive_group()
-    mode.add_argument("--guard", action="store_true", help="PreToolUse 守衛：攔截新建不合規檔名")
-    mode.add_argument("--check", action="store_true", help="檢查指定檔案（不含既有白名單例外）")
-    parser.add_argument("--strict-existing", action="store_true", help="連既有的檔案也一併攔截（預設僅擋新建檔案）")
-    add_host_args(parser)
+    mode.add_argument("--guard", action="store_true", help="PreToolUse 守衛：攔截新建的不合規檔名")
+    mode.add_argument("--check", action="store_true", help="編輯後檢查（PostToolUse）：新舊檔案都查，白名單與專案設定照常套用")
+    parser.add_argument("--strict-existing", action="store_true", help="--guard 也攔截已存在的檔案（預設只擋新建）")
+    hr.add_host_args(parser)
     args = parser.parse_args()
 
-    event = "pre_tool" if args.guard or not args.check else "post_tool"
-    ctx = read_context(adapter=args.adapter, event=event, cli_files=args.files)
+    event = "post_tool" if args.check else "pre_tool"
+    ctx = hr.read_context(adapter=args.adapter, event=event, cli_files=args.files)
+    if ctx.stdin_error:
+        return hr.emit_env(ctx, ctx.stdin_error)
 
-    targets = [p.resolve() for p in ctx.files]
+    # opt-in 守衛預設只攔新建檔案，不打斷修改歷史遺留檔名的日常工作
+    targets = [
+        p.resolve() for p in ctx.files if not (args.guard and not args.strict_existing and p.exists())
+    ]
     if not targets:
-        return emit_pass(ctx)
+        return hr.emit_pass(ctx)
+    try:
+        rules = load_rules(ctx.project_root)
+    except dc.UsageError as e:
+        return hr.emit_env(ctx, f"name-files 沒有檢查：{e}")
 
-    cfg = load_config(ctx.project_root)
-    issues = []
-    for t in targets:
-        # opt-in PreToolUse 預設只攔截「新建」檔案，避免阻擋修改歷史遺留檔案的日常工作
-        if args.guard and not args.strict_existing and t.exists():
-            continue
-        issues.extend(check_path(t, ctx.project_root, cfg=cfg))
-
+    listings: dict[Path, list[str]] = {}
+    issues = {(f.rule, f.file): f for t in targets for f in check_path(t, ctx.project_root, rules, listings)}
     if not issues:
-        return emit_pass(ctx)
-
-    msg = "檔名不符合可攜規範（小寫 ASCII kebab-case，無空白／版本字樣）：\n" + "\n".join(
-        f"- {it['path']}: {it['message']}" for it in issues
+        return hr.emit_pass(ctx)
+    msg = "檔名不符合可攜規範（小寫 ASCII kebab-case、無空白與版本字樣、符合 Windows 命名限制）：\n" + "\n".join(
+        f"- {dc.format_finding(f)}" for f in issues.values()
     )
-    if args.guard or event == "pre_tool":
-        return emit_deny(ctx, msg)
-    return emit_fail(ctx, msg)
+    return hr.emit_deny(ctx, msg) if event == "pre_tool" else hr.emit_fail(ctx, msg)
 
 
 if __name__ == "__main__":

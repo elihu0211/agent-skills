@@ -9,11 +9,17 @@ python3 hook.py --help >/dev/null
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 
-# 合法檔案：kebab-case、工具規定名稱、語言原始碼、Quarto partial、.agents 設定忽略規則
-mkdir -p "$TMP/docs" "$TMP/src" "$TMP/.agents"
-touch "$TMP/README.md" "$TMP/AGENTS.md" "$TMP/Dockerfile" "$TMP/_quarto.yml"
-touch "$TMP/docs/01-getting-started.md" "$TMP/docs/_partial-note.qmd"
-touch "$TMP/src/my_module.py" "$TMP/src/MyComponent.tsx"
+# 1. 合法：kebab-case、工具規定名稱、語言原始碼、`_` 開頭的工具標記、多段副檔名、
+#    結尾以外的 copy／old、目錄 final/、`.` 開頭目錄裡的工具設定、vendored 的 _extensions/
+mkdir -p "$TMP/docs/_partials" "$TMP/src" "$TMP/.agents" "$TMP/final" "$TMP/.github/ISSUE_TEMPLATE" \
+  "$TMP/_extensions/quarto-ext/fontawesome/assets/WebFonts"
+touch "$TMP/README.md" "$TMP/AGENTS.md" "$TMP/Dockerfile" "$TMP/_quarto.yml" "$TMP/Gemfile.lock" \
+  "$TMP/Pipfile.lock" "$TMP/CITATION.cff"
+touch "$TMP/docs/01-getting-started.md" "$TMP/docs/_partial-note.qmd" "$TMP/docs/_partials/intro.qmd" \
+  "$TMP/docs/copy-editing-guide.md" "$TMP/docs/old-growth-forest.md" "$TMP/docs/archive.tar.gz" \
+  "$TMP/docs/site.min.css" "$TMP/final/report.md"
+touch "$TMP/src/my_module.py" "$TMP/src/MyComponent.tsx" "$TMP/.github/ISSUE_TEMPLATE/Bug_Report.md" \
+  "$TMP/_extensions/quarto-ext/fontawesome/_extension.yml" "$TMP/_extensions/quarto-ext/fontawesome/assets/WebFonts/FA.woff2"
 cat > "$TMP/.agents/name-files.json" <<'JSON'
 {
   "allow_names": ["CustomLegacy.md"],
@@ -30,26 +36,73 @@ import json, sys
 d = json.loads(sys.argv[1])
 assert d["ok"] is True and d["count"] == 0, d
 PY
+python3 lint_names.py --root "$TMP" | grep -q "^OK："
+# 單一路徑與目錄掃描一致：.github 裡的檔案兩種模式都不查
+python3 lint_names.py --root "$TMP" .github/ISSUE_TEMPLATE/Bug_Report.md >/dev/null
 
-# 違規檔案：空白、非 ASCII、大寫非工具名、版本字樣
-mkdir -p "$TMP/reports"
-touch "$TMP/reports/My Report.md"
-touch "$TMP/reports/中文報告.md"
-touch "$TMP/reports/design-final.md"
-touch "$TMP/reports/arch-v2.md"
+# 2. 違規：空白、非 ASCII、版本字樣（含 .tex、.sh）、Windows 保留名稱與結尾句點、壞目錄只報一次、路徑過長
+mkdir -p "$TMP/reports/Bad Dir" "$TMP/reports/$(printf 'a%.0s' {1..120})/$(printf 'b%.0s' {1..80})"
+touch "$TMP/reports/My Report.md" "$TMP/reports/中文報告.md" "$TMP/reports/design-final.md" "$TMP/reports/arch-v2.md" \
+  "$TMP/reports/Thesis_Final_v3.tex" "$TMP/reports/deploy_v2.sh" "$TMP/reports/nul.txt" "$TMP/reports/trail." \
+  "$TMP/reports/Bad Dir/one.md" "$TMP/reports/Bad Dir/two.md" \
+  "$TMP/reports/$(printf 'a%.0s' {1..120})/$(printf 'b%.0s' {1..80})/c.md"
 
 set +e
-OUT_BAD=$(python3 lint_names.py --json --root "$TMP" "$TMP/reports" 2>/dev/null); RC_BAD=$?
+OUT_BAD=$(python3 lint_names.py --json --limit 1 --root "$TMP" reports 2>/dev/null); RC_BAD=$?
+TEXT_BAD=$(python3 lint_names.py --limit 1 --root "$TMP" reports 2>/dev/null)
 set -e
 [ "$RC_BAD" -eq 1 ]
 python3 - "$OUT_BAD" <<'PY'
 import json, sys
 d = json.loads(sys.argv[1])
-codes = {f["code"] for f in d["findings"]}
-assert {"whitespace", "non-ascii", "version-word"} <= codes, d
+got = {(f["rule"], f["file"]) for f in d["findings"]}
+expected = {
+    ("whitespace", "reports/My Report.md"),
+    ("non-ascii", "reports/中文報告.md"),
+    ("version-word", "reports/design-final.md"),
+    ("version-word", "reports/arch-v2.md"),
+    ("version-word", "reports/Thesis_Final_v3.tex"),
+    ("version-word", "reports/deploy_v2.sh"),
+    ("windows-reserved", "reports/nul.txt"),
+    ("windows-trailing", "reports/trail."),
+    ("whitespace", "reports/Bad Dir"),
+}
+assert expected <= got, expected - got
+assert sum(1 for f in d["findings"] if f["file"].startswith("reports/Bad Dir")) == 1, d
+assert any(f["rule"] == "path-too-long" for f in d["findings"]), d
+assert d["count"] == len(d["findings"]) > 1  # --json 不受 --limit 截斷
+assert all(set(f) == {"rule", "file", "line", "message"} for f in d["findings"])
+PY
+grep -q "另有" <<<"$TEXT_BAD"
+grep -q "^FAIL：" <<<"$TEXT_BAD"
+
+# 3. 純函式：Windows 保留字元、大小寫撞名（不分大小寫的檔案系統建不出兩個檔，改用不存在的路徑測）
+python3 - "$TMP" <<'PY'
+import sys
+from pathlib import Path
+sys.path.insert(0, ".")
+import lint_names as ln
+rules = ln.load_rules(Path(sys.argv[1]))
+assert [r for r, _ in ln.segment_issues("a:b.md", is_file=True, rules=rules)] == ["windows-char"]
+assert [r for r, _ in ln.segment_issues("COM1.py", is_file=True, rules=rules)] == ["windows-reserved"]
+assert ln.segment_issues("con-fig.md", is_file=True, rules=rules) == []
+assert ln._case_twins(Path(sys.argv[1]) / "none", "readme.md", ["README.md", "other.md"]) == ["README.md"]
+assert ln._case_twins(Path(sys.argv[1]), "README.md", ["README.md"]) == []
 PY
 
-# hook.py --guard：新建違規檔案應攔截；修改已存在的歷史遺留檔案放行
+# 4. 用法錯誤：路徑不存在、設定檔格式錯誤或鍵名打錯 → 結束碼 2
+set +e
+python3 lint_names.py --root "$TMP" nope.md >/dev/null 2>"$TMP/err1"; RC1=$?
+mkdir -p "$TMP/cfgbad/.agents" && echo '{"allow_names": [' > "$TMP/cfgbad/.agents/name-files.json"
+python3 lint_names.py --root "$TMP/cfgbad" >/dev/null 2>"$TMP/err2"; RC2=$?
+echo '{"allow-names": []}' > "$TMP/cfgbad/.agents/name-files.json"
+python3 lint_names.py --root "$TMP/cfgbad" >/dev/null 2>"$TMP/err3"; RC3=$?
+set -e
+[ "$RC1" -eq 2 ] && grep -q "找不到路徑" "$TMP/err1"
+[ "$RC2" -eq 2 ] && grep -q "JSON 格式錯誤" "$TMP/err2"
+[ "$RC3" -eq 2 ] && grep -q "不認得的鍵 'allow-names'" "$TMP/err3"
+
+# 5. hook.py --guard：新建違規檔案應攔截；修改已存在的歷史遺留檔案放行；壞輸入只提醒
 touch "$TMP/reports/Existing Bad.md"
 OUT_NEW=$(printf '{"cwd":"%s","tool_name":"Write","tool_input":{"file_path":"%s/reports/New Bad.md"}}' "$TMP" "$TMP" \
   | python3 hook.py --guard --adapter claude)
@@ -62,5 +115,8 @@ OUT_EXIST=$(printf '{"cwd":"%s","tool_name":"Edit","tool_input":{"file_path":"%s
 OUT_GEMINI=$(printf '{"cwd":"%s","tool_name":"write_file","tool_input":{"file_path":"%s/reports/spec-final.md"}}' "$TMP" "$TMP" \
   | python3 hook.py --guard --adapter gemini)
 grep -q '"decision": "deny"' <<<"$OUT_GEMINI"
+
+OUT_JUNK=$(printf 'not json' | python3 hook.py --guard --adapter claude)
+grep -q systemMessage <<<"$OUT_JUNK"
 
 echo "name-files test.sh OK"
