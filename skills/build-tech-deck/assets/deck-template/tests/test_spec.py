@@ -83,6 +83,9 @@ def _bad(**top: Any) -> dict[str, Any]:
     return spec
 
 
+_NODE = {"id": "a", "col": 0, "row": 0, "title": "甲"}
+
+
 def _page(*blocks_: dict[str, Any], title: str = "t") -> dict[str, Any]:
     return _bad(slides=[{"title": title, "blocks": list(blocks_)}])
 
@@ -111,6 +114,11 @@ def _page(*blocks_: dict[str, Any], title: str = "t") -> dict[str, Any]:
             "一頁只放一個 note",
         ),  # 畫在同一處
         (_page({"block": "banner", "kind": "purple", "title": "x"}), "不是合法的 kind"),
+        (  # solid 曾是 forward 的別名，畫出來一模一樣；只留一種寫法
+            _page({"block": "arch-graph", "nodes": [_NODE], "edges": [{"from": "a", "to": "a", "kind": "solid"}]}),
+            "kind='solid' 不合法",
+        ),
+        (_page({"block": "arch-graph", "nodes": [{**_NODE, "inset": True}]}), "未知欄位 inset"),
         (_page({"block": "cards", "items": []}), "items 不可為空"),
         (_page({"block": "cards", "items": [{"kind": "gray"}]}), r"cards 區塊的 items\[1\]"),
         (_page({"block": "cards", "items": "abc"}), "須為清單"),

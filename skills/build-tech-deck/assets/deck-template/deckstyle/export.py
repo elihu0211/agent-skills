@@ -74,8 +74,9 @@ $deck = $null
 try {{
     $app = New-Object -ComObject PowerPoint.Application
     # Open(FileName, ReadOnly, Untitled, WithWindow)：MsoTriState 的 msoTrue 是 -1、msoFalse 是 0；唯讀、不開視窗
+    # （Microsoft Learn 的 Presentations.Open 與 MsoTriState，2026-12-02 核對）
     $deck = $app.Presentations.Open($env:{_ENV_PPTX}, -1, 0, 0)
-    $deck.SaveAs($env:{_ENV_PDF}, 32)  # 32 = ppSaveAsPDF
+    $deck.SaveAs($env:{_ENV_PDF}, 32)  # 32 = ppSaveAsPDF（Microsoft Learn 的 PpSaveAsFileType，2026-12-02 核對）
 }} catch {{
     $e = $_.Exception
     while ($null -ne $e.InnerException) {{ $e = $e.InnerException }}
@@ -132,7 +133,8 @@ def _run_macos(exe: str, copy: Path, pdf: Path) -> subprocess.CompletedProcess[s
 
 
 def _run_windows(exe: str, copy: Path, pdf: Path) -> subprocess.CompletedProcess[str]:
-    script = base64.b64encode(_POWERSHELL.encode("utf-16-le")).decode("ascii")  # -EncodedCommand 收 UTF-16LE 的 Base64
+    # -EncodedCommand 收 UTF-16LE 文字的 Base64（Microsoft Learn 的 about_PowerShell_exe，2026-12-02 核對）
+    script = base64.b64encode(_POWERSHELL.encode("utf-16-le")).decode("ascii")
     return subprocess.run(
         [exe, "-NoProfile", "-NonInteractive", "-EncodedCommand", script],
         env={**os.environ, _ENV_PPTX: str(copy), _ENV_PDF: str(pdf)},
@@ -357,4 +359,4 @@ def export_pdf(pptx: Path, pdf: Path, *, platform: str = sys.platform, backend: 
         raise ExportError(f"PDF 匯出回報成功，但沒有產出 {pdf}。")
     from . import pdffonts  # 用到才載入：命令列的 lint 入口（scripts/lint.py）不帶 fontTools 與 pikepdf
 
-    pdffonts.compact(pdf)  # PowerPoint for Mac 每頁各嵌一份帶整套字形程式的 CFF 子集，展開後小一兩個數量級
+    pdffonts.compact(pdf)  # PowerPoint for Mac 每頁各嵌一份帶整套字形程式的 CFF 子集（實測見 pdffonts 的說明）

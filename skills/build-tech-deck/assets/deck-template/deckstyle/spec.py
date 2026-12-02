@@ -4,7 +4,8 @@
 snake_case，之後引擎、匯出器與驗證都吃同一份形狀。只有一種寫法，沒有別名與相容形式：
 
 - 最上層：`title`、`subtitle`、`category`、`short-title`、`slides` 必填；`author`、`date`、`lang`、`lint` 可來自
-  Quarto 的 `_quarto.yml`／`_metadata.yml` 分層（見 `config.py`）；`output-file`、`meta`、`notes` 選填。
+  Quarto 的 `_quarto.yml`／`_metadata.yml` 分層（見 `config.py`）；`output-file`、`meta`、`notes`、`facts`（佔位符的
+  供值函式，見 `facts.py`）、`cover-figure`（分割封面，見 `cover.py`）選填。
 - 每頁是一個 mapping：`type`（`content` 預設、`divider`、`closing`）、`ref`、`title`、`sub`、`meta`、`notes`，
   內容頁另有 `blocks`；每個區塊是 `{block: 名稱, ...欄位}`。
 
@@ -31,7 +32,7 @@ KINDS = (
     *SEMANTIC,
     *(f"{k}_fill" for k in SEMANTIC),
 )
-EDGE_KINDS = ("solid", "forward", "green", "dashed", "blocked")
+EDGE_KINDS = ("forward", "green", "dashed", "blocked")
 CHART_TYPES = ("column", "bar", "line", "pie")
 ALIGNS = ("left", "center", "right")
 PAGE_TYPES = {
@@ -115,7 +116,7 @@ def check_table(rows: Sequence[Sequence[Any]], col_w: Sequence[float]) -> None:
 EDGE_ARROWS = ("forward", "both")
 #: 圖框區塊（流程、拓撲、時序圖）方框內文字的水平對齊
 NODE_ALIGNS = ("left", "center")
-_TXT = {"req": ("title",), "opt": ("kind", "body", "bullet"), "kinds": ("kind",)}  # 帶標題的卡片
+_TXT = {"req": ("title",), "opt": ("kind", "body"), "kinds": ("kind",)}  # 帶標題的卡片
 
 BLOCK_SCHEMA: dict[str, dict[str, Any]] = {
     "banner": {"req": ("kind", "title"), "opt": ("body", "tfs", "bfs"), "kinds": ("kind",)},
@@ -133,7 +134,7 @@ BLOCK_SCHEMA: dict[str, dict[str, Any]] = {
             "lanes": {"req": ("name",), "opt": ("sub",)},
             "steps": {
                 "req": ("lane", "title"),
-                "opt": ("sub", "kind", "edge", "dash"),
+                "opt": ("sub", "kind", "edge"),
                 "kinds": ("kind",),
                 "enums": {"edge": ("blocked", "green")},
             },
@@ -153,12 +154,10 @@ BLOCK_SCHEMA: dict[str, dict[str, Any]] = {
                     "en",
                     "col_span",
                     "row_span",
-                    "inset",
                     "badge",
                     "badges",
                     "tfs",
                     "bfs",
-                    "bullet",
                 ),
                 "kinds": ("kind",),
             },
@@ -195,7 +194,7 @@ BLOCK_SCHEMA: dict[str, dict[str, Any]] = {
         "lists": {
             "tracks": {
                 "req": ("title", "phases"),
-                "lists": {"phases": {"req": ("time", "title"), "opt": ("kind", "body", "bullet"), "kinds": ("kind",)}},
+                "lists": {"phases": {"req": ("time", "title"), "opt": ("kind", "body"), "kinds": ("kind",)}},
             },
         },
     },
@@ -224,8 +223,8 @@ BLOCK_SCHEMA: dict[str, dict[str, Any]] = {
         "lists": {
             "tiers": {
                 "req": ("name", "title"),
-                "opt": ("sub", "kind", "detail_kind", "body", "bullet"),
-                "kinds": ("kind", "detail_kind"),
+                "opt": ("sub", "kind", "body"),
+                "kinds": ("kind",),
             },
         },
     },

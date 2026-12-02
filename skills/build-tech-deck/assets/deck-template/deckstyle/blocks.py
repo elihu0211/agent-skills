@@ -28,6 +28,7 @@ from pptx.util import Inches, Pt
 from .chartdata import StableChartData, stable
 from .draw import (
     BLOCK_MARK_D,
+    SIDE_PAD,
     alt_text,
     badge,
     badge_fill,
@@ -36,6 +37,7 @@ from .draw import (
     card_text_height,
     cell_border,
     edge_overlay,
+    edge_style,
     kind_head,
     kind_line,
     line,
@@ -122,9 +124,7 @@ def _content_box_h(t: Theme, items: Sequence[dict[str, Any]], w: float, tfs: flo
     """一排等寬方框依字最多的那格取高度：文字高加上下留白。`text` 是 `card_text_height` 的其餘參數。"""
     bullet = text.pop("bullet", False)
     need = max(
-        card_text_height(
-            t, w, title=it["title"], body=it.get("body"), tfs=tfs, bfs=bfs, bullet=it.get("bullet", bullet), **text
-        )
+        card_text_height(t, w, title=it["title"], body=it.get("body"), tfs=tfs, bfs=bfs, bullet=bullet, **text)
         for it in items
     )
     return need + 2 * _BOX_AIR
@@ -186,7 +186,7 @@ def cards(
             it.get("body"),
             tfs=tfs,
             bfs=bfs,
-            bullet=it.get("bullet", bullet),
+            bullet=bullet,
             valign=MSO_ANCHOR.MIDDLE,
         )
     return box_h
@@ -354,14 +354,12 @@ def swimlane(
         bx, by, blane = coords[k + 1]
         ay_mid = ay + bh / 2
         bx_mid = bx + bw / 2
-        is_blocked = steps[k + 1].get("edge") == "blocked"
-        edge_color = t.alert if is_blocked else (t.green if steps[k + 1].get("edge") == "green" else t.ink)
-        is_dash = bool(steps[k + 1].get("dash", False) or is_blocked)
+        edge_color, is_dash = edge_style(t, steps[k + 1].get("edge"))
         if alane == blane:
-            seg(t, slide, ax + bw + 0.02, ay_mid, bx - 0.03, ay_mid, color=edge_color, dash=is_dash)
+            seg(t, slide, ax + bw + 0.02, ay_mid, bx - _EDGE_INSET, ay_mid, color=edge_color, dash=is_dash)
         else:
             seg(t, slide, ax + bw, ay_mid, bx_mid, ay_mid, color=edge_color, dash=is_dash, arrow=False)
-            y_end = by - 0.03 if blane > alane else by + bh + 0.03
+            y_end = by - _EDGE_INSET if blane > alane else by + bh + _EDGE_INSET
             seg(t, slide, bx_mid, ay_mid, bx_mid, y_end, color=edge_color, dash=is_dash)
 
     # 4. 繪製步驟方塊與圓形序號徽章
@@ -430,7 +428,6 @@ def swimlane(
                 tc.get("body"),
                 tfs=13.5,
                 bfs=11.5,
-                bullet=tc.get("bullet", False),
                 valign=MSO_ANCHOR.MIDDLE,
                 pad_x=0.10,
                 pad_y=0.06,
@@ -563,12 +560,11 @@ def _node_row_h(t: Theme, nodes: Sequence[dict[str, Any]], cw: float, has_side: 
             need,
             card_text_height(
                 t,
-                cw * nd.get("col_span", 1) - (0.16 if nd.get("inset") else 0.0),
+                cw * nd.get("col_span", 1),
                 title=nd["title"],
                 body=nd.get("sub"),
                 tfs=nd.get("tfs", 14.5 if not has_side else 13.5),
                 bfs=nd.get("bfs", 11.8 if not has_side else 11.2),
-                bullet=nd.get("bullet", False),
                 pad_x=0.10,
                 en=nd.get("en"),
             ),
@@ -684,11 +680,6 @@ def arch_graph(
     node_boxes: dict[str, tuple[float, float, float, float]] = {}
     for nd in nodes:
         nx, ny, nw, nh = cell_rect(nd["col"], nd["row"], nd.get("col_span", 1), nd.get("row_span", 1))
-        if nd.get("inset"):
-            nx += 0.08
-            nw -= 0.16
-            ny += 0.06
-            nh -= 0.12
         node_boxes[nd["id"]] = (nx, ny, nw, nh)
         b_str = str(nd["badge"]) if nd.get("badge") else ""
         b_kind = nd.get("kind", "dark")
@@ -698,7 +689,6 @@ def arch_graph(
             "body": nd.get("sub"),
             "tfs": nd.get("tfs", 14.5 if not has_side else 13.5),
             "bfs": nd.get("bfs", 11.8 if not has_side else 11.2),
-            "bullet": nd.get("bullet", False),
             "en": nd.get("en"),
         }
         pad_top = None
@@ -757,7 +747,6 @@ def arch_graph(
                 pill(t, slide, nx + 0.06, ny - _PILL_H / 2, pw, _PILL_H, b_str, kind=pill_kind(b_kind), fs=9.0)
 
     # 3. 繪製有向邊與邊標籤
-    placed = {nd["id"]: nd for nd in nodes}
     titles = {nd["id"]: str(nd["title"]) for nd in nodes}
     for ed in edges or []:
         for end in ("from", "to"):
@@ -767,10 +756,8 @@ def arch_graph(
                 )
         ax, ay, aw, ah = node_boxes[ed["from"]]
         bx, by, bw, bh = node_boxes[ed["to"]]
-        ekind = ed.get("kind", "solid")
-        blocked = ekind == "blocked"
-        ecolor = t.alert if blocked else (t.green if ekind == "green" else (t.muted if ekind == "dashed" else t.ink))
-        edash = ekind in ("dashed", "blocked")
+        blocked = ed.get("kind") == "blocked"
+        ecolor, edash = edge_style(t, ed.get("kind"))
         label = ed.get("label")
         both = ed.get("arrow") == "both"  # 來回兩個方向畫成一條雙向箭頭
 
@@ -778,7 +765,7 @@ def arch_graph(
         if level_y is not None or abs((ay + ah / 2) - (by + bh / 2)) < 0.25:  # 水平連線
             my = (ay + ah / 2 + by + bh / 2) / 2 if level_y is None else level_y
             lp, rp = _horizontal_zone_pads(placed[ed["from"]], placed[ed["to"]], zones)
-            x1, x2 = (ax + aw + 0.03, bx - 0.03) if bx > ax else (ax - 0.03, bx + bw + 0.03)
+            x1, x2 = (ax + aw + _EDGE_INSET, bx - _EDGE_INSET) if bx > ax else (ax - _EDGE_INSET, bx + bw + _EDGE_INSET)
             gap_left = (ax + aw if bx > ax else bx + bw) + lp
             gap_right = max(ax, bx) - rp
             seg(t, slide, x1, my, x2, my, color=ecolor, dash=edash, start_arrow=both)
@@ -816,7 +803,7 @@ def arch_graph(
             ay_m = ay + ah / 2
             bx_m = bx + bw / 2
             x_start = (ax + aw + 0.02) if bx_m > ax + aw / 2 else (ax - 0.02)
-            y_end = (by - 0.03) if by > ay else (by + bh + 0.03)
+            y_end = (by - _EDGE_INSET) if by > ay else (by + bh + _EDGE_INSET)
             seg(t, slide, x_start, ay_m, bx_m, ay_m, color=ecolor, dash=edash, arrow=False, start_arrow=both)
             seg(t, slide, bx_m, ay_m, bx_m, y_end, color=ecolor, dash=edash)
             text_at = (min(x_start, bx_m), ay_m - 0.25, abs(bx_m - x_start), 0.22)
@@ -993,7 +980,6 @@ def timeline_diagram(
                 ph_info.get("body"),
                 tfs=13.5,
                 bfs=11.5,
-                bullet=ph_info.get("bullet", False),
                 valign=MSO_ANCHOR.MIDDLE,
                 pad_x=0.10,
                 pad_y=0.04,
@@ -1212,7 +1198,6 @@ def _asset(assets: Path, rel: str) -> Path:
 
 
 _SHOT_CAP = 12.0  # 圖說字級（pt）
-_SIDE_PAD = 0.12  # 卡片欄左右內距（英吋），與 card_stack 相同
 _SIDE_MIN = 2.0  # 卡片欄最窄（英吋）：字很少時也留得出卡片的樣子
 
 
@@ -1223,14 +1208,14 @@ def _side_need(
     bold = 1 + t.lint.bold_extra
     widths = []
     for item in side:
-        mark = "・" if item.get("bullet", bullet) else ""
-        widths.append(text_em(str(item.get("title", ""))) * t.type.panel_title * bold / 72 + 2 * _SIDE_PAD)
+        mark = "・" if bullet else ""
+        widths.append(text_em(str(item.get("title", ""))) * t.type.panel_title * bold / 72 + 2 * SIDE_PAD)
         widths += [
             text_em(mark + line.replace("**", ""))
             * t.type.panel_body
             * ((1 + t.lint.bold_extra) if "**" in line else 1)
             / 72
-            + 2 * _SIDE_PAD
+            + 2 * SIDE_PAD
             for line in as_lines(item.get("body"))
         ]
     if it is not None:
@@ -1442,12 +1427,11 @@ def layers(
             ty,
             rw,
             th,
-            tier.get("detail_kind", "white"),
+            "white",
             tier["title"],
             tier.get("body"),
             tfs=16.0,
             bfs=12.5,
-            bullet=tier.get("bullet", False),
             valign=MSO_ANCHOR.MIDDLE,
             pad_x=0.14,
             pad_y=0.06,

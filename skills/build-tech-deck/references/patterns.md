@@ -37,7 +37,7 @@
 
 | 區塊 | 用在 | 主要欄位 |
 | :--- | :--- | :--- |
-| `banner` | 全寬主張或核心問題 | `kind`、`title`、`body` |
+| `banner` | 全寬主張或核心問題 | `kind`、`title`、`body`、`tfs`、`bfs` |
 | `cards` | 並列的語義卡片 | `items[{kind,title,body}]`、`bullet` |
 | `kpi` | 大數字列 | `items[{value,label,sub,kind}]` |
 | `chart` | 原生圖表（可在 PowerPoint 編輯資料） | `type`（`column`、`bar`、`line`、`pie`）、`categories`、`series[{name,values,kind}]`、`fmt`、`legend`、`labels`、`vmin`、`vmax`、`side` |
@@ -45,18 +45,25 @@
 | `columns` | 頂線標題加短條列（對比、結論） | `cols[{title,kind,items}]` |
 | `flow` | 水平流程與管線 | `items[{kind,title,body}]`、`caption`、`numbered`、`edge-labels`、`align` |
 | `swimlane` | 跨角色時序 | `lanes[{name,sub}]`、`steps[{lane,title,sub,kind,edge}]`、`thesis` |
-| `arch-graph` | 系統拓撲、狀態圖 | `nodes[{id,col,row,kind,title,en,sub}]`、`edges[{from,to,kind,label,arrow}]`、`cols`、`rows`、`col-headers`、`zones`、`side-thesis`、`align` |
+| `arch-graph` | 系統拓撲、狀態圖 | `nodes[{id,col,row,col-span,row-span,kind,title,en,sub,badge,badges,tfs,bfs}]`、`edges[{from,to,kind,label,arrow}]`、`cols`、`rows`、`col-headers`、`zones[{col,row,col-span,row-span,kind,title,sub}]`、`side-thesis`、`align` |
 | `timeline-diagram` | 多軌時間軸 | `tracks[{title,phases[{time,kind,title,body}]}]`、`align` |
 | `bench-chart` | 量化長條圖加論證面板 | `groups[{title,bars[{label,ratio,value,kind}]}]`、`thesis` |
 | `table` | 比較與對照 | `rows`、`col-w`、`aligns`、`highlight`；儲存格可寫 `[文字, green]` |
 | `layers` | 分層金字塔（責任分界） | `tiers[{name,sub,kind,title,body}]`、`left-w` |
 | `shots` | 實際畫面截圖列；`figure: true` 放單張大圖 | `items[{image,title,body,alt,crop,trim}]`、`side`、`cap-h`、`figure` |
 | `references` | 參考文獻（書目自動折行、懸掛縮排） | `items`（每筆一個字串）、`title`、`size` |
-| `note` | 底部一行總結（對策、取捨）；一頁最多一個 | `lines`（只放一項） |
+| `note` | 底部一行總結（對策、取捨）；一頁最多一個 | `lines`（只放一項）、`bold`、`size` |
 
-邊的 `kind`：`forward`（一般）、`green`（確定）、`dashed`（候選）、`blocked`（攔截，帶 ✕）。同一對節點之間有來回兩個方向時寫一條邊加 `arrow: both`（雙向箭頭），不要疊兩條。節點可用 `row-span` 跨列（如代表整台主機的高方框）：它和左右鄰居的邊畫在鄰居的中心高度，每個鄰居一條水平線。`arch-graph` 的欄距與列距由版面上要放的東西決定：橫向邊的標籤比欄距寬時欄距加大，有直向的 `blocked` 邊時列距加大到放得下「✕」與箭頭，節點尺寸隨之略減。`arch-graph` 的節點兩行副標在 `rows: 4` 時會頂到框外，列數多就寫單行；`zones` 的標題會壓到第一列節點，自己留一列。節點的 `en` 是標題下一行小字英文（中英並列的專有名詞），整張圖要嘛每個節點都寫、要嘛都不寫；有 `en` 的節點副標寫一行。節點的 `badge` 壓在卡片上緣：文字離上緣太近時引擎會把整塊文字往下推到徽章下方，推了仍放不下（常見於三列圖的四行卡片：標題、`en`、兩行副標）就在建置時報錯，少放一行或少放一列。一個節點要標好幾種屬性（如部署位置：雲端、邊緣、兩端都有）時改寫 `badges: [[雲, blue], [邊, green]]`：每項一個圓形徽章，由左往右排在左上角，`[文字, kind]` 取該 kind 的線色、只寫文字的沿用節點顏色，每個徽章帶白色外圈，深色徽章壓在深底卡片上也分得開；每項最多兩個字，與 `badge` 擇一，代號的意思寫在備註或圖例。流程圖 `numbered` 與泳道圖的序號圓點同樣處理。
+邊的 `kind`：`forward`（一般，預設）、`green`（確定）、`dashed`（候選）、`blocked`（攔截，帶 ✕）。同一對節點之間有來回兩個方向時寫一條邊加 `arrow: both`（雙向箭頭），不要疊兩條。節點可用 `row-span` 跨列（如代表整台主機的高方框）：它和左右鄰居的邊畫在鄰居的中心高度，每個鄰居一條水平線。`arch-graph` 的欄距與列距由版面上要放的東西決定：橫向邊的標籤比欄距寬時欄距加大，有直向的 `blocked` 邊時列距加大到放得下「✕」與箭頭，節點尺寸隨之略減。`arch-graph` 的節點兩行副標在 `rows: 4` 時會頂到框外，列數多就寫單行；`zones` 的標題會壓到第一列節點，自己留一列。節點的 `en` 是標題下一行小字英文（中英並列的專有名詞），整張圖要嘛每個節點都寫、要嘛都不寫；有 `en` 的節點副標寫一行。節點的 `badge` 壓在卡片上緣：文字離上緣太近時引擎會把整塊文字往下推到徽章下方，推了仍放不下（常見於三列圖的四行卡片：標題、`en`、兩行副標）就在建置時報錯，少放一行或少放一列。一個節點要標好幾種屬性（如部署位置：雲端、邊緣、兩端都有）時改寫 `badges: [[雲, blue], [邊, green]]`：每項一個圓形徽章，由左往右排在左上角，`[文字, kind]` 取該 kind 的線色、只寫文字的沿用節點顏色，每個徽章帶白色外圈，深色徽章壓在深底卡片上也分得開；每項最多兩個字，與 `badge` 擇一，代號的意思寫在備註或圖例。流程圖 `numbered` 與泳道圖的序號圓點同樣處理。
 
-`flow`、`arch-graph`、`timeline-diagram` 的方框文字預設靠左；`align: center` 讓整個區塊的節點改為置中（`arch-graph` 的 `zones` 與 `side-thesis` 不受影響）。等寬方框、每行字少時置中，不然方框右半留白；帶條列（`bullet`）或長句的圖維持靠左。
+少數欄位改的是預設外觀，用到才寫：
+
+- `cards` 的 `bullet`：預設每行內文前加「・」條列符號；內文是一句話而不是條列時寫 `bullet: false`。
+- 節點與 `zones` 的 `col-span`、`row-span`：橫跨幾欄、幾列（預設 1）。
+- `note` 的 `bold: true`：結論改成墨色粗體，與一般的輔助灰總結區分。
+- 字級覆寫：`banner` 與 `arch-graph` 節點的 `tfs`／`bfs`（標題／內文 pt）、`note` 與 `references` 的 `size`（pt）。預設字級由引擎依區塊與欄數決定；放不下時的規則仍是先縮短文字或拆頁，不調字級。覆寫只留給內容本身就密、改寫也省不掉的頁：一頁十幾個節點的完整架構圖、整頁書目、一句拆不開的結論。零折行檢查照實際字級量，覆寫了仍要通過；橫幅、節點與書目的高度照覆寫後的字級估，`note` 固定一行高。
+
+`flow`、`arch-graph`、`timeline-diagram` 的方框文字預設靠左；`align: center` 讓整個區塊的節點改為置中（`arch-graph` 的 `zones` 與 `side-thesis` 不受影響）。等寬方框、每行字少時置中，不然方框右半留白；長句的圖維持靠左。
 
 `shots` 的圖依長寬比縮放、靠左；寬度沒用完時右邊留白。密集的架構圖或流程圖整頁只放一張時寫 `figure: true`：圖撐滿區塊高度，有 `side` 時卡片欄接在圖的右緣、延伸到內容區右緣，圖說（標題一行、說明一行）移到卡片欄底部、與圖底對齊，卡片欄的寬度由引擎依卡片與圖說最長一行算出（照零折行檢查的估寬），大圖拿走其餘，寬圖因此放得最大，規格不寫 `side-w`；沒有 `side` 時圖水平置中、圖說在圖下。一般截圖列與 `chart` 的右側卡片欄同樣依文字取寬度，同一頁疊放的這類區塊共用最寬的一欄，卡片左緣上下對齊；橫條圖（`type: bar`）的繪圖區由引擎釘位：左側類別標籤欄依最長標籤取寬、同頁疊放的橫條圖共用最寬者，長條起點上下對齊，右側留資料標籤的寬度；`arch-graph` 的論證欄以 `layout.side-w` 為準，文字放不下時才加寬。`figure` 只收一張圖；卡片欄寬由引擎依圖的長寬比算，換圖不必重調。圖檔自帶標題、副標或頁尾結論，又和投影片標題重複時，寫 `trim: [上, 下]` 依原圖高度比例裁掉上下緣（如 `[0.08, 0.04]`）：只裁投影片上的圖、不另存圖檔，文件照樣引用完整的圖，裁掉的高度讓給圖本身放大。
 

@@ -64,7 +64,7 @@ class Layout:
 
 @dataclass(frozen=True)
 class Frame:
-    """頁框幾何（英吋與 pt）：各種頁面的標題、標籤與裝飾線位置。"""
+    """頁框幾何（英吋與比例）：各種頁面的標題、標籤、副標與署名位置。"""
 
     ref_y: float
     title_y: float

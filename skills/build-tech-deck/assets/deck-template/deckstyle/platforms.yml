@@ -48,8 +48,9 @@ libreoffice:
       # The Document Foundation 官方的 .deb／.rpm 裝在帶版本號的目錄，不放進 PATH
       - /opt/libreoffice*/program/soffice
       - /snap/bin/libreoffice
-  # 執行時另加的環境變數。macOS 的無頭模式預設走只認 LibreOffice 自帶字型的繪圖後端：系統與使用者字型目錄裡的
-  # 品牌字型全被換成 DejaVu 等替代字型，中文印成方框；指定 macOS 原生後端（osx）才讀得到已安裝的字型
+  # 執行時另加的環境變數。macOS：2026-12-01 實測不指定繪圖後端時，無頭匯出的 PDF 內嵌 LibreOffice 自帶的 DejaVu
+  # 等字型、中文印成方框；指定原生後端（SAL_USE_VCLPLUGIN=osx）後內嵌的是已安裝的品牌字型。官方文件只說這個變數
+  # 選擇繪圖外掛，沒寫無頭模式的預設（2026-12-02 核對）
   env:
     darwin:
       SAL_USE_VCLPLUGIN: osx

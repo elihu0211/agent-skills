@@ -232,9 +232,6 @@ class Deck:
         s = self._new("Title Only", title, notes)
         _fill(t, s, template.IDX_REF, ref)
         where = f"第 {self.n} 頁「{title}」"
-        for kind, _ in blocks:
-            if kind not in BLOCKS:
-                raise SpecError(f"{where}：未知區塊 {kind}（可用：{', '.join(BLOCKS)}）")
         main = [b for b in blocks if b[0] != "note"]
         tail = [b for b in blocks if b[0] == "note"]
         tail_h = (lay.note_h + lay.gap) if tail else 0.0

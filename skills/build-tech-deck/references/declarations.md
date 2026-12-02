@@ -9,14 +9,14 @@
 3. [作者與中繼資料：`_quarto.yml`、`_metadata.yml`](#作者與中繼資料_quartoyml_metadatayml)
 4. [簡報內容：`deck.yml`](#簡報內容deckyml)
 5. [設計參數：`design.yml`](#設計參數designyml)
-6. [匯出 PDF：macOS 與 Windows](#匯出-pdfmacos-與-windows)
+6. [匯出 PDF：PowerPoint 優先，其次 LibreOffice](#匯出-pdfpowerpoint-優先其次-libreoffice)
 
 ## 四份宣告
 
 | 要宣告什麼 | 檔案 | 格式 |
 | :--- | :--- | :--- |
 | 品牌：色票、語義色、字型 | 專案根的 `_brand.yml` | Quarto 的 [brand.yml](https://quarto.org/docs/authoring/brand.html) |
-| 作者、日期、語言、lint 名單 | 專案根的 `_quarto.yml`，往下各層的 `_metadata.yml` | Quarto 的專案中繼資料，同一套分層合併規則 |
+| 作者、日期、語言、lint 名單 | 專案根的 `_quarto.yml`，往下各層的 `_metadata.yml` | Quarto 的專案中繼資料，分層合併（與 Quarto 的差別見下） |
 | 簡報內容 | 簡報目錄的 `deck.yml` | YAML（布林、整數與浮點照 1.2 核心結構），鍵用 kebab-case，附 JSON Schema |
 | 版面、字級、區塊高度、lint 門檻 | 引擎內的 `deckstyle/design.yml` | YAML，載入時逐項驗證 |
 
@@ -24,13 +24,25 @@
 
 ## 品牌：`_brand.yml`
 
-搜尋規則同 Quarto：從簡報目錄往上第一份 `_brand.yml`（或 `_brand/_brand.yml`），到含 `.git` 的專案根為止；找不到就報錯並說明該放哪。
+找法：從簡報目錄往上取最近的一份 `_brand.yml`（或 `_brand.yaml`、`_brand/_brand.yml`），到含 `.git` 的專案根為止；找不到就報錯並說明該放哪。這和 Quarto 不同：Quarto 只認專案根（`_quarto.yml` 旁）的 `_brand.yml`，或 `brand:` 鍵指定的路徑（[Quarto 的 brand.yml 文件](https://quarto.org/docs/authoring/brand.html)，2026-12-02 核對）。專案只在根目錄放一份時兩者相同；子目錄另放一份時，簡報用近的那份，Quarto 文件仍用根的那份。
 
-引擎對色票名稱有約定，缺了簡報畫不出來，載入時就擋（`deckstyle/brand.py`）：
+色票與語義色（`deckstyle/brand.py`）：
 
-- `color.palette`：`ink`、`white`、`paper`（投影片底色）；色族 `slate`（另需 `-lite`、`-mute`、`-rule`、`-wash`）；色族 `blue`、`green`、`amber`、`rose`（各需 `-lite`、`-text`）。值寫 `"#RRGGBB"`。
-- 語義色（`background` 是 Quarto 文件的紙張底色，Typst 拿它填整頁；投影片另用色票 `paper`）：`foreground`、`background`、`primary`、`secondary`、`tertiary`、`success`、`warning`、`danger`、`light`、`dark`、`link`，寫色票名稱或 `#RRGGBB`。
+- **必填七個基準色**：`color.palette` 的 `ink`、`white`、`slate`、`blue`、`green`、`amber`、`rose`，值寫 `"#RRGGBB"`（或 `#RGB`），缺了載入時就擋。沒寫 `amber` 時依序借用 `orange`、`yellow` 的值。
+- **其餘色階沒寫就推導**，寫了就用寫的：`paper`（投影片底色）是 `white` 混 3% `slate`；`slate-lite`、`slate-mute`、`slate-rule`、`slate-wash` 是 `slate` 依 14%、72%、30%、6% 混 `white`；`blue`、`green`、`amber`、`rose` 各自的 `-lite` 是本色 14% 混 `white`，`-text` 從本色起步，在 `-lite` 上對比不到 4.5 就逐步往 `ink` 加深。
+- **語義色**：`foreground`、`background`、`primary`、`secondary`、`tertiary`、`success`、`warning`、`danger`、`light`、`dark`、`link`，寫色票名稱或 `#RRGGBB`；沒寫的依序取 `ink`、`white`、`blue`、`slate`、`slate-lite`、`green`、`amber`、`rose`、`slate-wash`、`ink`、`blue-text`。`background` 是 Quarto 文件的紙張底色（Typst 拿它填整頁），投影片另用色票 `paper`。
 - `typography`：字型分角色宣告，見下方〈字型角色〉。
+
+規格的語義 `kind` 對到色票色族，`red` 是唯一不同名的：
+
+| 規格的 `kind` | 畫投影片用的色族（本色、`-text`、`-lite`） | 同色族的品牌語義色預設 |
+| :--- | :--- | :--- |
+| `blue` | `blue` | `primary` |
+| `green` | `green` | `success` |
+| `amber` | `amber` | `warning` |
+| `red` | `rose` | `danger` |
+
+引擎畫投影片時讀色票色族，不讀語義色；語義色只寫進佈景主題的槽（下段），所以把 `danger` 改成別的色碼，PowerPoint 的色票變了、`kind: red` 的卡片不變。
 
 ### 字型角色
 
@@ -49,7 +61,7 @@
 
 ## 作者與中繼資料：`_quarto.yml`、`_metadata.yml`
 
-規則與 Quarto 相同：越靠近文件的優先；物件逐鍵合併、陣列串接、純量由較近的一層覆蓋。
+越靠近文件的優先；物件逐鍵合併、陣列串接、純量由較近的一層覆蓋。和 Quarto 的差別（[Quarto 專案文件](https://quarto.org/docs/projects/quarto-projects.html)，2026-12-02 核對）：Quarto 串接陣列時去掉重複項，純量併進陣列時加進那個陣列；這裡只串接、純量一律覆蓋，作者另依姓名合併成一位。
 
 ```text
 <專案根>/_quarto.yml            專案層：全專案共用的作者與單位
@@ -129,16 +141,16 @@ cover-figure:
 
 ## 匯出 PDF：PowerPoint 優先，其次 LibreOffice
 
-`deckstyle build --pdf` 與 `deckstyle preview` 先選定一個匯出程式，只跑它一次。桌面版 Microsoft PowerPoint 另存的 PDF 與投影所見一致（向量、字型內嵌、圓角形狀照原樣），有裝就用它；沒有 PowerPoint 的機器（含 Linux）才用 LibreOffice。環境變數 `DECKSTYLE_PDF_BACKEND`（`auto`｜`powerpoint`｜`libreoffice`，預設 `auto`）可指定，寫錯值就停。兩者都在簡報旁複製一份唯一檔名的副本，只開、只轉這份副本，再刪掉；使用者開著的簡報（含同名的）不受影響。整個匯出上限 180 秒，同時匯出的行程以檔案鎖輪流。
+`deckstyle build --pdf` 與 `deckstyle preview` 先選定一個匯出程式，只跑它一次。桌面版 Microsoft PowerPoint 另存的 PDF 與投影所見一致（向量、字型內嵌、圓角形狀照原樣），有裝就用它；沒有 PowerPoint 的機器（含 Linux）才用 LibreOffice。環境變數 `DECKSTYLE_PDF_BACKEND`（`auto`｜`powerpoint`｜`libreoffice`，預設 `auto`）可指定，寫錯值就停。兩者都在簡報旁複製一份唯一檔名的副本，只開、只轉這份副本，再刪掉；使用者開著的簡報（含同名的）不受影響。同時匯出的行程以檔案鎖輪流；等檔案鎖與跑匯出程式各自上限 180 秒（`export.py` 的 `EXPORT_TIMEOUT_S`）。
 
 | 匯出程式 | 平台與驅動方式 | 怎麼判斷有裝 |
 | :--- | :--- | :--- |
 | PowerPoint | macOS：AppleScript（`osascript`）；第一次執行時系統會詢問是否允許控制 PowerPoint | 問 Launch Services（不啟動它） |
-| PowerPoint | Windows：Windows PowerShell 的 COM 自動化（`PowerPoint.Application`，另存格式 32＝PDF）；網頁版不能自動化 | 登錄檔有沒有這個 COM 類別 |
-| LibreOffice | 任何平台：`soffice --headless --convert-to pdf`，另用一份暫存的使用者設定檔，使用者開著 LibreOffice 也不受影響；macOS 指定原生繪圖後端（`SAL_USE_VCLPLUGIN=osx`），否則無頭模式只認 LibreOffice 自帶的字型、品牌字型全被換掉 | 先找 PATH，再找安裝程式的預設位置 |
+| PowerPoint | Windows：Windows PowerShell 的 COM 自動化（`PowerPoint.Application`；`Presentations.Open` 以唯讀、不開視窗開檔，`SaveAs` 的格式 32 是 `ppSaveAsPDF`，[Microsoft Learn](https://learn.microsoft.com/en-us/office/vba/api/powerpoint.ppsaveasfiletype)，2026-12-02 核對）；網頁版不能自動化 | 登錄檔有沒有這個 COM 類別 |
+| LibreOffice | 任何平台：`soffice --headless --convert-to pdf`，另用一份暫存的使用者設定檔，使用者開著 LibreOffice 也不受影響；macOS 另以 `SAL_USE_VCLPLUGIN=osx` 指定原生繪圖後端：2026-12-01 在 macOS 實測，不指定時匯出的 PDF 內嵌的是 LibreOffice 自帶的 DejaVu 等字型、中文成了方框，指定後內嵌的是已安裝的品牌字型；官方文件只說這個變數選擇繪圖外掛，沒寫無頭模式的預設（2026-12-02 核對） | 先找 PATH，再找安裝程式的預設位置 |
 
 - PowerPoint 裝了卻匯出失敗（卡在對話框、檔案壞掉）就照實停下，訊息帶它的錯誤（AppleScript 錯誤碼或 COM 的 HRESULT），卡在對話框、PowerPoint 忙碌或沒裝桌面版這幾類附處置；不改用 LibreOffice，免得默默產出字型與形狀都不同的 PDF。兩個都沒有時以結束碼 2 停下，說明這個平台要裝什麼，`.pptx` 照常產出。
-- 另存後引擎就地瘦身 PDF 的內嵌字型：PowerPoint for Mac 把 OpenType（CFF）字型的子集連同整套共用字形程式一起嵌入、每頁各一份，中文字型每份約 1 MB，十幾頁就十幾 MB；展開共用程式（desubroutinize）後只留用到字形的輪廓，畫面逐點相同，檔案通常小一兩個數量級。TrueType 與讀不了的字型原樣保留。
+- 另存後引擎就地瘦身 PDF 的內嵌字型：PowerPoint for Mac 把 OpenType（CFF）字型的子集連同整套共用字形程式（subroutine）一起嵌入、每頁各一份。2026-12-01 實測一份 19 頁、用 Noto Sans CJK 的簡報匯出 13.4 MB；展開共用程式（desubroutinize）後只留用到字形的輪廓，同一份降到 558 KB，19 頁逐點相同。TrueType 與讀不了的字型原樣保留。
 - `preview` 另需 poppler 的 `pdftoppm` 轉逐頁 PNG。`deckstyle doctor` 回報這台會用哪個匯出程式、`pdftoppm` 在哪裡。
 - LibreOffice 與 `pdftoppm` 去哪裡找（PATH 上的名稱、各平台安裝程式的預設位置，如 macOS 的 `LibreOffice.app`、Windows 的 Program Files 與 winget 的 Links）、各平台執行時要加的環境變數，以及缺了怎麼裝，都寫在引擎的資料檔 `deckstyle/platforms.yml`，與字型目錄同一份；程式碼不寫死路徑與安裝指令，要多找一個位置改這份資料檔。
 - Windows 這條路徑以單元測試鎖住送出的 PowerShell 腳本與參數，於 2026-12-01 尚未在 Windows 實機上跑過。
