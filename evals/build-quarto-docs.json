@@ -33,6 +33,15 @@
         "把專案自己的檢查寫成有 NAME、STAGE、SCOPE、HINT、run 的模組，放進 _quarto.yml 的 doc-lint.extra-checks 指的目錄",
         "doclint.py --list 看得到新檢查，對新庫跑來源層通過"
       ]
+    },
+    {
+      "id": "missing-glyphs",
+      "query": "PDF 參考文獻裡 Ławrynowicz 的 Ł 整個不見了，Wiśniewski 的重音也跑到別的字母上，正文還有一個上標負號印成空白。幫我找出還有哪些字會這樣，並從根本修好。",
+      "expected_behavior": [
+        "以 doclint.py 的 glyph-coverage 檢查對文件庫重跑，讀出每個缺字的檔案、行號、字元與交給哪一套品牌字型",
+        "依缺字的來源修：正文的符號改成字型有的字元或 LaTeX 寫法（如 $^{-}$）；外文人名這類非用不可的，在品牌檔把 base 寫成「英數字型, 中文字型」兩套，並用 doctor.py 確認英數字型裝了",
+        "不改檢查、不加 skip；重跑 glyph-coverage 結束碼 0，再 quarto render 確認 PDF 裡的字印出來了"
+      ]
     }
   ]
 }

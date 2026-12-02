@@ -28,6 +28,8 @@ typography:
 
 拆法只看位置，不從字型名稱猜哪個是中文：先去掉 `serif`、`sans-serif`、`monospace` 這類 CSS 通用家族，剩下的第一個是英數字型、第二個是中文字型；只剩一個就英數與中文都用它；第三個以後不用（LaTeX 沒有 CSS 那種逐字後備）。所以 `"Source Serif 4, serif"` 的中文也會用 Source Serif 4，要中文字型就寫在第二個。
 
+只寫一套中文字型時，英數也用它。中文字型的西文字形不一定齊：Noto Sans CJK TC 沒有 Ł、ś、Š、ć 這類拉丁擴充字母（2026-12-02 以 fontTools 讀 macOS 上的 NotoSansCJKtc-Regular.otf 字元表核對），文件裡有這類外文人名時，英數那套另寫一套涵蓋它們的字型。哪些字元會缺，`glyph-coverage` 檢查逐字點出（見 [checks.md](checks.md)）。
+
 | 品牌 | 填入的 Pandoc 欄位 |
 | --- | --- |
 | `base` | `mainfont`（第一個）、`CJKmainfont`（第二個，只有一個就是它） |
