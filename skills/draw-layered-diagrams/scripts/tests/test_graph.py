@@ -80,7 +80,7 @@ BLOCKED = {
                   "schema", "起始層, 結束層"),
     "rail-duplicate-id": ({**graph_spec([ROW]), "rails": [{"id": "a", "side": "left", "bands": [1, 1], "text": ["欄"]}]},
                           "schema", "id 重複"),
-    "bad-bullets": (graph_spec([[node("a", 1, bullets=[["重點", "說明", "pink"]])]]), "schema", "1–6 個條目"),
+    "bad-bullets": (graph_spec([[node("a", 1, bullets=[["重點", "說明", "pink"]])]]), "schema", "[重點, 說明?, 色族?]"),
     "block-with-text": (graph_spec([[node("a", 1, block="down")]]), "schema", "不放文字"),
     "bridge-in-graph": (graph_spec([ROW], bridge="節點圖模式沒有層間說明框"), "schema", "不認得的鍵"),
 }
@@ -220,3 +220,10 @@ def test_crossings_get_hop_arcs(capsys, tmp_path):
     run_draw(capsys, EXAMPLES / "order-fulfilment-graph.yml", "--check", "--svg", svg)
     assert "A9,9 0 0" in svg.read_text(encoding="utf-8")
     ET.parse(svg)
+
+
+def test_overflow_reports_room_at_the_widest_canvas(capsys, tmp_path):
+    """放到最寬還溢出時，訊息裡的可用寬度是最寬畫布的，不是起始寬度的。"""
+    body = graph_spec([[node("a", 1, 4, text=["這個節點的標題故意寫得非常非常非常非常非常長，畫布放到最寬也放不下"])]])
+    rc, (record,), _ = run_draw(capsys, write_spec(tmp_path / "o.yml", body), "--check", "--json")
+    assert rc == 1 and {i["rule"] for i in record["issues"]} == {"overflow"} and record["size"][0] == 3000

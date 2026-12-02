@@ -59,11 +59,16 @@ def draw(args: list[str], timeout: float) -> tuple[int, list[dict], str]:
     return r.returncode, results, "\n".join([*rest, r.stderr.strip()]).strip()
 
 
-def _issues(results: list[dict], root: Path) -> str:
+def _split(results: list[dict]) -> tuple[list[dict], str]:
+    """沒過守門的規格，以及執行環境問題（draw.py --json 以 {spec, ok: false, error} 回報，例如讀不到檔、截圖失敗）。"""
+    failed = [r for r in results if not r.get("ok") and "error" not in r]
+    errors = "\n".join(f"{r.get('spec', '')}：{r['error']}" for r in results if "error" in r)
+    return failed, errors
+
+
+def _issues(failed: list[dict], root: Path) -> str:
     lines: list[str] = []
-    for res in results:
-        if res.get("ok"):
-            continue
+    for res in failed:
         spec = Path(res.get("spec", ""))
         name = spec.relative_to(root) if spec.is_absolute() and spec.is_relative_to(root) else spec
         lines.append(f"■ {name}")
@@ -88,11 +93,11 @@ def post_tool_use(ctx: hr.HookContext, timeout: float, *, render_on_edit: bool) 
 
     names = "、".join(s.name for s in edited)
     code, results, rest = draw([*([] if render_on_edit else ["--check"]), *map(str, edited)], timeout)
-    has_fail = any(not r.get("ok") for r in results)
-    if code == 2 and not has_fail:
-        return hr.emit_env(ctx, rest or f"分層圖 hook 的執行環境有問題，沒有檢查 {names}")
-    if code != 0 or has_fail:
-        return hr.emit_fail(ctx, f"分層圖規格 {names} 沒過版面守門：\n{_issues(results, ctx.project_root) or rest}")
+    failed, errors = _split(results)
+    if failed or (code == 1 and not errors):
+        return hr.emit_fail(ctx, f"分層圖規格 {names} 沒過版面守門：\n{_issues(failed, ctx.project_root) or rest}")
+    if code != 0:
+        return hr.emit_env(ctx, errors or rest or f"分層圖 hook 的執行環境有問題，沒有檢查 {names}")
 
     if render_on_edit:
         outputs = "、".join(str(r.get("output")) for r in results if r.get("output")) or "PNG"
@@ -118,17 +123,15 @@ def stop(ctx: hr.HookContext, timeout: float) -> int:
         return hr.emit_pass(ctx)
 
     code, results, rest = draw(["--check", "--verify-png", *map(str, targets)], timeout)
-    has_fail = any(not r.get("ok") for r in results)
-    if has_fail:
-        msg = _issues(results, ctx.project_root) or rest
+    failed, errors = _split(results)
+    if failed or (code == 1 and not errors):
+        msg = _issues(failed, ctx.project_root) or rest
         return hr.emit_fail(
             ctx,
             f"改過的分層圖規格（或品牌）沒過版面守門或 PNG 不是最新，重畫（draw.py <規格或目錄>）修好再結束：\n{msg}",
         )
-    if code == 2:
-        return hr.emit_env(ctx, rest or "分層圖 hook 的執行環境有問題，收尾前沒有檢查")
     if code != 0:
-        return hr.emit_fail(ctx, rest or "分層圖收尾檢查失敗")
+        return hr.emit_env(ctx, errors or rest or "分層圖 hook 的執行環境有問題，收尾前沒有檢查")
     return hr.emit_pass(ctx)
 
 

@@ -49,3 +49,12 @@ def test_bad_spec_blocks_and_other_files_pass(tmp_path):
     assert done.returncode == 2 and "bands[1].color" in done.stderr
     done = hook(tmp_path, payload=tmp_path / ".git" / "config")
     assert done.returncode == 0 and not done.stdout.strip()
+
+
+def test_environment_error_warns_without_blocking(tmp_path):
+    """截圖失敗是這台機器的問題，不是規格的錯：警告、不擋編輯。"""
+    git(tmp_path, "init", "-q")
+    spec = tmp_path / "d.yml"
+    shutil.copy(EXAMPLES / "three-tier-web.yml", spec)
+    done = hook(tmp_path, "--render-on-edit", payload=spec, chrome=shutil.which("true"))
+    assert done.returncode == 0 and "systemMessage" in done.stdout and "截圖失敗" in done.stdout

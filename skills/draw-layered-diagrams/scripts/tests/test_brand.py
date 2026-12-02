@@ -10,7 +10,7 @@ import sys
 
 import _brand_common as bc
 import brand
-from conftest import EXAMPLES, SCRIPTS, run_draw
+from conftest import EXAMPLES, SCRIPTS, run_draw, write_spec
 
 PROJECT_BRAND = """\
 color:
@@ -97,3 +97,28 @@ def test_brand_change_makes_png_stale(capsys, monkeypatch, tmp_path, fake_chrome
     done = subprocess.run([sys.executable, str(SCRIPTS / "hook.py"), "--stop"], input="{}", capture_output=True,
                           text=True, encoding="utf-8", env={**os.environ, "CLAUDE_PROJECT_DIR": str(proj)}, check=False)
     assert done.returncode == 2 and "d.yml" in done.stderr
+
+
+def test_slate_mute_is_derived_when_missing(tmp_path):
+    theme = brand.parse({"color": {"palette": {"ink": "#101010", "slate": "#505A66", "white": "#FFFFFF"}}}, tmp_path)
+    assert theme.mute == bc.mix_srgb("#505A66", "#FFFFFF", brand.MUTE_SHARE)
+
+
+AMBER_ONLY = """\
+color:
+  palette: {ink: "#101010", slate: "#505A66", white: "#FFFFFF", blue: "#123456", amber: "#D97706"}
+"""
+
+
+def test_adjacent_bands_must_differ(capsys, tmp_path):
+    """相鄰層同色分不出層界：品牌只有 amber 時 yellow 與 orange 同色，以 brand 擋下並點名要補的色票；同色族以 layout 擋下。"""
+    subprocess.run(["git", "-C", str(tmp_path), "init", "-q"], check=True)
+    (tmp_path / "_brand.yml").write_text(AMBER_ONLY, encoding="utf-8")
+    spec = "title: 撞色\nbands:\n  - {color: yellow, name: 一層, boxes: [[甲]]}\n  - {color: %s, name: 二層, boxes: [[乙]]}\n"
+    rc, (record,), _ = run_draw(capsys, write_spec(tmp_path / "a.yml", spec % "orange"), "--check", "--json")
+    (issue,) = record["issues"]
+    assert rc == 1 and (issue["rule"], issue["where"]) == ("brand", "bands[2].color")
+    assert 'yellow: "#RRGGBB"' in issue["message"] and 'orange: "#RRGGBB"' in issue["message"]
+    rc, (record,), _ = run_draw(capsys, write_spec(tmp_path / "b.yml", spec % "yellow"), "--check", "--json")
+    assert rc == 1 and [(i["rule"], i["where"]) for i in record["issues"]] == [("layout", "bands[2].color")]
+    assert run_draw(capsys, write_spec(tmp_path / "c.yml", spec % "blue"), "--check")[0] == 0

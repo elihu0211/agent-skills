@@ -73,6 +73,9 @@ def to_png(svg: str, size: tuple[int, int], scale: int, out: Path) -> None:
         page.write_text(page_html(svg), encoding="utf-8")
         # 先截到暫存檔：瀏覽器沒寫出圖卻回 0 時，舊 PNG 不能蓋上新指紋被當成最新
         shot = Path(tmp) / "shot.png"
+        # Chrome 132 起舊版 headless 已移出瀏覽器，--headless 與 --headless=new 都是新版；更舊的版本只寫 --headless
+        # 可能跑到舊版，寫明 =new 兩邊都得到新版（developer.chrome.com/blog/removing-headless-old-from-chrome，
+        # 2026-12-02 核對）
         cmd = [
             browser.path,
             "--headless=new",
@@ -83,6 +86,10 @@ def to_png(svg: str, size: tuple[int, int], scale: int, out: Path) -> None:
             f"--screenshot={shot}",
             f"--window-size={w},{h}",
         ]
+        # Linux 上 Chrome 以 root 執行（容器、CI）時沒有 --no-sandbox 就拒絕啟動；Ubuntu 23.10 起 AppArmor 限制非特權的
+        # user namespace，沒有 AppArmor 設定檔的 Chromium 也起不了沙箱（chromium.googlesource.com 的
+        # docs/security/apparmor-userns-restrictions.md，2026-12-02 核對）。這裡只開本機產生的 SVG、不連網，
+        # 關掉沙箱不會放進外來內容
         if platform.system() == "Linux":
             cmd.append("--no-sandbox")
         result = subprocess.run(

@@ -54,11 +54,17 @@ def run(path: Path, args: argparse.Namespace, many: bool) -> int:
         for i in issues:
             print(f"✗ [{i.rule}] {prefix}{i.where}：{i.message}", file=sys.stderr)
 
+    def environment(message: str) -> int:
+        """執行環境問題（結束碼 2）：--json 時另印一行 {spec, ok: false, error}，呼叫端才分得出不是規格的錯。"""
+        if args.json:
+            print(json.dumps({"spec": str(path), "ok": False, "error": message}, ensure_ascii=False))
+        print(f"✗ {prefix}{message}", file=sys.stderr)
+        return 2
+
     try:
         spec = specs.load(path.read_text(encoding="utf-8"))
     except (OSError, UnicodeDecodeError) as e:
-        print(f"✗ {prefix}讀不到規格檔：{e}", file=sys.stderr)
-        return 2
+        return environment(f"讀不到規格檔：{e}")
     except yaml.YAMLError as e:
         report(False, [Issue("schema", str(path), f"YAML 語法錯誤：{e}")])
         return 1
@@ -75,6 +81,9 @@ def run(path: Path, args: argparse.Namespace, many: bool) -> int:
         return 1
     if absent := brand.missing(theme, model):
         report(False, [Issue("brand", where, message) for where, message in absent])
+        return 1
+    if clash := brand.clashes(theme, model):
+        report(False, [Issue(rule, where, message) for rule, where, message in clash])
         return 1
     svg, issues, size = mode.render(model, theme)
     if issues:
@@ -98,8 +107,7 @@ def run(path: Path, args: argparse.Namespace, many: bool) -> int:
     try:
         export.to_png(svg, size, args.scale, out)
     except (RuntimeError, OSError) as e:
-        print(f"✗ {prefix}{e}", file=sys.stderr)
-        return 2
+        return environment(str(e))
     report(True, [], [size[0] * args.scale, size[1] * args.scale], str(out))
     if not args.json:
         print(f"✓ 輸出 {out}（{size[0] * args.scale}×{size[1] * args.scale}）")
@@ -111,6 +119,8 @@ def doctor(start: Path, as_json: bool) -> int:
     try:
         theme = brand.discover(start if start.is_dir() else start.parent)
     except brand.BrandError as e:
+        if as_json:
+            print(json.dumps({"ok": False, "error": str(e)}, ensure_ascii=False))
         print(f"✗ {e}", file=sys.stderr)
         return 1
     browser = machine.find_browser()
@@ -143,7 +153,7 @@ def doctor(start: Path, as_json: bool) -> int:
         else:
             print(f"✗ 字型：{family} 沒有安裝；瀏覽器會改用別的字型，畫出的 PNG 和別台機器不同")
     if not theme.fonts:
-        print("  品牌沒有指名字型（typography.base、headings、monospace），用瀏覽器預設的 sans-serif")
+        print("  品牌沒有指名字型（typography.base、headings），用瀏覽器預設的 sans-serif")
     return 0 if ok else 1
 
 

@@ -47,7 +47,7 @@ def _valid_id(v) -> bool:
 
 
 def _bullets(raw, where: str, issues: list[Issue]) -> list[tuple] | None:
-    """條列面板的條目：[重點]、[重點, 說明] 或 [重點, 說明, 說明的色票]。"""
+    """條列面板的條目：[重點]、[重點, 說明] 或 [重點, 說明, 說明的色族]。"""
     ok = isinstance(raw, list) and 1 <= len(raw) <= 6
     out = []
     for item in raw if ok else []:
@@ -58,7 +58,7 @@ def _bullets(raw, where: str, issues: list[Issue]) -> list[tuple] | None:
             break
         out.append((parts[0], parts[1] if len(parts) > 1 else "", parts[2] if len(parts) > 2 else None))
     if not ok:
-        issues.append(Issue("schema", where, "要是 1–6 個條目：[重點, 說明?, 色票?]"))
+        issues.append(Issue("schema", where, "要是 1–6 個條目：[重點, 說明?, 色族?]"))
         return None
     return out
 

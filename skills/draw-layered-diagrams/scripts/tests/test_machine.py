@@ -53,6 +53,8 @@ def _font(path, family):
 
 def test_font_scan_reads_family_names(monkeypatch, tmp_path):
     _font(tmp_path / "DoctorTest.ttf", "Doctor Test Sans")
+    # 截斷的字型檔不影響其他字型
+    (tmp_path / "Broken.ttf").write_bytes((tmp_path / "DoctorTest.ttf").read_bytes()[:40])
     monkeypatch.setattr(machine, "font_dirs", lambda: [tmp_path])
     assert machine.installed(["Doctor Test Sans", "No Such Font"]) == {"Doctor Test Sans": True, "No Such Font": False}
 
@@ -69,3 +71,21 @@ def test_doctor(capsys, monkeypatch, tmp_path, fake_chrome):
     assert set(report["absent_families"]) == {"rose", "blue", "purple", "teal", "yellow", "orange", "green"}
     (tmp_path / "_brand.yml").write_text(swatches, encoding="utf-8")
     assert run_draw(capsys, "--doctor", tmp_path)[0] == 0
+
+
+def test_doctor_ignores_the_monospace_font(capsys, monkeypatch, tmp_path, fake_chrome):
+    """圖裡沒有程式碼類的字：品牌的 monospace 沒裝不該讓 --doctor 失敗。"""
+    subprocess.run(["git", "-C", str(tmp_path), "init", "-q"], check=True)
+    (tmp_path / "_brand.yml").write_text(
+        'color:\n  palette: {ink: "#111111", slate: "#555555", white: "#FFFFFF"}\n'
+        'typography:\n  monospace: "No Such Mono 7C1E"\n', encoding="utf-8")
+    monkeypatch.setenv("CHROME_PATH", str(fake_chrome))
+    rc, (report,), _ = run_draw(capsys, "--doctor", "--json", tmp_path)
+    assert rc == 0 and report["fonts"] == {}
+
+
+def test_doctor_brand_error_as_json(capsys, tmp_path):
+    subprocess.run(["git", "-C", str(tmp_path), "init", "-q"], check=True)
+    (tmp_path / "_brand.yml").write_text("color: {}\n", encoding="utf-8")
+    rc, (report,), _ = run_draw(capsys, "--doctor", "--json", tmp_path)
+    assert rc == 1 and report["ok"] is False and "color.palette" in report["error"]

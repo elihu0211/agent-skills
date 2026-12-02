@@ -6,6 +6,7 @@ import shutil
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
+import layered
 import pytest
 from conftest import EXAMPLES, run_draw, write_spec
 
@@ -27,9 +28,13 @@ def test_examples_pass(capsys, spec):
     assert run_draw(capsys, spec, "--check")[0] == 0
 
 
-def test_overflow_blocks(capsys, tmp_path):
+def test_overflow_blocks_with_room_at_the_widest_canvas(capsys, tmp_path):
+    """引擎已放寬到最寬才擋下，訊息裡的可用寬度要是最寬時的（不是起始寬度 2000 的）。"""
     rc, (record,), _ = run_draw(capsys, write_spec(tmp_path / "o.yml", OVERFLOW), "--check", "--json")
     assert rc == 1 and not record["ok"] and {i["rule"] for i in record["issues"]} == {"overflow"}
+    grid = layered.Grid.of(3000, 1)
+    room = (grid.col_w - layered.BOX_GAP * 3) / 4 - 20
+    assert record["size"][0] == 3000 and f"可用 {room:.0f}px" in record["issues"][0]["message"]
 
 
 def test_canvas_widens_until_text_fits(capsys, tmp_path):
@@ -113,3 +118,10 @@ def test_usage_and_missing_files_exit_2(capsys, tmp_path):
     with pytest.raises(SystemExit) as e:
         run_draw(capsys, "--verify-png", repo)
     assert e.value.code == 2
+
+
+def test_environment_errors_are_json_records(capsys, tmp_path):
+    """--json 時，讀不到檔這類執行環境問題也要有一行可解析的記錄，呼叫端才分得出不是規格錯。"""
+    rc, (record,), err = run_draw(capsys, "--check", "--json", tmp_path / "nope.yml")
+    assert rc == 2 and record["ok"] is False and "讀不到規格檔" in record["error"] and "nope.yml" in record["spec"]
+    assert "讀不到規格檔" in err

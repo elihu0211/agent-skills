@@ -113,7 +113,8 @@ def draw(m: dict, w: int, theme: Theme) -> tuple[str, list[Issue], tuple[int, in
 
 def render(m: dict, theme: Theme) -> tuple[str, list[Issue], tuple[int, int]]:
     """取放得下所有文字的最小寬；版面仍不乾淨時再試寬 WIDER_TRIES 級（溢字與規格問題放寬也不會消失，直接回報）。"""
-    fit = next((w for w in canvas_widths(WIDTH) if not overflows(m, w, theme)), WIDTH)
+    # 放到最寬還溢出時照最寬畫：回報的可用空間是引擎能給的上限
+    fit = next((w for w in canvas_widths(WIDTH) if not overflows(m, w, theme)), canvas_widths(WIDTH)[-1])
     first = draw(m, fit, theme)
     if not first[1] or any(i.rule != "layout" for i in first[1]):
         return first

@@ -258,12 +258,12 @@ def draw_bridge(c: Canvas, g: Grid, top: float, band: dict) -> None:
 
 
 def render(m: dict, theme: Theme) -> tuple[str, list[Issue], tuple[int, int]]:
-    """從預設寬起放寬，取第一個放得下所有文字的寬。"""
+    """從預設寬起放寬，取第一個放得下所有文字的寬；都放不下就回報最寬的那次。"""
     for w in canvas_widths(WIDTH):
         result = draw(m, w, theme)
         if not result[1]:
             return result
-    return draw(m, WIDTH, theme)
+    return result  # 放到最寬還溢出：回報最寬時可用的空間
 
 
 def draw(m: dict, w: int, theme: Theme) -> tuple[str, list[Issue], tuple[int, int]]:
