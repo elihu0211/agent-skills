@@ -1,4 +1,5 @@
-"""繪製原語：文字、線、圓角卡片、徽章、膠囊與卡片疊放。圖表區塊（blocks.py）只呼叫這裡，不直接碰 python-pptx 的形狀細節。
+"""繪製原語：文字、線、圓角卡片、徽章、膠囊與卡片疊放。區塊（`blocks/`）的形狀多由這裡畫；原生表格、圖表、圖片與
+自動折行的文字框沒有對應的原語，區塊直接用 python-pptx。
 
 每個函式的第一個參數是 `Theme`：色票、線寬、字級都從它取，沒有模組層級的全域設定。
 """
@@ -17,7 +18,7 @@ from pptx.oxml.ns import qn
 from pptx.util import Inches, Pt
 
 from .measure import line_height, wrap_count
-from .spec import as_lines
+from .spec import SEMANTIC, as_lines
 from .theme import Theme
 
 # ---- 文字 ----
@@ -39,8 +40,8 @@ def runs(t: Theme, par: Any, text: str, size: float, color: RGBColor, bold: bool
         r.font.bold = is_bold
         if is_bold and not keep and color in title_text:
             r.font.color.rgb = t.ink  # 標題色卡片裡的粗體段落改墨色；keep=True（語義儲存格）保留語義色
-        elif is_bold and color == t.dark_sub:
-            r.font.color.rgb = t.white
+        elif is_bold and color == t.cards["solid_dark"].ink:
+            r.font.color.rgb = t.white  # 墨底卡片的內文是淺灰，粗體段落改白字
         else:
             r.font.color.rgb = color
 
@@ -58,7 +59,8 @@ def text_box(
     w: float,
     h: float,
     paras: str | Sequence[str],
-    size: float = 14,
+    *,
+    size: float,
     color: RGBColor | None = None,
     bold: bool = False,
     align: PP_ALIGN = PP_ALIGN.LEFT,
@@ -202,13 +204,14 @@ def badge(
     cx: float,
     cy: float,
     text: str,
+    *,
+    d: float,
+    fs: float,
     fill: RGBColor | None = None,
     ink: RGBColor | None = None,
     line_color: RGBColor | None = None,
-    d: float = 0.28,
-    fs: float = 10.5,
 ) -> Any:
-    """繪製圓形序號或狀態徽章（置中於 cx, cy）。"""
+    """繪製圓形序號或狀態徽章（置中於 cx, cy），直徑 `d` 英吋、字級 `fs` pt。"""
     fill, ink = fill or t.ink, ink or t.white
     sh = _shape(slide, MSO_SHAPE.OVAL, cx - d / 2, cy - d / 2, d, d, fill, line_color or fill, t.line_normal)
     tf = sh.text_frame
@@ -221,9 +224,7 @@ def badge(
     return sh
 
 
-def pill(
-    t: Theme, slide: Any, x: float, y: float, w: float, h: float, text: str, kind: str = "green_fill", fs: float = 11.5
-) -> Any:
+def pill(t: Theme, slide: Any, x: float, y: float, w: float, h: float, text: str, *, kind: str, fs: float) -> Any:
     """繪製狀態標籤：圓角取 geometry.radius-pt（2px 以內），不做膠囊形。"""
     spec = t.cards.get(kind, t.cards["gray"])
     sh = _rounded(t, slide, x, y, w, h, spec.fill, spec.line, t.line_normal)
@@ -256,8 +257,9 @@ def card(
     kind: str,
     title: str,
     body: str | Sequence[str] | None = None,
-    tfs: float = 16.0,
-    bfs: float = 13.0,
+    *,
+    tfs: float,
+    bfs: float,
     bullet: bool = False,
     valign: MSO_ANCHOR = MSO_ANCHOR.TOP,
     pad_x: float = 0.13,
@@ -308,9 +310,9 @@ def card_text_height(
     t: Theme,
     w: float,
     title: str,
-    body: str | Sequence[str] | None = None,
-    tfs: float = 16.0,
-    bfs: float = 13.0,
+    body: str | Sequence[str] | None,
+    tfs: float,
+    bfs: float,
     bullet: bool = False,
     pad_x: float = 0.13,
     en: str | None = None,
@@ -335,6 +337,8 @@ def card_text_height(
 
 # ---- 版面分割與疊放 ----
 
+SIDE_PAD = 0.12  # 右側卡片欄的卡片左右內距（英吋）；估卡片欄寬時用同一個值
+
 
 def split(start: float, total: float, n: int, gap: float) -> list[tuple[float, float]]:
     """把長度 total 等分成 n 格、格距 gap；回傳每格的（起點, 長度）。水平與垂直共用。"""
@@ -353,7 +357,7 @@ def card_stack(
     bullet: bool,
     gap: float | None = None,
 ) -> None:
-    """在 (x, y, w, h) 內垂直等分疊放語義卡片（右側論證欄）；item 的 kind、title、body、bullet 與規格同名。"""
+    """在 (x, y, w, h) 內垂直等分疊放語義卡片（右側論證欄）；item 的 kind、title、body 與規格同名。"""
     gap = t.layout.stack_gap if gap is None else gap
     for (ty, th), it in zip(split(y, h, len(items), gap), items, strict=True):
         card(
@@ -368,34 +372,23 @@ def card_stack(
             it.get("body"),
             tfs=t.type.panel_title,
             bfs=t.type.panel_body,
-            bullet=it.get("bullet", bullet),
+            bullet=bullet,
             valign=MSO_ANCHOR.MIDDLE,
-            pad_x=0.12,
+            pad_x=SIDE_PAD,
             pad_y=0.06,
         )
 
 
-BLOCK_MARK_D = 0.22  # 阻斷邊「✕」徽章直徑（英吋）
-
-
-def edge_overlay(
-    t: Theme,
-    slide: Any,
-    blocked: bool,
-    color: RGBColor,
-    mark: tuple[float, float],
-    label: str | None,
-    box: tuple[float, float, float, float],
-    **text_kw: Any,
-) -> None:
-    """連線上的附加物：阻斷邊中點的「✕」徽章，與邊標籤（box 是標籤的 x, y, w, h）。"""
-    if blocked:
-        badge(t, slide, *mark, "✕", fill=t.alert, ink=t.white, d=BLOCK_MARK_D, fs=9.5)
-    if label:
-        text_box(t, slide, *box, label, size=t.type.label, color=color, bold=True, **text_kw)
-
-
 # ---- 依 kind 取色 ----
+
+
+def edge_style(t: Theme, kind: str | None) -> tuple[RGBColor, bool]:
+    """連線的（顏色, 是否虛線）：`blocked` 紅色虛線、`green` 綠色、`dashed` 次要灰虛線，其餘（`forward`）墨色實線。"""
+    if kind == "blocked":
+        return t.tones["red"].line, True
+    if kind == "green":
+        return t.tones["green"].line, False
+    return (t.muted, True) if kind == "dashed" else (t.ink, False)
 
 
 def kind_line(t: Theme, kind: str | None) -> RGBColor:
@@ -416,18 +409,19 @@ def badge_fill(t: Theme, kind: str | None) -> RGBColor:
     return t.tones[base].line if base in t.tones else t.ink
 
 
-def pill_kind(kind: str | None, tones: Sequence[str] = ("blue", "green", "amber", "red")) -> str:
+def pill_kind(kind: str | None) -> str:
     """徽章與時序膠囊的樣式：語義色用淡底，其餘用墨底。"""
     base = (kind or "").removesuffix("_fill")
-    return f"{base}_fill" if base in tones else "solid_dark"
+    return f"{base}_fill" if base in SEMANTIC else "solid_dark"
 
 
 # ---- 表格儲存格框線 ----
 
 
-def cell_border(t: Theme, cell: Any, color: RGBColor | None = None, width: int = 6350) -> None:
-    """儲存格四邊細框線；框線元素須排在 tcPr 的最前面（填色之前）。"""
+def cell_border(t: Theme, cell: Any, color: RGBColor | None = None) -> None:
+    """儲存格四邊細框線（`design.yml` 的 `geometry.cell-pt`）；框線元素須排在 tcPr 的最前面（填色之前）。"""
     color = color or t.rule
+    width = Pt(t.design.geometry.cell_pt)
     tc_pr = cell._tc.get_or_add_tcPr()
     for i, tag in enumerate(("a:lnL", "a:lnR", "a:lnT", "a:lnB")):
         for old in tc_pr.findall(qn(tag)):

@@ -1,11 +1,14 @@
 """品牌：讀 Quarto 官方的 `_brand.yml`（brand.yml 規格），簡報的顏色與字型只從這裡來。
 
 `_brand.yml` 是品牌的唯一真值：Quarto 文件（HTML、Typst、reveal.js）與簡報讀同一份，不再各維護一套。
-搜尋規則同 Quarto：從簡報目錄往上，找到的第一份 `_brand.yml`（或 `_brand/_brand.yml`）；上到專案根為止。
+找法和 Quarto 不同：Quarto 只認專案根（`_quarto.yml` 旁）的品牌檔或 `brand:` 指定的路徑；這裡從簡報目錄往上取最近的
+一份（`_brand.yml`、`_brand.yaml` 或 `_brand/` 下的同名檔），到含 `.git` 的目錄為止（`_brand_common.find_brand`）。
+專案只在根目錄放一份時，兩者找到的是同一份。
 
-引擎對色票名稱有約定（缺了簡報畫不出來，載入時就擋）：`ink`、`white`、`paper`（投影片底色），與每個色族 `slate`（另需 `-lite`、`-mute`、
-`-rule`、`-wash`）、`blue`、`green`、`amber`、`rose`（各需 `-lite`、`-text`）。語義色（`foreground`、`primary`…）
-可寫色票名稱或 `#RRGGBB`。
+色票只有 `CORE_PALETTE` 七個必填，缺了載入時就擋；其餘由它們混色推導，寫了就用寫的（`_derive_missing_palette`）：
+`paper`、`slate-lite`、`slate-mute`、`slate-rule`、`slate-wash` 由 `slate` 與 `white` 混出，四個語義色族的 `-lite`
+是本色與 `white` 混色、`-text` 是在 `-lite` 上對比不足 4.5 時往 `ink` 加深的字色。沒寫 `amber` 時依序借用
+`orange`、`yellow`。語義色（`foreground`、`primary`…）可寫色票名稱或 `#RRGGBB`，沒寫的取 `_COLOR_DEFAULTS`。
 
 字型分三個角色，都照 CSS 的 font-family 寫「英數字型, 中文字型」：`typography.headings` 是標題（佈景主題的
 major 字型，沒寫就同 base）、`typography.base` 是內文（minor 字型）、`typography.monospace` 是封面架構縮影的
@@ -14,7 +17,6 @@ major 字型，沒寫就同 base）、`typography.base` 是內文（minor 字型
 
 from __future__ import annotations
 
-import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -23,20 +25,8 @@ from typing import Any
 
 from . import _brand_common, yamlio
 
-_HEX = re.compile(r"^#[0-9A-Fa-f]{6}$")
-# 最簡核心色票（只需提供這 7 個基準色，其餘色階與語義色可自動依固定對比與混色規則推導；顯式宣告仍優先）
+# 必填的基準色；其餘色階由它們推導（見模組說明）
 CORE_PALETTE = ("ink", "white", "slate", "blue", "green", "amber", "rose")
-REQUIRED_PALETTE = (
-    "ink",
-    "white",
-    "paper",
-    "slate",
-    "slate-lite",
-    "slate-mute",
-    "slate-rule",
-    "slate-wash",
-    *(f"{f}{s}" for f in ("blue", "green", "amber", "rose") for s in ("", "-lite", "-text")),
-)
 REQUIRED_COLORS = (
     "foreground",
     "background",
@@ -133,7 +123,7 @@ def _stack(value: Any) -> Typeface | None:
 
 
 def _derive_missing_palette(palette: dict[str, str]) -> dict[str, str]:
-    """支援跨技能極簡 `_brand.yml`：有寫明確鍵就保留，未寫的可推導色階自動由基準色換算。"""
+    """補齊引擎讀的色階：寫了的保留，沒寫的由基準色混色推導；缺基準色就丟 `BrandError`。"""
     out = dict(palette)
     if "amber" not in out:
         for alt in ("orange", "yellow"):
@@ -212,7 +202,7 @@ def load(path: Path) -> Brand:
 
 
 def discover(start: Path) -> Brand:
-    """依 Quarto 的搜尋規則找並載入品牌；找不到就丟 `BrandError`，說明該放哪。"""
+    """從 `start` 往上找最近的品牌檔並載入；找不到就丟 `BrandError`，說明該放哪。"""
     path = find(start)
     if path is None:
         raise BrandError(

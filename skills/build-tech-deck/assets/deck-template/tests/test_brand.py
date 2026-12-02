@@ -10,6 +10,19 @@ from conftest import BRAND_FILE, write
 
 from deckstyle import brand, yamlio
 
+# 引擎（theme.py）讀的每個色票名稱：沒寫的要能由基準色推導出來
+_ENGINE_READS = (
+    "ink",
+    "white",
+    "paper",
+    "slate",
+    "slate-lite",
+    "slate-mute",
+    "slate-rule",
+    "slate-wash",
+    *(f"{f}{s}" for f in ("blue", "green", "amber", "rose") for s in ("", "-lite", "-text")),
+)
+
 
 def _data() -> dict[str, Any]:
     return yamlio.load(BRAND_FILE)
@@ -25,7 +38,7 @@ def test_project_brand_is_valid() -> None:
 
 def test_every_required_name_is_present_in_the_project_brand() -> None:
     b = brand.load(BRAND_FILE)
-    assert set(brand.REQUIRED_PALETTE) <= set(b.palette)
+    assert set(_ENGINE_READS) <= set(b.palette)
     assert set(brand.REQUIRED_COLORS) <= set(b.color)
 
 
@@ -81,7 +94,7 @@ def test_minimal_brand_derives_lite_text_and_semantic_colors() -> None:
         "typography": {"base": "Source Sans 3, Noto Sans CJK TC"},
     }
     b = brand.parse(minimal)
-    assert set(brand.REQUIRED_PALETTE) <= set(b.palette)
+    assert set(_ENGINE_READS) <= set(b.palette)
     assert set(brand.REQUIRED_COLORS) <= set(b.color)
 
 

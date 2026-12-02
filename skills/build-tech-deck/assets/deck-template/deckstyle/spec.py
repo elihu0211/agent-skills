@@ -4,14 +4,15 @@
 snake_case，之後引擎、匯出器與驗證都吃同一份形狀。只有一種寫法，沒有別名與相容形式：
 
 - 最上層：`title`、`subtitle`、`category`、`short-title`、`slides` 必填；`author`、`date`、`lang`、`lint` 可來自
-  Quarto 的 `_quarto.yml`／`_metadata.yml` 分層（見 `config.py`）；`output-file`、`meta`、`notes` 選填。
+  Quarto 的 `_quarto.yml`／`_metadata.yml` 分層（見 `config.py`）；`output-file`、`meta`、`notes`、`facts`（佔位符的
+  供值函式，見 `facts.py`）、`cover-figure`（分割封面，見 `cover.py`）選填。
 - 每頁是一個 mapping：`type`（`content` 預設、`divider`、`closing`）、`ref`、`title`、`sub`、`meta`、`notes`，
   內容頁另有 `blocks`；每個區塊是 `{block: 名稱, ...欄位}`。
 
 規格寫錯就在繪圖前停下，訊息帶頁碼、區塊與欄位，不讓 `KeyError` 或 `TypeError` 漏到使用者眼前。
 
 查規格錯誤：訊息的「第 N 頁」從封面算起（封面是第 1 頁，`slides` 的第一項是第 2 頁）。每個區塊的必填與選填欄位
-在下面的 `BLOCK_SCHEMA`；`deckstyle schema spec -o spec.schema.json` 輸出同一份 JSON Schema，`deck.yml` 檔頭加
+在它自己的模組（`blocks/<區塊>.py` 的 `BLOCK.fields`）；`deckstyle schema spec -o spec.schema.json` 輸出同一份 JSON Schema，`deck.yml` 檔頭加
 `# yaml-language-server: $schema=spec.schema.json` 就能讓編輯器即時標出寫錯的欄位。各區塊的寫法與範例在技能的
 `SKILL.md` 與 `references/declarations.md`、`references/patterns.md`。
 """
@@ -31,9 +32,6 @@ KINDS = (
     *SEMANTIC,
     *(f"{k}_fill" for k in SEMANTIC),
 )
-EDGE_KINDS = ("solid", "forward", "green", "dashed", "blocked")
-CHART_TYPES = ("column", "bar", "line", "pie")
-ALIGNS = ("left", "center", "right")
 PAGE_TYPES = {
     "content": {"req": ("title", "blocks"), "opt": ("type", "ref", "notes")},
     "divider": {"req": ("type", "title"), "opt": ("ref", "sub", "notes")},
@@ -107,146 +105,6 @@ def check_table(rows: Sequence[Sequence[Any]], col_w: Sequence[float]) -> None:
             raise SpecError(f"表格第 {i + 1} 列有 {len(row)} 欄，但 col-w 有 {len(col_w)} 個欄寬")
 
 
-# ---- 區塊欄位表 ----
-# 每個區塊：req 必填、opt 選填、lists 是「欄位 → 該欄每個元素的欄位表」（可巢狀）、kinds 是值須為卡片 kind 的欄位、
-# enums 是值須在名單內的欄位。新增區塊要同時改這裡、blocks.py 與 outline.py。
-
-#: 連線的箭頭：只在終點（預設）或兩端
-EDGE_ARROWS = ("forward", "both")
-#: 圖框區塊（流程、拓撲、時序圖）方框內文字的水平對齊
-NODE_ALIGNS = ("left", "center")
-_TXT = {"req": ("title",), "opt": ("kind", "body", "bullet"), "kinds": ("kind",)}  # 帶標題的卡片
-
-BLOCK_SCHEMA: dict[str, dict[str, Any]] = {
-    "banner": {"req": ("kind", "title"), "opt": ("body", "tfs", "bfs"), "kinds": ("kind",)},
-    "cards": {"req": ("items",), "opt": ("bullet",), "lists": {"items": _TXT}},
-    "flow": {
-        "req": ("items",),
-        "opt": ("caption", "edge_labels", "numbered", "align"),
-        "enums": {"align": NODE_ALIGNS},
-        "lists": {"items": {"req": ("title",), "opt": ("kind", "body"), "kinds": ("kind",)}},
-    },
-    "swimlane": {
-        "req": ("lanes", "steps"),
-        "opt": ("thesis",),
-        "lists": {
-            "lanes": {"req": ("name",), "opt": ("sub",)},
-            "steps": {
-                "req": ("lane", "title"),
-                "opt": ("sub", "kind", "edge", "dash"),
-                "kinds": ("kind",),
-                "enums": {"edge": ("blocked", "green")},
-            },
-            "thesis": _TXT,
-        },
-    },
-    "arch_graph": {
-        "req": ("nodes",),
-        "opt": ("edges", "zones", "col_headers", "side_thesis", "cols", "rows", "align"),
-        "enums": {"align": NODE_ALIGNS},
-        "lists": {
-            "nodes": {
-                "req": ("id", "col", "row", "title"),
-                "opt": (
-                    "kind",
-                    "sub",
-                    "en",
-                    "col_span",
-                    "row_span",
-                    "inset",
-                    "badge",
-                    "badges",
-                    "tfs",
-                    "bfs",
-                    "bullet",
-                ),
-                "kinds": ("kind",),
-            },
-            "edges": {
-                "req": ("from", "to"),
-                "opt": ("kind", "label", "arrow"),
-                "enums": {"kind": EDGE_KINDS, "arrow": EDGE_ARROWS},
-            },
-            "zones": {
-                "req": ("col", "row"),
-                "opt": ("col_span", "row_span", "kind", "title", "sub"),
-                "kinds": ("kind",),
-            },
-            "side_thesis": _TXT,
-        },
-    },
-    "bench_chart": {
-        "req": ("groups", "thesis"),
-        "opt": (),
-        "lists": {
-            "groups": {
-                "req": ("title", "bars"),
-                "lists": {
-                    "bars": {"req": ("label", "ratio", "value"), "opt": ("kind",), "kinds": ("kind",)},
-                },
-            },
-            "thesis": _TXT,
-        },
-    },
-    "timeline_diagram": {
-        "req": ("tracks",),
-        "opt": ("align",),
-        "enums": {"align": NODE_ALIGNS},
-        "lists": {
-            "tracks": {
-                "req": ("title", "phases"),
-                "lists": {"phases": {"req": ("time", "title"), "opt": ("kind", "body", "bullet"), "kinds": ("kind",)}},
-            },
-        },
-    },
-    "table": {"req": ("rows", "col_w"), "opt": ("highlight", "aligns")},
-    "steps": {
-        "req": ("items",),
-        "opt": (),
-        "lists": {"items": {"req": ("title",), "opt": ("num", "body")}},
-    },
-    "columns": {
-        "req": ("cols",),
-        "opt": (),
-        "lists": {"cols": {"req": ("title",), "opt": ("kind", "items"), "kinds": ("kind",)}},
-    },
-    "shots": {
-        "req": ("items",),
-        "opt": ("side", "cap_h", "figure"),
-        "lists": {
-            "items": {"req": ("image", "title"), "opt": ("body", "crop", "trim", "alt")},
-            "side": _TXT,
-        },
-    },
-    "layers": {
-        "req": ("tiers",),
-        "opt": ("left_w",),
-        "lists": {
-            "tiers": {
-                "req": ("name", "title"),
-                "opt": ("sub", "kind", "detail_kind", "body", "bullet"),
-                "kinds": ("kind", "detail_kind"),
-            },
-        },
-    },
-    "kpi": {
-        "req": ("items",),
-        "opt": (),
-        "lists": {"items": {"req": ("value", "label"), "opt": ("kind", "sub"), "kinds": ("kind",)}},
-    },
-    "chart": {
-        "req": ("categories", "series"),
-        "opt": ("type", "title", "fmt", "legend", "labels", "vmin", "vmax", "side"),
-        "enums": {"type": CHART_TYPES},
-        "lists": {
-            "series": {"req": ("name", "values"), "opt": ("kind",), "kinds": ("kind",)},
-            "side": _TXT,
-        },
-    },
-    "references": {"req": ("items",), "opt": ("title", "size")},
-    "note": {"req": ("lines",), "opt": ("size", "bold")},
-}
-
 TOP_REQUIRED = ("title", "subtitle", "category", "short_title", "slides")
 TOP_OPTIONAL = ("author", "date", "lang", "output_file", "meta", "notes", "lint", "facts", "cover_figure")
 LINT_KEYS = ("deny", "allow")
@@ -272,8 +130,9 @@ COMPUTED = {
 }
 
 
-def _check(where: str, obj: Mapping[str, Any], schema: Mapping[str, Any]) -> None:
-    """依欄位表檢查一個物件（含巢狀的元素列表）。"""
+def check_fields(where: str, obj: Mapping[str, Any], schema: Mapping[str, Any]) -> None:
+    """依欄位表檢查一個物件（含巢狀的元素列表）：req 必填、opt 選填、lists「欄位 → 元素的欄位表」、kinds 值須為
+    卡片 kind、enums 值須在名單內。區塊（`Block.fields`）與分割封面（`cover.FIELDS`）共用。"""
     lists = schema.get("lists", {})
     if isinstance(obj, Mapping) and (computed := [k for k in obj if k in COMPUTED]):
         k = computed[0]
@@ -297,69 +156,20 @@ def _check(where: str, obj: Mapping[str, Any], schema: Mapping[str, Any]) -> Non
         if not seq and field in schema.get("req", ()):
             raise SpecError(f"{where}：{kebab(field)} 不可為空")
         for i, item in enumerate(seq):
-            _check(f"{where}的 {kebab(field)}[{i + 1}]", item, item_schema)
-
-
-def _check_table(where: str, kw: Mapping[str, Any]) -> None:
-    try:
-        check_table(kw["rows"], kw["col_w"])
-    except SpecError as e:
-        raise SpecError(f"{where}：{e}") from None
-    for i, row in enumerate(kw["rows"]):
-        for j, cell in enumerate(row):
-            if isinstance(cell, list):
-                if len(cell) != 2 or cell[1] not in KINDS:
-                    raise SpecError(f"{where}：表格第 {i + 1} 列第 {j + 1} 欄的 [文字, kind] 不合法：{cell!r}")
-            elif not isinstance(cell, str):
-                raise SpecError(f"{where}：表格第 {i + 1} 列第 {j + 1} 欄須為字串或 [文字, kind]：{cell!r}")
-    for a in kw.get("aligns") or ():
-        if a not in ALIGNS:
-            raise SpecError(f"{where}：aligns 只能是 {', '.join(ALIGNS)}：{a!r}")
-
-
-#: `badges` 每個圓形徽章最多放的字數：圓徑只容得下一、兩個字
-BADGE_DOT_CHARS = 2
-
-
-def badge_items(node: Mapping[str, Any]) -> list[tuple[str, str | None]]:
-    """節點 `badges` 的每個徽章 →（文字, kind）；只寫文字的 kind 為 None，沿用節點的顏色。"""
-    return [(str(b[0]), b[1]) if isinstance(b, list) else (str(b), None) for b in node.get("badges") or ()]
-
-
-def _check_badges(where: str, kw: Mapping[str, Any]) -> None:
-    for i, nd in enumerate(kw["nodes"]):
-        if "badges" not in nd:
-            continue
-        at = f"{where}的 nodes[{i + 1}]"
-        seq = nd["badges"]
-        if "badge" in nd:
-            raise SpecError(f"{at}：badge 與 badges 擇一，一個徽章寫 badge、多個寫 badges")
-        if not isinstance(seq, list) or not seq:
-            raise SpecError(f"{at}：badges 須為非空清單，每項是文字或 [文字, kind]：{seq!r}")
-        for j, b in enumerate(seq):
-            if isinstance(b, list) and (len(b) != 2 or b[1] not in KINDS):
-                raise SpecError(
-                    f"{at}：badges 第 {j + 1} 項的 [文字, kind] 不合法：{b!r}（kind 可用：{', '.join(KINDS)}）"
-                )
-            text = b[0] if isinstance(b, list) else b
-            if not isinstance(text, (str, int)) or isinstance(text, bool) or not str(text):
-                raise SpecError(f"{at}：badges 第 {j + 1} 項須為文字或 [文字, kind]：{b!r}")
-            if len(str(text)) > BADGE_DOT_CHARS:
-                raise SpecError(
-                    f"{at}：badges 第 {j + 1} 項「{text}」超過 {BADGE_DOT_CHARS} 個字，圓形徽章放不下；"
-                    "改用一兩個字的代號，在圖例或備註說明"
-                )
+            check_fields(f"{where}的 {kebab(field)}[{i + 1}]", item, item_schema)
 
 
 def check_block(where: str, name: str, kw: Mapping[str, Any]) -> None:
-    """檢查一個區塊（區塊名稱、必填與未知欄位、kind 名稱、表格形狀）。"""
-    if name not in BLOCK_SCHEMA:
-        raise SpecError(f"{where}：未知區塊 {kebab(name)}（可用：{', '.join(map(kebab, BLOCK_SCHEMA))}）")
-    _check(f"{where}的 {kebab(name)} 區塊", kw, BLOCK_SCHEMA[name])
-    if name == "table":
-        _check_table(f"{where}的 table 區塊", kw)
-    if name == "arch_graph":
-        _check_badges(f"{where}的 arch-graph 區塊", kw)
+    """檢查一個區塊：區塊名稱、欄位表（必填、未知欄位、kind、列舉、巢狀元素），再加區塊自己的驗證（表格形狀…）。"""
+    from .blocks import REGISTRY  # 延後匯入：區塊登記表跟繪圖程式在一起（需要 python-pptx）；只讀設定的模組不必載入它
+
+    if name not in REGISTRY:
+        raise SpecError(f"{where}：未知區塊 {kebab(name)}（可用：{', '.join(map(kebab, REGISTRY))}）")
+    block = REGISTRY[name]
+    where = f"{where}的 {kebab(name)} 區塊"
+    check_fields(where, kw, block.fields)
+    if block.check:
+        block.check(where, kw)
 
 
 def split_block(where: str, block: Any) -> tuple[str, dict[str, Any]]:
@@ -427,6 +237,8 @@ def validate(spec: Mapping[str, Any]) -> None:
                 raise SpecError(f"規格的 lint.{key}：須為字串清單")
     if not spec["slides"]:
         raise SpecError("規格沒有任何頁面（slides 是空的）")
+    from .blocks import REGISTRY  # 延後匯入，理由見 check_block
+
     for n, page in enumerate(slides_of(spec), 2):
         where = f"第 {n} 頁「{page['title']}」"
         if not isinstance(page["title"], str) or not page["title"].strip():
@@ -439,3 +251,8 @@ def validate(spec: Mapping[str, Any]) -> None:
             raise SpecError(f"{where}：blocks 不可空")
         for name, kw in page["blocks"]:
             check_block(where, name, kw)
+        bottom = [name for name, _ in page["blocks"] if REGISTRY[name].placement == "bottom"]
+        if len(bottom) > 1:
+            raise SpecError(
+                f"{where}：一頁只放一個 {kebab(bottom[0])}（都釘在頁底同一個位置）；合併成一行，多的移進講稿備註"
+            )

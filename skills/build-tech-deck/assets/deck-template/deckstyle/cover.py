@@ -27,14 +27,28 @@ from pptx.oxml.ns import qn
 
 from .draw import rect, seg, split, text_box
 from .measure import char_em, text_em
-from .spec import SpecError
+from .spec import SpecError, check_fields
 from .theme import Theme
 
 STYLES = ("node", "focus", "boundary")
-LAYER_KEYS = ("title", "sub", "tag", "note", "style", "items")
-ITEM_KEYS = ("title", "sub")
+#: `cover-figure` 的欄位表（spec 的格式）：驗證（`check`）與 JSON Schema 共用
+FIELDS = {
+    "req": ("layers",),
+    "opt": ("caption",),
+    "lists": {
+        "layers": {
+            "req": ("title",),
+            "opt": ("sub", "tag", "note", "style", "items"),
+            "enums": {"style": STYLES},
+            "lists": {"items": {"req": ("title",), "opt": ("sub",)}},
+        },
+    },
+}
+#: 欄位都是一行字（JSON Schema 用）
+TEXT_FIELDS = ("caption", "title", "sub", "tag", "note")
+MIN_LAYERS = 2
 
-# 尺寸（英吋）與字級（pt）
+# 尺寸（英吋）
 _GAP = 0.56  # 層與層之間，放雙向箭頭
 _PAD = 0.17  # 框內左右內距
 _HEAD = 0.33  # 上排（代號與說明）
@@ -46,46 +60,36 @@ _FOCUS_TITLE = 0.46  # 焦點層的標題列
 _ITEM_H = 0.62
 _ITEM_GAP = 0.16
 _HATCH = 0.17  # 斜線底紋的水平間距
-_TAG, _TRACK = 7.5, 0.08  # 等寬小字與字距（em）
-_TITLE, _SUB = 12.5, 9.0
-_ONE_ROW_TITLE = 10.5
-_ITEM, _ITEM_SUB = 10.0, 7.0
-_CAPTION, _CAPTION_TRACK = 7.0, 0.14
+_TRACK, _CAPTION_TRACK = 0.08, 0.14  # 等寬小字與圖說的字距（em）；字級在 design.yml 的 blocks.cover-figure
 _MONO_EM = 0.6  # 等寬字型的半形字寬（em）：JetBrains Mono、IBM Plex Mono 都是 600/1000
 
 
 def check(fig: Any) -> None:
-    """驗 `cover-figure`：至少兩層，每層有字串 title，鍵與 style 只用文件寫的那幾個。"""
-    if not isinstance(fig, Mapping):
-        raise SpecError("cover-figure：須為對應表（layers、caption）")
-    if unknown := set(fig) - {"layers", "caption"}:
-        raise SpecError(f"cover-figure：未知的鍵 {', '.join(sorted(map(str, unknown)))}")
-    layers = fig.get("layers")
-    if not isinstance(layers, list) or len(layers) < 2:
-        raise SpecError("cover-figure.layers：至少兩層，由上而下")
+    """驗 `cover-figure`：鍵、必填與 style 照 `FIELDS`；另外至少兩層、字都是非空字串，邊界只放 title，
+    只有焦點層放子方塊。"""
+    check_fields("cover-figure", fig, FIELDS)
+    layers = fig["layers"]
+    if len(layers) < MIN_LAYERS:
+        raise SpecError(f"cover-figure 的 layers：至少 {MIN_LAYERS} 層，由上而下")
     for i, layer in enumerate(layers, 1):
-        where = f"cover-figure.layers[{i}]"
-        if not isinstance(layer, Mapping) or not _text(layer.get("title")):
-            raise SpecError(f"{where}：須有字串 title")
-        if unknown := set(layer) - set(LAYER_KEYS):
-            raise SpecError(f"{where}：未知的鍵 {', '.join(sorted(map(str, unknown)))}")
+        where = f"cover-figure 的 layers[{i}]"
+        if bad := [k for k in ("title", "sub", "tag", "note") if k in layer and not _text(layer[k])]:
+            raise SpecError(f"{where}：{bad[0]} 須為非空字串")
         style = layer.get("style", "node")
-        if style not in STYLES:
-            raise SpecError(f"{where}.style：只能是 {'、'.join(STYLES)}")
-        for key in ("sub", "tag", "note"):
-            if key in layer and not _text(layer[key]):
-                raise SpecError(f"{where}.{key}：須為字串")
         if style == "boundary" and set(layer) - {"title", "style"}:
             raise SpecError(f"{where}：邊界只放 title")
-        items = layer.get("items", [])
-        if items and style != "focus":
-            raise SpecError(f"{where}.items：只有 style: focus 的層放子方塊")
-        if not isinstance(items, list) or any(
-            not isinstance(it, Mapping) or not _text(it.get("title")) or set(it) - set(ITEM_KEYS) for it in items
-        ):
-            raise SpecError(f"{where}.items：每個子方塊是 {{title, sub}}")
+        if layer.get("items") and style != "focus":
+            raise SpecError(f"{where}：items 只有 style: focus 的層才放")
+        for it in layer.get("items") or ():
+            if not _text(it["title"]) or ("sub" in it and not _text(it["sub"])):
+                raise SpecError(f"{where}：items 的子方塊是 {{title, sub}}，都是非空字串")
     if "caption" in fig and not _text(fig["caption"]):
-        raise SpecError("cover-figure.caption：須為字串")
+        raise SpecError("cover-figure：caption 須為非空字串")
+
+
+def _size(t: Theme, name: str) -> float:
+    """縮影的字級（pt）：`design.yml` 的 `blocks.cover-figure`。"""
+    return t.size("cover-figure", name)
 
 
 def _text(v: Any) -> bool:
@@ -118,9 +122,10 @@ def _mono(t: Theme, shape: Any, size: float, tracking: float) -> None:
 
 
 def _label(
-    t: Theme, slide: Any, x: float, y: float, w: float, h: float, text: str, color: RGBColor, size: float = _TAG,
+    t: Theme, slide: Any, x: float, y: float, w: float, h: float, text: str, color: RGBColor, size: float | None = None,
     tracking: float = _TRACK, align: PP_ALIGN = PP_ALIGN.LEFT,
 ) -> Any:  # fmt: skip
+    size = _size(t, "tag") if size is None else size
     tb = text_box(t, slide, x, y, w, h, text, size=size, color=color, anchor=MSO_ANCHOR.MIDDLE, align=align)
     tb.text_frame.word_wrap = False  # 代號與圖說一律單行：框寬只用來對齊，不讓它折行
     _mono(t, tb, size, tracking)
@@ -134,15 +139,15 @@ def _kind(layer: Mapping[str, Any]) -> str:
     return "two-row" if layer.get("note") or layer.get("sub") else "one-row"
 
 
-def _sub_wraps(layer: Mapping[str, Any], inner: float, safety: float) -> bool:
+def _sub_wraps(t: Theme, layer: Mapping[str, Any], inner: float) -> bool:
     """標題與靠右的補充放不下同一行時，補充換到標題下一行。"""
     if not layer.get("sub"):
         return False
-    need = _width(layer["title"], _TITLE) + _width(layer["sub"], _SUB) + 2 * _PAD
-    return need > inner * safety
+    need = _width(layer["title"], _size(t, "title")) + _width(layer["sub"], _size(t, "sub")) + 2 * _PAD
+    return need > inner * t.lint.safety
 
 
-def _height(layer: Mapping[str, Any], inner: float, safety: float) -> float:
+def _height(t: Theme, layer: Mapping[str, Any], inner: float) -> float:
     match _kind(layer):
         case "boundary":
             return _BOUNDARY
@@ -151,7 +156,7 @@ def _height(layer: Mapping[str, Any], inner: float, safety: float) -> float:
         case "focus":
             return _HEAD + _FOCUS_TITLE + ((_ITEM_H + _PAD) if layer.get("items") else 0.0)
         case _:
-            return _HEAD + _BODY + (_SUB_LINE if _sub_wraps(layer, inner, safety) else 0.0)
+            return _HEAD + _BODY + (_SUB_LINE if _sub_wraps(t, layer, inner) else 0.0)
 
 
 def _hatch(t: Theme, slide: Any, x: float, y: float, w: float, h: float) -> None:
@@ -178,20 +183,20 @@ def _node(t: Theme, slide: Any, x: float, y: float, w: float, h: float, layer: M
         _hatch(t, slide, x, y, w, h)
         box = rect(t, slide, x, y, w, h, fill=None, line_color=t.muted, weight=t.line_hair)
         box.line.dash_style = MSO_LINE.DASH
-        lw = _mono_width(layer["title"], _TAG + 1, _TRACK) + 2 * _PAD
+        lw = _mono_width(layer["title"], _size(t, "boundary"), _TRACK) + 2 * _PAD
         rect(t, slide, x + (w - lw) / 2, y + h / 2 - 0.13, lw, 0.26, fill=t.gray_fill)
-        _label(t, slide, x, y, w, h, layer["title"], t.gray, size=_TAG + 1, align=PP_ALIGN.CENTER)
+        _label(t, slide, x, y, w, h, layer["title"], t.gray, size=_size(t, "boundary"), align=PP_ALIGN.CENTER)
         return [x + w / 2]
     if kind == "one-row":
         rect(t, slide, x, y, w, h, fill=t.white, line_color=t.muted, weight=t.line_hair)
         tx = x + _PAD
         if layer.get("tag"):
-            tw = _mono_width(layer["tag"], _TAG, _TRACK)
+            tw = _mono_width(layer["tag"], _size(t, "tag"), _TRACK)
             _label(t, slide, tx, y, tw, h, layer["tag"], t.muted)
             sep = tx + tw + _PAD / 2
             seg(t, slide, sep, y + 0.15, sep, y + h - 0.15, color=t.rule, weight=t.line_hair, arrow=False)
             tx = sep + _PAD / 2 + 0.04
-        text_box(t, slide, tx, y, x + w - _PAD - tx, h, layer["title"], size=_ONE_ROW_TITLE, color=t.ink, bold=True,
+        text_box(t, slide, tx, y, x + w - _PAD - tx, h, layer["title"], size=_size(t, "one_row_title"), color=t.ink, bold=True,
                  anchor=MSO_ANCHOR.MIDDLE)  # fmt: skip
         return [x + w / 2]
     focus = kind == "focus"
@@ -205,7 +210,7 @@ def _node(t: Theme, slide: Any, x: float, y: float, w: float, h: float, layer: M
         seg(t, slide, x, y + _HEAD, x + w, y + _HEAD, color=t.gray_fill, weight=t.line_hair, arrow=False)
     by = y + _HEAD
     if focus:
-        text_box(t, slide, x + _PAD, by, inner, _FOCUS_TITLE, layer["title"], size=_TITLE, color=t.ink, bold=True,
+        text_box(t, slide, x + _PAD, by, inner, _FOCUS_TITLE, layer["title"], size=_size(t, "title"), color=t.ink, bold=True,
                  anchor=MSO_ANCHOR.MIDDLE)  # fmt: skip
         xs = [x + w / 2]
         if items := layer.get("items"):
@@ -213,22 +218,33 @@ def _node(t: Theme, slide: Any, x: float, y: float, w: float, h: float, layer: M
             for (ix, iw), it in zip(split(x + _PAD, inner, len(items), _ITEM_GAP), items, strict=True):
                 rect(t, slide, ix, iy, iw, _ITEM_H, fill=t.row_alt, line_color=t.muted, weight=t.line_hair)
                 sub = it.get("sub")
-                text_box(t, slide, ix, iy + (0.10 if sub else 0), iw, 0.26 if sub else _ITEM_H, it["title"], size=_ITEM,
+                text_box(t, slide, ix, iy + (0.10 if sub else 0), iw, 0.26 if sub else _ITEM_H, it["title"], size=_size(t, "item"),
                          color=t.ink, bold=True, align=PP_ALIGN.CENTER, anchor=MSO_ANCHOR.MIDDLE)  # fmt: skip
                 if sub:
-                    _label(t, slide, ix, iy + 0.34, iw, 0.18, sub, t.muted, size=_ITEM_SUB, align=PP_ALIGN.CENTER)
+                    _label(
+                        t,
+                        slide,
+                        ix,
+                        iy + 0.34,
+                        iw,
+                        0.18,
+                        sub,
+                        t.muted,
+                        size=_size(t, "item_sub"),
+                        align=PP_ALIGN.CENTER,
+                    )
                 xs.append(ix + iw / 2)
         return xs
-    wraps = _sub_wraps(layer, inner, t.lint.safety)
+    wraps = _sub_wraps(t, layer, inner)
     title_h = _BODY if not wraps else _BODY - 0.12
-    text_box(t, slide, x + _PAD, by, inner, title_h, layer["title"], size=_TITLE, color=t.ink, bold=True,
+    text_box(t, slide, x + _PAD, by, inner, title_h, layer["title"], size=_size(t, "title"), color=t.ink, bold=True,
              anchor=MSO_ANCHOR.MIDDLE)  # fmt: skip
     if sub := layer.get("sub"):
         if wraps:
-            text_box(t, slide, x + _PAD, by + title_h - 0.06, inner, _SUB_LINE + 0.12, sub, size=_SUB, color=t.gray,
+            text_box(t, slide, x + _PAD, by + title_h - 0.06, inner, _SUB_LINE + 0.12, sub, size=_size(t, "sub"), color=t.gray,
                      anchor=MSO_ANCHOR.TOP)  # fmt: skip
         else:
-            text_box(t, slide, x + _PAD, by, inner, _BODY, sub, size=_SUB, color=t.gray, align=PP_ALIGN.RIGHT,
+            text_box(t, slide, x + _PAD, by, inner, _BODY, sub, size=_size(t, "sub"), color=t.gray, align=PP_ALIGN.RIGHT,
                      anchor=MSO_ANCHOR.MIDDLE)  # fmt: skip
     return [x + w / 2]
 
@@ -238,7 +254,7 @@ def draw(t: Theme, slide: Any, x0: float, x1: float, fig: Mapping[str, Any]) -> 
     lay, fr = t.layout, t.frame
     layers: Sequence[Mapping[str, Any]] = fig["layers"]
     x, w = x0 + fr.cover_margin, x1 - x0 - 2 * fr.cover_margin
-    hs = [_height(layer, w - 2 * _PAD, t.lint.safety) for layer in layers]
+    hs = [_height(t, layer, w - 2 * _PAD) for layer in layers]
     y = (lay.slide_h - sum(hs) - _GAP * (len(hs) - 1)) / 2
     tops, downs = [], []
     for layer, h in zip(layers, hs, strict=True):
@@ -251,5 +267,5 @@ def draw(t: Theme, slide: Any, x0: float, x1: float, fig: Mapping[str, Any]) -> 
             seg(t, slide, ax, y1, ax, y2, color=t.gray, weight=t.line_hair, start_arrow=True)
     if fig.get("caption"):
         bottom = fr.meta_y + fr.meta_h
-        _label(t, slide, x, bottom - 0.22, w, 0.22, fig["caption"], t.muted, size=_CAPTION, tracking=_CAPTION_TRACK,
+        _label(t, slide, x, bottom - 0.22, w, 0.22, fig["caption"], t.muted, size=_size(t, "caption"), tracking=_CAPTION_TRACK,
                align=PP_ALIGN.RIGHT)  # fmt: skip

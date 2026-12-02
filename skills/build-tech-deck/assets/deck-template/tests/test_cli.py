@@ -15,6 +15,7 @@ from conftest import TEMPLATE, one_slide, write
 from pptx import Presentation
 
 from deckstyle import cli, outline
+from deckstyle.blocks import REGISTRY
 from deckstyle.chartdata import stable
 from deckstyle.verify import differences
 
@@ -277,31 +278,12 @@ def test_outline_covers_every_block(template_spec: dict[str, Any]) -> None:
     assert "作者：範例單位 範例作者" in text
 
 
-@pytest.mark.parametrize(
-    "kind",
-    [
-        "banner",
-        "cards",
-        "kpi",
-        "steps",
-        "layers",
-        "flow",
-        "columns",
-        "table",
-        "swimlane",
-        "arch_graph",
-        "bench_chart",
-        "timeline_diagram",
-        "shots",
-        "chart",
-        "note",
-    ],
-)
+@pytest.mark.parametrize("kind", list(REGISTRY))
 def test_outline_handles_each_block(kind: str, template_spec: dict[str, Any]) -> None:
     from deckstyle.spec import slides_of
 
     sample = next(kw for page in slides_of(template_spec) for name, kw in page["blocks"] if name == kind)
-    assert outline._block(kind, sample).strip()
+    assert REGISTRY[kind].outline(sample).strip()
 
 
 def test_outline_cli_writes_file(project: Path) -> None:

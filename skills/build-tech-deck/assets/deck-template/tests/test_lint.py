@@ -154,3 +154,30 @@ def test_a_line_that_is_still_too_long_after_the_break_is_flagged(build_spec: Bu
     spec = one_slide([("note", {"lines": ["x"]})])
     spec["title"] = "第一行很短\n" + "這一行寫得實在太長太長太長太長太長太長太長太長太長太長太長太長太長太長太長了"
     assert lint.lint_wrap(build_spec(spec)) != []
+
+
+def test_text_inside_a_group_is_checked(tmp_path: Path) -> None:
+    """群組裡的文字框也要檢查：任何 .pptx 都可能把文字框包進群組。"""
+    from pptx import Presentation
+    from pptx.util import Inches
+
+    prs = Presentation()
+    group = prs.slides.add_slide(prs.slide_layouts[6]).shapes.add_group_shape()
+    inner = group.shapes.add_group_shape()  # 群組裡還有群組
+    box = inner.shapes.add_textbox(Inches(1), Inches(1), Inches(1), Inches(0.5))
+    box.text_frame.text = "呼叫 load_data 取得規則" + "很長的一段文字" * 10
+    path = tmp_path / "group.pptx"
+    prs.save(str(path))
+    assert [i["text"] for i in lint.lint_names(path)] == ["load_data"]
+    assert _kinds(path) == {"單行過長"}  # 新文字框不自動換行（wrap="none"）
+
+
+def test_placeholder_width_uses_the_inherited_inset(template_pptx: Path) -> None:
+    """標題 placeholder 在頁面上沒寫內距，可用寬要用版面與母片繼承的內距（範本是 0），不是 OOXML 預設的 0.1 吋。"""
+    from pptx import Presentation
+
+    slide = Presentation(str(template_pptx)).slides[1]
+    title = slide.shapes.title
+    assert title is not None and title.text_frame._bodyPr.get("lIns") is None
+    width = lint._frame_width_pt(title, title.text_frame, lint._inherited(slide, title))
+    assert width == pytest.approx(title.width / 12700)

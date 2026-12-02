@@ -1,7 +1,7 @@
 """文字量測：估一段文字的寬度、會折成幾行、佔多高，引擎配置區塊高度與 lint 共用同一套估法。
 
 寬度以字元估：全形 1.0 em、半形 0.55 em、空白 0.3 em（比實際字形略寬的保守值）。行高＝字級 × PowerPoint 的單倍行高
-（`design.yml` 的 `type.line-em`，實測 1.2 em，與字型的 ascent＋descent 無關）× 段落的行距倍數。估算只用來配置高度與找出會折行的段落，不取代轉 PDF 後的逐頁目視。
+（`design.yml` 的 `type.line-em`，來源見該檔）× 段落的行距倍數。估算只用來配置高度與找出會折行的段落，不取代轉 PDF 後的逐頁目視。
 """
 
 from __future__ import annotations

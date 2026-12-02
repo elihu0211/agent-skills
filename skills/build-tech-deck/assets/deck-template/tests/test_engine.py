@@ -222,6 +222,15 @@ def test_banner_grows_with_its_body(build_spec: Build) -> None:
     assert two.height > one.height
 
 
+def test_banner_font_overrides_get_the_height_they_need(build_spec: Build, theme: Theme) -> None:
+    """頁面依排版前估的高度配置橫幅：估高要算進字級覆寫，不然加大的內文被壓在預設字級的高度裡。"""
+    kw = {"kind": "gray", "title": "主張", "body": ["第一行說明", "第二行說明"]}
+    plain = _boxes(build_spec(one_slide([("banner", kw)])), {"主張"})[0].height
+    big = _boxes(build_spec(one_slide([("banner", {**kw, "bfs": 20.0})])), {"主張"})[0].height
+    assert big > plain
+    assert big / 914400 == pytest.approx(blocks.banner.banner_box_h(theme, kw["title"], kw["body"], bfs=20.0), abs=1e-3)
+
+
 def test_missing_screenshot_stops_the_build(build_spec: Build) -> None:
     shots = {"items": [{"image": "screens/not-there.png", "title": "缺圖"}]}
     with pytest.raises(FileNotFoundError, match="not-there"):
@@ -340,8 +349,11 @@ def test_build_is_deterministic_in_content(tmp_path: Path, template_spec: dict[s
 def test_no_hardcoded_color_literals_in_engine_sources() -> None:
     """色碼只在 _brand.yml：引擎原始碼不得出現六位十六進位色碼，也不用 RGBColor(...) 直接寫值。"""
     src = Path(engine.__file__).parent
-    for name in ("blocks.py", "draw.py", "engine.py", "outline.py", "lint.py", "template.py", "theme.py"):
-        text = (src / name).read_text(encoding="utf-8")
+    for path in [
+        *(src / "blocks").glob("*.py"),
+        *(src / n for n in ("draw.py", "engine.py", "outline.py", "lint.py", "template.py", "theme.py")),
+    ]:
+        text, name = path.read_text(encoding="utf-8"), path.name
         assert not re.search(r"""["'#][0-9A-Fa-f]{6}["']""", text), f"{name} 寫死了色碼"
         assert "RGBColor(" not in text
 
@@ -349,8 +361,8 @@ def test_no_hardcoded_color_literals_in_engine_sources() -> None:
 def test_no_module_level_theme_state() -> None:
     """繪圖與區塊不靠模組層級的設定：每個公開函式都明確收 Theme（沒有 `import theme as T` 之類的全域）。"""
     src = Path(engine.__file__).parent
-    for name in ("blocks.py", "draw.py", "engine.py", "template.py"):
-        text = (src / name).read_text(encoding="utf-8")
+    for path in [*(src / "blocks").glob("*.py"), *(src / n for n in ("draw.py", "engine.py", "template.py"))]:
+        text = path.read_text(encoding="utf-8")
         assert "import theme as T" not in text
         assert not re.search(r"^[A-Z_]+ = T\.", text, re.MULTILINE)
 
@@ -921,15 +933,15 @@ def test_note_draws_no_rule(build_spec: Build) -> None:
 def test_kpi_row_takes_only_what_its_content_needs(build_spec: Build, theme: Theme) -> None:
     """大數字列依內容取高度：字少不撐成大方塊，副說明多一行就高一行，不被上限截斷而壓到下一個區塊。"""
     items = [{"value": "3", "label": "通過", "kind": "green"}, {"value": "4", "label": "持平", "sub": "一行副說明"}]
-    one = blocks.kpi_box_h(theme, items)
-    three = blocks.kpi_box_h(theme, [{**items[1], "sub": ["第一行", "第二行", "第三行"]}])
+    one = blocks.kpi.kpi_box_h(theme, items)
+    three = blocks.kpi.kpi_box_h(theme, [{**items[1], "sub": ["第一行", "第二行", "第三行"]}])
     assert one < 2.0 < three
 
 
 def test_chart_side_column_takes_only_what_its_text_needs(build_spec: Build, theme: Theme) -> None:
     """圖表右側卡片欄依文字取寬度：字少時比預設 side-w 窄，圖表拿走其餘。"""
     side = [{"kind": "blue", "title": "怎麼看", "body": "x"}]
-    assert blocks._side_need(theme, side) < theme.layout.side_w
+    assert blocks._base.side_width(theme, side) < theme.layout.side_w
 
 
 def _bar(cats: list[str], side_body: str) -> tuple[str, dict[str, Any]]:
@@ -963,13 +975,13 @@ def test_stacked_charts_share_side_and_label_columns(build_spec: Build) -> None:
         x = float(manual.find(qn("c:x")).get("val"))
         starts.append(gf.left + x * gf.width)
     assert abs(starts[0] - starts[1]) < Inches(0.01)  # 長條起點對齊
-    need = blocks.bar_label_need(["長得多的類別標籤 Category", "乙"])
+    need = blocks.chart.bar_label_need(["長得多的類別標籤 Category", "乙"])
     assert abs(starts[0] - frames[0].left - Inches(need)) < Inches(0.01)
 
 
 def test_bar_chart_reserves_room_for_value_labels() -> None:
     """資料標籤的估寬看數字格式：小數位、千分位、百分比。"""
-    assert blocks._value_text(0.788, "0.000") == "0.788"
-    assert blocks._value_text(1234.5, "#,##0.0") == "1,234.5"
-    assert blocks._value_text(0.452, "0.0%") == "45.2%"
-    assert blocks._value_text(3.0, "General") == "3"
+    assert blocks.chart._value_text(0.788, "0.000") == "0.788"
+    assert blocks.chart._value_text(1234.5, "#,##0.0") == "1,234.5"
+    assert blocks.chart._value_text(0.452, "0.0%") == "45.2%"
+    assert blocks.chart._value_text(3.0, "General") == "3"

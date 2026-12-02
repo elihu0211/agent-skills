@@ -8,10 +8,12 @@
 支援 Claude Code、Cursor、Gemini CLI 與純 CLI（`--adapter auto|claude|cursor|gemini|plain`）：
 - PostToolUse（預設）：檢查被編輯的簡報規格。
 - Stop（`--stop`）：依 git 列出工作樹裡改過的規格、品牌（`_brand.*`）、設定（`_quarto.*`／`_metadata.*`）
-  逐份檢查；同一份完整依賴指紋通過過就不重跑。
+  逐份檢查；依賴指紋（見 `_dependency_stamp`）和上次通過時相同就不重跑。
+- plain（`--adapter plain --files 規格…`）：pre-commit 與命令列用，一次收多份規格，逐份檢查後一起回報。
 
-規格看內容判定：最上層有 `slides:` 的 YAML。建置優先在規格所屬、有依賴 `deckstyle` 的專案環境跑，
-找不到時以 `--isolated` 使用本技能附的引擎（絕不污染技能目錄）。
+規格看內容判定：最上層有 `slides:` 的 YAML。建置優先在規格所屬、有依賴 `deckstyle` 的專案環境跑
+（`uv run --frozen`：不改寫專案的 uv.lock；規格宣告的 `facts` 供值函式是專案自己的程式，會被執行），
+找不到時以 `--isolated` 使用本技能附的引擎（不在技能目錄留下環境或鎖定檔）。
 """
 
 from __future__ import annotations
@@ -32,6 +34,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import _hook_runtime as hr
 
 SPEC = re.compile(r"(?m)^slides\s*:")
+FACTS = re.compile(r"(?m)^facts\s*:")
+IMAGE = re.compile(r"""\bimage\s*:\s*["']?([^"',}\n]+)""")  # 規格引用的圖片（區塊或流式寫法）
 ENGINE = Path(__file__).resolve().parent.parent / "assets" / "deck-template"
 LIMIT = 40
 CACHE_MAX = 200
@@ -48,21 +52,29 @@ def is_deck(path: Path) -> bool:
         return False
 
 
-def _depends_on_deckstyle(pyproject: Path) -> bool:
+def _pyproject(path: Path) -> dict:
     try:
-        data = tomllib.loads(pyproject.read_text(encoding="utf-8"))
+        data = tomllib.loads(path.read_text(encoding="utf-8"))
     except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError):
-        return False
-    proj = data.get("project") if isinstance(data.get("project"), dict) else {}
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _table(data: dict, *keys: str) -> dict:
+    for key in keys:
+        data = data.get(key) if isinstance(data.get(key), dict) else {}
+    return data
+
+
+def _depends_on_deckstyle(pyproject: Path) -> bool:
+    data = _pyproject(pyproject)
+    proj = _table(data, "project")
     if proj.get("name") == "deckstyle":
         return True
     deps = proj.get("dependencies") if isinstance(proj.get("dependencies"), list) else []
     if any(isinstance(d, str) and re.match(r"^\s*deckstyle\b", d) for d in deps):
         return True
-    tool = data.get("tool") if isinstance(data.get("tool"), dict) else {}
-    uv_cfg = tool.get("uv") if isinstance(tool.get("uv"), dict) else {}
-    sources = uv_cfg.get("sources") if isinstance(uv_cfg.get("sources"), dict) else {}
-    return "deckstyle" in sources
+    return "deckstyle" in _table(data, "tool", "uv", "sources")
 
 
 def project_of(spec: Path, root: Path) -> tuple[Path, bool]:
@@ -76,39 +88,52 @@ def project_of(spec: Path, root: Path) -> tuple[Path, bool]:
     return ENGINE, True
 
 
-def _dependency_stamp(spec: Path, proj: Path, root: Path) -> str:
-    """涵蓋規格、引擎程式碼、design.yml、品牌、分層設定與圖片的時間戳指紋。"""
-    h = hashlib.sha256()
+def _engine_dir(proj: Path) -> Path:
+    """專案實際用的 deckstyle 套件目錄：以 path 依賴引用的照它的路徑，否則（從套件索引安裝）退回本技能附的引擎。"""
+    if (proj / "deckstyle").is_dir():
+        return proj / "deckstyle"
+    source = _table(_pyproject(proj / "pyproject.toml"), "tool", "uv", "sources").get("deckstyle")
+    if isinstance(source, dict) and isinstance(source.get("path"), str):
+        pkg = (proj / source["path"]).resolve() / "deckstyle"
+        if pkg.is_dir():
+            return pkg
+    return ENGINE / "deckstyle"
+
+
+def _dependency_stamp(spec: Path, proj: Path, root: Path) -> str | None:
+    """規格的依賴指紋：規格文字、引擎程式碼與 design.yml、專案的 pyproject.toml 與 uv.lock、往上到專案根的
+    品牌與分層設定，以及規格以 `image:` 引用的圖片。
+
+    宣告 `facts` 的規格回傳 None、不快取：供值函式讀哪些模組與資料，hook 看不到，指紋涵蓋不了。
+    """
     try:
-        h.update(spec.read_bytes())
-    except OSError:
-        h.update(b"missing")
-    # 專案或內建 deckstyle 模組 + design.yml
-    pkg_dir = proj / "deckstyle" if (proj / "deckstyle").is_dir() else ENGINE / "deckstyle"
-    for p in sorted(pkg_dir.rglob("*.py")):
+        text = spec.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return None
+    if FACTS.search(text):
+        return None
+    h = hashlib.sha256(text.encode())
+
+    def stamp(path: Path) -> None:
         try:
-            h.update(f"{p.name}:{p.stat().st_mtime_ns};".encode())
+            h.update(f"{path}:{path.stat().st_mtime_ns};".encode())
         except OSError:
-            pass
-    design_yml = pkg_dir / "design.yml"
-    if design_yml.is_file():
-        h.update(f"design:{design_yml.stat().st_mtime_ns};".encode())
-    # 往上到 root 的品牌與分層設定
+            h.update(f"{path}:missing;".encode())
+
+    pkg = _engine_dir(proj)
+    for p in sorted(pkg.rglob("*.py")):
+        stamp(p)
+    for p in (pkg / "design.yml", proj / "pyproject.toml", proj / "uv.lock"):
+        stamp(p)
     for d in [spec.parent, *spec.parent.parents]:
         for name in (*BRAND_NAMES, *LAYER_NAMES):
             for cand in (d / name, d / "_brand" / name):
                 if cand.is_file():
-                    h.update(f"{cand}:{cand.stat().st_mtime_ns};".encode())
+                    stamp(cand)
         if d == root:
             break
-    # 簡報目錄底下的圖片與 facts 模組
-    for ext in ("png", "jpg", "jpeg", "gif", "py"):
-        for p in sorted(spec.parent.rglob(f"*.{ext}")):
-            if "_output" not in p.parts:
-                try:
-                    h.update(f"{p.name}:{p.stat().st_mtime_ns};".encode())
-                except OSError:
-                    pass
+    for ref in sorted(set(IMAGE.findall(text))):
+        stamp((spec.parent / ref.strip()).resolve())
     return h.hexdigest()
 
 
@@ -117,9 +142,8 @@ def check(spec: Path, root: Path, timeout: float) -> tuple[str, str]:
     proj, is_builtin = project_of(spec, root)
     with tempfile.TemporaryDirectory(prefix="deck-hook-") as tmp:
         out = Path(tmp) / "hook.pptx"
-        cmd = ["uv", "run", "--quiet"]
-        if is_builtin:
-            cmd.append("--isolated")
+        # 內建引擎：--isolated 不在技能目錄建環境；專案環境：--frozen 照鎖定檔跑，不改寫專案的 uv.lock
+        cmd = ["uv", "run", "--quiet", "--isolated" if is_builtin else "--frozen"]
         cmd += [
             "--project",
             str(proj),
@@ -230,18 +254,24 @@ def post_tool_use(ctx: hr.HookContext, timeout: float) -> int:
 
     cache_file = _cache(ctx.project_root)
     entries = _load_cache(cache_file)
-    built: list[str] = []
+    built, failures, warnings = [], [], []
     deadline = time.monotonic() + timeout
-    for spec in specs:
+    for spec in specs:  # 逐份檢查、一起回報：pre-commit 一次給多份規格
         status, msg = check(spec, ctx.project_root, max(deadline - time.monotonic(), 1.0))
         if status == "env":
-            return hr.emit_env(ctx, msg)
-        if status == "fail":
-            return hr.emit_fail(ctx, f"簡報規格 {spec} 建置或版面檢查沒過：\n{msg}")
-        proj, _ = project_of(spec, ctx.project_root)
-        entries.append(_dependency_stamp(spec, proj, ctx.project_root))
-        built.append(f"{spec.name}（{msg}）")
+            warnings.append(msg)
+        elif status == "fail":
+            failures.append(f"簡報規格 {spec} 建置或版面檢查沒過：\n{msg}")
+        else:
+            proj, _ = project_of(spec, ctx.project_root)
+            if digest := _dependency_stamp(spec, proj, ctx.project_root):
+                entries.append(digest)
+            built.append(f"{spec.name}（{msg}）")
     _save_cache(cache_file, entries)
+    if failures:
+        return hr.emit_fail(ctx, "\n\n".join(failures))
+    if warnings:
+        return hr.emit_env(ctx, "；".join(warnings))
     return hr.emit_pass(
         ctx,
         f"簡報規格 {'、'.join(built)} 已建置，規格驗證、版面溢出、零折行與白話命名檢查都通過。",
@@ -272,12 +302,13 @@ def stop(ctx: hr.HookContext, timeout: float) -> int:
             break
         proj, _ = project_of(spec, ctx.project_root)
         digest = _dependency_stamp(spec, proj, ctx.project_root)
-        if digest in passed_set:
+        if digest is not None and digest in passed_set:
             continue
         status, msg = check(spec, ctx.project_root, remaining)
         if status == "ok":
-            passed_list.append(digest)
-            passed_set.add(digest)
+            if digest is not None:
+                passed_list.append(digest)
+                passed_set.add(digest)
         elif status == "env":
             warnings.append(msg)
         else:

@@ -2,9 +2,10 @@
 
 沒有模組層級的全域狀態：品牌由簡報目錄往上搜尋，不同目錄的簡報可以用不同品牌，測試也不必改全域設定。
 
-版面原則：全頁白底、細線、墨色主文字；顏色只表示語義——
-藍＝資料與結構（system）、綠＝系統確定（certain）、琥珀＝只給候選（candidate）、
-玫紅＝須人判斷或失敗（warn）、灰藍＝中性（neutral）。規格的 `kind` 名稱對到色票名稱（`blue`、`blue-lite`、`blue-text`…）。
+版面原則：紙感底色（色票 `paper`）、細線、墨色主文字；顏色只表示語義——
+藍＝資料與結構、綠＝系統確定、琥珀＝只給候選、紅＝須人判斷或失敗、灰藍＝中性。
+規格的語義 `kind` 對到品牌的色族：`blue`、`green`、`amber` 同名，`red` 對到色族 `rose`；每個色族取
+本色（線與填滿）、`-text`（白底小字）與 `-lite`（淡底）三階，名稱對照只在 `_PALETTE_FAMILY`。
 """
 
 from __future__ import annotations
@@ -19,11 +20,12 @@ from pptx.dml.color import RGBColor
 from . import brand as brand_mod
 from . import design as design_mod
 from .brand import Brand, Typeface
+from .config import DEFAULT_LANG
 from .design import Design, Frame, Layout, Limits, Lint, Page, Type
+from .spec import SEMANTIC
 
-LANG = "zh-TW"
-# 規格的 kind 名稱 → 色票色族（kind 的 `red` 對應 rose 色族）。
-_SEMANTIC = {"blue": "blue", "green": "green", "amber": "amber", "red": "rose"}
+# 語義 kind 與色票色族不同名的：kind 的 `red` 取色族 `rose`（品牌語義色 `danger` 預設也指向它）
+_PALETTE_FAMILY = {"red": "rose"}
 
 
 @dataclass(frozen=True)
@@ -100,6 +102,10 @@ class Theme:
     def lint(self) -> Lint:
         return self.design.lint
 
+    def size(self, block: str, name: str, tier: int = 0) -> float:
+        """區塊的局部字級（pt，`design.yml` 的 `blocks`）；分階的取第 `tier` 階。"""
+        return self.design.size(block, name, tier)
+
     @property
     def radius_pt(self) -> float:
         return self.design.geometry.radius_pt
@@ -117,25 +123,8 @@ class Theme:
         return self.design.geometry.strong_pt
 
     @property
-    def bg(self) -> RGBColor:
-        return self.white
-
-    @property
-    def dark_sub(self) -> RGBColor:
-        """墨底方塊上的次要淺字。"""
-        return self.rule
-
-    @property
-    def green(self) -> RGBColor:
-        return self.tones["green"].line
-
-    @property
-    def alert(self) -> RGBColor:
-        return self.tones["red"].line
-
-    @property
     def accent(self) -> RGBColor:
-        """簡報的主色（封面細線、章節標籤、步驟序號）：取「資料與結構」的藍。"""
+        """簡報的主色（步驟的頂線與序號）：取「資料與結構」的藍。"""
         return self.tones["blue"].line
 
     @property
@@ -144,7 +133,7 @@ class Theme:
 
     # ---- 建構 ----
     @classmethod
-    def build(cls, brand: Brand, design: Design | None = None, lang: str = LANG) -> Theme:
+    def build(cls, brand: Brand, design: Design | None = None, lang: str = DEFAULT_LANG) -> Theme:
         design = design or design_mod.load()
 
         def c(name: str) -> RGBColor:
@@ -152,7 +141,8 @@ class Theme:
 
         ink, white, gray = c("ink"), c("white"), c("slate")
         rule, gray_fill = c("slate-rule"), c("slate-lite")
-        tones = {kind: Tone(c(family), c(f"{family}-text"), c(f"{family}-lite")) for kind, family in _SEMANTIC.items()}
+        family = {kind: _PALETTE_FAMILY.get(kind, kind) for kind in SEMANTIC}
+        tones = {k: Tone(c(f), c(f"{f}-text"), c(f"{f}-lite")) for k, f in family.items()}
         weight = design.geometry
         cards = {
             "gray": Card(gray_fill, gray_fill, ink, ink, weight.normal_pt),  # neutral
@@ -181,6 +171,6 @@ class Theme:
         )
 
     @classmethod
-    def load(cls, start: Path | None = None, lang: str = LANG) -> Theme:
+    def load(cls, start: Path | None = None, lang: str = DEFAULT_LANG) -> Theme:
         """從 `start`（預設目前目錄）往上找 `_brand.yml`，配上套件內的 `design.yml`。"""
         return cls.build(brand_mod.discover(start or Path.cwd()), lang=lang)

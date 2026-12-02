@@ -14,6 +14,7 @@ from PIL import Image
 from pptx import Presentation
 
 from deckstyle import cli, platforms, preview, schema, spec
+from deckstyle.blocks import REGISTRY, arch_graph
 
 # ---- JSON Schema ----
 
@@ -35,7 +36,7 @@ def _deck_data(template_spec: dict[str, Any]) -> dict[str, Any]:
 def test_schema_has_every_block_and_page_type() -> None:
     s = schema.spec_schema()
     blocks = {b["properties"]["block"]["const"] for b in s["$defs"]["block"]["oneOf"]}
-    assert blocks == {spec.kebab(n) for n in spec.BLOCK_SCHEMA}
+    assert blocks == {spec.kebab(n) for n in REGISTRY}
     pages = {p["properties"]["type"]["const"] for p in s["properties"]["slides"]["items"]["oneOf"]}
     assert pages == set(spec.PAGE_TYPES)
 
@@ -53,7 +54,7 @@ def test_schema_enums_follow_spec_constants() -> None:
     cards = next(b for b in s["$defs"]["block"]["oneOf"] if b["properties"]["block"]["const"] == "cards")
     assert cards["properties"]["items"]["items"]["properties"]["kind"]["enum"] == list(spec.KINDS)
     graph = next(b for b in s["$defs"]["block"]["oneOf"] if b["properties"]["block"]["const"] == "arch-graph")
-    assert graph["properties"]["edges"]["items"]["properties"]["kind"]["enum"] == list(spec.EDGE_KINDS)
+    assert graph["properties"]["edges"]["items"]["properties"]["kind"]["enum"] == list(arch_graph.EDGE_KINDS)
 
 
 def test_schema_is_json_serializable() -> None:
@@ -89,6 +90,26 @@ def test_schema_rejects_bad_data(edit: Any, template_spec: dict[str, Any]) -> No
     data = _deck_data(template_spec)
     edit(data)
     assert list(jsonschema.Draft202012Validator(schema.spec_schema()).iter_errors(data))
+
+
+def test_schema_accepts_numbered_badges_like_validation_does() -> None:
+    """建置的驗證收數字代號的徽章（`[1, amber]`），編輯器的 schema 也要收，不然寫對的規格被標紅。"""
+    jsonschema = pytest.importorskip("jsonschema")
+    node = {"id": "a", "col": 0, "row": 0, "title": "甲", "badges": [[1, "amber"], "雲"]}
+    block = {"block": "arch-graph", "nodes": [node]}
+    spec.check_block("第 2 頁", "arch_graph", {"nodes": [node]})  # 驗證收
+    validator = jsonschema.Draft202012Validator({"$defs": schema.spec_schema()["$defs"], "$ref": "#/$defs/block"})
+    assert [e.message for e in validator.iter_errors(block)] == []
+
+
+def test_cover_figure_schema_follows_the_validator() -> None:
+    """分割封面的 schema 與驗證讀同一份欄位表：未知的鍵與 style 兩邊都擋。"""
+    jsonschema = pytest.importorskip("jsonschema")
+    cover = schema.spec_schema()["properties"]["cover-figure"]
+    good = {"layers": [{"title": "雲端", "tag": "L4"}, {"title": "邊緣", "style": "focus", "items": [{"title": "甲"}]}]}
+    assert list(jsonschema.Draft202012Validator(cover).iter_errors(good)) == []
+    for bad in ({**good, "theme": "x"}, {"layers": [{"title": "a"}, {"title": "b", "style": "glow"}]}):
+        assert list(jsonschema.Draft202012Validator(cover).iter_errors(bad))
 
 
 def test_metadata_schema_accepts_the_repo_quarto_file() -> None:

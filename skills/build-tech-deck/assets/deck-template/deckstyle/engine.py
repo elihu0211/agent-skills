@@ -1,14 +1,13 @@
 """版面配置與整份簡報的產出：由宣告式規格直接畫出 PPTX。
 
 每一頁建在 `template.py` 產生的具名版面上：標題、章節標籤、頁尾與頁碼是真正的 placeholder，
-繪圖原語（`draw.py`）與區塊（`blocks.py`：架構拓撲、跨泳道時序、量化長條、原生圖表、大數字、表格…）畫在其上。
+繪圖原語（`draw.py`）與區塊（`blocks/`：架構拓撲、跨泳道時序、量化長條、原生圖表、大數字、表格…）畫在其上。
 本檔負責一頁一頁的版面配置（`Deck`）與由規格產出整份簡報（`render`、`build`）。
 規格寫錯（欄位缺漏、未知區塊、邊引用不存在的節點、內容超出頁面…）丟 `SpecError`，訊息帶頁碼與區塊名稱。
 """
 
 from __future__ import annotations
 
-import inspect
 from collections.abc import Mapping, Sequence
 from datetime import datetime
 from pathlib import Path
@@ -21,7 +20,7 @@ from pptx.util import Inches
 
 from . import config, template
 from . import cover as cover_figure
-from .blocks import BLOCKS, bar_label_need, planned_height, side_need
+from .blocks import REGISTRY, Context, planned_height
 from .spec import SpecError, slides_of, validate
 from .theme import Theme
 
@@ -37,43 +36,19 @@ _NSDECL = (
 )
 
 
-def _draw_block(
-    t: Theme,
-    slide: Any,
-    kind: str,
-    kw: Mapping[str, Any],
-    y: float,
-    share: float,
-    assets: Path,
-    page: Mapping[str, float] | None = None,
-) -> float:
-    """畫一個區塊並回傳實際佔用的高度；`shots` 另帶簡報目錄，有卡片欄或類別標籤欄的區塊另帶同頁共用的寬度。"""
-    fn = BLOCKS[kind]
-    params = inspect.signature(fn).parameters
-    kw = dict(kw)
-    if "assets" in params:
-        kw["assets"] = assets
-    for name, value in (page or {}).items():
-        if name in params:
-            kw[name] = value
-    return fn(t, slide, y, height=share, **kw)
-
-
-def _page_columns(t: Theme, main: Sequence[tuple[str, dict[str, Any]]]) -> dict[str, float]:
+def _context(t: Theme, main: Sequence[tuple[str, dict[str, Any]]], assets: Path) -> Context:
     """同一頁疊放的區塊共用的欄寬：右側卡片欄取最寬者，橫條圖的類別標籤欄取最寬者，
     讓卡片左緣與長條起點上下對齊。"""
-    side = max((side_need(t, k, kw) for k, kw in main), default=0.0)
-    label = max(
-        (bar_label_need(kw["categories"]) for k, kw in main if k == "chart" and kw.get("type") == "bar"),
-        default=0.0,
-    )
-    return {"side_min": side, "label_min": label}
+    blocks = [(REGISTRY[k], kw) for k, kw in main]
+    side = max((b.side(t, kw) for b, kw in blocks if b.side), default=0.0)
+    label = max((b.label(t, kw) for b, kw in blocks if b.label), default=0.0)
+    return Context(assets=assets, side_min=side, label_min=label)
 
 
 def _shares(t: Theme, main: Sequence[tuple[str, dict[str, Any]]], avail: float, gap: float) -> list[float]:
-    """各區塊配到的高度：banner 照自己的內容高度；其餘先讓依內容取高度的區塊（流程、卡片、表格…）
+    """各區塊配到的高度：`fixed` 的區塊（banner）照自己的內容高度；其餘先讓依內容取高度的區塊（流程、卡片、表格…）
     拿走自己需要的量，用不完的再均分給會撐滿配額的區塊（架構圖、時間軸、截圖…）。"""
-    fixed = {i: planned_height(t, k, kw, avail) for i, (k, kw) in enumerate(main) if k == "banner"}
+    fixed = {i: planned_height(t, k, kw, avail) for i, (k, kw) in enumerate(main) if REGISTRY[k].placement == "fixed"}
     rem = max(0.5, avail - sum(fixed.values()) - gap * max(0, len(main) - 1))
     out = dict(fixed)
     pending = [i for i in range(len(main)) if i not in fixed]
@@ -232,21 +207,18 @@ class Deck:
         s = self._new("Title Only", title, notes)
         _fill(t, s, template.IDX_REF, ref)
         where = f"第 {self.n} 頁「{title}」"
-        for kind, _ in blocks:
-            if kind not in BLOCKS:
-                raise SpecError(f"{where}：未知區塊 {kind}（可用：{', '.join(BLOCKS)}）")
-        main = [b for b in blocks if b[0] != "note"]
-        tail = [b for b in blocks if b[0] == "note"]
+        main = [b for b in blocks if REGISTRY[b[0]].placement != "bottom"]
+        tail = [b for b in blocks if REGISTRY[b[0]].placement == "bottom"]  # 驗證保證最多一個
         tail_h = (lay.note_h + lay.gap) if tail else 0.0
         avail = lay.bottom - lay.top - tail_h
 
         shares = _shares(t, main, avail, lay.gap)
-        columns = _page_columns(t, main)
+        ctx = _context(t, main, self.assets)
         first = len(s.shapes)
         y = lay.top
         for (kind, kw), share in zip(main, shares, strict=True):
             try:
-                y += _draw_block(t, s, kind, kw, y, share, self.assets, columns) + lay.gap
+                y += REGISTRY[kind].draw(t, s, y, share, ctx, **kw) + lay.gap
             except SpecError as e:
                 raise SpecError(f"{where}的 {kind} 區塊：{e}") from None
         used = y - lay.gap - lay.top if main else 0.0
@@ -257,7 +229,7 @@ class Deck:
         _shift(list(s.shapes)[first:], (avail - used) / 2)  # 內容比可用高度矮時整組垂直置中
 
         for kind, kw in tail:
-            BLOCKS[kind](t, s, lay.bottom - lay.note_h, **kw)
+            REGISTRY[kind].draw(t, s, lay.bottom - lay.note_h, lay.note_h, ctx, **kw)
         self._footer(s)
 
     def save(self, path: str | Path) -> None:

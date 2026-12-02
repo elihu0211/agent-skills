@@ -1,8 +1,8 @@
 """設計參數載入器：讀 `design.yml`、驗證完整，回傳不可變的 `Design`。
 
-版面、字級、區塊高度上限、頁框幾何、轉場、頁尾與 lint 門檻只在 `design.yml` 定義一次；本檔只負責讀進來並擋掉
-不合規格的值（缺鍵、未知鍵、型別、版面關係），錯誤訊息指出出錯的位置。顏色與字型不在這裡，見 `brand.py`。
-鍵名用 YAML 慣用的 kebab-case（`slide-w`），載入時換成 dataclass 欄位的 snake_case。
+版面、字級（頁面框架的與各區塊的）、區塊高度上限、頁框幾何、轉場、頁尾與 lint 門檻只在 `design.yml` 定義一次；
+本檔只負責讀進來並擋掉不合規格的值（缺鍵、未知鍵、型別、版面關係），錯誤訊息指出出錯的位置。顏色與字型不在這裡，
+見 `brand.py`。鍵名用 YAML 慣用的 kebab-case（`slide-w`），載入時換成 dataclass 欄位的 snake_case。
 """
 
 from __future__ import annotations
@@ -10,6 +10,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass, fields
 from pathlib import Path
+from types import MappingProxyType
 from typing import Any, get_type_hints
 
 from . import yamlio
@@ -29,6 +30,7 @@ class Geometry:
     hair_pt: float
     normal_pt: float
     strong_pt: float
+    cell_pt: float  # 表格儲存格框線
 
 
 @dataclass(frozen=True)
@@ -64,7 +66,7 @@ class Layout:
 
 @dataclass(frozen=True)
 class Frame:
-    """頁框幾何（英吋與 pt）：各種頁面的標題、標籤與裝飾線位置。"""
+    """頁框幾何（英吋與比例）：各種頁面的標題、標籤、副標與署名位置。"""
 
     ref_y: float
     title_y: float
@@ -98,6 +100,7 @@ class Type:
     cover_subtitle: float
     cover_author: float
     cover_meta: float
+    divider_ref: float
     divider_title: float
     divider_sub: float
     closing_title: float
@@ -110,6 +113,7 @@ class Type:
     label: float
     kpi_value: float
     body: float
+    body_min: float
     title_line: float
     title_tracking: float
     subtitle_line: float
@@ -144,10 +148,17 @@ class Lint:
     safety: float
     orphan_chars: float
     bold_extra: float
+    single_line: float  # 不折行的單行框：字寬超過框寬的這個比例就報單行過長
 
     def __post_init__(self) -> None:
         if not 0 < self.safety <= 1:
             raise DesignError(f"lint：safety 須在 (0, 1]：{self.safety!r}")
+        if not 0 < self.single_line <= 1:
+            raise DesignError(f"lint：single-line 須在 (0, 1]：{self.single_line!r}")
+
+
+#: 一個字級：一個數，或依欄數、節點數分階的一串數（第一階給項目最少的）
+Size = float | tuple[float, ...]
 
 
 @dataclass(frozen=True)
@@ -159,6 +170,12 @@ class Design:
     limits: Limits
     page: Page
     lint: Lint
+    blocks: Mapping[str, Mapping[str, Size]]  # 區塊（kebab-case 名稱）→ 局部字級名稱（snake_case）→ pt
+
+    def size(self, block: str, name: str, tier: int = 0) -> float:
+        """區塊的局部字級（pt）；分階的取第 `tier` 階。"""
+        value = self.blocks[block][name]
+        return value[tier] if isinstance(value, tuple) else value
 
 
 def _build(cls: type, table: Any, where: str) -> Any:
@@ -191,13 +208,31 @@ def _build(cls: type, table: Any, where: str) -> Any:
     return cls(**values)
 
 
+def _sizes(table: Any) -> Mapping[str, Mapping[str, Size]]:
+    """`blocks` 區段：每個區塊一張表，值是正數或非空的正數清單。"""
+    if not isinstance(table, Mapping):
+        raise DesignError("缺少 blocks 表")
+    out: dict[str, Mapping[str, Size]] = {}
+    for block, sizes in table.items():
+        if not isinstance(sizes, Mapping):
+            raise DesignError(f"blocks {block}：須為對應表（字級名稱 → pt）")
+        entry: dict[str, Size] = {}
+        for name, raw in sizes.items():
+            values = raw if isinstance(raw, list) else [raw]
+            if not values or any(isinstance(v, bool) or not isinstance(v, (int, float)) or v <= 0 for v in values):
+                raise DesignError(f"blocks {block}.{name} 須為正數或正數清單：{raw!r}")
+            entry[str(name).replace("-", "_")] = tuple(map(float, values)) if isinstance(raw, list) else float(raw)
+        out[str(block)] = MappingProxyType(entry)
+    return MappingProxyType(out)
+
+
 def parse(data: Any) -> Design:
     """驗證已解析的 YAML 並建出 `Design`；任何不合規格都丟 `DesignError`。"""
     if not isinstance(data, Mapping):
         raise DesignError("最上層須為對應表")
     if data.get("schema") != SCHEMA:
         raise DesignError(f"schema 須為 {SCHEMA}：{data.get('schema')!r}")
-    sections = {"geometry", "layout", "frame", "type", "limits", "page", "lint"}
+    sections = {"geometry", "layout", "frame", "type", "limits", "page", "lint", "blocks"}
     if unknown := set(data) - sections - {"schema"}:
         raise DesignError(f"未知的區段 {', '.join(sorted(map(str, unknown)))}")
     design = Design(
@@ -208,6 +243,7 @@ def parse(data: Any) -> Design:
         limits=_build(Limits, data.get("limits"), "limits"),
         page=_build(Page, data.get("page"), "page"),
         lint=_build(Lint, data.get("lint"), "lint"),
+        blocks=_sizes(data.get("blocks")),
     )
     fr = design.frame
     if not (fr.ref_y < fr.title_y and fr.title_y + fr.title_h < design.layout.top):
