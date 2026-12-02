@@ -33,6 +33,11 @@ def test_the_filter_uses_the_same_brand_files_and_generic_families():
             {"mainfont": "Source Serif 4", "CJKmainfont": "Source Serif 4", "sansfont": "Source Serif 4",
              "CJKsansfont": "Source Serif 4", "CJKmonofont": "Source Serif 4"},
         ),
+        (  # 字型組「英數, 中文」
+            {"base": "Noto Sans, Noto Sans CJK TC"},
+            {"mainfont": "Noto Sans", "CJKmainfont": "Noto Sans CJK TC", "sansfont": "Noto Sans",
+             "CJKsansfont": "Noto Sans CJK TC", "CJKmonofont": "Noto Sans CJK TC"},
+        ),
         (  # 依位置：第二個是中文字型，第三個以後不用（不猜字型名稱像不像中文）
             {"base": "Noto Serif CJK TC", "headings": "Inter, Roboto, Source Han Sans TC", "monospace": "JetBrains Mono"},
             {"mainfont": "Noto Serif CJK TC", "CJKmainfont": "Noto Serif CJK TC", "sansfont": "Inter",

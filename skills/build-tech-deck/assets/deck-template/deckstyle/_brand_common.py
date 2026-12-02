@@ -36,11 +36,6 @@ GENERIC_FONTS = frozenset(
 )
 
 _HEX_RE = re.compile(r"^#(?:[0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})$")
-_CJK_FONT_HINT = re.compile(
-    r"(cjk|han|noto\s*(?:sans|serif|mono)\s*(?:tc|sc|hk|jp|kr)|pingfang|jhenghei|yahei|"
-    r"heiti|songti|mingliu|pmingliu|kaiti|fangsong|genyo|genseki|genryu|jf-openhuninn|hiragino|meiryo|yu\s*gothic)",
-    re.IGNORECASE,
-)
 
 
 def find_brand(start: Path) -> Path | None:
@@ -133,13 +128,13 @@ def parse_font_stack(value: Any) -> list[str]:
 
 
 def split_latin_cjk(stack: list[str]) -> tuple[str, str]:
-    """從 CSS 字型堆疊選出主要英數與主要中文字型；避免把第二個拉丁 fallback（如 Georgia）錯當 CJK 字型。"""
+    """字型組 → (英數字型, 中文字型)：去掉 `serif` 這類通用家族後，第一個是英數、第二個是中文，只剩一個就兩者都用它，
+    第三個以後不用；一個都沒有回 `("", "")`。
+
+    只看位置，不從字型名稱猜哪個是中文：與 build-quarto-docs 的 PDF 濾鏡（`brand-latex.lua` 的 `split`）同一條規則，
+    同一份品牌在簡報、圖與 PDF 拆出同樣的兩套字型。PPTX 的 latin／ea 與 LaTeX 的字型欄位各只放一套，沒有 CSS 的逐字後備。
+    """
     named = [f for f in stack if f.lower() not in GENERIC_FONTS]
     if not named:
         return ("", "")
-    latin = next((f for f in named if not _CJK_FONT_HINT.search(f)), named[0])
-    cjk = next((f for f in named if _CJK_FONT_HINT.search(f)), "")
-    if not cjk:
-        # 沒寫出明確 CJK 字型名稱時，沿用既有「第二個非通用字型或共用第一個」慣例（但只有 2 個或不含明顯拉丁通用名時）
-        cjk = named[1] if len(named) == 2 else named[0]
-    return latin, cjk
+    return named[0], named[1] if len(named) > 1 else named[0]

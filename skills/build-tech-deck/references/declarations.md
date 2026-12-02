@@ -52,7 +52,7 @@
 | 內文 | `typography.base`（必填） | minor 字型：其餘所有文字，含表格與圖表 | 載入時報錯 |
 | 等寬 | `typography.monospace` | 封面架構縮影的層級代號與圖說（佈景主題沒有等寬字型，寫在文字上） | 內文的英數字型 |
 
-- 標題與內文都照 CSS 的 font-family 寫「英數字型, 中文字型」（如 `Source Sans 3, Noto Sans CJK TC`）：佈景主題的 latin（與 cs）取第一個、ea 取第二個，只寫一個就英數與中文共用。也可照 brand.yml 寫成 `{family: ..., weight: ...}`，沒有 `family`（例如只設顏色）就當沒寫。等寬只取第一個家族。
+- 標題與內文都照 CSS 的 font-family 寫「英數字型, 中文字型」（如 `Source Sans 3, Noto Sans CJK TC`）：佈景主題的 latin（與 cs）取第一個、ea 取第二個，只寫一個就英數與中文共用，第三個以後不用；`serif` 這類通用家族不算。只看位置、不從字型名稱猜哪個是中文，與 PDF 文件的品牌濾鏡同一條規則。也可照 brand.yml 寫成 `{family: ..., weight: ...}`，沒有 `family`（例如只設顏色）就當沒寫。等寬只取第一個家族。
 - `typography.fonts` 列出用到的家族（系統安裝的寫 `source: system`）；Quarto 文件據此載入字型，`deckstyle doctor` 也一併檢查。
 - **PPTX 不內嵌字型**：引擎產出的 .pptx 只記字型家族名稱，檢視、投影與匯出 PDF 的機器都要裝同一套字型；沒裝的由 PowerPoint 換成替代字型，字寬一變，版面與零折行檢查的結論都失準。要給沒裝字型的人看，給匯出的 PDF（字型內嵌在 PDF 裡）。
 - 換一台機器第一次建置前跑 `uv run deckstyle doctor`：從目前目錄（或給的簡報目錄）往上找品牌，掃作業系統的字型目錄（各平台的位置與安裝方式寫在引擎的資料檔 `deckstyle/platforms.yml`，程式碼不寫死路徑），以字型檔名稱表的家族名（含 .ttc 集合）比對上面每個角色與 `typography.fonts` 的每個家族，並回報能不能匯出 PDF、預覽。缺字型時列出要裝什麼並以結束碼 1 結束；`--json` 給程式讀。

@@ -111,15 +111,13 @@ def _family(name: Any) -> str:
 
 
 def _stack(value: Any) -> Typeface | None:
-    """一個字型角色：照 CSS 的 font-family 寫「英數字型, 中文字型」，PPTX 的 latin 與 ea 各取一個，只寫一個就共用。
+    """一個字型角色：照 CSS 的 font-family 寫「英數字型, 中文字型」，PPTX 的 latin 取第一個、ea 取第二個，只寫一個就共用，
+    之後的不用（`_brand_common.split_latin_cjk`，與 PDF 文件的字型欄位同一條規則）。
 
     brand.yml 也允許寫成 `{family: ..., weight: ...}`；沒有 family（例如只設顏色）就當沒寫。
     """
-    stack = [f for f in _brand_common.parse_font_stack(value) if f.lower() not in _brand_common.GENERIC_FONTS]
-    if not stack:
-        return None
-    latin, cjk = _brand_common.split_latin_cjk(stack)
-    return Typeface(latin or stack[0], cjk or stack[0])
+    latin, ea = _brand_common.split_latin_cjk(_brand_common.parse_font_stack(value))
+    return Typeface(latin, ea) if latin else None
 
 
 def _derive_missing_palette(palette: dict[str, str]) -> dict[str, str]:
