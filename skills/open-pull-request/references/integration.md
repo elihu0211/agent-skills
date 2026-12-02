@@ -28,7 +28,7 @@ hook 不讀 `AGENTS.md`：repo 的 `AGENTS.md` 寫了可以直接推，也要設
         "hooks": [
           {
             "type": "command",
-            "command": "uv run --no-project \"$CLAUDE_PROJECT_DIR\"/.agents/skills/open-pull-request/scripts/hook.py --adapter claude"
+            "command": "uv run --no-project \"$CLAUDE_PROJECT_DIR\"/.agents/skills/open-pull-request/scripts/hook.py --guard --adapter claude"
           }
         ]
       }
@@ -47,7 +47,7 @@ hook 不讀 `AGENTS.md`：repo 的 `AGENTS.md` 寫了可以直接推，也要設
   "hooks": {
     "beforeShellExecution": [
       {
-        "command": "uv run --no-project \"$CURSOR_PROJECT_DIR\"/.agents/skills/open-pull-request/scripts/hook.py --adapter cursor"
+        "command": "uv run --no-project \"$CURSOR_PROJECT_DIR\"/.agents/skills/open-pull-request/scripts/hook.py --guard --adapter cursor"
       }
     ]
   }
@@ -66,7 +66,7 @@ hook 不讀 `AGENTS.md`：repo 的 `AGENTS.md` 寫了可以直接推，也要設
           {
             "name": "open-pr-guard",
             "type": "command",
-            "command": "uv run --no-project \"$GEMINI_PROJECT_DIR\"/.agents/skills/open-pull-request/scripts/hook.py --adapter gemini"
+            "command": "uv run --no-project \"$GEMINI_PROJECT_DIR\"/.agents/skills/open-pull-request/scripts/hook.py --guard --adapter gemini"
           }
         ]
       }
@@ -78,9 +78,8 @@ hook 不讀 `AGENTS.md`：repo 的 `AGENTS.md` 寫了可以直接推，也要設
 ## 獨立 CLI
 
 ```bash
-uv run --no-project scripts/hook.py --adapter plain --command "git add ."
+uv run --no-project scripts/hook.py --guard --adapter plain --command "git add ."
 ```
 
 `plain` 模式下被攔截時結束碼為 `1`，合規為 `0`。
 
-舊版接線寫的 `--guard` 已移除（它從來不影響行為）；設定裡留著它，argparse 會以結束碼 2 報錯，Claude Code 的 PreToolUse 會因此擋下每個 Bash 指令，升級時一併刪掉。

@@ -9,7 +9,7 @@ PASS=0; FAIL=0
 ok()  { PASS=$((PASS+1)); printf '  PASS  %s\n' "$1"; }
 bad() { FAIL=$((FAIL+1)); printf '  FAIL  %s\n     ↳ %s\n' "$1" "$2"; }
 guard() { uv run --quiet --no-project "$SCRIPTS/guard.py" "$@"; }
-hook()  { uv run --quiet --no-project "$SCRIPTS/hook.py" "$@"; }
+hook()  { uv run --quiet --no-project "$SCRIPTS/hook.py" --guard "$@"; }
 # expect <0|1> <說明> <guard.py 參數…>
 expect() {
   local want="$1" name="$2" rc; shift 2

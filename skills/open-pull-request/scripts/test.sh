@@ -11,7 +11,7 @@ PASS=0; FAIL=0
 ok()  { PASS=$((PASS+1)); printf '  PASS  %s\n' "$1"; }
 bad() { FAIL=$((FAIL+1)); printf '  FAIL  %s\n     ↳ %s\n' "$1" "$2"; }
 pr()   { uv run --quiet --no-project "$SCRIPTS/pr.py" "$@"; }
-hook() { uv run --quiet --no-project "$SCRIPTS/hook.py" "$@"; }
+hook() { uv run --quiet --no-project "$SCRIPTS/hook.py" --guard "$@"; }
 
 TMP="$(cd "$(mktemp -d)" && pwd -P)"
 trap 'rm -rf "$TMP"' EXIT

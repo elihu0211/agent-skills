@@ -19,6 +19,8 @@ from guard import check_target  # noqa: E402
 def main() -> int:
     utf8_stdio()
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    # 與 clean-merged-branches 的 hook 一致：模式明寫在指令上，舊接線也照常運作
+    parser.add_argument("--guard", action="store_true", required=True, help="PreToolUse 守衛（目前唯一的模式，必填）")
     add_host_args(parser)
     args = parser.parse_args()
 

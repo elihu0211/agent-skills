@@ -23,7 +23,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "uv run --no-project \"$CLAUDE_PROJECT_DIR\"/.agents/skills/maintain-agent-context/scripts/hook.py --adapter claude"
+            "command": "uv run --no-project \"$CLAUDE_PROJECT_DIR\"/.agents/skills/maintain-agent-context/scripts/hook.py --guard --adapter claude"
           }
         ]
       }
@@ -43,7 +43,7 @@
     "preToolUse": [
       {
         "matcher": "Write",
-        "command": "uv run --no-project \"$CURSOR_PROJECT_DIR\"/.agents/skills/maintain-agent-context/scripts/hook.py --adapter cursor"
+        "command": "uv run --no-project \"$CURSOR_PROJECT_DIR\"/.agents/skills/maintain-agent-context/scripts/hook.py --guard --adapter cursor"
       }
     ]
   }
@@ -64,7 +64,7 @@
           {
             "name": "agent-context-guard",
             "type": "command",
-            "command": "uv run --no-project \"$GEMINI_PROJECT_DIR\"/.agents/skills/maintain-agent-context/scripts/hook.py --adapter gemini"
+            "command": "uv run --no-project \"$GEMINI_PROJECT_DIR\"/.agents/skills/maintain-agent-context/scripts/hook.py --guard --adapter gemini"
           }
         ]
       }
@@ -81,4 +81,3 @@ uv run scripts/guard.py --json --root . AGENTS.md CLAUDE.md
 
 有違規時結束碼 1。命令列檢查的是磁碟上的現況，不知道將要寫入的內容。
 
-舊版接線寫的 `--guard` 已移除（它從來不影響行為）；設定裡留著它，argparse 會以結束碼 2 報錯，Claude Code 的 PreToolUse 會因此擋下每次寫檔，升級時一併刪掉。
