@@ -3,78 +3,140 @@
 # requires-python = ">=3.11"
 # dependencies = []
 # ///
-"""檢查文件目錄（預設 docs/）的機械規則：索引登記、相對連結與已採用 ADR 唯增性。"""
+"""檢查文件目錄（預設 docs/）的機械規則：索引登記、相對連結與已採用 ADR 唯增性。
+
+只看文件目錄下的 `.md` 檔。輸出合約在 `_doc_checker.py`。
+結束碼：0 無問題；1 有問題；2 用法或環境錯誤（文件目錄不存在、設定檔格式錯誤）。
+"""
 
 from __future__ import annotations
 
 import argparse
-import json
+import difflib
 import os
 import re
 import subprocess
 import sys
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from urllib.parse import unquote
 
-_FENCE_RE = re.compile(r"^\s*(`{3,}|~{3,})")
-_LINK_RE = re.compile(r"!?\[[^\]]*\]\(([^)]+)\)")
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import _doc_checker as dc
+import _hook_runtime as hr
+
+CONFIG_NAME = ".agents/structure-docs.json"
+CONFIG_SCHEMA = {"docs_dir": "str", "index_file": "str", "adr_dir": "str", "ignore_files": "list[str]"}
+
+_LINK_START = re.compile(r"!?\[[^\]]*\]\(")
+_SCHEME = re.compile(r"^[a-zA-Z][a-zA-Z0-9+.-]*:")
+_ESCAPED = re.compile(r"\\([!-/:-@\[-`{-~])")
 _STATUS_LINE_RE = re.compile(
     r"(?im)^(?:\s*(?:[-*]\s*)?(?:\*\*)?(?:狀態|status)(?:\*\*)?\s*[:：]\s*)(.+?)\s*$"
 )
-_ACCEPTED_WORDS = {"已採用", "accepted"}
-_SUPERSEDED_WORDS = {"已取代", "superseded"}
+# 長詞與終局狀態在前：「accepted gap」不能先被「accepted」吃掉，「Superseded（原 Accepted）」算已取代
+_STATUS_WORDS = (
+    ("accepted gap", "gap"),
+    ("接受的缺口", "gap"),
+    ("superseded", "superseded"),
+    ("已取代", "superseded"),
+    ("deprecated", "deprecated"),
+    ("已棄用", "deprecated"),
+    ("accepted", "accepted"),
+    ("已採用", "accepted"),
+    ("proposed", "proposed"),
+    ("規劃中", "proposed"),
+)
+# 已採用的決策只能維持原狀，或依 Nygard（2011）標成 deprecated／superseded 並註明取代者
+_LOCKED_NEXT = {"accepted", "superseded", "deprecated"}
+_REPLACEMENT_REF = re.compile(r"(?i)\b(?:superseded|replaced|deprecated)\s+(?:by|in\s+favou?r\s+of)\b|取代")
+_ADR_DIRS = {"adr", "adrs", "decisions"}
+_ADR_WORDS = {"adr", "decision", "decisions"}
 
 
-def _utf8_stdio() -> None:
-    for s in (sys.stdin, sys.stdout, sys.stderr):
-        if hasattr(s, "reconfigure"):
-            try:
-                s.reconfigure(encoding="utf-8")
-            except (OSError, ValueError):
-                pass
+@dataclass(frozen=True)
+class Layout:
+    root: Path
+    docs_rel: str
+    docs_root: Path
+    index_rel: str
+    index_path: Path
+    adr_root: Path | None
+    ignore_files: frozenset[str]
+
+    def touches(self, path: Path) -> bool:
+        return path == self.index_path or path == self.docs_root or path.is_relative_to(self.docs_root)
 
 
-def load_config(root: Path) -> dict[str, Any]:
-    cfg_path = root / ".agents" / "structure-docs.json"
-    if not cfg_path.is_file():
-        return {}
-    try:
-        data = json.loads(cfg_path.read_text(encoding="utf-8"))
-        return data if isinstance(data, dict) else {}
-    except Exception:
-        return {}
+def resolve_layout(root: Path, docs_dir: str | None = None, index: str | None = None) -> Layout:
+    """命令列參數優先，其次 `.agents/structure-docs.json`，最後是預設的 docs/ 與 docs/README.md。"""
+    root = root.resolve()
+    cfg = dc.load_json_config(root / CONFIG_NAME, CONFIG_SCHEMA)
+    docs_rel = docs_dir or cfg.get("docs_dir") or "docs"
+    index_rel = index or cfg.get("index_file") or f"{docs_rel.rstrip('/')}/README.md"
+    adr_rel = cfg.get("adr_dir")
+    return Layout(
+        root=root,
+        docs_rel=docs_rel,
+        docs_root=(root / docs_rel).resolve(),
+        index_rel=index_rel,
+        index_path=(root / index_rel).resolve(),
+        adr_root=(root / adr_rel).resolve() if adr_rel else None,
+        ignore_files=frozenset(cfg.get("ignore_files") or ()),
+    )
 
 
-def _strip_fences_and_inline_code(text: str) -> list[tuple[int, str]]:
-    """回傳 (1-based line_no, text) 列表，已略過 fenced code blocks 與行內反引號。"""
-    out: list[tuple[int, str]] = []
-    fence_char = ""
-    fence_len = 0
-    for idx, line in enumerate(text.splitlines(), 1):
-        m = _FENCE_RE.match(line)
-        if m:
-            tok = m.group(1)
-            if not fence_char:
-                fence_char = tok[0]
-                fence_len = len(tok)
-                continue
-            if tok[0] == fence_char and len(tok) >= fence_len and not line[m.end() :].strip():
-                fence_char = ""
-                fence_len = 0
-                continue
-        if fence_char:
+def link_destinations(line: str) -> list[str]:
+    """行內連結與圖片的目的地：支援 `<含空白的路徑>`、成對括號與連結標題（CommonMark 6.3）。"""
+    out: list[str] = []
+    for m in _LINK_START.finditer(line):
+        i = m.end()
+        while i < len(line) and line[i] in " \t":
+            i += 1
+        if line.startswith("<", i):
+            j = line.find(">", i + 1)
+            if j != -1:
+                out.append(line[i + 1 : j])
             continue
-        cleaned = re.sub(r"`+[^`]*`+", "", line)
-        out.append((idx, cleaned))
+        depth, j = 0, i
+        while j < len(line) and line[j] not in " \t":
+            if line[j] == "\\":
+                j += 2
+                continue
+            if line[j] == "(":
+                depth += 1
+            elif line[j] == ")":
+                if depth == 0:
+                    break
+                depth -= 1
+            j += 1
+        if j > i:
+            out.append(_ESCAPED.sub(r"\1", line[i:j]))
     return out
 
 
+def local_path(dest: str) -> str | None:
+    """相對連結的檔案路徑（去掉 #片段與 ?查詢、解百分比編碼）；外部網址與頁內錨點回傳 None。"""
+    if not dest or dest.startswith("#") or _SCHEME.match(dest):
+        return None
+    return unquote(re.split(r"[#?]", dest, maxsplit=1)[0]) or None
+
+
+def _links(text: str) -> list[tuple[int, str, str]]:
+    """[(行號, 原始目的地, 本機路徑)]，略過程式碼圍欄與行內程式碼。"""
+    return [
+        (lno, dest, path)
+        for lno, line in dc.prose_lines(text)
+        for dest in link_destinations(line)
+        if (path := local_path(dest))
+    ]
+
+
 def _normalize_status(val: str) -> str:
-    # 去掉連結與粗體等裝飾符號後比對狀態關鍵字
     plain = re.sub(r"[\[\]`*（）()]", " ", val).strip().lower()
-    for word in ("已採用", "accepted", "已取代", "superseded", "規劃中", "proposed", "接受的缺口", "accepted gap"):
+    for word, code in _STATUS_WORDS:
         if word in plain:
-            return word
+            return code
     return plain.split()[0] if plain.split() else ""
 
 
@@ -93,201 +155,121 @@ def _git_head_text(root: Path, rel_posix: str) -> str | None:
         return None
 
 
-def _is_adr(path: Path, docs_root: Path, adr_root: Path | None, text: str) -> bool:
-    if adr_root is not None:
-        try:
-            path.resolve().relative_to(adr_root.resolve())
-            return True
-        except ValueError:
-            pass
-    lower = path.name.lower()
-    if "adr" in lower or "decision" in lower:
+def _is_adr(path: Path, adr_root: Path | None) -> bool:
+    """位於 `adr_dir`、`adr/`／`adrs/`／`decisions/` 目錄，或檔名有 adr／decision 字詞（或「決策」）。"""
+    if adr_root is not None and path.is_relative_to(adr_root):
         return True
-    if path.parent.name.lower() in {"adr", "adrs", "decisions"}:
+    if path.parent.name.lower() in _ADR_DIRS:
         return True
-    return bool(_STATUS_LINE_RE.search(text))
+    return bool(set(re.split(r"[^a-z0-9]+", path.stem.lower())) & _ADR_WORDS) or "決策" in path.stem
 
 
-def _check_adr_append_only(root: Path, doc_path: Path, cur_text: str) -> list[dict[str, Any]]:
-    try:
-        rel_posix = doc_path.resolve().relative_to(root.resolve()).as_posix()
-    except ValueError:
-        return []
+def _only_reference_lines_added(old: list[str], new: list[str]) -> bool:
+    """本文只多了空行或「Superseded by …／已由 … 取代」這類指向取代者的行。"""
+    for tag, _, _, j1, j2 in difflib.SequenceMatcher(a=old, b=new, autojunk=False).get_opcodes():
+        if tag == "equal":
+            continue
+        if tag != "insert" or not all(not ln.strip() or _REPLACEMENT_REF.search(ln) for ln in new[j1:j2]):
+            return False
+    return True
+
+
+def _check_adr_append_only(root: Path, rel_posix: str, cur_text: str) -> list[dc.Finding]:
     old_text = _git_head_text(root, rel_posix)
     if old_text is None:
         return []
-
-    old_statuses = [_normalize_status(m.group(1)) for m in _STATUS_LINE_RE.finditer(old_text)]
-    if not any(s in _ACCEPTED_WORDS for s in old_statuses):
+    old_statuses = {_normalize_status(m.group(1)) for m in _STATUS_LINE_RE.finditer(old_text)}
+    if "accepted" not in old_statuses:
         return []
 
-    def strip_status(txt: str) -> list[str]:
+    def body(txt: str) -> list[str]:
+        return [ln for ln in txt.splitlines() if not _STATUS_LINE_RE.match(ln)]
+
+    cur_statuses = {_normalize_status(m.group(1)) for m in _STATUS_LINE_RE.finditer(cur_text)}
+    if not _only_reference_lines_added(body(old_text), body(cur_text)):
         return [
-            ln
-            for ln in txt.splitlines()
-            if not _STATUS_LINE_RE.match(ln)
+            dc.Finding(
+                "accepted-adr-modified",
+                rel_posix,
+                None,
+                "已採用（Accepted）的決策紀錄不可修改既有本文；要變更請新增一筆 ADR，"
+                "舊檔只改狀態為「已取代／Superseded」或「已棄用／Deprecated」，並可加一行指向取代者。",
+            )
         ]
-
-    cur_statuses = [_normalize_status(m.group(1)) for m in _STATUS_LINE_RE.finditer(cur_text)]
-    old_body = strip_status(old_text)
-    cur_body = strip_status(cur_text)
-
-    issues: list[dict[str, Any]] = []
-    if old_body != cur_body:
-        issues.append(
-            {
-                "code": "accepted-adr-modified",
-                "file": rel_posix,
-                "message": "已採用（Accepted）的決策紀錄不可修改既有本文；要變更請新增一筆 ADR 並將舊檔狀態改為「已取代／Superseded」。",
-            }
-        )
-    elif not any(s in (_ACCEPTED_WORDS | _SUPERSEDED_WORDS) for s in cur_statuses):
-        issues.append(
-            {
-                "code": "accepted-adr-status-invalid",
-                "file": rel_posix,
-                "message": "已採用（Accepted）的決策紀錄狀態只能保留「已採用／Accepted」或轉為「已取代／Superseded」。",
-            }
-        )
-    return issues
+    if not cur_statuses & _LOCKED_NEXT:
+        return [
+            dc.Finding(
+                "accepted-adr-status-invalid",
+                rel_posix,
+                None,
+                "已採用（Accepted）的決策紀錄狀態只能維持「已採用／Accepted」，或改為「已取代／Superseded」、「已棄用／Deprecated」。",
+            )
+        ]
+    return []
 
 
-def check_docs(
-    root: Path,
-    *,
-    docs_dir_arg: str | None = None,
-    index_arg: str | None = None,
-    limit: int = 50,
-) -> tuple[list[dict[str, Any]], int, dict[str, Any]]:
-    cfg = load_config(root)
-    docs_rel = docs_dir_arg or str(cfg.get("docs_dir") or "docs")
-    docs_root = (root / docs_rel).resolve()
-    index_rel = index_arg or str(cfg.get("index_file") or f"{docs_rel.rstrip('/')}/README.md")
-    index_path = (root / index_rel).resolve()
-    adr_rel = cfg.get("adr_dir")
-    adr_root = (root / str(adr_rel)).resolve() if adr_rel else None
-    ignore_files = {str(x) for x in (cfg.get("ignore_files") or [])}
+def _rel(path: Path, root: Path) -> str:
+    return path.relative_to(root).as_posix() if path.is_relative_to(root) else Path(os.path.relpath(path, root)).as_posix()
 
-    findings: list[dict[str, Any]] = []
-    if not docs_root.is_dir():
-        return findings, 0, {"docs_dir": docs_rel, "index_file": index_rel, "doc_count": 0}
+
+def check_docs(layout: Layout) -> tuple[list[dc.Finding], int]:
+    """回傳 (問題, 文件數)；文件目錄不存在時丟 `UsageError`。"""
+    if not layout.docs_root.is_dir():
+        raise dc.UsageError(f"找不到文件目錄：{layout.docs_rel}（以 --docs-dir 或 {CONFIG_NAME} 的 docs_dir 指定）")
 
     md_files: list[Path] = []
-    for cur, dirs, files in os.walk(docs_root):
+    for cur, dirs, files in os.walk(layout.docs_root):
         dirs[:] = sorted(d for d in dirs if not d.startswith("."))
-        for fname in sorted(files):
-            if fname.endswith(".md"):
-                md_files.append(Path(cur) / fname)
+        md_files.extend(Path(cur) / f for f in sorted(files) if f.endswith(".md"))
 
-    if not index_path.is_file():
-        findings.append(
-            {
-                "code": "missing-index",
-                "file": index_rel,
-                "message": f"找不到文件索引 `{index_rel}`：每份文件必須登記於單一索引。",
-            }
-        )
-        index_targets: set[Path] = set()
-        index_raw = ""
+    findings: list[dc.Finding] = []
+    indexed: set[Path] = set()
+    if layout.index_path.is_file():
+        index_text = layout.index_path.read_text(encoding="utf-8", errors="replace")
+        indexed = {(layout.index_path.parent / path).resolve() for _, _, path in _links(index_text)}
     else:
-        index_raw = index_path.read_text(encoding="utf-8", errors="replace")
-        index_targets = set()
-        for _, ln in _strip_fences_and_inline_code(index_raw):
-            for m in _LINK_RE.finditer(ln):
-                target = m.group(1).strip().split()[0].split("#")[0].split("?")[0]
-                if not target or re.match(r"^[a-zA-Z][a-zA-Z0-9+.-]*:", target):
-                    continue
-                index_targets.add((index_path.parent / target).resolve())
+        findings.append(dc.Finding("missing-index", layout.index_rel, None, "找不到文件索引：每份文件必須登記於單一索引"))
 
     for doc in md_files:
-        doc_res = doc.resolve()
-        rel_doc = doc_res.relative_to(root.resolve()).as_posix()
-        rel_in_docs = doc_res.relative_to(docs_root).as_posix()
-        text = doc_res.read_text(encoding="utf-8", errors="replace")
+        doc = doc.resolve()
+        rel_doc = _rel(doc, layout.root)
+        rel_in_docs = doc.relative_to(layout.docs_root).as_posix()
+        text = doc.read_text(encoding="utf-8", errors="replace")
 
-        # 1. 檢查是否在索引登記
-        if doc_res != index_path and rel_in_docs not in ignore_files and rel_doc not in ignore_files:
-            if index_path.is_file():
-                referenced = doc_res in index_targets or rel_in_docs in index_raw or doc.name in index_raw
-                if not referenced:
-                    findings.append(
-                        {
-                            "code": "unindexed-doc",
-                            "file": rel_doc,
-                            "message": f"`{rel_doc}` 未登記在 `{index_rel}`，請補上類型與連結。",
-                        }
-                    )
+        ignored = rel_in_docs in layout.ignore_files or rel_doc in layout.ignore_files
+        if doc != layout.index_path and not ignored and layout.index_path.is_file() and doc not in indexed:
+            findings.append(dc.Finding("unindexed-doc", rel_doc, None, f"未登記在 {layout.index_rel}，請補上類型與連結"))
 
-        # 2. 相對連結有效性檢查
-        for lno, ln in _strip_fences_and_inline_code(text):
-            for m in _LINK_RE.finditer(ln):
-                raw_t = m.group(1).strip().strip("<>")
-                if not raw_t:
-                    continue
-                target = raw_t.split()[0].split("#")[0].split("?")[0]
-                if not target or target.startswith("#") or re.match(r"^[a-zA-Z][a-zA-Z0-9+.-]*:", target):
-                    continue
-                resolved = (doc_res.parent / target).resolve()
-                if not resolved.exists():
-                    findings.append(
-                        {
-                            "code": "broken-link",
-                            "file": rel_doc,
-                            "line": lno,
-                            "message": f"`{rel_doc}` 第 {lno} 行連結目標不存在：`{raw_t}`",
-                        }
-                    )
+        for lno, dest, path in _links(text):
+            if not (doc.parent / path).exists():
+                findings.append(dc.Finding("broken-link", rel_doc, lno, f"連結目標不存在：{dest}"))
 
-        # 3. 已採用 ADR 唯增性檢查
-        if _is_adr(doc_res, docs_root, adr_root, text):
-            findings.extend(_check_adr_append_only(root, doc_res, text))
+        if _is_adr(doc, layout.adr_root) and doc.is_relative_to(layout.root):
+            findings.extend(_check_adr_append_only(layout.root, rel_doc, text))
 
-    total = len(findings)
-    truncated = max(0, total - limit) if limit > 0 else 0
-    shown = findings[:limit] if limit > 0 else findings
-    meta = {"docs_dir": docs_rel, "index_file": index_rel, "doc_count": len(md_files)}
-    return shown, truncated, meta
+    return findings, len(md_files)
 
 
 def main() -> int:
-    _utf8_stdio()
+    hr.utf8_stdio()
     parser = argparse.ArgumentParser(description="檢查 Diátaxis 文件索引登記、相對連結與已採用 ADR 唯增性")
-    parser.add_argument("--root", default=".", help="專案根目錄（預設目前目錄）")
+    parser.add_argument("--root", default=".", help="專案根目錄（預設目前目錄）；--docs-dir、--index 與設定檔都相對於它")
     parser.add_argument("--docs-dir", default=None, help="文件根目錄（預設讀設定檔或 docs）")
-    parser.add_argument("--index", default=None, help="索引檔路徑（預設 docs/README.md）")
-    parser.add_argument("--limit", type=int, default=50, help="最多顯示幾筆違規（預設 50，0 為不限）")
-    parser.add_argument("--json", action="store_true", help="以 JSON 格式輸出")
+    parser.add_argument("--index", default=None, help="索引檔路徑（預設 <文件目錄>/README.md）")
+    parser.add_argument("--limit", type=int, default=50, help="文字輸出最多列幾筆（預設 50，0 為全部）")
+    parser.add_argument("--json", action="store_true", help=dc.JSON_HELP)
     args = parser.parse_args()
 
-    root = Path(args.root).resolve()
-    findings, truncated, meta = check_docs(
-        root,
-        docs_dir_arg=args.docs_dir,
-        index_arg=args.index,
+    layout = resolve_layout(dc.require_path(Path(args.root), "專案根目錄"), args.docs_dir, args.index)
+    findings, doc_count = check_docs(layout)
+    return dc.emit_report(
+        findings,
+        as_json=args.json,
         limit=args.limit,
+        summary=f"檢查 {doc_count} 份文件（{layout.docs_rel}，索引 {layout.index_rel}），發現 {len(findings)} 個問題",
+        extra={"docs_dir": layout.docs_rel, "index_file": layout.index_rel, "doc_count": doc_count},
     )
-    ok = len(findings) == 0 and truncated == 0
-    if args.json:
-        print(
-            json.dumps(
-                {
-                    "ok": ok,
-                    **meta,
-                    "count": len(findings) + truncated,
-                    "truncated": truncated,
-                    "findings": findings,
-                },
-                ensure_ascii=False,
-                indent=2,
-            )
-        )
-    elif not ok:
-        for f in findings:
-            print(f"[{f['code']}] {f['message']}", file=sys.stderr)
-        if truncated:
-            print(f"... 另有 {truncated} 筆未顯示（可用 --limit 調整）", file=sys.stderr)
-    return 0 if ok else 1
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    raise SystemExit(dc.run(main))

@@ -1,6 +1,6 @@
 # 跨宿主整合與環境接線
 
-`scripts/hook.py` 與 `scripts/lint_mermaid.py` 僅使用 Python 標準函式庫，毫秒級完成離線檢查，支援 Git/CI、Claude Code、Cursor 與 Gemini CLI。
+`scripts/hook.py` 與 `scripts/lint_mermaid.py` 僅使用 Python 標準函式庫、離線檢查，支援 Git/CI、Claude Code、Cursor 與 Gemini CLI。hook 在 plain 模式（`--files`）的結束碼與 `lint_mermaid.py` 相同：`0` 通過、`1` 有問題、`2` 環境錯誤。
 
 ## 方式一：Git / CI（完全與 AI 工具無關）
 

@@ -13,45 +13,71 @@ metadata:
 
 維持 Markdown 知識庫的結構與圖譜健康度。腳本唯讀，修復由你依下方流程手動做。
 
-支援兩種版面模式（由消費端 `.obsidian-audit.json`／`.agents/audit.json` 的 `layout` 或 `--layout` 切換）：
+支援兩種版面模式（由設定檔的 `layout` 或 `--layout` 切換）：
 - **`template`（預設）**：傳統章節模板（`庫首頁.md` ＋ `00 總論/0 章首.md` ＋ `01..XX/0 章首.md`）。
 - **`graph`**：現代穩定度平桶 ＋ 全域唯一語意檔名 ＋ 本體化 Properties ＋ 原生 Bases。
 
 ## 稽核維度
 
+每項標為「錯誤」（一律失敗）或「警告」（加 `--strict` 才失敗）。
+
+### 兩種模式共用
+
+- **錯誤**：總入口 `Index.md` 存在；`[[wikilink]]` 找得到目標；筆記能以 UTF-8 讀取。
+- **警告**：`updated` 為 ISO 日期；`aliases` 不與其他別名或檔名撞名；選用的 `types`、`allowed_keys` 詞彙。
+
 ### 模式 A：`template`（預設）
 
-1. **章節模板**：根目錄有 `Index.md`；每個主題目錄有 `庫首頁.md` 與 `00 總論/0 章首.md`；其餘章節目錄採二位數序號（`01 <名詞>`），各含 `0 章首.md`。根目錄子資料夾若無 `庫首頁.md` 但其子資料夾有，視為分區資料夾。
-2. **連結與孤兒**：檢查 `[[wikilink]]` 目標存在（支援尾綴解析），未被引用的檔案回報為孤兒。
-3. **Frontmatter 與詞彙**：ISO `updated`、MOC 標記、`aliases` 撞名，以及選用的 `types`、`allowed_keys`、`min_tag_uses`、`require_topic_tag`、`home_keys`。
+1. **章節模板（錯誤）**：每個主題目錄有 `庫首頁.md` 與 `00 總論/0 章首.md`；其餘章節目錄（如 `01 <名詞>`）各含 `0 章首.md`。根目錄子資料夾若無 `庫首頁.md` 但其子資料夾有，視為分區資料夾。不是主題的根目錄子資料夾（如 `scripts/`）要列進 `ignored_dirs`。
+2. **孤兒（警告）**：沒有任何筆記連到的筆記；總入口、主題首頁、章首與說明檔（`doc_files`）不算。
+3. **MOC 與標籤（警告）**：`Index.md`、`庫首頁.md` 要有 `type: moc` 與 `tags: [moc]`；選用的 `min_tag_uses`、`require_topic_tag`、`home_keys`。
 
 ### 模式 B：`graph`（`layout: "graph"`）
 
-1. **結構與命名（Hard fail）**：`Index.md` 存在、禁止舊式同名殼檔（`forbidden_filenames`，如 `庫首頁.md`／`0 章首.md`）、全域唯一檔名、限制目錄最大深度（`max_depth`，預設 `3`，消滅章節子目錄）。
-2. **連結與 Bases 語法（Hard fail）**：掃描正文與 YAML `topics` 內的 `[[wikilink]]`；檢查內嵌 ` ```base ` 區塊含 `views:`、合法 view type、`direction` 為 `ASC`/`DESC`、`properties:` 欄位加 `note.`／`file.`／`formula.` 前綴。
-3. **圖譜連通與 Schema（Strict fail）**：非 `Index.md` 筆記須宣告有效 `topics` 指向 `type: moc` 筆記，且所有 MOC 可從 `Index.md` 到達；檢查 `updated`、`type`、`status`、`allowed_keys`、`platforms`、`layer` 與 `aliases` 撞名。
+1. **結構與命名（錯誤）**：禁止舊式殼檔（`forbidden_filenames`，如 `庫首頁.md`／`0 章首.md`）、全域唯一檔名（不分大小寫）、路徑段數（含檔名）不超過 `max_depth`（預設 `3`，`0` 不限）。
+2. **Bases 語法（錯誤）**：內嵌 ` ```base ` 區塊與獨立 `.base` 檔要能解析成 YAML、含 `views:`，且至少一個 view 是內建類型（`table`、`cards`、`list`、`map`、`kanban`；外掛可另加類型）；`groupBy.direction` 須為 `ASC` 或 `DESC`。`properties:` 的鍵可寫 `note.status` 或省略前綴寫 `status`。語法頁沒有列出 view 層級的 `sort`；若有寫，其 `direction` 同樣只接受 `ASC`／`DESC`（https://obsidian.md/help/bases/syntax 與 /bases/views，2026-12-02 核對；方向值以語法頁範例為準）。
+3. **圖譜連通與 Schema（警告）**：非 `Index.md` 筆記的 `topics` 要有一個 Wikilink 指向 `type: moc` 筆記（找不到目標的 topics 只報一次斷鏈），且所有 MOC 可從 `Index.md` 經連結到達；檢查 `status`、`platforms`（`require_platforms_folders` 下的筆記必填）與 `layer`。`layers` 只檢查頂層主題 MOC：位於 `<分區>/<主題>/<主題>.md`、檔名與所在資料夾同名的 MOC。
+
+### 連結怎麼解析
+
+- 先剝除 fenced code（` ``` `、`~~~`，含清單裡縮排的區塊）與 inline code，所以程式碼裡的 `[[ -t 1 ]]` 不計為斷鏈。Frontmatter 裡的 `topics` 連結也一起掃。
+- 依路徑尾綴解析（`[[主題/筆記]]` 對得到 `分區/主題/筆記.md`），不分大小寫，與重複檔名的判定一致。Obsidian 說明頁沒有寫明連結是否分大小寫（help.obsidian.md/links，2026-12-02 核對），所以這是本腳本的取捨。
+- 帶副檔名的附件嵌入（`![[diagram.png]]`）以檔案是否存在判斷；附件不套 `ignored_dirs`，`_assets/` 裡的圖片照樣算數。說明檔與忽略目錄裡的 `.md` 也是有效目標，只是不當筆記檢查。
+- 只略過 `.` 開頭的目錄（`.git`、`.obsidian`…）與 `node_modules`，以相對 vault 根的路徑比對，所以 vault 本身放在 `.claude/worktrees/` 底下仍會被完整掃描。
 
 ## 執行
 
 ```bash
-uv run scripts/audit.py [vault-path] [--layout template|graph] [--json] [--limit N] [--strict]
+uv run scripts/audit.py [vault-path] [--layout template|graph] [--config 檔案] [--json] [--limit N] [--strict]
 ```
 
 路徑相對於本技能目錄。`--help` 列出全部旗標。建議依 [references/integration.md](references/integration.md) 接上 `Stop`／`pre-commit` hook，在多筆記重構收尾時自動驗證。
 
 | 旗標 | 作用 |
 |------|------|
-| `--layout` | 覆寫版面模式（`template` 或 `graph`；預設讀 `.agents/audit.json`） |
-| `--json` | 輸出結構化結果（全部列出，不截斷），給程式解析 |
+| `--layout` | 覆寫版面模式（`template` 或 `graph`；預設讀設定檔，沒有就是 `template`） |
+| `--config 檔案` | 指定設定檔（不存在時結束碼 `2`）；不給就讀 vault 內的設定檔 |
+| `--json` | 印出 `{"ok", "count", "findings": [{"rule", "file", "line", "message", "level"}], "layout", "vault", "notes", …}`，全部列出、不截斷；`level` 是 `error` 或 `warning` |
 | `--limit N` | 文字輸出每類最多列 N 筆（預設 20，`0` 為全部），超過會註明剩餘數量 |
-| `--strict` | 孤兒／圖譜連通、Frontmatter 缺漏與 aliases 撞名也算失敗 |
-| `--index` `--theme-home` `--overview-dir` `--chapter-home` | `template` 模式下覆寫預設檔名 |
+| `--strict` | 警告也算失敗（`ok` 與結束碼一起變） |
+| `--index` | 總入口檔名（預設 `Index.md`，兩種模式都用） |
+| `--theme-home` `--overview-dir` `--chapter-home` | `template` 模式下覆寫預設檔名 |
 
-結束碼：`0` 通過；`1` 有結構缺漏、Bases 錯誤或斷鏈（加 `--strict` 時含警告類）；`2` 用法錯誤。
+文字報告印到 stdout，逐類列出 `[ok]`／`[FAIL]`（錯誤）／`[warn]`（警告）與 `檔案:行：說明`，最後一行是 `結果：通過` 或 `結果：需要修復`。結束碼：`0` 通過；`1` 有錯誤（加 `--strict` 時含警告）；`2` 用法或環境錯誤（目錄不存在、設定檔不存在或格式錯誤）。
 
-掃描連結前先剝除 fenced code（` ``` `、`~~~`）與 inline code，所以程式碼裡的 `[[ -t 1 ]]` 不計為斷鏈；帶副檔名的附件嵌入（`![[diagram.png]]`）以檔案是否存在判斷。忽略目錄以相對於 vault 根的路徑比對，因此 vault 本身放在 `.claude/worktrees/` 底下仍會被完整掃描。
+## 設定（`.obsidian-audit.json`／`.agents/audit.json`）
 
-## 詞彙與版面設定（`.obsidian-audit.json`／`.agents/audit.json`）
+依序找 vault 根的 `.obsidian-audit.json`、`.agents/audit.json`，用第一個存在的（兩個都在時只讀前者）；`--config` 指定時只讀那一份。JSON 格式錯誤、鍵名打錯、型別或 `layout` 值不對都以結束碼 `2` 停下，不會默默改用預設。
+
+| 鍵 | 模式 | 作用 |
+|----|------|------|
+| `layout` | 共用 | `"template"` 或 `"graph"` |
+| `types`、`allowed_keys` | 共用 | `type` 詞彙；允許的 frontmatter 鍵 |
+| `ignored_dirs` | 共用 | 不當筆記檢查、也不當主題的目錄名稱（任何深度）；`graph` 模式另外固定略過 `_templates`、`_assets` |
+| `doc_files` | 共用 | 不當筆記的說明檔名，加在 `README.md`、`AGENTS.md`、`CLAUDE.md` 之外 |
+| `min_tag_uses`、`require_topic_tag`、`home_keys` | template | 標籤至少幾篇使用；筆記要帶所屬主題標籤；主題首頁必備欄位 |
+| `statuses`、`layers`、`platforms_values`、`require_platforms_folders` | graph | `status`／`layer`／`platforms` 詞彙；必填 `platforms` 的頂層資料夾 |
+| `forbidden_filenames`、`max_depth` | graph | 禁用殼檔名；路徑段數上限（`null` 為預設 3，`0` 不限） |
 
 `graph` 模式建議設定範例：
 
@@ -72,7 +98,7 @@ uv run scripts/audit.py [vault-path] [--layout template|graph] [--json] [--limit
 ## 修復順序
 
 1. **結構與檔名**：依版面模式補齊目錄／移除禁用殼檔、確保檔名全域唯一；搬移筆記一律 `git mv` 保留歷史。
-2. **連結與 Bases**：批次更新搬移／改名後的 `[[wikilink]]`，修正內嵌 `base` 區塊縮排與 `note.` 前綴。
+2. **連結與 Bases**：批次更新搬移／改名後的 `[[wikilink]]`，修正 Bases 的縮排、view 類型與大寫 `ASC`／`DESC`。
 3. **圖譜與元數據**：補齊 `topics`、`platforms`、`updated` 與 `type`/`status`；撞名的 `aliases` 改成唯一。
 4. **重跑腳本**：所有錯誤與警告為 0 才算完成。
 

@@ -5,7 +5,8 @@
 """跨宿主 Hook：收尾或 pre-commit 時對 Obsidian 知識庫執行唯讀稽核（`audit.py`）。
 
 只在專案根存在 `.obsidian/`、`.obsidian-audit.json` 或 `.agents/audit.json` 時動作，
-且若屬 `--stop` 事件，僅當工作樹有改動 `.md`／`.base` 或稽核設定檔時才執行。
+且若屬 `--stop` 事件，僅當工作樹有改動 `.md`／`.base` 或稽核設定檔時才執行
+（獨立 `.base` 檔只有 graph 模式會檢查）。`audit.py` 的結束碼 1 交給 agent 修，2（設定檔錯誤等）只提醒。
 """
 
 from __future__ import annotations

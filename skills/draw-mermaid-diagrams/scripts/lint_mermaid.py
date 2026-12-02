@@ -4,100 +4,86 @@
 # ///
 """檢查 Markdown／Quarto 文件內的 Mermaid 區塊是否符合深／淺色自動切換規範。
 
-直接委派給同步的 `_mermaid_lint.py`（與 `build-quarto-docs` 共用單一實作）。
+規則在同步的 `_mermaid_lint.py`（與 build-quarto-docs 共用單一實作），輸出合約在 `_doc_checker.py`。
 
 用法：
     python3 scripts/lint_mermaid.py docs/
     uv run scripts/lint_mermaid.py docs/architecture.md --json
     uv run scripts/lint_mermaid.py docs/ --check-mmdc --require-frontmatter
+
+結束碼：0 無問題；1 有問題；2 用法或環境錯誤（路徑不存在、找不到 mmdc）。
 """
 
 from __future__ import annotations
 
 import argparse
-import json
+import os
 import shutil
 import sys
-from dataclasses import asdict
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import _doc_checker as dc
+import _hook_runtime as hr
 import _mermaid_lint as ml
 
 
-def _utf8_stdio() -> None:
-    for stream in (sys.stdout, sys.stderr):
-        if hasattr(stream, "reconfigure"):
-            try:
-                stream.reconfigure(encoding="utf-8")
-            except (OSError, ValueError):
-                pass
-
-
 def collect_files(paths: list[Path]) -> list[Path]:
+    """展開目錄；SKIP_DIRS 只套用在給定目錄之下，直接指定的路徑照樣檢查。"""
     found: list[Path] = []
     for p in paths:
+        dc.require_path(p)
         if p.is_file():
             if p.suffix.lower() in ml.DOC_SUFFIXES:
                 found.append(p)
-        elif p.is_dir():
-            for child in sorted(p.rglob("*")):
-                if any(part in ml.SKIP_DIRS for part in child.parts):
-                    continue
-                if child.is_file() and child.suffix.lower() in ml.DOC_SUFFIXES:
-                    found.append(child)
-        else:
-            print(f"錯誤：找不到路徑 {p}", file=sys.stderr)
-            sys.exit(2)
+            continue
+        for cur, dirs, files in os.walk(p):
+            dirs[:] = sorted(d for d in dirs if d not in ml.SKIP_DIRS)
+            found.extend(Path(cur) / f for f in sorted(files) if Path(f).suffix.lower() in ml.DOC_SUFFIXES)
     return found
 
 
 def main(argv: list[str] | None = None) -> int:
-    _utf8_stdio()
+    hr.utf8_stdio()
     parser = argparse.ArgumentParser(
         description="檢查 Markdown／Quarto 文件中的 Mermaid 圖表是否符合深／淺色主題自動切換規範。"
     )
     parser.add_argument("paths", nargs="+", type=Path, help="要檢查的檔案或目錄")
-    parser.add_argument("--json", action="store_true", dest="as_json", help="以 JSON 格式輸出結果")
+    parser.add_argument("--json", action="store_true", dest="as_json", help=dc.JSON_HELP)
     parser.add_argument("--check-mmdc", action="store_true", help="額外呼叫 mmdc 檢查 Mermaid 語法")
     parser.add_argument("--mmdc-timeout", type=float, default=30.0, help="每個圖表呼叫 mmdc 的逾時秒數（預設 30）")
-    parser.add_argument("--require-frontmatter", action="store_true", help="同時檢查是否缺少 look: neo YAML frontmatter")
+    parser.add_argument(
+        "--require-frontmatter",
+        action="store_true",
+        help="預設外觀為 neo 的圖表類型（flowchart、sequenceDiagram、erDiagram 等）須在 config: 下寫明 look: neo",
+    )
     args = parser.parse_args(argv)
 
     if args.check_mmdc and not shutil.which("mmdc"):
-        print("錯誤：找不到 mmdc 指令，請先安裝 @mermaid-js/mermaid-cli 或移除 --check-mmdc", file=sys.stderr)
-        return 2
+        raise dc.UsageError("找不到 mmdc 指令，請先安裝 @mermaid-js/mermaid-cli 或移除 --check-mmdc")
 
     files = collect_files(args.paths)
-    all_issues: list[ml.Issue] = []
+    findings: list[ml.Issue | dc.Finding] = []
     block_count = 0
-
     for f in files:
-        blocks = ml.extract_blocks(f)
+        try:
+            blocks = ml.extract_blocks(f)
+        except (OSError, UnicodeDecodeError) as e:
+            findings.append(dc.Finding("unreadable", str(f), None, f"無法以 UTF-8 讀取：{e}"))
+            continue
         block_count += len(blocks)
         for start_line, block in blocks:
-            all_issues.extend(
-                ml.lint_block(str(f), start_line, block, require_frontmatter=args.require_frontmatter)
-            )
+            findings.extend(ml.lint_block(str(f), start_line, block, require_frontmatter=args.require_frontmatter))
             if args.check_mmdc:
-                all_issues.extend(ml.check_mmdc(str(f), start_line, block, timeout=args.mmdc_timeout))
+                findings.extend(ml.check_mmdc(str(f), start_line, block, timeout=args.mmdc_timeout))
 
-    if args.as_json:
-        payload = {
-            "files_checked": len(files),
-            "blocks_checked": block_count,
-            "issue_count": len(all_issues),
-            "issues": [asdict(i) for i in all_issues],
-        }
-        print(json.dumps(payload, ensure_ascii=False, indent=2))
-    else:
-        for i in all_issues:
-            print(f"{i.file}:{i.line}: [{i.rule}] {i.message}")
-        status = "OK" if not all_issues else "FAIL"
-        print(f"{status}: 檢查 {len(files)} 檔、{block_count} 個 Mermaid 區塊，發現 {len(all_issues)} 個問題")
-
-    return 1 if all_issues else 0
+    return dc.emit_report(
+        findings,
+        as_json=args.as_json,
+        summary=f"檢查 {len(files)} 檔、{block_count} 個 Mermaid 區塊，發現 {len(findings)} 個問題",
+        extra={"files_checked": len(files), "blocks_checked": block_count},
+    )
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(dc.run(main))

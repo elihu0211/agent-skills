@@ -2,35 +2,72 @@
 # audit-obsidian-vault 腳本測試（CI 以 skills/*/scripts/test.sh 執行）。
 set -euo pipefail
 cd "$(dirname "$0")"
+# 宿主帶入的專案根會蓋過測試給的 cwd
+unset CLAUDE_PROJECT_DIR CURSOR_PROJECT_DIR GEMINI_PROJECT_DIR
 uv run --with 'pyyaml>=6' python3 test_audit.py
 uv run audit.py --help > /dev/null
 uv run hook.py --help > /dev/null
 
-# Smoke test hook.py --stop across adapters inside a temporary .obsidian vault
-TMP_VAULT="$(mktemp -d)"
-trap 'rm -rf "$TMP_VAULT"' EXIT
-mkdir -p "$TMP_VAULT/.obsidian"
-cat > "$TMP_VAULT/README.md" <<'EOF'
+TMP="$(mktemp -d)"
+trap 'rm -rf "$TMP"' EXIT
+
+# 1. 命令列合約：目錄不存在、設定檔格式錯誤都是結束碼 2
+set +e
+uv run --quiet audit.py "$TMP/none" > /dev/null 2> "$TMP/err1"; RC1=$?
+mkdir -p "$TMP/cfg" && echo '{"layout": "Graph"}' > "$TMP/cfg/.obsidian-audit.json"
+uv run --quiet audit.py "$TMP/cfg" > /dev/null 2> "$TMP/err2"; RC2=$?
+set -e
+[ "$RC1" -eq 2 ] && grep -q "找不到知識庫目錄" "$TMP/err1"
+[ "$RC2" -eq 2 ] && grep -q "'layout' 須為 'template' 或 'graph'" "$TMP/err2"
+
+# 2. hook.py --stop 真的跑稽核：合格的知識庫在各宿主都放行，加入斷鏈後各宿主都擋下
+V="$TMP/vault"
+mkdir -p "$V/.obsidian"
+cat > "$V/Index.md" <<'EOF'
 ---
-tags: [index]
+type: moc
+updated: 2026-12-02
+tags: [moc]
 ---
 # Vault
 - [[NoteA]]
 EOF
-cat > "$TMP_VAULT/NoteA.md" <<'EOF'
+cat > "$V/NoteA.md" <<'EOF'
 ---
-tags: [note]
+updated: 2026-12-02
 ---
 # NoteA
 EOF
-git -C "$TMP_VAULT" init -q
-git -C "$TMP_VAULT" config user.email "test@example.com"
-git -C "$TMP_VAULT" config user.name "Test"
-git -C "$TMP_VAULT" add . && git -C "$TMP_VAULT" commit -q -m "init"
+git -C "$V" init -q
+git -C "$V" config user.email "test@example.com"
+git -C "$V" config user.name "Test"
+git -C "$V" add . && git -C "$V" commit -q -m "init"
 
+stop() {  # $1 adapter；輸出 stdout，stderr 存檔，回傳 hook 的結束碼
+  printf '{"cwd":"%s","stop_hook_active":false}' "$V" | uv run --quiet hook.py --stop --strict --adapter "$1" 2> "$TMP/stop.err"
+}
+
+echo "改了內容" >> "$V/NoteA.md"
 for adapter in claude cursor gemini plain; do
-  printf '{"cwd":"%s","stop_hook_active":false}' "$TMP_VAULT" \
-    | uv run hook.py --stop --adapter "$adapter" > /dev/null
+  out=$(stop "$adapter") || { echo "FAIL: clean vault should pass with $adapter" >&2; cat "$TMP/stop.err" >&2; exit 1; }
+  if grep -q '"decision": "deny"\|followup_message' <<<"$out"; then echo "FAIL: $adapter blocked a clean vault" >&2; exit 1; fi
 done
-echo "audit-obsidian-vault hook smoke OK"
 
+echo "[[不存在的筆記]]" >> "$V/NoteA.md"
+set +e
+stop claude > /dev/null; RC_CLAUDE=$?; cp "$TMP/stop.err" "$TMP/claude.err"
+stop plain > /dev/null; RC_PLAIN=$?
+OUT_GEMINI=$(stop gemini); RC_GEMINI=$?
+OUT_CURSOR=$(stop cursor); RC_CURSOR=$?
+set -e
+[ "$RC_CLAUDE" -eq 2 ] && grep -q "不存在的筆記" "$TMP/claude.err" || { echo "FAIL: claude should block ($RC_CLAUDE)" >&2; exit 1; }
+[ "$RC_PLAIN" -eq 1 ] || { echo "FAIL: plain should exit 1 ($RC_PLAIN)" >&2; exit 1; }
+[ "$RC_GEMINI" -eq 0 ] && grep -q '"decision": "deny"' <<<"$OUT_GEMINI"
+[ "$RC_CURSOR" -eq 0 ] && grep -q followup_message <<<"$OUT_CURSOR"
+
+# 沒改到 .md／.base／設定檔時不跑稽核（已提交的斷鏈不會在這時擋下）
+git -C "$V" commit -q -am "broken"
+echo "x" > "$V/notes.txt"
+[ -z "$(stop claude)" ]
+
+echo "audit-obsidian-vault tests OK"

@@ -10,7 +10,7 @@ trap 'rm -rf "$TMP"' EXIT
 python3 "$SCRIPT" --help >/dev/null
 python3 "$DIR/hook.py" --help >/dev/null
 
-# 2. 合規圖表（含透明 subgraph 與語意邊框、YAML frontmatter）應通過
+# 2. 合規圖表（含透明 subgraph 與語意邊框、YAML frontmatter）應通過；pie 不要求 look: neo
 cat >"$TMP/good.md" <<'EOF'
 # Good
 
@@ -36,11 +36,17 @@ sequenceDiagram
     autonumber
     A->>B: 請求
 ```
+
+```mermaid
+pie title 分布
+    "甲" : 60
+    "乙" : 40
+```
 EOF
 
-uv run "$SCRIPT" "$TMP/good.md" >/dev/null
+uv run "$SCRIPT" "$TMP/good.md" --require-frontmatter | grep -q "^OK："
 
-# 3. 寫死 theme: base 與字色、未設透明底 subgraph、舊版 init、時序圖 rect 皆應被攔截
+# 3. 寫死 theme: base 與字色、未設透明底 subgraph、只有標題的 subgraph、舊版 init、時序圖 rect 皆應被攔截
 cat >"$TMP/bad.md" <<'EOF'
 # Bad
 
@@ -49,6 +55,9 @@ cat >"$TMP/bad.md" <<'EOF'
 flowchart LR
     subgraph 現場["沒有透明底"]
         A["節點"]:::card
+    end
+    subgraph "只有標題沒有 ID"
+        B
     end
     classDef card fill:#FFFFFF,color:#1E293B
 ```
@@ -65,25 +74,47 @@ sequenceDiagram
 ```
 EOF
 
-if uv run "$SCRIPT" "$TMP/bad.md" >/dev/null; then
-  echo "FAIL: bad.md should fail lint" >&2
-  exit 1
-fi
+set +e
+uv run "$SCRIPT" "$TMP/bad.md" >"$TMP/bad.out"
+rc=$?
+set -e
+[ "$rc" -eq 1 ] || { echo "FAIL: bad.md should exit 1 ($rc)" >&2; exit 1; }
+# 問題報在出問題的那一行，而不是圍欄行
+grep -q "bad.md:9: \[subgraph-fill\] subgraph 沒有可指名的 ID" "$TMP/bad.out"
+grep -q "bad.md:21: \[sequence-rect\]" "$TMP/bad.out"
 
-# 4. --json 輸出可解析且含預期規則
+# 4. --json 輸出可解析、含預期規則且符合共用合約
 uv run "$SCRIPT" "$TMP/bad.md" --json >"$TMP/report.json" || true
 uv run python - "$TMP/report.json" <<'PY'
 import json, sys
 data = json.loads(open(sys.argv[1], encoding="utf-8").read())
-rules = {i["rule"] for i in data["issues"]}
+rules = {i["rule"] for i in data["findings"]}
 expected = {"legacy-init", "hardcoded-theme", "hardcoded-color", "subgraph-fill", "sequence-rect"}
 missing = expected - rules
 assert not missing, f"missing rules: {missing}"
+assert data["ok"] is False and data["count"] == len(data["findings"])
+assert all(set(f) == {"rule", "file", "line", "message"} for f in data["findings"])
 assert data["blocks_checked"] == 2
 print("JSON check OK:", sorted(rules))
 PY
 
-# 5. Quarto {mermaid}、classDef + class 透明底、巢狀圍欄忽略、--require-frontmatter 與 hook.py
+# 5. 不存在的路徑是用法錯誤（結束碼 2）；SKIP_DIRS 只套用在給定目錄之下
+set +e
+python3 "$SCRIPT" "$TMP/nope.md" >/dev/null 2>"$TMP/missing.err"
+rc=$?
+set -e
+[ "$rc" -eq 2 ] && grep -q "找不到路徑" "$TMP/missing.err" || { echo "FAIL: missing path should exit 2 ($rc)" >&2; exit 1; }
+mkdir -p "$TMP/_output/sub"
+cp "$TMP/bad.md" "$TMP/_output/sub/bad.md"
+if python3 "$SCRIPT" "$TMP/_output" >/dev/null; then
+  echo "FAIL: an explicitly given _output directory should still be checked" >&2
+  exit 1
+fi
+mkdir -p "$TMP/root/_output"
+cp "$TMP/bad.md" "$TMP/root/_output/bad.md"
+python3 "$SCRIPT" "$TMP/root" | grep -q "檢查 0 檔"
+
+# 6. Quarto {mermaid}、classDef + class 透明底、巢狀圍欄忽略、--require-frontmatter 與 hook.py
 cat >"$TMP/quarto_and_class.qmd" <<'EOF'
 # Quarto + classDef
 

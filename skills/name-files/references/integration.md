@@ -1,15 +1,18 @@
 # Hook 與自動化整合（name-files，選擇性啟用）
 
 `scripts/hook.py` 與 `scripts/lint_names.py` 採用 **opt-in（選擇性啟用）** 設計：
-- **僅擋新建檔案**：`PreToolUse --guard` 預設只檢查尚不存在的新檔路徑（除非加 `--strict-existing`），編輯既有的歷史遺留檔名不會被打斷。
-- **可設定例外**：可在專案 `.agents/name-files.json` 設定專案白名單：
+- **僅擋新建檔案**：`PreToolUse --guard` 預設只檢查尚不存在的新檔路徑（除非加 `--strict-existing`），編輯既有的歷史遺留檔名不會被打斷。`--check`（編輯後）新舊檔案都查。
+- **可設定例外**：專案 `.agents/name-files.json` 追加到技能內建的 `assets/naming-rules.json`：
   ```json
   {
     "allow_names": ["LegacyDoc.md"],
     "ignore_globs": ["fixtures/**"],
-    "ignore_dirs": ["vendor"]
+    "ignore_dirs": ["vendor"],
+    "max_path_length": 180
   }
   ```
+  `allow_names` 追加工具規定名稱、`ignore_dirs` 追加略過的目錄名稱（任何深度）、`ignore_globs` 以相對專案根的路徑或檔名比對、`max_path_length` 取代預設的路徑長度上限。只接受這四個鍵；JSON 格式錯誤、鍵名打錯或型別不對時，`lint_names.py` 以結束碼 `2` 停下，hook 改成提醒、不擋。
+- **結束碼**：hook 在 plain 模式（`--files`）與 `lint_names.py` 相同：`0` 通過、`1` 有問題、`2` 輸入或設定錯誤。
 
 > 所有腳本路徑皆相對於已安裝的技能目錄（如 `.agents/skills/name-files/scripts/hook.py`）。
 

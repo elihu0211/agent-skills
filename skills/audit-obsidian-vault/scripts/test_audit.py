@@ -1,4 +1,4 @@
-"""audit.py 回歸測試：python3 skills/audit-obsidian-vault/scripts/test_audit.py（或 bash test.sh）"""
+"""audit.py 回歸測試：uv run --with 'pyyaml>=6' python3 test_audit.py（或 bash test.sh）"""
 
 import io
 import json
@@ -8,7 +8,8 @@ from contextlib import redirect_stdout
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
-from audit import diagnose, load_rules, parse_aliases, run_audit, strip_code  # noqa: E402
+from _doc_checker import UsageError  # noqa: E402
+from audit import diagnose, load_rules, run_audit  # noqa: E402
 
 FM = "---\ntype: moc\nupdated: 2026-01-01\ntags: [moc]\n---\n"
 
@@ -16,6 +17,14 @@ FM = "---\ntype: moc\nupdated: 2026-01-01\ntags: [moc]\n---\n"
 def quiet(*args, **kwargs) -> int:
     with redirect_stdout(io.StringIO()):
         return run_audit(*args, **kwargs)
+
+
+def rules_of(report, rule: str) -> list[tuple[str, str]]:
+    return [(f.file, f.message) for f in report.of(rule)]
+
+
+def files_of(report, rule: str) -> list[str]:
+    return [f.file for f in report.of(rule)]
 
 
 def make_vault(root: Path, body: str) -> None:
@@ -26,24 +35,27 @@ def make_vault(root: Path, body: str) -> None:
     (root / "T" / "00 總論" / "0 章首.md").write_text(FM, encoding="utf-8")
 
 
-def test_code_stripped():
-    text = "a\n```bash\nif [[ -t 1 ]]; then :; fi\n```\n~~~\n[[x]]\n~~~\n`[[y]]` ok [[z]]\n"
-    out = strip_code(text)
-    assert "[[ -t 1 ]]" not in out and "[[x]]" not in out and "[[y]]" not in out
-    assert "[[z]]" in out
+def raises_usage(fn, needle: str) -> None:
+    try:
+        fn()
+    except UsageError as e:
+        assert needle in str(e), e
+    else:
+        raise AssertionError(f"沒有丟 UsageError（預期含 {needle}）")
 
 
 def test_fenced_no_false_broken_link():
     with tempfile.TemporaryDirectory() as d:
         root = Path(d)
-        make_vault(root, "```bash\n[[ -t 1 ]] && echo tty\n```\n行內 `[[ -f a ]]`\n")
+        make_vault(root, "```bash\n[[ -t 1 ]] && echo tty\n```\n~~~\n[[x]]\n~~~\n行內 `[[ -f a ]]`\n")
         assert quiet(root) == 0
 
 
-def test_real_broken_link_still_caught():
+def test_real_broken_link_still_caught_with_line_number():
     with tempfile.TemporaryDirectory() as d:
         root = Path(d)
-        make_vault(root, "[[不存在的筆記]]\n")
+        make_vault(root, "\n[[不存在的筆記]]\n")
+        assert [(f.file, f.line) for f in diagnose(root).of("broken-link")] == [("Index.md", 8)]
         assert quiet(root) == 1
 
 
@@ -55,7 +67,7 @@ def test_ignore_is_relative_to_vault_root():
         assert quiet(root) == 1  # vault 位於 .claude 之下仍須掃描
         (root / ".claude").mkdir()
         (root / ".claude" / "n.md").write_text("[[壞連結]]", encoding="utf-8")
-        assert quiet(root) == 1  # vault 內的 .claude 仍被忽略（不新增斷鏈）
+        assert len(diagnose(root).of("broken-link")) == 1  # vault 內的 .claude 仍被忽略
 
 
 def test_custom_names():
@@ -76,17 +88,29 @@ def test_attachment_embed_not_broken():
         root = Path(d)
         make_vault(root, "![[diagram.png]]\n")
         (root / "T" / "diagram.png").write_bytes(b"\x89PNG")
-        assert diagnose(root)["broken_links"] == []
+        assert diagnose(root).of("broken-link") == []
         (root / "T" / "diagram.png").unlink()
-        assert [b["target"] for b in diagnose(root)["broken_links"]] == ["diagram.png"]
+        assert [f.message for f in diagnose(root).of("broken-link")] == ["[[diagram.png]] 找不到目標"]
 
 
-def test_parse_aliases_forms():
-    assert parse_aliases("---\naliases: [a, b]\n---\n") == ["a", "b"]
-    assert parse_aliases("---\naliases:\n  - x\n  - \"y\"\n---\n") == ["x", "y"]
-    assert parse_aliases("---\naliases: solo\n---\n") == ["solo"]
-    assert parse_aliases("---\naliases: [\"a, b\", \"c\"]\n---\n") == ["a, b", "c"]
-    assert parse_aliases("沒有 frontmatter") == []
+def test_graph_attachments_under_assets_resolve():
+    with tempfile.TemporaryDirectory() as d:
+        root = Path(d)
+        make_graph_vault(root)
+        (root / "_assets").mkdir()
+        (root / "_assets" / "圖.png").write_bytes(b"\x89PNG")
+        concept = root / "10 專論" / "主題A" / "概念一.md"
+        concept.write_text(concept.read_text(encoding="utf-8") + "![[圖.png]] ![[_assets/圖.png]]\n", encoding="utf-8")
+        assert diagnose(root, rules=GRAPH_RULES).of("broken-link") == []
+
+
+def test_aliases_forms():
+    with tempfile.TemporaryDirectory() as d:
+        root = Path(d)
+        make_vault(root, "[[甲]] [[乙]]\n")
+        (root / "T" / "甲.md").write_text("---\naliases:\n  - x\n  - \"共\"\nupdated: 2026-01-01\n---\n", encoding="utf-8")
+        (root / "T" / "乙.md").write_text("---\naliases: 共\nupdated: 2026-01-01\n---\n", encoding="utf-8")
+        assert [f.message for f in diagnose(root).of("alias-conflict")] == ["別名 共 撞名：T/乙.md, T/甲.md"]
 
 
 def test_graph_max_depth_zero_disables_depth_check():
@@ -99,8 +123,7 @@ def test_graph_max_depth_zero_disables_depth_check():
             '---\ntype: concept\ntopics:\n  - "[[主題A]]"\nstatus: active\nupdated: 2026-11-30\n---\n',
             encoding="utf-8",
         )
-        rep = diagnose(root, rules={**GRAPH_RULES, "max_depth": 0})
-        assert rep["deep_nesting"] == []
+        assert diagnose(root, rules={**GRAPH_RULES, "max_depth": 0}).of("deep-nesting") == []
 
 
 def test_template_missing_index_fails():
@@ -108,6 +131,7 @@ def test_template_missing_index_fails():
         root = Path(d)
         make_vault(root, "")
         (root / "Index.md").unlink()
+        assert files_of(diagnose(root), "missing-index") == ["Index.md"]
         assert quiet(root) == 1
 
 
@@ -117,8 +141,7 @@ def test_alias_conflicts_and_strict_exit_code():
         make_vault(root, "[[甲]] [[乙]]\n")
         (root / "T" / "甲.md").write_text(FM.replace("tags", "aliases: [共用]\ntags"), encoding="utf-8")
         (root / "T" / "乙.md").write_text(FM.replace("tags", "aliases: [共用]\ntags"), encoding="utf-8")
-        report = diagnose(root)
-        assert [c["alias"] for c in report["alias_conflicts"]] == ["共用"]
+        assert len(diagnose(root).of("alias-conflict")) == 1
         assert quiet(root) == 0  # 撞名只是警告
         assert quiet(root, strict=True) == 1
 
@@ -128,21 +151,35 @@ def test_orphans_only_fail_in_strict():
         root = Path(d)
         make_vault(root, "")
         (root / "T" / "孤島.md").write_text(FM, encoding="utf-8")
-        assert diagnose(root)["orphans"] == ["T/孤島.md"]
+        assert files_of(diagnose(root), "orphan") == ["T/孤島.md"]
         assert quiet(root) == 0
         assert quiet(root, strict=True) == 1
 
 
-def test_theme_filter_is_exact_name():
+def test_configured_doc_files_are_not_orphans():
     with tempfile.TemporaryDirectory() as d:
         root = Path(d)
         make_vault(root, "")
-        (root / "scripts-notes").mkdir()  # 以 scripts 開頭但不是被忽略的目錄
-        errors = diagnose(root)["structure_errors"]
-        assert any(e.startswith("scripts-notes") for e in errors)
+        (root / "T" / "CONTRIBUTING.md").write_text("# 貢獻\n[[不存在]]\n", encoding="utf-8")
+        (root / "README.md").write_text("# 說明\n", encoding="utf-8")
+        assert files_of(diagnose(root), "orphan") == ["T/CONTRIBUTING.md"]
+        r = diagnose(root, rules={"doc_files": ["CONTRIBUTING.md"]})
+        assert r.of("orphan") == [] and r.of("broken-link") == []  # 說明檔不當筆記：不掃連結、不算孤兒
 
 
-def test_json_output_is_parseable_and_complete():
+def test_theme_filter_is_exact_name_and_repo_dirs_are_not_hardcoded():
+    with tempfile.TemporaryDirectory() as d:
+        root = Path(d)
+        make_vault(root, "")
+        for name in ("scripts-notes", "scripts", "template"):
+            (root / name).mkdir()
+        labels = {f.file for f in diagnose(root).of("structure")}
+        assert {"scripts-notes", "scripts", "template"} <= labels
+        r = diagnose(root, rules={"ignored_dirs": ["scripts", "template"]})
+        assert {f.file for f in r.of("structure")} == {"scripts-notes"}
+
+
+def test_json_output_follows_the_shared_contract():
     with tempfile.TemporaryDirectory() as d:
         root = Path(d)
         make_vault(root, "[[壞一]] [[壞二]]\n")
@@ -150,7 +187,10 @@ def test_json_output_is_parseable_and_complete():
         with redirect_stdout(buf):
             code = run_audit(root, as_json=True, limit=1)
         data = json.loads(buf.getvalue())
-        assert code == 1 and len(data["broken_links"]) == 2  # --json 不受 limit 截斷
+        assert code == 1 and data["ok"] is False and data["layout"] == "template"
+        broken = [f for f in data["findings"] if f["rule"] == "broken-link"]
+        assert len(broken) == 2 and data["count"] == len(data["findings"])  # --json 不受 limit 截斷
+        assert list(broken[0]) == ["rule", "file", "line", "message", "level"] and broken[0]["level"] == "error"
 
 
 def test_text_limit_reports_remaining():
@@ -177,8 +217,8 @@ def test_area_folder_groups_themes():
         root = Path(d)
         make_area_vault(root, "")
         r = diagnose(root)
-        assert r["areas"] == 1 and r["themes"] == 1
-        assert r["structure_errors"] == [] and r["broken_links"] == []
+        assert r.counts == {"themes": 1, "areas": 1}
+        assert r.of("structure") == [] and r.of("broken-link") == []
         assert quiet(root) == 0
 
 
@@ -188,25 +228,32 @@ def test_area_theme_missing_pieces_are_reported_with_path():
         make_area_vault(root, "")
         (root / "10 區" / "T" / "01 章").mkdir()
         (root / "10 區" / "U").mkdir()  # 分區內另一個主題，缺庫首頁與總論
-        errors = diagnose(root)["structure_errors"]
-        assert "10 區/T/01 章: 缺少 0 章首.md" in errors
-        assert "10 區/U: 缺少 庫首頁.md" in errors
+        found = rules_of(diagnose(root), "structure")
+        assert ("10 區/T/01 章", "缺少 0 章首.md") in found
+        assert ("10 區/U", "缺少 庫首頁.md") in found
 
 
 def test_path_links_resolve_by_suffix_like_obsidian():
     with tempfile.TemporaryDirectory() as d:
         root = Path(d)
         make_area_vault(root, "[[T/00 總論/0 章首|總論]] [[10 區/T/庫首頁]] [[區外/庫首頁]]\n")
-        broken = [b["target"] for b in diagnose(root)["broken_links"]]
-        assert broken == ["區外/庫首頁"]  # 尾綴相符者解析成功，找不到的路徑仍是斷鏈
+        assert [f.message for f in diagnose(root).of("broken-link")] == ["[[區外/庫首頁]] 找不到目標"]
+
+
+def test_link_case_matches_duplicate_detection():
+    with tempfile.TemporaryDirectory() as d:
+        root = Path(d)
+        make_vault(root, "[[MyNote]] [[t/MYNOTE]]\n")
+        (root / "T" / "mynote.md").write_text(FM, encoding="utf-8")
+        r = diagnose(root)
+        assert r.of("broken-link") == [] and r.of("orphan") == []
 
 
 def test_flat_vault_is_unchanged_by_area_support():
     with tempfile.TemporaryDirectory() as d:
         root = Path(d)
         make_vault(root, "")
-        r = diagnose(root)
-        assert r["areas"] == 0 and r["themes"] == 1
+        assert diagnose(root).counts == {"themes": 1, "areas": 0}
 
 
 def test_rules_are_off_by_default():
@@ -215,7 +262,7 @@ def test_rules_are_off_by_default():
         make_vault(root, "")
         (root / "T" / "雜.md").write_text("---\ntype: whatever\nfoo: 1\nupdated: 2026-01-01\ntags: [孤]\n---\n[[庫首頁]]\n", encoding="utf-8")
         r = diagnose(root)
-        assert r["bad_type"] == [] and r["bad_keys"] == [] and r["lone_tags"] == [] and r["rules"] == {}
+        assert r.of("bad-type") == [] and r.of("bad-keys") == [] and r.of("lone-tag") == []
 
 
 def test_vocabulary_rules():
@@ -225,10 +272,10 @@ def test_vocabulary_rules():
         (root / "T" / "雜.md").write_text("---\ntype: whatever\ntitle: x\nupdated: 2026-01-01\ntags: [孤]\n---\n", encoding="utf-8")
         rules = {"types": ["moc", "concept"], "allowed_keys": ["tags", "type", "updated"], "min_tag_uses": 2, "require_topic_tag": True}
         r = diagnose(root, rules=rules)
-        assert any("雜.md" in x and "whatever" in x for x in r["bad_type"])
-        assert any("雜.md" in x and "title" in x for x in r["bad_keys"])
-        assert any(x.startswith("孤") for x in r["lone_tags"])
-        assert any("雜.md" in x and "缺標籤 T" in x for x in r["missing_topic_tag"])
+        assert any(f.file == "T/雜.md" and "whatever" in f.message for f in r.of("bad-type"))
+        assert any(f.file == "T/雜.md" and "title" in f.message for f in r.of("bad-keys"))
+        assert any("標籤 孤" in f.message for f in r.of("lone-tag"))
+        assert ("T/雜.md", "缺所屬主題標籤 T") in rules_of(r, "missing-topic-tag")
         assert quiet(root) == 0  # 詞彙規則只是警告
         assert run_audit_with(root, rules, strict=True) == 1
 
@@ -248,8 +295,30 @@ def test_home_keys_and_config_file():
         rules = load_rules(root)
         assert rules["home_keys"] == ["layer"]
         r = diagnose(root, rules=rules)
-        assert any("庫首頁.md" in x and "layer" in x for x in r["missing_home_keys"])
-        assert r["lone_tags"] == [x for x in r["lone_tags"] if "moc" not in x]  # moc 與主題名不算孤立
+        assert ("T/庫首頁.md", "缺 layer") in rules_of(r, "missing-home-keys")
+        assert not any("moc" in f.message for f in r.of("lone-tag"))  # moc 與主題名不算孤立
+
+
+def test_config_precedence_obsidian_audit_json_first():
+    with tempfile.TemporaryDirectory() as d:
+        root = Path(d)
+        (root / ".agents").mkdir()
+        (root / ".agents" / "audit.json").write_text('{"layout": "graph"}', encoding="utf-8")
+        (root / ".obsidian-audit.json").write_text('{"min_tag_uses": 3}', encoding="utf-8")
+        assert load_rules(root)["layout"] == "template" and load_rules(root)["min_tag_uses"] == 3
+
+
+def test_bad_config_is_a_usage_error():
+    with tempfile.TemporaryDirectory() as d:
+        root = Path(d)
+        make_vault(root, "")
+        raises_usage(lambda: load_rules(root, str(root / "missing.json")), "找不到設定檔")
+        (root / ".obsidian-audit.json").write_text('{"layout": "graph",}', encoding="utf-8")
+        raises_usage(lambda: load_rules(root), "JSON 格式錯誤")
+        (root / ".obsidian-audit.json").write_text('{"layout": "Graph"}', encoding="utf-8")
+        raises_usage(lambda: load_rules(root), "'layout' 須為 'template' 或 'graph'")
+        (root / ".obsidian-audit.json").write_text('{"max-depth": 2}', encoding="utf-8")
+        raises_usage(lambda: load_rules(root), "不認得的鍵 'max-depth'")
 
 
 GRAPH_RULES = {
@@ -310,9 +379,9 @@ def test_graph_forbidden_shells_duplicate_and_depth():
             encoding="utf-8",
         )
         rep = diagnose(root, rules=GRAPH_RULES)
-        assert "10 專論/主題A/庫首頁.md" in rep["forbidden_shells"]
-        assert len(rep["duplicate_names"]) == 1
-        assert rep["deep_nesting"] == ["10 專論/主題A/01 子目錄/深層.md"]
+        assert "10 專論/主題A/庫首頁.md" in files_of(rep, "forbidden-shell")
+        assert len(rep.of("duplicate-name")) == 1
+        assert files_of(rep, "deep-nesting") == ["10 專論/主題A/01 子目錄/深層.md"]
         assert run_audit_with(root, GRAPH_RULES) == 1
 
 
@@ -323,14 +392,41 @@ def test_graph_base_validation_and_broken_links():
         moc = root / "10 專論" / "主題A" / "主題A.md"
         moc.write_text(
             moc.read_text(encoding="utf-8")
-            + "\n[[斷裂]]\n```base\nproperties:\n  type:\n    displayName: Bad\nviews:\n  - type: table\n    sort:\n      - property: file.name\n        direction: asc\n```\n",
+            + "\n[[斷裂]]\n```base\nproperties:\n  status:\n    displayName: 狀態\nviews:\n  - type: table\n"
+            "    groupBy:\n      property: status\n      direction: desc\n    sort:\n      - property: file.name\n"
+            "        direction: asc\n```\n",
             encoding="utf-8",
         )
         rep = diagnose(root, rules=GRAPH_RULES)
-        assert [b["target"] for b in rep["broken_links"]] == ["斷裂"]
-        assert any("note./file./formula." in e for e in rep["base_errors"])
-        assert any("ASC 或 DESC" in e for e in rep["base_errors"])
+        assert [f.message for f in rep.of("broken-link")] == ["[[斷裂]] 找不到目標"]
+        messages = [f.message for f in rep.of("base-error")]
+        assert not any("前綴" in m for m in messages)  # properties 鍵可省略 note.（官方語法頁）
+        assert any(m.startswith("groupBy.direction 須為 ASC 或 DESC") for m in messages)
+        assert any(m.startswith("sort direction 須為 ASC 或 DESC") for m in messages)
         assert run_audit_with(root, GRAPH_RULES) == 1
+
+
+def test_graph_standalone_base_files_are_validated():
+    with tempfile.TemporaryDirectory() as d:
+        root = Path(d)
+        make_graph_vault(root)
+        (root / "10 專論" / "清單.base").write_text("views:\n  - type: table\n", encoding="utf-8")
+        assert diagnose(root, rules=GRAPH_RULES).of("base-error") == []
+        (root / "10 專論" / "壞.base").write_text("filters: [\n", encoding="utf-8")
+        (root / "_templates").mkdir()
+        (root / "_templates" / "範本.base").write_text("filters: [\n", encoding="utf-8")
+        assert files_of(diagnose(root, rules=GRAPH_RULES), "base-error") == ["10 專論/壞.base"]
+
+
+def test_graph_broken_topic_is_reported_once():
+    with tempfile.TemporaryDirectory() as d:
+        root = Path(d)
+        make_graph_vault(root)
+        concept = root / "10 專論" / "主題A" / "概念一.md"
+        concept.write_text(concept.read_text(encoding="utf-8").replace("[[主題A]]", "[[沒有這個MOC]]"), encoding="utf-8")
+        rep = diagnose(root, rules=GRAPH_RULES)
+        assert [(f.file, f.line) for f in rep.of("broken-link")] == [("10 專論/主題A/概念一.md", 4)]
+        assert not any(f.file == "10 專論/主題A/概念一.md" for f in rep.of("missing-topics"))
 
 
 def test_graph_platforms_topics_unreachable_moc_and_json():
@@ -348,10 +444,10 @@ def test_graph_platforms_topics_unreachable_moc_and_json():
             encoding="utf-8",
         )
         rep = diagnose(root, rules=GRAPH_RULES)
-        assert any("缺 platforms" in x for x in rep["bad_platforms"])
-        assert any("非 MOC" in x for x in rep["missing_topics"])
-        assert "10 專論/主題A/孤立MOC.md" in rep["unreachable_mocs"]
-        assert [c["alias"] for c in rep["alias_conflicts"]] == ["概念一"]
+        assert ("20 工具/工具A/缺欄位.md", "缺 platforms") in rules_of(rep, "bad-platforms")
+        assert any("非 MOC" in f.message for f in rep.of("missing-topics"))
+        assert "10 專論/主題A/孤立MOC.md" in files_of(rep, "unreachable-moc")
+        assert [f.message for f in rep.of("alias-conflict")] == ["別名 概念一 撞名：10 專論/主題A/孤立MOC.md, 10 專論/主題A/概念一.md"]
         assert run_audit_with(root, GRAPH_RULES, strict=True) == 1
 
 
