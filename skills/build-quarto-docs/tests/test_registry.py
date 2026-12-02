@@ -123,3 +123,26 @@ def test_stage_selects_checks_and_json_lists_every_result(repo: Path, lib: Path)
     names = {r["check"] for r in results}
     assert "links" in names and "layout" not in names  # 預設只跑來源層
     assert done.returncode == 0, done.stdout
+
+
+def _doclint(repo: Path, *args: str):
+    import subprocess
+    import sys
+
+    return subprocess.run([sys.executable, str(DOCLINT), *args], cwd=repo, capture_output=True, encoding="utf-8", check=False)
+
+
+def test_only_a_pdf_check_runs_it_without_stage(repo: Path, lib: Path):
+    """`--only layout` 沒給 --stage 時跑 layout，不是什麼都不跑還回 0。"""
+    write(lib / "a.qmd", "---\ntitle: A\n---\n\n正文。\n")
+    r = _doclint(repo, "--only", "layout", "--json", str(lib))
+    assert [x["check"] for x in json.loads(r.stdout)] == ["layout"], r.stdout
+    r = _doclint(repo, "--only", "layout", "--stage", "source", str(lib))
+    assert r.returncode == 2 and "--stage source" in r.stderr, r.stderr
+
+
+def test_early_failures_keep_the_json_result_shape(repo: Path, lib: Path):
+    ok = json.loads(_doclint(repo, "--json", str(lib)).stdout)[0]
+    r = _doclint(repo, "--json", "--only", "no-such-check", str(lib))
+    (failed,) = json.loads(r.stdout)
+    assert r.returncode == 2 and set(failed) == set(ok) and failed["blocked"], failed

@@ -6,6 +6,7 @@
 
 用法：uv run doclint.py [路徑…] [--stage source|pdf|all] [--only 名稱,…] [--json] [--list]
   路徑是檔案或目錄（預設目前目錄），各自對到所屬的文件庫後整庫檢查；給專案根就是全部文件庫。
+  沒給 --stage 時跑來源層；給了 --only 就跑那幾支，不論哪一層。
 結束碼：0 通過｜1 內容違規｜2 檢查跑不起來（路徑錯、設定讀不懂、缺 PDF 或外部工具、檢查本身出錯）。
 
 檢查是 lint/checks/ 下的模組，專案自己的檢查放在 `_quarto.yml` 的 `doc-lint.extra-checks` 指的目錄，介面相同：
@@ -138,7 +139,7 @@ def main(argv: list[str] | None = None) -> int:
                 pass
     ap = argparse.ArgumentParser(prog="doclint", description=__doc__.split("\n\n")[0])
     ap.add_argument("paths", nargs="*", metavar="路徑", help="檔案或目錄（預設目前目錄）")
-    ap.add_argument("--stage", choices=(*STAGES, "all"), default="source", help="source（預設）、pdf 或 all")
+    ap.add_argument("--stage", choices=(*STAGES, "all"), help="source（預設）、pdf 或 all；給了 --only 時預設是那幾支所在的層")
     ap.add_argument("--only", default="", help="只跑這些檢查，逗號分隔")
     ap.add_argument("--json", action="store_true", help="輸出 JSON")
     ap.add_argument("--list", action="store_true", help="列出可用的檢查後結束")
@@ -146,8 +147,8 @@ def main(argv: list[str] | None = None) -> int:
     paths = args.paths or ["."]
 
     def fail_early(msg: str) -> int:
-        if args.json:
-            print(json.dumps([{"check": "doclint", "library": ".", "ok": False, "blocked": msg, "findings": []}], ensure_ascii=False, indent=2))
+        if args.json:  # 與一般結果同一個形狀，讀 JSON 的一方不必分兩種
+            print(json.dumps([Result("doclint", ".", blocked=msg).as_dict()], ensure_ascii=False, indent=2))
         else:
             print(f"✗ doclint: {msg}", file=sys.stderr)
         return 2
@@ -173,7 +174,10 @@ def main(argv: list[str] | None = None) -> int:
     only = {x.strip() for x in args.only.split(",") if x.strip()}
     if unknown := only - set(checks):
         return fail_early(f"沒有這些檢查：{', '.join(sorted(unknown))}（--list 看可用的）")
-    chosen = [m for n, m in checks.items() if (not only or n in only) and (args.stage == "all" or m.STAGE == args.stage)]
+    stage = args.stage or ("all" if only else "source")
+    if mismatched := sorted(n for n in only if stage != "all" and checks[n].STAGE != stage):
+        return fail_early(f"--only 的 {', '.join(mismatched)} 不在 --stage {stage}（--list 看各檢查的層）")
+    chosen = [m for n, m in checks.items() if (not only or n in only) and (stage == "all" or m.STAGE == stage)]
     try:
         libraries = library_roots(paths)
     except (Blocked, ConfigError) as e:
