@@ -66,6 +66,8 @@ fonts:
     - /System/Library/AssetsV2/com_apple_MobileAsset_Font*
   windows:
     - ${WINDIR}/Fonts
+    # 「只為目前使用者安裝」的位置。TeX Live 的 XeTeX 在 Windows 經 fontconfig 讀 %SystemRoot%/fonts
+    # （tlpkg/tlpostcode/xetex.pl，2026-12-02 核對）；它讀不讀這裡未在 Windows 實測，所以裝法建議為所有使用者安裝
     - ${LOCALAPPDATA}/Microsoft/Windows/Fonts
   linux:
     - /usr/share/fonts
@@ -75,5 +77,5 @@ fonts:
 
 font_install:
   darwin: 在字型檔上按兩下用「字體簿」安裝，或放進 ~/Library/Fonts；Homebrew 有的字型可用 brew install --cask font-<名稱>
-  windows: 在字型檔上按右鍵選「為所有使用者安裝」（XeLaTeX 透過 fontconfig 讀 %WINDIR%\Fonts）
+  windows: 在字型檔上按右鍵選「為所有使用者安裝」（裝進 %WINDIR%\Fonts，TeX Live 的 XeLaTeX 讀得到）
   linux: 把字型檔放進 ~/.local/share/fonts 後執行 fc-cache -f

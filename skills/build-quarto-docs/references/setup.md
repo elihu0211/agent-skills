@@ -51,11 +51,12 @@ doc-lint:                         # 專案層的守門設定，全部可省略
 
 - Quarto 會把 `include-in-header` 的內容串在一起，`_metadata.yml` 寫的會接在專案的後面，不會取代它。把技能的兩個檔放在根 `_quarto.yml`，各庫只加自己需要的套件。
 - `_metadata.yml` 裡的相對路徑以那個目錄為基準解析。所以技能資產的路徑寫在根 `_quarto.yml`，各庫不再寫一次。
-- Quarto 不讀隱藏目錄（如 `.claude/worktrees/`）底下的 `_quarto.yml`。在這種 worktree 裡編譯，整份專案設定會被略過。
+- 沒寫 `pdf-engine` 時 Quarto 用 lualatex；中文文件要 XeLaTeX 就明寫 `pdf-engine: xelatex`。
+- 書目樣式 `assets/csl/` 取自 [citation-style-language/styles](https://github.com/citation-style-language/styles)（CC BY-SA 3.0）。2026-12-02 與上游 master 比對：`chicago-author-date.csl` 與最後改它的提交 `1aaf551f864d50e875a617b4faf2bf5da30f3f15`（2026-04-14）位元相同；`apa.csl` 的內容與最後改它的提交 `3c6698d791a83016d699f50cbbea857f6ee3d2f8`（2026-10-02）相同，只有 `<updated>` 不同（本檔 2026-10-02T20:29:11，上游 2026-02-07）。
 
 ## 文件庫的 `_metadata.yml`
 
-文件庫要宣告 `doc-lint`；不宣告的目錄層設定（如共用作者）不算文件庫：
+文件庫要宣告 `doc-lint`；不宣告的目錄層設定（如共用作者）不算文件庫。只有一個庫、文件直接放在專案根的單層專案，改在根 `_quarto.yml` 的 `doc-lint` 寫 `root-library: true`，`types`、`paper-type`、`skip` 也寫在那裡：
 
 ```yaml
 format:
@@ -88,6 +89,8 @@ project:
     - "uv run --quiet .agents/skills/build-quarto-docs/scripts/doclint.py --stage pdf ."
 ```
 
+post-render 失敗會讓整次 `quarto render` 失敗。這裡給 `.` 也只驗這次編出的 PDF：Quarto 把它們列在 `QUARTO_PROJECT_OUTPUT_FILES`，`doclint` 讀這個變數（見 [checks.md](checks.md)〈產物層怎麼找 PDF〉），所以只編一份文件時，別份還沒編不會擋下這次。
+
 2. **Git / CI（pre-commit / pre-push）**：
 
 ```yaml
@@ -115,7 +118,7 @@ repos:
 
 ## Windows 與換電腦
 
-- 先跑 `doctor.py`，缺什麼照它列的指令裝。Windows 的 Quarto、Poppler 可用 `winget` 裝，TeX 用 `quarto install tinytex`。字型要「為所有使用者安裝」，XeLaTeX 才找得到。
+- 先跑 `doctor.py`，缺什麼照它列的指令裝。Windows 的 Quarto、Poppler 可用 `winget` 裝，TeX 用 `quarto install tinytex`。字型建議「為所有使用者安裝」（裝進 `%WINDIR%\Fonts`）：TeX Live（含 TinyTeX）的 XeTeX 在 Windows 經 fontconfig 讀這個目錄（2026-12-02 核對 TinyTeX 附的 `tlpkg/tlpostcode/xetex.pl`）；只為目前使用者安裝的字型它讀不讀得到，未在 Windows 實測。
 - 腳本一律以 `uv run` 執行，不依賴 shebang 或系統的 `python3`。輸出固定為 UTF-8，主控台用 cp950 也不會變亂碼。
 - 技能資產的路徑一律用 `/`，Quarto 在 Windows 也認得。
 - Claude Code 的技能入口 `.claude/skills/<名稱>` 是符號連結。Windows 要先開「開發人員模式」並設 `git config --global core.symlinks true`，再 clone。編譯與守門不用符號連結。

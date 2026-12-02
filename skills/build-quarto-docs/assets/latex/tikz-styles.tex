@@ -79,7 +79,7 @@
 % ---------- 語意色：取自專案的 _brand.yml ----------
 % 濾鏡 brand-latex 的 \definecolor 排在 include-in-header 之後，所以到文件開始才對應；c* 只在 \tikzset
 % 樣式裡使用（畫圖時才取值），晚一步對應不影響。品牌缺主色就停下並點名要補的色票，不默默換色；
-% 支援別名退回（indigo→purple、amber→orange/yellow），與其他技能的品牌檔互通。
+% 缺 indigo 時退用 purple、缺 amber 時退用 orange（分層圖技能的色族名稱），同一份品牌檔兩邊都能用。
 % 缺 <色族>-lite 時取主色 14%、其餘白（與分層圖換算淡底的比例相同）。
 \makeatletter
 \newcommand*{\DocBrandColor}[2]{% #1 樣式色名、#2 品牌色票名
@@ -164,7 +164,7 @@
     minimum height=1.0cm, minimum width=2.2cm,
     align=center, inner sep=3pt,
   },
-  % Database (cylinder approximation via rectangle with rounded ends)
+  % Database：TikZ 的 cylinder 形狀（shapes.geometric），轉成直立
   db-node/.style={
     cylinder, shape border rotate=90, aspect=0.3,
     draw=cSlate, line width=0.7pt, fill=cSlateLite,
