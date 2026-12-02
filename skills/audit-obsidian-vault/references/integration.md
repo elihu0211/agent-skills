@@ -16,10 +16,14 @@ repos:
         files: \.(md|base)$|\.obsidian-audit\.json$|\.agents/audit\.json$
 ```
 
+`.base` 檔只有 `graph` 模式會檢查；`template` 模式下它的變更只會讓稽核重跑一次。`audit.py` 結束碼 `1` 擋下提交，`2`（目錄不存在、設定檔格式錯誤）表示要先修環境或設定。
+
 ## 方式二：AI 編輯器 Stop Hook（Claude Code / Cursor / Gemini CLI）
 
 - **Claude Code（`.claude/settings.json`）**：`Stop` 呼叫 `uv run --quiet "$CLAUDE_PROJECT_DIR"/.agents/skills/audit-obsidian-vault/scripts/hook.py --adapter claude --stop --strict`
 - **Cursor（`.cursor/hooks.json`）**：`stop` 呼叫 `uv run --quiet "$CURSOR_PROJECT_DIR"/.agents/skills/audit-obsidian-vault/scripts/hook.py --adapter cursor --stop --strict`
 - **Gemini CLI（`.gemini/settings.json`）**：`AfterAgent` 呼叫 `uv run --quiet "$GEMINI_PROJECT_DIR"/.agents/skills/audit-obsidian-vault/scripts/hook.py --adapter gemini --stop --strict`
+
+hook 的結束碼：`audit.py` 回傳 `1` 時交給 agent 修（plain 模式結束碼 `1`），回傳 `2` 時只提醒、不擋（plain 模式結束碼 `2`）。
 
 路徑以專案安裝（`.agents/skills/audit-obsidian-vault`）為例：`$CLAUDE_PROJECT_DIR`、`$CURSOR_PROJECT_DIR`、`$GEMINI_PROJECT_DIR` 由宿主帶入專案根目錄，agent 切到子目錄也找得到 hook；全域安裝改成 `$HOME/.agents/skills/audit-obsidian-vault`。

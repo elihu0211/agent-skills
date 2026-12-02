@@ -2,41 +2,62 @@
 # requires-python = ">=3.11"
 # dependencies = ["pyyaml>=6"]
 # ///
-"""Obsidian 技術知識庫結構與健康度診斷（唯讀）。
+"""Obsidian 技術知識庫結構與健康度稽核（唯讀）。
 
-支援兩種版面模式（由 `.obsidian-audit.json`／`.agents/audit.json` 的 `layout` 或 `--layout` 指定）：
+兩種版面模式（設定檔的 `layout` 或 `--layout`）：
 1. `template`（預設）：章節模板（Index + 主題首頁 + 總論／章節目錄）。
-2. `graph`：現代平桶圖譜＋本體化 Properties＋原生 Bases（全域唯一檔名、禁止舊殼檔、
-   深度限制、Bases 語法檢查、topics 與從 Index 出發的 MOC 圖譜連通性）。
+2. `graph`：平桶圖譜＋Properties＋原生 Bases（全域唯一檔名、禁止舊殼檔、深度限制、Bases 語法、
+   topics 與從 Index 出發的 MOC 連通性）。
 
-結束碼：0 通過；1 有結構、斷鏈（或 --strict 下的警告）問題；2 用法錯誤。
+流程是一次掃描（`scan`）加上兩種模式共用與各自的規則；輸出合約在 `_doc_checker.py`。
+結束碼：0 通過；1 有錯誤（加 --strict 時含警告）；2 用法或環境錯誤（目錄不存在、設定檔格式錯誤）。
 """
 
 from __future__ import annotations
 
 import argparse
 import datetime as dt
-import json
+import os
 import re
 import sys
 from collections import deque
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
 import yaml
 
-ISO_DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
-FENCE_OPEN = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
-INLINE_CODE = re.compile(r"(`+)(?:(?!\1).)+?\1")
-WIKILINK = re.compile(r"\[\[([^\]\\\|#]+)(?:#[^\]\\\|]+)?(?:\\?\|[^\]]+)?\]\]")
-ALWAYS_IGNORED = {".git", ".obsidian", ".serena", ".agents", ".claude", ".cursor", ".gemini", "node_modules"}
-ROOT_IGNORED = {"scripts", "evals"}
-GRAPH_IGNORED = ALWAYS_IGNORED | ROOT_IGNORED | {"_templates", "_assets"}
-NOT_THEMES = ALWAYS_IGNORED | ROOT_IGNORED | {"template"}
-DOC_FILES = {"README.md", "AGENTS.md", "CLAUDE.md", "LICENSE"}
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import _doc_checker as dc
+import _hook_runtime as hr
 
+ISO_DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+WIKILINK = re.compile(r"\[\[([^\]\\\|#]+)(?:#[^\]\\\|]+)?(?:\\?\|[^\]]+)?\]\]")
+# 不是知識庫內容的目錄（另加所有 `.` 開頭目錄，如 .git、.obsidian）：連附件都不收
+SKIP_DIRS = frozenset({"node_modules"})
+DOC_FILES = frozenset({"README.md", "AGENTS.md", "CLAUDE.md"})
+# 各模式預設不當筆記檢查的目錄；設定檔的 ignored_dirs 再往上加
+LAYOUT_IGNORED = {"template": frozenset(), "graph": frozenset({"_templates", "_assets"})}
+NAMES = {"index": "Index.md", "theme_home": "庫首頁.md", "overview_dir": "00 總論", "chapter_home": "0 章首.md"}
+CONFIG_CANDIDATES = (".obsidian-audit.json", ".agents/audit.json")
+CONFIG_SCHEMA: dict[str, str | tuple[str, ...]] = {
+    "layout": ("template", "graph"),
+    "types": "list[str]",
+    "statuses": "list[str]",
+    "layers": "list[str]",
+    "platforms_values": "list[str]",
+    "require_platforms_folders": "list[str]",
+    "allowed_keys": "list[str]",
+    "forbidden_filenames": "list[str]",
+    "max_depth": "int|null",
+    "min_tag_uses": "int",
+    "require_topic_tag": "bool",
+    "home_keys": "list[str]",
+    "ignored_dirs": "list[str]",
+    "doc_files": "list[str]",
+}
 RULE_DEFAULTS: dict[str, Any] = {
-    "layout": "template",  # template | graph
+    "layout": "template",
     "types": [],
     "statuses": [],
     "layers": [],
@@ -44,39 +65,60 @@ RULE_DEFAULTS: dict[str, Any] = {
     "require_platforms_folders": [],
     "allowed_keys": [],
     "forbidden_filenames": [],
-    "max_depth": None,  # None：graph 模式預設 3、template 模式不限制；顯式設 0 表示不限制
+    "max_depth": None,  # None：graph 模式 3、template 模式不限；0 表示不限
     "min_tag_uses": 0,
     "require_topic_tag": False,
     "home_keys": [],
     "ignored_dirs": [],
     "doc_files": [],
 }
-CONFIG_CANDIDATES = (".obsidian-audit.json", ".agents/audit.json")
-CONFIG_PATH = ".agents/audit.json"
-
-DEFAULTS = {
-    "index": "Index.md",
-    "theme_home": "庫首頁.md",
-    "overview_dir": "00 總論",
-    "chapter_home": "0 章首.md",
-}
+# Bases 內建的 view 類型與 groupBy 方向（https://obsidian.md/help/bases/views 與 /bases/syntax，
+# 2026-12-02 核對；外掛可另加類型，語法頁的方向範例只有 ASC／DESC）
 VALID_BASE_VIEWS = {"table", "cards", "list", "map", "kanban"}
+DIRECTIONS = ("ASC", "DESC")
 
 
-def _frontmatter_raw(content: str) -> tuple[str, dict[str, Any]]:
-    normalized = content.replace("\r\n", "\n")
-    if not normalized.startswith("---\n"):
-        return "", {}
-    head, sep, _ = normalized[4:].partition("\n---\n")
-    if not sep:
-        head, sep, _ = normalized[4:].partition("\n---")
-        if not sep:
-            return "", {}
-    try:
-        parsed = yaml.safe_load(head)
-    except yaml.YAMLError:
-        return head, {}
-    return (head, parsed) if isinstance(parsed, dict) else (head, {})
+@dataclass(frozen=True)
+class AuditFinding(dc.Finding):
+    level: str = "error"  # error 一律失敗；warning 只在 --strict 時失敗
+
+
+@dataclass
+class Note:
+    rel: str
+    path: Path
+    text: str
+    scalars: dict[str, str]
+    lists: dict[str, list[str]]
+    keys: set[str]
+    links: list[tuple[int, str]]  # (行號, [[目標]])
+
+
+@dataclass
+class Vault:
+    root: Path
+    notes: list[Note] = field(default_factory=list)
+    unreadable: list[tuple[str, str]] = field(default_factory=list)
+    bases: list[tuple[str, str]] = field(default_factory=list)  # 獨立 .base 檔
+    note_keys: dict[str, list[str]] = field(default_factory=dict)  # 連結尾綴（casefold）→ 筆記
+    other_keys: set[str] = field(default_factory=set)  # 說明檔、忽略目錄等非筆記 .md 的連結尾綴
+    attachments: set[str] = field(default_factory=set)  # 附件檔名與相對路徑（casefold）
+
+    def resolve(self, target: str) -> list[str] | None:
+        """`[[target]]` 對到的筆記；對到其他既有檔案時回傳空串列，找不到回傳 None。
+
+        Obsidian 以路徑尾綴解析 wikilink；大小寫一律不分，與重複檔名的判定一致
+        （help.obsidian.md 沒有寫明連結是否分大小寫，2026-12-02 核對）。
+        """
+        key = target.casefold()
+        stem_key = key.removesuffix(".md")
+        if stem_key in self.note_keys:
+            return self.note_keys[stem_key]
+        if stem_key in self.other_keys:
+            return []
+        if Path(key).suffix and (key in self.attachments or Path(key).name in self.attachments):
+            return []
+        return None
 
 
 def _scalar_str(val: Any) -> str:
@@ -89,128 +131,32 @@ def _scalar_str(val: Any) -> str:
     return str(val).strip()
 
 
-def _list_strs(val: Any) -> list[str]:
-    if val is None:
-        return []
-    if isinstance(val, list):
-        return [s for x in val if (s := _scalar_str(x))]
-    s = _scalar_str(val)
-    return [s] if s else []
-
-
-def parse_frontmatter(content: str) -> dict[str, str]:
-    _, data = _frontmatter_raw(content)
-    return {str(k): _scalar_str(v) for k, v in data.items() if not isinstance(v, (list, dict))}
-
-
-def parse_list_field(content: str, key: str) -> list[str]:
-    """支援 `key: [a, b]`、`key: a` 與多行 `- a` 清單（使用 PyYAML 解析）。"""
-    _, data = _frontmatter_raw(content)
-    return _list_strs(data.get(key))
-
-
-def parse_aliases(content: str) -> list[str]:
-    return parse_list_field(content, "aliases")
-
-
-def extract_frontmatter(content: str) -> tuple[str, dict[str, str], dict[str, list[str]], set[str]]:
-    head, data = _frontmatter_raw(content)
+def parse_frontmatter(content: str) -> tuple[dict[str, str], dict[str, list[str]], set[str]]:
+    """(純量欄位, 清單欄位, 全部鍵)；純量也放進清單欄位，`aliases: a` 與 `aliases: [a]` 同樣處理。"""
+    normalized = content.replace("\r\n", "\n")
+    if not normalized.startswith("---\n"):
+        return {}, {}, set()
+    head, sep, _ = normalized[4:].partition("\n---\n")
+    if not sep:
+        head, sep, _ = normalized[4:].partition("\n---")
+        if not sep:
+            return {}, {}, set()
+    try:
+        data = yaml.safe_load(head)
+    except yaml.YAMLError:
+        return {}, {}, set()
+    if not isinstance(data, dict):
+        return {}, {}, set()
     scalars: dict[str, str] = {}
     lists: dict[str, list[str]] = {}
     for raw_k, v in data.items():
         k = str(raw_k)
         if isinstance(v, list):
-            lists[k] = _list_strs(v)
+            lists[k] = [s for x in v if (s := _scalar_str(x))]
         elif not isinstance(v, dict):
-            s = _scalar_str(v)
-            scalars[k] = s
-            lists[k] = [s] if s else []
-    return head, scalars, lists, {str(k) for k in data}
-
-
-def is_ignored(rel: Path, ignored_dirs: set[str] | None = None) -> bool:
-    """依相對於 vault 根的路徑判斷是否忽略（含所有 `.` 開頭隱藏目錄），避免 vault 自身位於 `.claude` 下被排除。"""
-    dirs = ignored_dirs or ALWAYS_IGNORED
-    parts = rel.parts
-    if any(part in dirs or part.startswith(".") for part in parts[:-1]):
-        return True
-    return parts[0] in (dirs | ROOT_IGNORED) or parts[0].startswith(".")
-
-
-def strip_code(content: str) -> str:
-    """移除 fenced code（``` 與 ~~~）與 inline code，避免 `[[ -t 1 ]]` 之類被誤判為 wikilink。"""
-    out = []
-    fence = None
-    for line in content.splitlines():
-        m = FENCE_OPEN.match(line)
-        if fence is None:
-            if m:
-                fence = m.group(1)
-                continue
-            out.append(INLINE_CODE.sub("", line))
-        elif m and m.group(1)[0] == fence[0] and len(m.group(1)) >= len(fence) and line.strip() == m.group(1):
-            fence = None
-    return "\n".join(out)
-
-
-def extract_base_blocks(content: str) -> list[tuple[int, str, bool]]:
-    """回傳 [(起始行號, 區塊內容, 是否已閉合)]。"""
-    blocks = []
-    lines = content.splitlines()
-    i = 0
-    while i < len(lines):
-        m = FENCE_OPEN.match(lines[i])
-        if m and m.group(2).strip().lower() == "base":
-            fence = m.group(1)
-            start = i + 1
-            buf = []
-            closed = False
-            i += 1
-            while i < len(lines):
-                cm = FENCE_OPEN.match(lines[i])
-                if cm and cm.group(1)[0] == fence[0] and len(cm.group(1)) >= len(fence) and lines[i].strip() == cm.group(1):
-                    closed = True
-                    break
-                buf.append(lines[i])
-                i += 1
-            blocks.append((start, "\n".join(buf), closed))
-        i += 1
-    return blocks
-
-
-def validate_base_block(block: str, closed: bool) -> list[str]:
-    errs: list[str] = []
-    if not closed:
-        errs.append("base 區塊未閉合")
-        return errs
-    try:
-        data = yaml.safe_load(block)
-    except yaml.YAMLError as e:
-        errs.append(f"base YAML 語法錯誤：{e}")
-        return errs
-    if not isinstance(data, dict):
-        errs.append("base 區塊最上層須為對應表")
-        return errs
-    views = data.get("views")
-    if not isinstance(views, list) or not views:
-        errs.append("缺少 views:")
-    else:
-        has_valid_type = any(isinstance(v, dict) and v.get("type") in VALID_BASE_VIEWS for v in views)
-        if not has_valid_type:
-            errs.append("views 缺少合法的 type (table/cards/list/map/kanban)")
-        for v in views:
-            if not isinstance(v, dict):
-                continue
-            for s in v.get("sort") or []:
-                if isinstance(s, dict) and "direction" in s and s["direction"] not in ("ASC", "DESC"):
-                    errs.append(f"sort direction 須為 ASC 或 DESC（實際：{s['direction']}）")
-    props = data.get("properties")
-    if isinstance(props, dict):
-        for prop_key in props:
-            key_str = str(prop_key)
-            if not key_str.startswith(("note.", "file.", "formula.")):
-                errs.append(f"properties 欄位 {key_str} 須加 note./file./formula. 前綴")
-    return errs
+            scalars[k] = _scalar_str(v)
+            lists[k] = [scalars[k]] if scalars[k] else []
+    return scalars, lists, {str(k) for k in data}
 
 
 def path_suffixes(rel_stem: str) -> set[str]:
@@ -219,8 +165,139 @@ def path_suffixes(rel_stem: str) -> set[str]:
     return {"/".join(parts[i:]) for i in range(len(parts))}
 
 
+def _walk(root: Path):
+    for cur, dirs, files in os.walk(root):
+        dirs[:] = sorted(d for d in dirs if not d.startswith(".") and d not in SKIP_DIRS)
+        yield from (Path(cur) / f for f in sorted(files) if not f.startswith("."))
+
+
+def scan(root: Path, rule: dict[str, Any]) -> Vault:
+    """讀一次整個知識庫：筆記、附件、獨立 .base 與連結索引。忽略目錄相對 vault 根比對。"""
+    ignored = LAYOUT_IGNORED[rule["layout"]] | set(rule["ignored_dirs"])
+    doc_files = DOC_FILES | set(rule["doc_files"])
+    vault = Vault(root)
+    for path in _walk(root):
+        rel = path.relative_to(root)
+        rel_str = rel.as_posix()
+        in_scope = not any(part in ignored for part in rel.parts[:-1])
+        if path.suffix.lower() != ".md":
+            # 附件不套筆記的忽略清單：_assets/ 裡的圖片照樣是有效的嵌入目標
+            vault.attachments.update({path.name.casefold(), rel_str.casefold()})
+            if in_scope and path.suffix.lower() == ".base":
+                try:
+                    vault.bases.append((rel_str, path.read_text(encoding="utf-8")))
+                except (OSError, UnicodeDecodeError) as exc:
+                    vault.unreadable.append((rel_str, str(exc)))
+            continue
+        keys = path_suffixes(rel.with_suffix("").as_posix().casefold())
+        if not in_scope or path.name in doc_files:
+            vault.other_keys |= keys
+            continue
+        try:
+            text = path.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError) as exc:
+            vault.unreadable.append((rel_str, str(exc)))
+            vault.other_keys |= keys
+            continue
+        for k in keys:
+            vault.note_keys.setdefault(k, []).append(rel_str)
+        scalars, lists, fm_keys = parse_frontmatter(text)
+        links = [(ln, m.group(1).strip()) for ln, line in dc.prose_lines(text) for m in WIKILINK.finditer(line)]
+        vault.notes.append(Note(rel_str, path, text, scalars, lists, fm_keys, links))
+    return vault
+
+
+# ---- Bases ----
+
+
+def validate_base(text: str) -> list[tuple[int | None, str]]:
+    """Bases YAML 的問題：[(區塊內 0-based 行號或 None, 說明)]。"""
+    try:
+        data = yaml.safe_load(text)
+    except yaml.YAMLError as e:
+        mark = getattr(e, "problem_mark", None)
+        return [(mark.line if mark else None, f"base YAML 語法錯誤：{getattr(e, 'problem', None) or e}")]
+    if not isinstance(data, dict):
+        return [(None, "base 最上層須為對應表")]
+    views = data.get("views")
+    if not isinstance(views, list) or not views:
+        return [(None, "缺少 views:")]
+    errs: list[tuple[int | None, str]] = []
+    if not any(isinstance(v, dict) and v.get("type") in VALID_BASE_VIEWS for v in views):
+        errs.append((None, f"views 沒有內建類型（{'/'.join(sorted(VALID_BASE_VIEWS))}）"))
+    for v in views:
+        if not isinstance(v, dict):
+            continue
+        group = v.get("groupBy")
+        if isinstance(group, dict) and "direction" in group and group["direction"] not in DIRECTIONS:
+            errs.append((None, f"groupBy.direction 須為 ASC 或 DESC（實際：{group['direction']}）"))
+        for s in v.get("sort") or []:
+            if isinstance(s, dict) and "direction" in s and s["direction"] not in DIRECTIONS:
+                errs.append((None, f"sort direction 須為 ASC 或 DESC（實際：{s['direction']}）"))
+    return errs
+
+
+def base_findings(vault: Vault) -> list[AuditFinding]:
+    out: list[AuditFinding] = []
+    for note in vault.notes:
+        lines = note.text.splitlines()
+        for f in dc.fences(lines):
+            if f.info.lower() != "base":
+                continue
+            fence_line = f.start + 1
+            if not f.closed:
+                out.append(AuditFinding("base-error", note.rel, fence_line, "base 區塊未閉合"))
+                continue
+            for offset, msg in validate_base("\n".join(f.body(lines))):
+                line = fence_line if offset is None else fence_line + 1 + offset
+                out.append(AuditFinding("base-error", note.rel, line, msg))
+    for rel, text in vault.bases:
+        out.extend(
+            AuditFinding("base-error", rel, None if off is None else off + 1, msg) for off, msg in validate_base(text)
+        )
+    return out
+
+
+# ---- 兩種模式共用的規則 ----
+
+
+def common_findings(vault: Vault, index: str, rule: dict[str, Any]) -> list[AuditFinding]:
+    out = [AuditFinding("unreadable", rel, None, f"無法以 UTF-8 讀取：{exc}") for rel, exc in vault.unreadable]
+    if not (vault.root / index).is_file():
+        out.append(AuditFinding("missing-index", index, None, "找不到總入口"))
+    alias_owners: dict[str, list[str]] = {}
+    stem_owners: dict[str, list[str]] = {}
+    for note in vault.notes:
+        stem_owners.setdefault(note.path.stem.casefold(), []).append(note.rel)
+        out.extend(
+            AuditFinding("broken-link", note.rel, line, f"[[{target}]] 找不到目標")
+            for line, target in note.links
+            if vault.resolve(target) is None
+        )
+        updated = note.scalars.get("updated", "")
+        if not ISO_DATE.match(updated):
+            out.append(AuditFinding("missing-updated", note.rel, None, f"updated 須為 ISO 日期（實際：{updated or '缺'}）", "warning"))
+        ntype = note.scalars.get("type", "")
+        if rule["types"] and ntype not in rule["types"]:
+            out.append(AuditFinding("bad-type", note.rel, None, f"type: {ntype or '缺'} 不在詞彙內", "warning"))
+        extra = sorted(note.keys - set(rule["allowed_keys"])) if rule["allowed_keys"] else []
+        if extra:
+            out.append(AuditFinding("bad-keys", note.rel, None, f"未允許的欄位：{', '.join(extra)}", "warning"))
+        for alias in {a.casefold() for a in note.lists.get("aliases", [])}:
+            alias_owners.setdefault(alias, []).append(note.rel)
+    for alias, owners in sorted(alias_owners.items()):
+        others = [f for f in stem_owners.get(alias, []) if f not in owners]
+        if len(owners) > 1 or others:
+            clash = sorted(set(owners) | set(others))
+            out.append(AuditFinding("alias-conflict", clash[0], None, f"別名 {alias} 撞名：{', '.join(clash)}", "warning"))
+    return out
+
+
+# ---- template 模式 ----
+
+
 def find_themes(vault_dir: Path, theme_home: str, not_themes: set[str]) -> tuple[list[Path], list[Path]]:
-    """回傳 (分區, 主題)。"""
+    """回傳 (分區, 主題)：根目錄子資料夾沒有主題首頁、但它的子資料夾有，就是分區。"""
     areas: list[Path] = []
     themes: list[Path] = []
 
@@ -238,458 +315,244 @@ def find_themes(vault_dir: Path, theme_home: str, not_themes: set[str]) -> tuple
     return areas, themes
 
 
-def find_config(vault_dir: Path) -> Path | None:
-    return next((vault_dir / rel for rel in CONFIG_CANDIDATES if (vault_dir / rel).is_file()), None)
+def template_findings(vault: Vault, n: dict[str, str], rule: dict[str, Any]) -> tuple[list[AuditFinding], dict[str, int]]:
+    root = vault.root
+    out: list[AuditFinding] = []
+    areas, themes = find_themes(root, n["theme_home"], set(SKIP_DIRS) | set(rule["ignored_dirs"]))
+    for theme in themes:
+        label = theme.relative_to(root).as_posix()
+        if not (theme / n["theme_home"]).is_file():
+            out.append(AuditFinding("structure", label, None, f"缺少 {n['theme_home']}"))
+        overview = theme / n["overview_dir"]
+        if not overview.is_dir() or not (overview / n["chapter_home"]).is_file():
+            out.append(AuditFinding("structure", label, None, f"缺少 {n['overview_dir']}/{n['chapter_home']}"))
+        for chapter in sorted(c for c in theme.iterdir() if c.is_dir() and not c.name.startswith(".")):
+            if not (chapter / n["chapter_home"]).is_file():
+                out.append(AuditFinding("structure", f"{label}/{chapter.name}", None, f"缺少 {n['chapter_home']}"))
 
-
-def load_rules(vault_dir: Path, config: str | None = None) -> dict:
-    """讀 `.obsidian-audit.json`／`.agents/audit.json`（或 --config 指定的檔）；沒有檔案就回傳預設。"""
-    path = Path(config) if config else find_config(vault_dir)
-    rules = dict(RULE_DEFAULTS)
-    if path is not None and path.is_file():
-        rules.update({k: v for k, v in json.loads(path.read_text(encoding="utf-8")).items() if k in RULE_DEFAULTS})
-    return rules
-
-
-def diagnose_graph(vault_dir: Path, index_name: str, rule: dict) -> dict:
-    """現代平桶圖譜＋本體化 Properties＋原生 Bases 稽核。"""
-    ignored = GRAPH_IGNORED | set(rule.get("ignored_dirs") or ())
-    doc_files = DOC_FILES | set(rule.get("doc_files") or ())
-    all_md = sorted(
-        p for p in vault_dir.rglob("*.md")
-        if not is_ignored(p.relative_to(vault_dir), ignored)
+    referenced = {rel for note in vault.notes for _, t in note.links for rel in (vault.resolve(t) or [])}
+    exempt = {Path(n[k]).stem for k in ("index", "theme_home", "chapter_home")}
+    out.extend(
+        AuditFinding("orphan", note.rel, None, "沒有任何筆記連到這裡", "warning")
+        for note in vault.notes
+        if note.rel not in referenced and note.path.stem not in exempt
     )
-    note_files = [p for p in all_md if p.name not in doc_files]
 
-    attachments: set[str] = set()
-    for p in vault_dir.rglob("*"):
-        rel = p.relative_to(vault_dir)
-        if p.is_file() and p.suffix.lower() != ".md" and not is_ignored(rel, ignored):
-            attachments.update({p.name, rel.as_posix()})
+    theme_of = {d: d.name for d in themes}
+    tag_users: dict[str, list[str]] = {}
+    for note in vault.notes:
+        tags = note.lists.get("tags", [])
+        if note.path.name in (n["index"], n["theme_home"]) and ("moc" not in tags or note.scalars.get("type") != "moc"):
+            out.append(AuditFinding("missing-moc", note.rel, None, "缺 type: moc 或 tags: [moc]", "warning"))
+        for tag in tags:
+            users = tag_users.setdefault(tag, [])
+            if note.rel not in users:
+                users.append(note.rel)
+        topic = next((theme_of[a] for a in note.path.parents if a in theme_of), None)
+        if rule["require_topic_tag"] and topic and note.path.name != n["theme_home"] and topic not in tags:
+            out.append(AuditFinding("missing-topic-tag", note.rel, None, f"缺所屬主題標籤 {topic}", "warning"))
+        if rule["home_keys"] and note.path.name == n["theme_home"] and note.path.parent in theme_of:
+            lacking = [k for k in rule["home_keys"] if not note.scalars.get(k) and not note.lists.get(k)]
+            if lacking:
+                out.append(AuditFinding("missing-home-keys", note.rel, None, f"缺 {', '.join(lacking)}", "warning"))
 
-    unreadable: list[str] = []
-    contents: dict[Path, str] = {}
+    if rule["min_tag_uses"]:
+        topic_names = set(theme_of.values()) | {"moc"}
+        out.extend(
+            AuditFinding("lone-tag", users[0], None, f"標籤 {tag} 只有 {len(users)} 篇使用（下限 {rule['min_tag_uses']}）", "warning")
+            for tag, users in sorted(tag_users.items())
+            if len(users) < rule["min_tag_uses"] and tag not in topic_names
+        )
+    return out, {"themes": len(themes), "areas": len(areas)}
+
+
+# ---- graph 模式 ----
+
+
+def graph_findings(vault: Vault, index: str, rule: dict[str, Any]) -> tuple[list[AuditFinding], dict[str, int]]:
+    out: list[AuditFinding] = []
+    forbidden = set(rule["forbidden_filenames"])
+    max_depth = 3 if rule["max_depth"] is None else rule["max_depth"]
     stem_owners: dict[str, list[str]] = {}
-    all_suffixes: set[str] = set()
-    all_stems: set[str] = set()
-    all_rel_stems: set[str] = set()
+    for note in vault.notes:
+        stem_owners.setdefault(note.path.stem.casefold(), []).append(note.rel)
+        if note.path.name in forbidden:
+            out.append(AuditFinding("forbidden-shell", note.rel, None, "禁用的舊式殼檔名"))
+        depth = len(Path(note.rel).parts)
+        if max_depth > 0 and depth > max_depth:
+            out.append(AuditFinding("deep-nesting", note.rel, None, f"路徑 {depth} 段，超過上限 {max_depth}"))
+    for owners in stem_owners.values():
+        if len(owners) > 1:
+            out.append(AuditFinding("duplicate-name", owners[0], None, f"檔名重複：{', '.join(owners)}"))
+    out.extend(base_findings(vault))
 
-    for p in note_files:
-        rel = p.relative_to(vault_dir)
-        rel_str = rel.as_posix()
-        stem_owners.setdefault(p.stem.casefold(), []).append(rel_str)
-        all_rel_stems.add(rel.with_suffix("").as_posix())
-        all_suffixes |= path_suffixes(rel.with_suffix("").as_posix())
-        all_stems.add(p.stem)
-        try:
-            contents[p] = p.read_text(encoding="utf-8")
-        except (OSError, UnicodeDecodeError) as exc:
-            unreadable.append(f"{rel_str}: {exc}")
-
-    forbidden_shells = [
-        p.relative_to(vault_dir).as_posix()
-        for p in note_files
-        if p.name in rule["forbidden_filenames"]
-    ]
-    duplicate_names = [
-        {"stem": stem, "files": sorted(owners)}
-        for stem, owners in sorted(stem_owners.items())
-        if len(owners) > 1
-    ]
-    raw_depth = rule.get("max_depth")
-    max_depth = 3 if raw_depth is None else int(raw_depth)
-    deep_nesting = (
-        [
-            p.relative_to(vault_dir).as_posix()
-            for p in note_files
-            if len(p.relative_to(vault_dir).parts) > max_depth
-        ]
-        if max_depth > 0
-        else []
-    )
-
-    broken_links: list[dict[str, str]] = []
-    base_errors: list[str] = []
+    mocs = {note.rel for note in vault.notes if note.scalars.get("type") == "moc"}
     outbound: dict[str, set[str]] = {}
-    stem_to_rel = {
-        p.stem: p.relative_to(vault_dir).as_posix()
-        for p in note_files
-        if len(stem_owners[p.stem.casefold()]) == 1
-    }
-    rel_metas: dict[str, tuple[dict[str, str], dict[str, list[str]], set[str]]] = {}
-
-    for p, content in contents.items():
-        rel_str = p.relative_to(vault_dir).as_posix()
-        _, scalars, lists, keys = extract_frontmatter(content)
-        rel_metas[rel_str] = (scalars, lists, keys)
-        outbound[rel_str] = set()
-
-        for m in WIKILINK.finditer(strip_code(content)):
-            target = m.group(1).strip()
-            if target in all_suffixes or target in all_stems or target.removesuffix(".md") in all_rel_stems:
-                tail = Path(target).name
-                if tail in stem_to_rel:
-                    outbound[rel_str].add(stem_to_rel[tail])
-                continue
-            if Path(target).suffix and (target in attachments or Path(target).name in attachments):
-                continue
-            broken_links.append({"file": rel_str, "target": target})
-
-        for line_no, block, closed in extract_base_blocks(content):
-            for err in validate_base_block(block, closed):
-                base_errors.append(f"{rel_str}:{line_no} {err}")
-
-    missing_updated: list[str] = []
-    bad_type: list[str] = []
-    bad_status: list[str] = []
-    bad_keys: list[str] = []
-    bad_platforms: list[str] = []
-    missing_layer: list[str] = []
-    missing_topics: list[str] = []
-    alias_owners: dict[str, list[str]] = {}
-    moc_rels = {r for r, (sc, _, _) in rel_metas.items() if sc.get("type") == "moc"}
-
-    for p in contents:
-        rel = p.relative_to(vault_dir)
-        rel_str = rel.as_posix()
-        scalars, lists, keys = rel_metas[rel_str]
-
-        if not ISO_DATE.match(scalars.get("updated", "")):
-            missing_updated.append(rel_str)
-
-        ntype = scalars.get("type", "")
-        if rule["types"] and ntype not in rule["types"]:
-            bad_type.append(f"{rel_str}（type: {ntype or '缺'}）")
-
-        status = scalars.get("status", "")
-        if rule["statuses"] and status not in rule["statuses"]:
-            bad_status.append(f"{rel_str}（status: {status or '缺'}）")
-
-        if rule["allowed_keys"]:
-            extra = sorted(keys - set(rule["allowed_keys"]))
-            if extra:
-                bad_keys.append(f"{rel_str}（{', '.join(extra)}）")
-
-        if rule["require_platforms_folders"] or rule["platforms_values"]:
-            in_req = rel.parts[0] in rule["require_platforms_folders"]
-            plats = lists.get("platforms", [])
-            if in_req and not plats:
-                bad_platforms.append(f"{rel_str}（缺 platforms）")
-            elif plats and rule["platforms_values"]:
-                invalid_p = [x for x in plats if x not in rule["platforms_values"]]
-                if invalid_p:
-                    bad_platforms.append(f"{rel_str}（無效 platforms: {', '.join(invalid_p)}）")
-
-        if rule["layers"] and ntype == "moc" and len(rel.parts) == 3 and p.stem == rel.parts[1]:
-            layer = scalars.get("layer", "")
-            if layer not in rule["layers"]:
-                missing_layer.append(f"{rel_str}（layer: {layer or '缺'}）")
-
-        if rel_str != index_name:
-            topic_entries = lists.get("topics", [])
-            if not topic_entries:
-                missing_topics.append(f"{rel_str}（缺 topics）")
-            else:
-                valid_topic_found = False
-                for raw in topic_entries:
-                    m = WIKILINK.search(raw)
-                    if not m:
-                        missing_topics.append(f"{rel_str}（topics 須為 Wikilink：{raw}）")
-                        continue
-                    tname = m.group(1).strip()
-                    trel = stem_to_rel.get(Path(tname).name)
-                    if not trel:
-                        broken_links.append({"file": rel_str, "target": tname})
-                    elif trel not in moc_rels:
-                        missing_topics.append(f"{rel_str}（topics 指向非 MOC 筆記：{tname}）")
-                    else:
-                        valid_topic_found = True
-                if not valid_topic_found and not any(b["file"] == rel_str for b in broken_links):
-                    missing_topics.append(f"{rel_str}（無有效 MOC topics）")
-
-        for alias in lists.get("aliases", []):
-            alias_owners.setdefault(alias.casefold(), []).append(rel_str)
-
-    reachable_mocs: set[str] = set()
-    if index_name in outbound:
-        q = deque([index_name])
-        seen = {index_name}
-        while q:
-            cur = q.popleft()
-            if cur in moc_rels:
-                reachable_mocs.add(cur)
+    for note in vault.notes:
+        edges = outbound.setdefault(note.rel, set())
+        for _, target in note.links:
+            hits = vault.resolve(target)
+            if hits and len(hits) == 1:
+                edges.add(hits[0])
+    reachable: set[str] = set()
+    if index in outbound:
+        queue, seen = deque([index]), {index}
+        while queue:
+            cur = queue.popleft()
             for nxt in outbound.get(cur, ()):
                 if nxt not in seen:
                     seen.add(nxt)
-                    q.append(nxt)
-    unreachable_mocs = sorted(moc_rels - reachable_mocs)
+                    queue.append(nxt)
+        reachable = seen & mocs
+    out.extend(AuditFinding("unreachable-moc", rel, None, "無法從 Index 經連結到達", "warning") for rel in sorted(mocs - reachable))
 
-    alias_conflicts = []
-    for alias, owners in sorted(alias_owners.items()):
-        clash = sorted(set(owners) | {f for f in stem_owners.get(alias, []) if f not in owners})
-        if len(owners) > 1 or any(f not in owners for f in stem_owners.get(alias, [])):
-            alias_conflicts.append({"alias": alias, "files": clash})
-
-    return {
-        "layout": "graph",
-        "vault": str(vault_dir),
-        "notes": len(note_files),
-        "mocs": len(moc_rels),
-        "has_index": (vault_dir / index_name).is_file(),
-        "forbidden_shells": sorted(forbidden_shells),
-        "duplicate_names": duplicate_names,
-        "deep_nesting": sorted(deep_nesting),
-        "broken_links": broken_links,
-        "base_errors": sorted(base_errors),
-        "unreachable_mocs": unreachable_mocs,
-        "missing_topics": sorted(missing_topics),
-        "missing_updated": sorted(missing_updated),
-        "bad_type": sorted(bad_type),
-        "bad_status": sorted(bad_status),
-        "bad_keys": sorted(bad_keys),
-        "bad_platforms": sorted(bad_platforms),
-        "missing_layer": sorted(missing_layer),
-        "alias_conflicts": alias_conflicts,
-        "unreadable": unreadable,
-    }
+    for note in vault.notes:
+        rel = Path(note.rel)
+        out.extend(_topic_findings(vault, note, mocs) if note.rel != index else [])
+        status = note.scalars.get("status", "")
+        if rule["statuses"] and status not in rule["statuses"]:
+            out.append(AuditFinding("bad-status", note.rel, None, f"status: {status or '缺'} 不在詞彙內", "warning"))
+        plats = note.lists.get("platforms", [])
+        if rel.parts[0] in rule["require_platforms_folders"] and not plats:
+            out.append(AuditFinding("bad-platforms", note.rel, None, "缺 platforms", "warning"))
+        elif plats and rule["platforms_values"]:
+            invalid = [x for x in plats if x not in rule["platforms_values"]]
+            if invalid:
+                out.append(AuditFinding("bad-platforms", note.rel, None, f"無效 platforms：{', '.join(invalid)}", "warning"))
+        # 頂層主題 MOC：<分區>/<主題>/<主題>.md
+        is_topic_moc = note.rel in mocs and len(rel.parts) == 3 and rel.stem == rel.parts[1]
+        if rule["layers"] and is_topic_moc and note.scalars.get("layer", "") not in rule["layers"]:
+            out.append(AuditFinding("missing-layer", note.rel, None, f"layer: {note.scalars.get('layer') or '缺'} 不在詞彙內", "warning"))
+    return out, {"mocs": len(mocs)}
 
 
-def diagnose(vault_dir: Path, names: dict[str, str] | None = None, rules: dict | None = None) -> dict:
+def _topic_findings(vault: Vault, note: Note, mocs: set[str]) -> list[AuditFinding]:
+    """topics 要有一個 Wikilink 指向 MOC；找不到目標的 topics 已在正文掃描報成斷鏈，這裡不重複。"""
+    entries = note.lists.get("topics", [])
+    if not entries:
+        return [AuditFinding("missing-topics", note.rel, None, "缺 topics", "warning")]
+    out: list[AuditFinding] = []
+    valid = unresolved = False
+    for raw in entries:
+        m = WIKILINK.search(raw)
+        if not m:
+            out.append(AuditFinding("missing-topics", note.rel, None, f"topics 須為 Wikilink：{raw}", "warning"))
+            continue
+        hits = vault.resolve(m.group(1).strip())
+        if hits is None:
+            unresolved = True
+        elif len(hits) == 1 and hits[0] in mocs:
+            valid = True
+        else:
+            out.append(AuditFinding("missing-topics", note.rel, None, f"topics 指向非 MOC 筆記：{m.group(1).strip()}", "warning"))
+    if not valid and not unresolved:
+        out.append(AuditFinding("missing-topics", note.rel, None, "無有效 MOC topics", "warning"))
+    return out
+
+
+# ---- 設定、彙整與輸出 ----
+
+
+@dataclass
+class Report:
+    layout: str
+    vault: str
+    notes: int
+    findings: list[AuditFinding]
+    counts: dict[str, int]
+
+    def of(self, rule: str) -> list[AuditFinding]:
+        return [f for f in self.findings if f.rule == rule]
+
+    def failed(self, strict: bool) -> bool:
+        return any(strict or f.level == "error" for f in self.findings)
+
+
+def find_config(vault_dir: Path) -> Path | None:
+    """`.obsidian-audit.json` 優先；兩個都在時只讀它。"""
+    return next((vault_dir / rel for rel in CONFIG_CANDIDATES if (vault_dir / rel).is_file()), None)
+
+
+def load_rules(vault_dir: Path, config: str | None = None) -> dict[str, Any]:
+    """讀 `--config` 指定的檔，或 vault 內的 `.obsidian-audit.json`／`.agents/audit.json`；都沒有就用預設。"""
+    if config:
+        data = dc.load_json_config(Path(config), CONFIG_SCHEMA, required=True)
+    else:
+        path = find_config(vault_dir)
+        data = dc.load_json_config(path, CONFIG_SCHEMA) if path else {}
+    return {**RULE_DEFAULTS, **data}
+
+
+def diagnose(vault_dir: Path, names: dict[str, str] | None = None, rules: dict[str, Any] | None = None) -> Report:
     """掃描 vault，回傳結構化結果；不輸出、不改檔。"""
-    n = {**DEFAULTS, **(names or {})}
+    n = {**NAMES, **(names or {})}
     rule = {**RULE_DEFAULTS, **(rules or {})}
-    vault_dir = vault_dir.resolve()
+    root = vault_dir.resolve()
+    vault = scan(root, rule)
+    findings = common_findings(vault, n["index"], rule)
+    if rule["layout"] == "graph":
+        extra, counts = graph_findings(vault, n["index"], rule)
+    else:
+        extra, counts = template_findings(vault, n, rule)
+    return Report(rule["layout"], str(root), len(vault.notes), findings + extra, counts)
 
-    if rule.get("layout") == "graph":
-        return diagnose_graph(vault_dir, n["index"], rule)
 
-    ignored = ALWAYS_IGNORED | set(rule.get("ignored_dirs") or ())
-    doc_files = DOC_FILES | set(rule.get("doc_files") or ())
-    not_themes = NOT_THEMES | set(rule.get("ignored_dirs") or ())
+TEMPLATE_SECTIONS = (
+    ("structure", "結構模板缺漏", None),
+    ("broken-link", "斷鏈", None),
+    ("orphan", "孤兒筆記", None),
+    ("missing-updated", "缺少 ISO updated", None),
+    ("missing-moc", "MOC 缺 type: moc 或 tags: [moc]", None),
+    ("alias-conflict", "aliases 撞名", None),
+    ("bad-type", "type 不在詞彙內", "types"),
+    ("bad-keys", "frontmatter 出現未允許的欄位", "allowed_keys"),
+    ("lone-tag", "標籤使用篇數不足", "min_tag_uses"),
+    ("missing-topic-tag", "筆記缺所屬主題標籤", "require_topic_tag"),
+    ("missing-home-keys", "庫首頁缺必備欄位", "home_keys"),
+    ("unreadable", "無法讀取的檔案", None),
+)
+GRAPH_SECTIONS = (
+    ("forbidden-shell", "禁用舊式殼檔", None),
+    ("duplicate-name", "重複檔名", None),
+    ("deep-nesting", "超過深度上限的子目錄", None),
+    ("broken-link", "斷鏈", None),
+    ("base-error", "Bases 語法錯誤", None),
+    ("unreachable-moc", "無法從 Index 到達的 MOC", None),
+    ("missing-topics", "缺少或無效 topics", None),
+    ("missing-updated", "缺少 ISO updated", None),
+    ("bad-type", "type 不在詞彙內", None),
+    ("bad-status", "status 不在詞彙內", None),
+    ("bad-keys", "frontmatter 出現未允許欄位", None),
+    ("bad-platforms", "platforms 缺失或無效", None),
+    ("missing-layer", "頂層主題 MOC 缺 layer", None),
+    ("alias-conflict", "aliases 撞名", None),
+    ("unreadable", "無法讀取的檔案", None),
+)
 
-    md_files = sorted(p for p in vault_dir.rglob("*.md") if not is_ignored(p.relative_to(vault_dir), ignored))
-    attachments: set[str] = set()
-    for p in vault_dir.rglob("*"):
-        if p.is_file() and p.suffix.lower() != ".md" and not is_ignored(p.relative_to(vault_dir), ignored):
-            attachments.update({p.name, p.relative_to(vault_dir).as_posix()})
 
-    unreadable: list[str] = []
-    contents: dict[Path, str] = {}
-    all_relative_stems: set[str] = set()
-    all_suffixes: set[str] = set()
-    all_stems: set[str] = set()
-    for p in md_files:
-        rel = p.relative_to(vault_dir)
-        rel_posix = rel.as_posix()
-        all_relative_stems.add(rel.with_suffix("").as_posix())
-        all_suffixes |= path_suffixes(rel.with_suffix("").as_posix())
-        all_stems.add(p.stem)
-        try:
-            contents[p] = p.read_text(encoding="utf-8")
-        except (OSError, UnicodeDecodeError) as exc:
-            unreadable.append(f"{rel_posix}: {exc}")
-
-    # 結構模板
-    structure_errors: list[str] = []
-    area_dirs, theme_dirs = find_themes(vault_dir, n["theme_home"], not_themes)
-    for theme in theme_dirs:
-        label = theme.relative_to(vault_dir).as_posix()
-        if not (theme / n["theme_home"]).is_file():
-            structure_errors.append(f"{label}: 缺少 {n['theme_home']}")
-        overview = theme / n["overview_dir"]
-        if not overview.is_dir() or not (overview / n["chapter_home"]).is_file():
-            structure_errors.append(f"{label}: 缺少 {n['overview_dir']}/{n['chapter_home']}")
-        for chapter in sorted(c for c in theme.iterdir() if c.is_dir() and not c.name.startswith(".")):
-            if not (chapter / n["chapter_home"]).is_file():
-                structure_errors.append(f"{label}/{chapter.name}: 缺少 {n['chapter_home']}")
-
-    # 斷鏈與被引用集合
-    broken_links: list[dict[str, str]] = []
-    referenced: set[str] = set()
-    for p, content in contents.items():
-        if p.name in doc_files:
+def render_text(r: Report, rule: dict[str, Any], limit: int, index: str) -> None:
+    if r.layout == "graph":
+        print(f"知識庫：{r.vault}\n筆記 {r.notes} 篇、MOC {r.counts['mocs']} 篇")
+        sections = GRAPH_SECTIONS
+    else:
+        areas = f"、分區 {r.counts['areas']} 個" if r.counts["areas"] else ""
+        print(f"知識庫：{r.vault}\n筆記 {r.notes} 篇、主題 {r.counts['themes']} 個{areas}")
+        sections = TEMPLATE_SECTIONS
+    has_index = not r.of("missing-index")
+    print(f"[{'ok' if has_index else 'FAIL'}] 總入口 {index}：{'存在' if has_index else '缺失'}")
+    for key, title, option in sections:
+        rows = r.of(key)
+        if option and not rule[option] and not rows:
             continue
-        rel_posix = p.relative_to(vault_dir).as_posix()
-        for m in WIKILINK.finditer(strip_code(content)):
-            target = m.group(1).strip()
-            referenced.update({target, Path(target).name})
-            if target in all_suffixes or target in all_stems or target.removesuffix(".md") in all_relative_stems:
-                continue
-            if Path(target).suffix and (target in attachments or Path(target).name in attachments):
-                continue
-            broken_links.append({"file": rel_posix, "target": target})
-
-    # 孤兒
-    exempt = {Path(n["index"]).stem, Path(n["theme_home"]).stem, Path(n["chapter_home"]).stem, "README", "AGENTS", "CLAUDE"}
-    orphans = [
-        p.relative_to(vault_dir).as_posix()
-        for p in md_files
-        if p.stem not in exempt and p.stem not in referenced and p.relative_to(vault_dir).with_suffix("").as_posix() not in referenced
-    ]
-
-    # Frontmatter、aliases 與詞彙規則（單次解析）
-    missing_updated: list[str] = []
-    missing_moc: list[str] = []
-    alias_owners: dict[str, list[str]] = {}
-    theme_of = {d: d.name for d in theme_dirs}
-    bad_type: list[str] = []
-    bad_keys: list[str] = []
-    missing_topic_tag: list[str] = []
-    missing_home_keys: list[str] = []
-    tag_users: dict[str, set[str]] = {}
-
-    for p, content in contents.items():
-        if p.name in doc_files:
+        if not rows:
+            print(f"[ok]   {title}：0")
             continue
-        rel_posix = p.relative_to(vault_dir).as_posix()
-        _, scalars, lists, keys = extract_frontmatter(content)
-        tags = lists.get("tags", [])
-        if not ISO_DATE.match(scalars.get("updated", "")):
-            missing_updated.append(rel_posix)
-        if p.name in (n["index"], n["theme_home"]) and ("moc" not in tags or scalars.get("type") != "moc"):
-            missing_moc.append(rel_posix)
-        for alias in lists.get("aliases", []):
-            alias_owners.setdefault(alias.casefold(), []).append(rel_posix)
-        for tag in tags:
-            tag_users.setdefault(tag, set()).add(rel_posix)
-        if rule["types"] and scalars.get("type", "") not in rule["types"]:
-            bad_type.append(f"{rel_posix}（type: {scalars.get('type') or '缺'}）")
-        if rule["allowed_keys"]:
-            extra = sorted(keys - set(rule["allowed_keys"]))
-            if extra:
-                bad_keys.append(f"{rel_posix}（{', '.join(extra)}）")
-        topic = next((theme_of[a] for a in p.parents if a in theme_of), None)
-        if rule["require_topic_tag"] and topic and p.name != n["theme_home"] and topic not in tags:
-            missing_topic_tag.append(f"{rel_posix}（缺標籤 {topic}）")
-        if rule["home_keys"] and p.name == n["theme_home"] and p.parent in theme_of:
-            lacking = [k for k in rule["home_keys"] if not scalars.get(k) and not lists.get(k)]
-            if lacking:
-                missing_home_keys.append(f"{rel_posix}（缺 {', '.join(lacking)}）")
-
-    topic_names = set(theme_of.values()) | {"moc"}
-    lone_tags = (
-        sorted(f"{t}（{next(iter(u))}）" for t, u in tag_users.items() if len(u) < rule["min_tag_uses"] and t not in topic_names)
-        if rule["min_tag_uses"]
-        else []
-    )
-
-    stem_owners: dict[str, list[str]] = {}
-    for p in contents:
-        stem_owners.setdefault(p.stem.casefold(), []).append(p.relative_to(vault_dir).as_posix())
-    alias_conflicts = []
-    for alias, owners in sorted(alias_owners.items()):
-        clash = sorted(set(owners) | {f for f in stem_owners.get(alias, []) if f not in owners})
-        if len(owners) > 1 or any(f not in owners for f in stem_owners.get(alias, [])):
-            alias_conflicts.append({"alias": alias, "files": clash})
-
-    return {
-        "vault": str(vault_dir),
-        "notes": len(md_files),
-        "has_index": (vault_dir / n["index"]).is_file(),
-        "themes": len(theme_dirs),
-        "areas": len(area_dirs),
-        "structure_errors": structure_errors,
-        "broken_links": broken_links,
-        "orphans": sorted(orphans),
-        "missing_updated": sorted(missing_updated),
-        "missing_moc": sorted(missing_moc),
-        "alias_conflicts": alias_conflicts,
-        "rules": {k: v for k, v in rule.items() if v != RULE_DEFAULTS[k]},
-        "bad_type": sorted(bad_type),
-        "bad_keys": sorted(bad_keys),
-        "lone_tags": lone_tags,
-        "missing_topic_tag": sorted(missing_topic_tag),
-        "missing_home_keys": sorted(missing_home_keys),
-        "unreadable": unreadable,
-    }
-
-
-def _section(title: str, rows: list[str], limit: int, level: str) -> None:
-    if not rows:
-        print(f"[ok]   {title}：0")
-        return
-    print(f"[{level}] {title}：{len(rows)}")
-    shown = rows if limit == 0 else rows[:limit]
-    for row in shown:
-        print(f"         - {row}")
-    if len(shown) < len(rows):
-        print(f"         … 還有 {len(rows) - len(shown)} 筆（--limit 0 顯示全部）")
-
-
-def render_text(r: dict, limit: int, index_name: str) -> None:
-    if r.get("layout") == "graph":
-        print(f"知識庫：{r['vault']}\n筆記 {r['notes']} 篇、MOC {r['mocs']} 篇")
-        print(f"[{'ok' if r['has_index'] else 'FAIL'}] 總入口 {index_name}：{'存在' if r['has_index'] else '缺失'}")
-        _section("禁用舊式殼檔", r["forbidden_shells"], limit, "FAIL")
-        _section("重複檔名", [f"{d['stem']}：{', '.join(d['files'])}" for d in r["duplicate_names"]], limit, "FAIL")
-        _section("超過深度上限的子目錄", r["deep_nesting"], limit, "FAIL")
-        _section("斷鏈", [f"{b['file']} → [[{b['target']}]]" for b in r["broken_links"]], limit, "FAIL")
-        _section("Bases 語法錯誤", r["base_errors"], limit, "FAIL")
-        _section("無法從 Index 到達的 MOC", r["unreachable_mocs"], limit, "warn")
-        _section("缺少或無效 topics", r["missing_topics"], limit, "warn")
-        _section("缺少 ISO updated", r["missing_updated"], limit, "warn")
-        _section("type 不在詞彙內", r["bad_type"], limit, "warn")
-        _section("status 不在詞彙內", r["bad_status"], limit, "warn")
-        _section("frontmatter 出現未允許欄位", r["bad_keys"], limit, "warn")
-        _section("platforms 缺失或無效", r["bad_platforms"], limit, "warn")
-        _section("頂層主題 MOC 缺 layer", r["missing_layer"], limit, "warn")
-        _section("aliases 撞名", [f"{c['alias']}：{', '.join(c['files'])}" for c in r["alias_conflicts"]], limit, "warn")
-        _section("無法讀取的檔案", r["unreadable"], limit, "warn")
-        return
-
-    areas = f"、分區 {r['areas']} 個" if r.get("areas") else ""
-    print(f"知識庫：{r['vault']}\n筆記 {r['notes']} 篇、主題 {r['themes']} 個{areas}")
-    print(f"[{'ok' if r['has_index'] else 'FAIL'}] 總入口 {index_name}：{'存在' if r['has_index'] else '缺失'}")
-    _section("結構模板缺漏", r["structure_errors"], limit, "FAIL")
-    _section("斷鏈", [f"{b['file']} → [[{b['target']}]]" for b in r["broken_links"]], limit, "FAIL")
-    _section("孤兒筆記", r["orphans"], limit, "warn")
-    _section("缺少 ISO updated", r["missing_updated"], limit, "warn")
-    _section("MOC 缺 type: moc 或 tags: [moc]", r["missing_moc"], limit, "warn")
-    _section("aliases 撞名", [f"{c['alias']}：{', '.join(c['files'])}" for c in r["alias_conflicts"]], limit, "warn")
-    active = r.get("rules", {})
-    if "types" in active:
-        _section("type 不在詞彙內", r["bad_type"], limit, "warn")
-    if "allowed_keys" in active:
-        _section("frontmatter 出現未允許的欄位", r["bad_keys"], limit, "warn")
-    if "min_tag_uses" in active:
-        _section(f"標籤少於 {active['min_tag_uses']} 篇使用", r["lone_tags"], limit, "warn")
-    if "require_topic_tag" in active:
-        _section("筆記缺所屬主題標籤", r["missing_topic_tag"], limit, "warn")
-    if "home_keys" in active:
-        _section("庫首頁缺必備欄位", r["missing_home_keys"], limit, "warn")
-    _section("無法讀取的檔案", r["unreadable"], limit, "warn")
-
-
-def failed(r: dict, strict: bool) -> bool:
-    if r.get("layout") == "graph":
-        hard = bool(
-            not r["has_index"]
-            or r["forbidden_shells"]
-            or r["duplicate_names"]
-            or r["deep_nesting"]
-            or r["broken_links"]
-            or r["base_errors"]
-            or r["unreadable"]
-        )
-        soft = bool(
-            r["unreachable_mocs"]
-            or r["missing_topics"]
-            or r["missing_updated"]
-            or r["bad_type"]
-            or r["bad_status"]
-            or r["bad_keys"]
-            or r["bad_platforms"]
-            or r["missing_layer"]
-            or r["alias_conflicts"]
-        )
-        return hard or (strict and soft)
-
-    hard = bool(not r["has_index"] or r["structure_errors"] or r["broken_links"] or r["unreadable"])
-    soft = bool(
-        r["orphans"] or r["missing_updated"] or r["missing_moc"] or r["alias_conflicts"]
-        or r["bad_type"] or r["bad_keys"] or r["lone_tags"] or r["missing_topic_tag"] or r["missing_home_keys"]
-    )
-    return hard or (strict and soft)
+        print(f"[{'FAIL' if rows[0].level == 'error' else 'warn'}] {title}：{len(rows)}")
+        shown = rows if limit <= 0 else rows[:limit]
+        for f in shown:
+            print(f"         - {f.file}{f':{f.line}' if f.line else ''}：{f.message}")
+        if len(shown) < len(rows):
+            print(f"         … 還有 {len(rows) - len(shown)} 筆（--limit 0 顯示全部）")
 
 
 def run_audit(
@@ -702,42 +565,39 @@ def run_audit(
     config: str | None = None,
     layout: str | None = None,
 ) -> int:
-    rules = load_rules(vault_dir, config)
+    rule = load_rules(vault_dir, config)
     if layout:
-        rules["layout"] = layout
-    report = diagnose(vault_dir, names, rules)
+        rule["layout"] = layout
+    report = diagnose(vault_dir, names, rule)
+    failed = report.failed(strict)
     if as_json:
-        print(json.dumps(report, ensure_ascii=False, indent=2))
+        meta = {"layout": report.layout, "vault": report.vault, "notes": report.notes, **report.counts, "strict": strict}
+        dc.print_json(report.findings, ok=not failed, extra=meta)
     else:
-        render_text(report, limit, (names or {}).get("index", DEFAULTS["index"]))
-        print("結果：" + ("需要修復" if failed(report, strict) else "通過"))
-    return 1 if failed(report, strict) else 0
+        render_text(report, rule, limit, (names or {}).get("index", NAMES["index"]))
+        print("結果：" + ("需要修復" if failed else "通過"))
+    return 1 if failed else 0
 
 
-def main() -> None:
-    for stream in (sys.stdout, sys.stderr):
-        if hasattr(stream, "reconfigure"):
-            try:
-                stream.reconfigure(encoding="utf-8")
-            except (OSError, ValueError):
-                pass
+def main() -> int:
+    hr.utf8_stdio()
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("vault", nargs="?", default=".", help="知識庫根目錄（預設當前目錄）")
-    for key, default in DEFAULTS.items():
-        parser.add_argument(f"--{key.replace('_', '-')}", default=default, help=f"預設 {default}")
-    parser.add_argument("--layout", choices=["template", "graph"], help="版面模式（預設讀設定檔或 template）")
-    parser.add_argument("--json", action="store_true", help="輸出 JSON（不受 --limit 影響，列出全部）")
-    parser.add_argument("--limit", type=int, default=20, help="每類最多列出幾筆（預設 20；0 為全部）")
-    parser.add_argument("--strict", action="store_true", help="孤兒／圖譜連通、Frontmatter 缺漏與 aliases 撞名也視為失敗")
-    parser.add_argument("--config", help=f"詞彙規則檔（預設 vault 內的 {' 或 '.join(CONFIG_CANDIDATES)}，沒有就不檢查）")
+    parser.add_argument("--index", default=NAMES["index"], help=f"總入口檔名（預設 {NAMES['index']}）")
+    for key in ("theme_home", "overview_dir", "chapter_home"):
+        parser.add_argument(f"--{key.replace('_', '-')}", default=NAMES[key], help=f"template 模式用（預設 {NAMES[key]}）")
+    parser.add_argument("--layout", choices=["template", "graph"], help="版面模式（預設讀設定檔，沒有就是 template）")
+    parser.add_argument("--json", action="store_true", help=dc.JSON_HELP + "；每筆另有 level（error／warning）")
+    parser.add_argument("--limit", type=int, default=20, help="文字輸出每類最多列幾筆（預設 20；0 為全部）")
+    parser.add_argument("--strict", action="store_true", help="警告（孤兒、圖譜連通、Frontmatter、aliases 撞名等）也算失敗")
+    parser.add_argument("--config", help=f"設定檔路徑（預設 vault 內的 {' 或 '.join(CONFIG_CANDIDATES)}，依序取第一個存在的）")
     args = parser.parse_args()
     root = Path(args.vault)
     if not root.is_dir():
-        print(f"找不到目錄：{root}", file=sys.stderr)
-        sys.exit(2)
-    names = {k: getattr(args, k) for k in DEFAULTS}
-    sys.exit(run_audit(root, names, limit=args.limit, as_json=args.json, strict=args.strict, config=args.config, layout=args.layout))
+        raise dc.UsageError(f"找不到知識庫目錄：{root}")
+    names = {k: getattr(args, k) for k in NAMES}
+    return run_audit(root, names, limit=args.limit, as_json=args.json, strict=args.strict, config=args.config, layout=args.layout)
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(dc.run(main))
