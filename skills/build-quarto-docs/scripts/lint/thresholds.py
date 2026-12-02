@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any
 
 from lint.files import ConfigError, load_yaml
-from lint.library import LIBRARY_MARK
+from lint.library import metadata_file
 from lint.project import CONFIG_KEY, project_file, project_root
 
 DEFAULTS = Path(__file__).with_name("thresholds.yml")
@@ -57,7 +57,7 @@ def of(root: Path, check: str) -> dict[str, Any]:
         raise KeyError(f"thresholds.yml 沒有 {check} 的門檻")
     merged = defaults()[check]
     project = project_root(root)
-    layers = [project_file(project), root / LIBRARY_MARK if root.resolve() != project else None]
+    layers = [project_file(project), metadata_file(root) if root.resolve() != project else None]
     for path in filter(None, layers):
         overrides = _overrides(path)
         if unknown := set(overrides) - set(defaults()):

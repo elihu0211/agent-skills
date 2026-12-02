@@ -6,7 +6,7 @@ import re
 from pathlib import Path
 
 from lint.files import load_yaml, read_text
-from lint.library import library_mark, sources
+from lint.library import metadata_file, sources
 from lint.project import label, project_root
 from lint.result import Finding, Result
 from lint.text import blank_fences, is_raw_latex, strip_latex_comments
@@ -34,7 +34,7 @@ def run(root: Path, _args=None) -> Result:
         res.skipped = "專案根沒有 _brand.yml，略過品牌單一來源檢查"
         return res
 
-    mark = library_mark(root)
+    mark = metadata_file(root)
     if mark is not None:
         meta = load_yaml(mark)
         fmt_pdf = (meta.get("format") or {}).get("pdf") if isinstance(meta.get("format"), dict) else {}

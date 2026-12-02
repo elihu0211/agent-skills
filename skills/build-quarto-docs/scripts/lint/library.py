@@ -15,16 +15,16 @@ from pathlib import Path, PurePath
 from lint.files import load_yaml, read_text
 from lint.project import (
     CONFIG_KEY,
-    doc_lint_block,
     existing,
-    project_file,
+    project_config,
     project_root,
     skipped_dirs,
 )
 from lint.text import includes
 
-#: Quarto 的目錄層設定檔（支援 .yml 與 .yaml）；宣告了 `doc-lint` 的才是文件庫。
+#: Quarto 的目錄層設定檔（.yml 與 .yaml 都認）；宣告了 `doc-lint` 的才是文件庫。
 LIBRARY_FILES = ("_metadata.yml", "_metadata.yaml")
+#: 給外部腳本比對檔名用的慣用名稱；本技能的程式一律經 metadata_file() 找，兩種副檔名才不會漏一種。
 LIBRARY_MARK = LIBRARY_FILES[0]
 #: 各層的說明檔與流水帳（給人與代理看的入口），不是庫的來源：不算 `.qmd` 來源。
 ENTRY_STEMS = frozenset({"README", "AGENTS", "CHANGELOG"})
@@ -34,7 +34,7 @@ def is_entry(path: PurePath) -> bool:
     return path.stem.upper() in ENTRY_STEMS
 
 
-def library_mark(d: Path) -> Path | None:
+def metadata_file(d: Path) -> Path | None:
     """目錄裡的 Quarto 目錄層設定檔（`_metadata.yml` 或 `_metadata.yaml`）。"""
     return next((d / n for n in LIBRARY_FILES if (d / n).is_file()), None)
 
@@ -45,13 +45,10 @@ def declares_library(metadata: Path | None) -> bool:
 
 
 def _dir_is_library(d: Path, project: Path) -> bool:
-    if mark := library_mark(d):
-        return declares_library(mark)
-    if d == project and (pf := project_file(d)):
-        block = doc_lint_block(load_yaml(pf), pf)
-        if any(k in block for k in ("types", "paper-type", "skip")) or block.get("root-library"):
-            return True
-    return False
+    """目錄宣告了 doc-lint 的目錄層設定；專案根另可在 `_quarto.yml` 寫 `root-library: true`（單層專案）。"""
+    if declares_library(metadata_file(d)):
+        return True
+    return d == project and project_config(project).root_library
 
 
 def nearest_library(rel: PurePath, is_library: Callable[[PurePath], bool]) -> PurePath | None:
@@ -96,10 +93,7 @@ def libraries_in(folder: Path) -> list[Path]:
     found = []
     for d, dirs, _names in os.walk(folder):
         dirs[:] = [x for x in dirs if x not in skip and not x.startswith(".")]
-        here = Path(d).resolve()
-        if (here != project and declares_library(library_mark(here))) or (
-            here == project and _dir_is_library(here, project)
-        ):
+        if _dir_is_library(Path(d).resolve(), project):
             found.append(Path(d))
     return sorted(found)
 
@@ -116,7 +110,7 @@ def _files(root: Path, suffixes: tuple[str, ...]) -> list[Path]:
     for d, dirs, names in os.walk(root):
         dirs[:] = [
             x for x in dirs
-            if x not in skip and not x.startswith(".") and not declares_library(library_mark(Path(d, x)))
+            if x not in skip and not x.startswith(".") and not declares_library(metadata_file(Path(d, x)))
         ]
         found += [Path(d, n) for n in names if Path(n).suffix in suffixes and Path(d, n).is_file()]
     return sorted(found)
@@ -136,25 +130,38 @@ def markdown_sources(root: Path) -> list[Path]:
     return _files(root, (".qmd", ".md"))
 
 
-def printed_in(library: Path) -> dict[Path, list[Path]]:
-    """庫裡每份來源印在哪些文件上，產物層檢查靠它找 PDF。
+def is_fragment(src: Path, library: Path) -> bool:
+    """Quarto 不單獨編譯名稱以 `_` 開頭的檔案或目錄：這種片段只出現在 include 它的文件裡。"""
+    return any(part.startswith("_") for part in src.relative_to(library).parts)
 
-    Quarto 不單獨編譯名稱以 `_` 開頭的檔案或目錄：這種片段只出現在直接或間接 include 它的文件裡；
-    其餘來源就是自己一份。沒人 include 的片段給空清單。include 的路徑相對寫它的那份檔案，
-    開頭是 / 的從專案根算（Quarto 的規則）。程式碼區塊與行內程式碼裡的是示範，不算。
+
+def documents(library: Path) -> dict[Path, set[Path]]:
+    """庫裡每份會單獨編譯的文件，與印在它裡面的來源（它自己加上直接或間接 include 的檔案）。
+
+    include 的路徑相對寫它的那份檔案，開頭是 / 的從專案根算（Quarto 的規則）；程式碼區塊與行內程式碼裡的是示範，
+    不算。同一份 PDF 裡的錨點彼此引用得到，產物層也要到這份 PDF 去驗它的片段。
     """
     found = sources(library)
     project = project_root(library)
-    included_by: dict[str, set[Path]] = {}
+    by_path = {os.path.abspath(src): src for src in found}
+    graph: dict[Path, set[Path]] = {}
     for src in found:
-        for target in includes(read_text(src)):
-            base = project if target.startswith("/") else src.parent
-            included_by.setdefault(os.path.abspath(base / target.lstrip("/")), set()).add(src)
+        targets = (project / t.lstrip("/") if t.startswith("/") else src.parent / t for t in includes(read_text(src)))
+        graph[src] = {hit for t in targets if (hit := by_path.get(os.path.abspath(t))) is not None}
+    out = {}
+    for doc in found:
+        if is_fragment(doc, library):
+            continue
+        members, todo = {doc}, [doc]
+        while todo:
+            for nxt in graph[todo.pop()] - members:
+                members.add(nxt)
+                todo.append(nxt)
+        out[doc] = members
+    return out
 
-    def documents(src: Path, seen: frozenset[Path]) -> set[Path]:
-        if not any(part.startswith("_") for part in src.relative_to(library).parts):
-            return {src}
-        parents = included_by.get(os.path.abspath(src), set()) - seen
-        return {doc for parent in parents for doc in documents(parent, seen | {parent})}
 
-    return {src: sorted(documents(src, frozenset({src}))) for src in found}
+def printed_in(library: Path) -> dict[Path, list[Path]]:
+    """庫裡每份來源印在哪些文件上，產物層檢查靠它找 PDF；沒人 include 的片段給空清單。"""
+    docs = documents(library)
+    return {src: sorted(d for d, members in docs.items() if src in members) for src in sources(library)}

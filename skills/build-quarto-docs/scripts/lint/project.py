@@ -83,19 +83,14 @@ class ProjectConfig:
     link_ignore: Path | None = None
     #: 文件短代號的樣式（如 03-01、03-A1）：連結文字可省略標題前的短代號，章節引用以它找文件。
     short_code: str = r"\d{2}-(?:\d{2}|A\d)"
+    #: 專案根本身就是文件庫（單層專案）；這時 LIBRARY_KEYS 也寫在 `_quarto.yml`。
+    root_library: bool = False
 
 
-PROJECT_KEYS = {
-    "extra-checks",
-    "exclude-dirs",
-    "link-ignore",
-    "short-code",
-    "thresholds",
-    "root-library",
-    "types",
-    "paper-type",
-    "skip",
-}
+#: 只有文件庫才有的鍵（文體詞彙、須有文獻的文體、略過的檢查）
+LIBRARY_KEYS = frozenset({"types", "paper-type", "skip"})
+#: 專案 `_quarto.yml` 的 `doc-lint` 可寫的鍵；`root-library: true` 時另可寫 LIBRARY_KEYS
+PROJECT_KEYS = frozenset({"extra-checks", "exclude-dirs", "link-ignore", "short-code", "thresholds", "root-library"})
 
 
 @functools.cache
@@ -104,10 +99,15 @@ def project_config(project: Path) -> ProjectConfig:
     if path is None:
         raise Blocked(f"{project} 沒有 _quarto.yml")
     block = doc_lint_block(load_yaml(path), path)
-    if unknown := set(block) - PROJECT_KEYS:
+    root_library = block.get("root-library", False)
+    if not isinstance(root_library, bool):
+        raise ConfigError(f"root-library 要是 true 或 false，得到 {root_library!r}")
+    allowed = PROJECT_KEYS | LIBRARY_KEYS if root_library else PROJECT_KEYS
+    if unknown := set(block) - allowed:
+        hint = "；文件庫的鍵寫在該庫的 _metadata.yml，或加 root-library: true 讓專案根本身成為文件庫" if unknown & LIBRARY_KEYS else ""
         raise ConfigError(f"{path.name} 的 {CONFIG_KEY} 沒有這些鍵：{', '.join(sorted(unknown))}"
-                          f"（可用：{', '.join(sorted(PROJECT_KEYS))}）")
-    out = {}
+                          f"（可用：{', '.join(sorted(allowed))}）{hint}")
+    out: dict = {"root_library": root_library}
     for key in ("extra-checks", "link-ignore"):
         if (value := block.get(key)) is not None:
             if not isinstance(value, str):

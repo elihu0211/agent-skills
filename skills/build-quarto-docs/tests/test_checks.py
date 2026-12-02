@@ -130,7 +130,8 @@ def test_citations_without_a_bibliography_file_is_blocked_not_a_content_failure(
 
 
 def test_checks_whose_premise_is_missing_skip_themselves(repo: Path, lib: Path):
-    """沒有 bibliography、沒宣告文體詞彙、不是 xelatex：該庫沒有這些檢查要守的東西，略過而不是失敗。"""
+    """沒有 bibliography、沒宣告文體詞彙、不編 LaTeX PDF：該庫沒有這些檢查要守的東西，略過而不是失敗。"""
+    declare(lib, "format: typst\n")
     doc = write(lib / "01-a.qmd", "---\ntitle: x\n---\n\n沒有 type，也沒有書目 [@nowhere]。\n")
     for check in ("citations", "doc-type", "layout", "float-adjacency"):
         r = lint(repo, check, doc)
@@ -165,7 +166,7 @@ def test_a_library_can_skip_a_check_it_declares_inapplicable(repo: Path, lib: Pa
         "doc-lint:\n  types: [a]\n  paper-type: b\n",
         "doc-lint:\n  types: a, b\n",
         "doc-lint:\n  types: [a]\ndoc-lint:\n  types: [b]\n",  # 重複的鍵：Quarto 也讀不了
-        "bibliography: [a.bib, b.bib]\n",
+        "bibliography: {a: b.bib}\n",
     ],
 )
 def test_a_misspelled_library_config_is_blocked_not_ignored(repo: Path, lib: Path, bad: str):

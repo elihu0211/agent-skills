@@ -16,7 +16,7 @@ from lint.library import sources
 from lint.project import label
 from lint.result import Finding, Result
 from lint.settings import config
-from lint.text import NUMBERED_SECTION
+from lint.text import NOT_QUARTO_REF, NUMBERED_SECTION
 
 NAME = "doc-type"
 STAGE = "source"
@@ -31,9 +31,9 @@ MONTHS = (
 CITE = re.compile(
     rf"(?!(?:{MONTHS})\b)[A-Z][A-Za-zé'-]+(?:\s+(?:et\s+al\.|&|\\&)\s*[A-Za-zé'-]*)*,?\s*\(?(?:19|20)\d{{2}}"
 )
-# pandoc 引用鍵：[@key]、[@a; @b]、@key。本庫規範一律走 references.bib（見 AGENTS.md），
-# 只認純文字作者年份會把整庫判成零引用。@tbl-／@fig-／@sec- 是 Quarto 交叉引用，不算文獻。
-PANDOC_CITE = re.compile(r"(?<![\w.])@(?!(?:tbl|fig|sec|eq|lst)-)[A-Za-z][\w:-]*")
+# pandoc 引用鍵：[@key]、[@a; @b]、@key。只認純文字作者年份會把走 bibliography 的文件判成零引用；
+# Quarto 交叉引用（@fig-x 等）不算文獻。
+PANDOC_CITE = re.compile(rf"(?<![\w.])@{NOT_QUARTO_REF}[A-Za-z][\w:-]*")
 
 
 def run(root: Path, _args=None) -> Result:

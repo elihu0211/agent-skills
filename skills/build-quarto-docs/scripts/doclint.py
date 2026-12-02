@@ -27,7 +27,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.dont_write_bytecode = True  # 不在技能目錄或專案裡留下 __pycache__
 
 from lint.files import Blocked, ConfigError
-from lint.library import LIBRARY_MARK, library_roots
+from lint.library import library_roots
 from lint.project import (
     CONFIG_KEY,
     label,
@@ -95,7 +95,7 @@ def _run_one(check: ModuleType, target: Path, args, known: set[str]) -> Result:
             if unknown := cfg.skip - known:
                 raise ConfigError(f"skip 裡沒有這些檢查：{', '.join(sorted(unknown))}")
             if name in cfg.skip:
-                return Result(name, where, skipped=f"本庫在 {LIBRARY_MARK} 宣告略過")
+                return Result(name, where, skipped=f"本庫在 {CONFIG_KEY}.skip 宣告略過")
         return check.run(target, args)
     except ConfigError as e:
         return Result(name, where, blocked=f"{CONFIG_KEY} 設定有誤：{e}")
@@ -186,7 +186,7 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps([r.as_dict() for r in results], ensure_ascii=False, indent=2))
         return max((r.exit_code() for r in results), default=0)
     if not libraries and any(m.SCOPE == "library" for m in chosen):
-        print(f"⊘ doclint: 給的路徑不屬於任何文件庫（沒有宣告 {CONFIG_KEY} 的 {LIBRARY_MARK}）")
+        print(f"⊘ doclint: 給的路徑不屬於任何文件庫（沒有宣告 {CONFIG_KEY} 的 _metadata.yml）")
     return emit(results, {m.NAME: m.HINT for m in chosen})
 
 

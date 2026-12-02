@@ -79,10 +79,48 @@ def test_quarto_settings_are_inherited_from_the_course(repo: Path, lib: Path):
     write(repo / "demo" / "refs.bib", "@book{kelsen1991,\n  title = {x}\n}\n")
     declare(lib, "format:\n  pdf:\n    documentclass: article\n")
     cfg = settings.config(lib)
-    assert cfg.xelatex
-    assert (lib / cfg.bibliography).resolve() == (repo / "demo" / "refs.bib").resolve()
+    assert cfg.pdf_engine == "xelatex"
+    assert cfg.bibliography == ((repo / "demo" / "refs.bib").resolve(),)
     r = lint(repo, "citations", write(lib / "01-a.qmd", GOOD + "\n見 [@kelsen1991]。\n"))
     assert r.returncode == 0, r.stderr
+
+
+def test_an_unset_pdf_engine_is_quartos_default_lualatex(repo: Path, lib: Path):
+    """沒寫 pdf-engine 時 Quarto 用 lualatex：PDF 檢查要照跑，不能當成「不是 LaTeX」而略過。"""
+    assert settings.config(lib).pdf_engine == "lualatex"  # 庫的 format 是 pdf
+    r = lint(repo, "layout", write(lib / "01-a.qmd", GOOD))
+    assert r.returncode in (0, 2) and "⊘" not in r.stdout, r.stdout + r.stderr
+
+
+@pytest.mark.parametrize(("course", "library"), [("format: typst\n", "doc-lint: {}\n"), ("", "format: html\ndoc-lint: {}\n")])
+def test_the_nearest_format_list_decides_whether_pdf_checks_apply(repo: Path, lib: Path, course: str, library: str):
+    """專案寫了 format: pdf，近的一層改成 typst 或 html：Quarto 只編近的那一層的格式，不是 LaTeX PDF。"""
+    write(repo / "_quarto.yml", "project:\n  output-dir: _output\nformat:\n  pdf:\n    pdf-engine: xelatex\n")
+    if course:
+        declare(repo / "demo", course)
+    write(lib / "_metadata.yml", library)
+    assert settings.config(lib).pdf_engine is None
+
+
+def test_library_keys_in_quarto_yml_need_root_library(repo: Path, lib: Path):
+    """`skip` 寫在 _quarto.yml 不會默默把專案根變成文件庫：沒寫 root-library: true 就擋下並說明。"""
+    write(lib / "01-a.qmd", GOOD)
+    write(repo / "_quarto.yml", "project:\n  output-dir: _output\ndoc-lint:\n  skip: [mermaid]\n")
+    r = run_check(repo, "links", ".")
+    assert r.returncode == 2 and "root-library" in r.stderr, r.stderr
+    write(repo / "_quarto.yml", "project:\n  output-dir: _output\ndoc-lint:\n  root-library: true\n  skip: [mermaid]\n")
+    project.project_config.cache_clear()
+    assert library.library_root(repo / "README.md") == repo
+    assert settings.config(repo).skip == {"mermaid"}
+
+
+def test_thresholds_are_read_from_a_metadata_yaml_library(repo: Path, lib: Path):
+    """庫的設定檔叫 _metadata.yaml 也是庫，它的門檻覆寫一樣要生效。"""
+    from lint import thresholds
+
+    (lib / "_metadata.yml").unlink()
+    write(lib / "_metadata.yaml", "doc-lint:\n  thresholds:\n    doc-type:\n      min-citations: 7\n")
+    assert thresholds.of(lib, "doc-type")["min-citations"] == 7
 
 
 def test_numbers_on_the_project_root_is_blocked_not_a_traceback(repo: Path):
@@ -157,6 +195,30 @@ def test_labels_inside_raw_latex_are_anchors(repo: Path, lib: Path):
     doc = write(lib / "01-a.qmd", GOOD + "\n見\\cref{tbl:fake}。\n\n" + code)
     r = lint(repo, "section-numbering", doc)
     assert r.returncode == 1 and "tbl:fake" in r.stderr
+
+
+def test_quarto_cross_references_need_an_anchor(repo: Path, lib: Path):
+    """@sec-x 找不到錨點時 Quarto 只印出 ?@sec-x，不會失敗；錨點寫在標題、區塊屬性或程式碼區塊的 label 都算。"""
+    body = (
+        GOOD + "\n## 2. 結尾 {#sec-end}\n\n::: {.callout-note #nte-tip}\n提示\n:::\n\n"
+        "```{python}\n#| label: fig-plot\nplot()\n```\n\n```{.python #lst-code}\nx = 1\n```\n\n"
+        "見 @sec-end、@nte-tip、@fig-plot 與 @lst-code。\n"
+    )
+    doc = write(lib / "01-a.qmd", body)
+    assert lint(repo, "section-numbering", doc).returncode == 0, lint(repo, "section-numbering", doc).stderr
+    write(lib / "01-a.qmd", body + "\n另見 @sec-nowhere，寫法是 `@sec-demo`。\n")
+    r = lint(repo, "section-numbering", doc)
+    assert r.returncode == 1 and "sec-nowhere" in r.stderr and "sec-demo" not in r.stderr
+
+
+def test_anchors_are_shared_within_one_rendered_document(repo: Path, lib: Path):
+    """include 進來的片段與主檔印在同一份 PDF：彼此的錨點引用得到；沒 include 它的文件引用不到。"""
+    write(lib / "_parts" / "_fig.qmd", "\\begin{figure}\\caption{圖}\\label{fig:x}\\end{figure}\n\n見 \\cref{sec:main}。\n")
+    main = write(lib / "main.qmd", "## 1. 主 \\label{sec:main}\n\n{{< include _parts/_fig.qmd >}}\n\n見 \\cref{fig:x}。\n")
+    assert lint(repo, "section-numbering", main).returncode == 0, lint(repo, "section-numbering", main).stderr
+    other = write(lib / "other.qmd", "見 \\cref{fig:x}。\n")
+    r = lint(repo, "section-numbering", other)
+    assert r.returncode == 1 and "other.qmd" in r.stderr and "main.qmd" not in r.stderr
 
 
 def test_headings_inside_code_chunks_are_comments(repo: Path, lib: Path):
@@ -333,6 +395,34 @@ def test_handwritten_citation_lines_count_code_blocks(repo: Path, lib: Path, bib
     assert "01-a.qmd:7" in r.stderr
 
 
+def test_every_bibliography_level_and_list_entry_counts(repo: Path, lib: Path):
+    """Quarto 把專案、各層與文件的 bibliography 串起來，清單裡的每一份都算；不能只認一份或報設定有誤。"""
+    write(repo / "_quarto.yml", "project:\n  output-dir: _output\nbibliography: root.bib\n")
+    write(repo / "root.bib", "@book{rootkey,\n  title = {x}\n}\n")
+    declare(lib, "bibliography: [a.bib, b.bib]\n")
+    write(lib / "a.bib", "@book{akey,\n  title = {x}\n}\n")
+    write(lib / "b.bib", "@book{bkey,\n  title = {x}\n}\n")
+    write(lib / "own.bib", "@book{ownkey,\n  title = {x}\n}\n")
+    doc = write(lib / "01-a.qmd", "---\ntitle: x\nbibliography: own.bib\n---\n\n見 [@rootkey; @akey; @bkey; @ownkey]。\n")
+    assert lint(repo, "citations", doc).returncode == 0, lint(repo, "citations", doc).stderr
+    other = write(lib / "02-b.qmd", "---\ntitle: y\n---\n\n見 [@ownkey]。\n")  # 別份文件的書目不算
+    r = lint(repo, "citations", other)
+    assert r.returncode == 1 and "02-b.qmd" in r.stderr and "ownkey" in r.stderr
+
+
+def test_a_document_bibliography_alone_is_checked(repo: Path, lib: Path):
+    write(lib / "own.bib", "@book{ownkey,\n  title = {x}\n}\n")
+    doc = write(lib / "01-a.qmd", "---\ntitle: x\nbibliography: own.bib\n---\n\n見 [@ownkey] 與 [@nokey]。\n")
+    r = lint(repo, "citations", doc)
+    assert r.returncode == 1 and "nokey" in r.stderr
+
+
+@pytest.mark.parametrize("ref", ["@thm-main", "@lem-a", "@nte-x", "@alg-sort"])
+def test_every_quarto_cross_reference_type_is_not_a_citation(repo: Path, lib: Path, bib: Path, ref: str):
+    doc = write(lib / "01-a.qmd", GOOD + f"\n見 {ref} 與 [@kelsen1991]。\n")
+    assert lint(repo, "citations", doc).returncode == 0, lint(repo, "citations", doc).stderr
+
+
 def test_arxiv_ids_are_read_with_quotes_and_versions(repo: Path, lib: Path):
     declare(lib, "bibliography: refs.bib\n")
     write(lib / "refs.bib", '@misc{a,\n  eprint = "2301.12345"\n}\n@misc{b,\n  eprint = {2302.00001v2}\n}\n')
@@ -383,6 +473,23 @@ def test_layout_checks_only_the_pdfs_of_current_sources(repo: Path, lib: Path, m
     res = layout.run(lib)
     assert not res.blocked
     assert res.findings == []  # 只有 old.pdf 印到紙外，但它沒有來源
+
+
+def test_inside_quarto_post_render_only_the_rendered_pdfs_are_checked(repo: Path, lib: Path, monkeypatch):
+    """只編了一份文件時，別份還沒有 PDF 不是這次的問題：post-render 只驗 Quarto 這次編出的 PDF。"""
+    declare(lib, "format:\n  pdf:\n    pdf-engine: xelatex\n")
+    done = write(lib / "01-a.qmd", GOOD)
+    write(lib / "02-b.qmd", GOOD)  # 還沒編
+    built = write(pdf.pdf_for(done), "")
+    os.utime(built, (done.stat().st_mtime + 10,) * 2)
+    monkeypatch.setattr(pdf, "locate", lambda _name: "/usr/bin/pdftotext")
+    monkeypatch.setattr(layout, "_pdftotext", lambda *_args: "")
+    assert layout.run(lib).blocked  # 不是 Quarto 呼叫的：整庫都要有 PDF
+    monkeypatch.setenv(pdf.RENDERED, str(built.relative_to(repo)) + "\n_output/other/x.html")
+    res = layout.run(lib)
+    assert not res.blocked and res.summary.startswith("1 份"), res
+    monkeypatch.setenv(pdf.RENDERED, "_output/other/x.pdf")
+    assert layout.run(lib).skipped
 
 
 def test_a_float_without_a_label_does_not_borrow_the_next_label():

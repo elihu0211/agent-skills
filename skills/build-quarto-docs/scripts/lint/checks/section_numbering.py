@@ -2,10 +2,11 @@
 
 其餘檢查都不看章節結構：一份文件缺一節或同一編號出現兩次，其他項全綠、
 render 也照樣成功，只會安靜產出跳號的 PDF。\\ref 指向不存在的錨點時 LaTeX
-印出「??」而不報錯，同理。
+印出「??」而不報錯，Quarto 的 @sec-x 找不到錨點時也只印出「?@sec-x」，同理。
 
-引用有三種寫法，前兩種是 LaTeX／Quarto 錨點，第三種是散文裡直接寫「§N」，
-而它不經過 \\label／\\ref，錨點檢查完全看不到它。
+引用有三種寫法：LaTeX 的 \\ref／\\cref、Quarto 的 @sec-x 這類交叉引用，以及散文裡直接寫「§N」——
+最後一種不經過任何錨點，錨點檢查完全看不到它。錨點以「同一份 PDF」為範圍：include 進來的片段與
+include 它的文件彼此引用得到。
 """
 
 from __future__ import annotations
@@ -14,22 +15,24 @@ import re
 from pathlib import Path
 
 from lint.files import read_text
-from lint.library import libraries_in, sources
+from lint.library import documents, libraries_in, sources
 from lint.project import label, project_config, project_root
 from lint.result import Finding, Result
-from lint.text import NUMBERED_SECTION, blank_fences, cross_refs, is_raw_latex, line_of
+from lint.text import (
+    NUMBERED_SECTION,
+    anchors,
+    blank_fences,
+    cross_refs,
+    is_raw_latex,
+    line_of,
+    quarto_refs,
+)
 
 NAME = "section-numbering"
 STAGE = "source"
 HINT = "  章節編號：補回缺少的章節或重編使其連續；懸空引用補上對應 \\label{} 或 {#anchor}；散文 §引用改指實際存在的節。"
 
-# 錨點有兩種寫法都算：LaTeX 的 \label{x} 與 Quarto 的標題錨點 {#x}。只找前者
-# 會把所有用 Quarto 語法標記的章節誤判為懸空。
-LABEL = re.compile(r"\\label\{([^}]+)\}")
-#: 錨點後面可再接 class 與屬性（{#sec-x .unnumbered}、{#fig-x width="80%"}），錨點名止於空白或右大括號。
-ANCHOR = re.compile(r"\{#([A-Za-z][\w:.-]*)[\s}]")
-# 引用指令涵蓋 \cref／\Cref／\autoref，不只 \ref（finding.cross_refs）：本庫實際是 63 個 \cref 對
-# 5 個 \ref，只驗後者等於只涵蓋 7%，而懸空的 \cref 一樣只會安靜印出「??」。
+# 引用指令涵蓋 \cref／\Cref／\autoref，不只 \ref（text.cross_refs）：懸空的 \cref 一樣只會安靜印出「??」。
 
 # 散文引用。三條規則的取捨都是為了不誤報，理由見各自註解。
 ANY_HEADING = re.compile(r"^#{2,4} (\d+(?:\.\d+)*)[.\s、]", re.MULTILINE)
@@ -118,7 +121,7 @@ def _prose_refs(path, text, by_path, by_short, patterns) -> list[Finding]:
 
 def run(root: Path, _args=None) -> Result:
     res = Result(NAME, label(root))
-    # 散文引用要跨檔比對，故先把全庫節號蒐齊再驗；錨點與編號連續性仍逐檔判。
+    # 散文引用要跨檔比對，故先把全庫節號蒐齊再驗；編號連續性逐檔判，錨點以同一份 PDF 為範圍。
     texts: dict = {}
     by_path: dict = {}
     headings: dict = {}
@@ -136,6 +139,11 @@ def run(root: Path, _args=None) -> Result:
             if (short := _short(path.stem, code)) is not None:
                 by_short[short] = by_path.get(path.resolve()) or _sections(blank_fences(read_text(path), is_raw_latex))
 
+    own = {path: anchors(text) for path, text in texts.items()}
+    printed = [(members, set().union(*(own[m] for m in members))) for members in documents(root).values()]
+    # 一份來源可能印在幾份 PDF 裡（沒人 include 的片段則只看它自己）：在每一份裡都要找得到錨點
+    pools_of = {path: [pool for members, pool in printed if path in members] or [own[path]] for path in texts}
+
     n = 0
     for path in texts:
         n += 1
@@ -151,9 +159,8 @@ def run(root: Path, _args=None) -> Result:
             if not missing and not dup and nums != seen:
                 res.findings.append(Finding(f"章節順序錯亂（現有：{nums}）", path))
         body_for_refs = headings[path]
-        labels = set(LABEL.findall(body_for_refs)) | set(ANCHOR.findall(body_for_refs))
-        refs = cross_refs(body_for_refs)
-        dangling = sorted(refs - labels)
+        refs = cross_refs(body_for_refs) | quarto_refs(body_for_refs)
+        dangling = sorted({ref for pool in pools_of[path] for ref in refs - pool})
         if dangling:
             res.findings.append(Finding(f"交叉引用指向不存在的錨點：{', '.join(dangling)}", path))
         res.findings.extend(_prose_refs(path, body_for_refs, by_path, by_short, _code_patterns(code)))
