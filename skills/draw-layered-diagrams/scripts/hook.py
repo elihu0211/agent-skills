@@ -1,7 +1,7 @@
 #!/usr/bin/env -S uv run --script
 # /// script
 # requires-python = ">=3.11"
-# dependencies = []
+# dependencies = ["pyyaml>=6"]
 # ///
 """跨宿主 Hook：分層圖規格驗證與 PNG 同步守門（支援 Claude Code、Cursor、Gemini CLI 與純 CLI）。
 
@@ -15,27 +15,17 @@ from __future__ import annotations
 
 import argparse
 import json
-import re
 import subprocess
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import _hook_runtime as hr
+import specs
 
-SPEC = re.compile(r"(?m)^bands\s*:")
 BRAND_NAMES = ("_brand.yml", "_brand.yaml")
 DRAW = Path(__file__).resolve().parent / "draw.py"
 LIMIT = 30
-
-
-def is_diagram(path: Path) -> bool:
-    if path.suffix.lower() not in (".yml", ".yaml") or not path.is_file():
-        return False
-    try:
-        return bool(SPEC.search(path.read_text(encoding="utf-8")))
-    except (OSError, UnicodeDecodeError):
-        return False
 
 
 def draw(args: list[str], timeout: float) -> tuple[int, list[dict], str]:
@@ -69,11 +59,16 @@ def draw(args: list[str], timeout: float) -> tuple[int, list[dict], str]:
     return r.returncode, results, "\n".join([*rest, r.stderr.strip()]).strip()
 
 
-def _issues(results: list[dict], root: Path) -> str:
+def _split(results: list[dict]) -> tuple[list[dict], str]:
+    """沒過守門的規格，以及執行環境問題（draw.py --json 以 {spec, ok: false, error} 回報，例如讀不到檔、截圖失敗）。"""
+    failed = [r for r in results if not r.get("ok") and "error" not in r]
+    errors = "\n".join(f"{r.get('spec', '')}：{r['error']}" for r in results if "error" in r)
+    return failed, errors
+
+
+def _issues(failed: list[dict], root: Path) -> str:
     lines: list[str] = []
-    for res in results:
-        if res.get("ok"):
-            continue
+    for res in failed:
         spec = Path(res.get("spec", ""))
         name = spec.relative_to(root) if spec.is_absolute() and spec.is_relative_to(root) else spec
         lines.append(f"■ {name}")
@@ -92,17 +87,17 @@ def _issues(results: list[dict], root: Path) -> str:
 def post_tool_use(ctx: hr.HookContext, timeout: float, *, render_on_edit: bool) -> int:
     if ctx.stdin_error:
         return hr.emit_env(ctx, ctx.stdin_error)
-    specs = [p for p in ctx.files if is_diagram(p)]
-    if not specs:
+    edited = [p for p in ctx.files if specs.is_spec(p)]
+    if not edited:
         return hr.emit_pass(ctx)
 
-    names = "、".join(s.name for s in specs)
-    code, results, rest = draw([*([] if render_on_edit else ["--check"]), *map(str, specs)], timeout)
-    has_fail = any(not r.get("ok") for r in results)
-    if code == 2 and not has_fail:
-        return hr.emit_env(ctx, rest or f"分層圖 hook 的執行環境有問題，沒有檢查 {names}")
-    if code != 0 or has_fail:
-        return hr.emit_fail(ctx, f"分層圖規格 {names} 沒過版面守門：\n{_issues(results, ctx.project_root) or rest}")
+    names = "、".join(s.name for s in edited)
+    code, results, rest = draw([*([] if render_on_edit else ["--check"]), *map(str, edited)], timeout)
+    failed, errors = _split(results)
+    if failed or (code == 1 and not errors):
+        return hr.emit_fail(ctx, f"分層圖規格 {names} 沒過版面守門：\n{_issues(failed, ctx.project_root) or rest}")
+    if code != 0:
+        return hr.emit_env(ctx, errors or rest or f"分層圖 hook 的執行環境有問題，沒有檢查 {names}")
 
     if render_on_edit:
         outputs = "、".join(str(r.get("output")) for r in results if r.get("output")) or "PNG"
@@ -122,23 +117,21 @@ def stop(ctx: hr.HookContext, timeout: float) -> int:
     targets = (
         [ctx.project_root]
         if any(p.name in BRAND_NAMES for p in changed)
-        else [p for p in changed if is_diagram(p)]
+        else [p for p in changed if specs.is_spec(p)]
     )
     if not targets:
         return hr.emit_pass(ctx)
 
     code, results, rest = draw(["--check", "--verify-png", *map(str, targets)], timeout)
-    has_fail = any(not r.get("ok") for r in results)
-    if has_fail:
-        msg = _issues(results, ctx.project_root) or rest
+    failed, errors = _split(results)
+    if failed or (code == 1 and not errors):
+        msg = _issues(failed, ctx.project_root) or rest
         return hr.emit_fail(
             ctx,
             f"改過的分層圖規格（或品牌）沒過版面守門或 PNG 不是最新，重畫（draw.py <規格或目錄>）修好再結束：\n{msg}",
         )
-    if code == 2:
-        return hr.emit_env(ctx, rest or "分層圖 hook 的執行環境有問題，收尾前沒有檢查")
     if code != 0:
-        return hr.emit_fail(ctx, rest or "分層圖收尾檢查失敗")
+        return hr.emit_env(ctx, errors or rest or "分層圖 hook 的執行環境有問題，收尾前沒有檢查")
     return hr.emit_pass(ctx)
 
 

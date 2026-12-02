@@ -1,45 +1,26 @@
 """品牌：從專案的 `_brand.yml`（Quarto 的 brand.yml）取色票與字型，換算成分層圖的色族與 CSS 字型組。
 
-搜尋規則同 Quarto（共用 `_brand_common.py`）：從規格所在目錄往上找第一份 `_brand.yml`／`_brand.yaml`
-（或 `_brand/` 下），上到專案根（含 .git 的目錄）為止。找不到就用技能附的 `../assets/_brand.yml`。
-色族同時支援完整 8 色與極簡品牌對照（`purple→indigo`、`orange/yellow→amber`、`slate-mute` 可推導）。
+從規格所在目錄往上找第一份 `_brand.yml`／`_brand.yaml`（或 `_brand/` 下），上到專案根（含 .git 的目錄）為止
+（`_brand_common.find_brand`；Quarto 自己只認專案根那一份，專案只放一份時兩者相同）。找不到就用技能附的
+`../assets/_brand.yml`。品牌少了某個色族的色票時退到相近的色票（FAMILIES），換算見 ../references/brand.md。
 """
 
 from __future__ import annotations
 
-import re
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
+from itertools import pairwise
 from pathlib import Path
 from types import MappingProxyType
 from typing import NamedTuple
 
 import _brand_common as bc
+import specs
 import yaml
 
-
-# YAML 1.2 loader：避免 `no` / `on` / `off` 節點 ID 或鍵在 PyYAML 1.1 下被轉成 bool
-class _Yaml12Loader(yaml.SafeLoader):
-    pass
-
-
-for _ch, _mappings in list(_Yaml12Loader.yaml_implicit_resolvers.items()):
-    _Yaml12Loader.yaml_implicit_resolvers[_ch] = [
-        (tag, regexp) for tag, regexp in _mappings if tag != "tag:yaml.org,2002:bool"
-    ]
-_Yaml12Loader.add_implicit_resolver(
-    "tag:yaml.org,2002:bool",
-    re.compile(r"^(?:true|True|TRUE|false|False|FALSE)$"),
-    list("tTfF"),
-)
-
-
-def yaml12_load(text: str):
-    return yaml.load(text, Loader=_Yaml12Loader)
-
-
 FALLBACK = Path(__file__).resolve().parent.parent / "assets" / "_brand.yml"
-# 規格裡的色族名稱 → 品牌色票候選清單（依序取值，支援跨技能共用同一份 _brand.yml）
+# 規格裡的色族名稱 → 品牌色票候選（依序取第一個有的）：品牌沒有 purple 就用 indigo，沒有 yellow、orange 就都用 amber，
+# 只有 amber 的品牌裡 yellow 與 orange 是同一色（相鄰兩層撞色時以 clashes 擋下）
 FAMILIES = MappingProxyType({
     "rose": ("rose",),
     "blue": ("blue",),
@@ -50,7 +31,7 @@ FAMILIES = MappingProxyType({
     "green": ("green",),
     "gray": ("slate",),
 })
-# 每張圖都會用到的核心色票（slate-mute 若未填可由 slate 與 white 混出）
+# 每張圖都會用到的核心色票；slate-mute（說明字）沒寫就由 slate 與 white 混出
 REQUIRED = MappingProxyType({
     "ink": "標題與方塊標題的字色",
     "slate": "副標字色、gray 色族",
@@ -60,7 +41,7 @@ PANEL, BORDER, LINE = 0.14, 0.36, 0.50
 FILL = 0.5
 TEXT_CONTRAST, TEXT_STEP = 4.5, 0.05
 EDGE_SHARE = 0.5
-_HEX = re.compile(r"^#(?:[0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})$")
+MUTE_SHARE = 0.72  # 沒有 slate-mute 時：slate 72%＋white 28%
 
 
 class BrandError(ValueError):
@@ -89,29 +70,14 @@ class Theme:
     white: str
     edge: str
     tones: Mapping[str, Tone]
-    absent: Mapping[str, str]
+    swatches: Mapping[str, str]  # 色族 → 實際用到的色票名稱
+    absent: Mapping[str, str]  # 品牌沒有的色族 → 要補的色票名稱
     body: str
     heading: str
-    mono: str
     fonts: tuple[str, ...]
 
     def tone(self, family: str) -> Tone:
         return self.tones[family]
-
-
-def _hex(value, where: str) -> str:
-    try:
-        return bc.normalize_hex(value, where)
-    except ValueError:
-        raise BrandError(f"{where} 要是 #RRGGBB 色碼：{value!r}") from None
-
-
-def mix(color: str, other: str, share: float) -> str:
-    return bc.mix_srgb(color, other, share)
-
-
-def contrast(a: str, b: float | str) -> float:
-    return bc.contrast_ratio(a, str(b))
 
 
 def derive(palette: Mapping[str, str], entry: str) -> Tone:
@@ -128,18 +94,9 @@ def derive(palette: Mapping[str, str], entry: str) -> Tone:
     )
 
 
-def _families(value) -> list[str]:
-    return bc.parse_font_stack(value)
-
-
 def css_stack(families: list[str], generic: str) -> str:
     named = [f"'{name}'" for name in families if name.lower() not in bc.GENERIC_FONTS]
     return ",".join([*named, generic])
-
-
-def find(start: Path) -> Path | None:
-    """從 start 往上找第一份 `_brand.yml`／`_brand.yaml`（含 `_brand/`），到專案根為止。"""
-    return bc.find_brand(start)
 
 
 def parse(data, path: Path, fallback: bool = False) -> Theme:
@@ -149,28 +106,34 @@ def parse(data, path: Path, fallback: bool = False) -> Theme:
     raw = color.get("palette") if isinstance(color, Mapping) else None
     if not isinstance(raw, Mapping):
         raise BrandError("缺 color.palette：分層圖的顏色只從品牌的色票來")
-    palette = {str(k): _hex(v, f"color.palette.{k}") for k, v in raw.items()}
+    palette = {}
+    for key, value in raw.items():
+        try:
+            palette[str(key)] = bc.normalize_hex(value)
+        except ValueError:
+            raise BrandError(f"color.palette.{key} 要是 #RRGGBB 色碼：{value!r}") from None
     if "slate-mute" not in palette and "slate" in palette and "white" in palette:
-        palette["slate-mute"] = bc.mix_srgb(palette["slate"], palette["white"], 0.72)
+        palette["slate-mute"] = bc.mix_srgb(palette["slate"], palette["white"], MUTE_SHARE)
     if missing := [name for name in REQUIRED if name not in palette]:
         uses = "；".join(f"{name}（{REQUIRED[name]}）" for name in missing)
         raise BrandError(f"color.palette 缺分層圖要用的色票：{uses}")
 
     tones: dict[str, Tone] = {}
+    swatches: dict[str, str] = {}
     absent: dict[str, str] = {}
     for family, candidates in FAMILIES.items():
         hit = next((c for c in candidates if c in palette), None)
         if hit is not None:
-            tones[family] = derive(palette, hit)
+            tones[family], swatches[family] = derive(palette, hit), hit
         else:
             absent[family] = candidates[0]
 
     typography = data.get("typography")
     typography = typography if isinstance(typography, Mapping) else {}
-    body = _families(typography.get("base"))
-    heading = _families(typography.get("headings")) or body
-    mono = _families(typography.get("monospace"))
-    named = [name for name in (*body, *heading, *mono) if name.lower() not in bc.GENERIC_FONTS]
+    body = bc.parse_font_stack(typography.get("base"))
+    heading = bc.parse_font_stack(typography.get("headings")) or body
+    # monospace 不讀：圖裡沒有程式碼類的字
+    named = [name for name in (*body, *heading) if name.lower() not in bc.GENERIC_FONTS]
     return Theme(
         path=path,
         fallback=fallback,
@@ -180,10 +143,10 @@ def parse(data, path: Path, fallback: bool = False) -> Theme:
         white=palette["white"],
         edge=bc.mix_srgb(palette["ink"], palette["slate"], EDGE_SHARE),
         tones=MappingProxyType(tones),
+        swatches=MappingProxyType(swatches),
         absent=MappingProxyType(absent),
         body=css_stack(body, "sans-serif"),
         heading=css_stack(heading, "sans-serif"),
-        mono=css_stack(mono, "monospace"),
         fonts=tuple(dict.fromkeys(named)),
     )
 
@@ -191,7 +154,7 @@ def parse(data, path: Path, fallback: bool = False) -> Theme:
 def load(path: Path, fallback: bool = False) -> Theme:
     path = path.resolve()
     try:
-        data = yaml12_load(path.read_text(encoding="utf-8"))
+        data = specs.load(path.read_text(encoding="utf-8"))
     except (OSError, UnicodeDecodeError, yaml.YAMLError) as e:
         raise BrandError(f"{path}：讀不到品牌檔：{e}") from None
     try:
@@ -201,8 +164,8 @@ def load(path: Path, fallback: bool = False) -> Theme:
 
 
 def discover(start: Path) -> Theme:
-    """依 Quarto 的搜尋規則找專案品牌；專案沒有就用技能附的備用品牌。"""
-    found = find(start)
+    """往上找專案品牌（見模組說明）；專案沒有就用技能附的備用品牌。"""
+    found = bc.find_brand(start)
     return load(found) if found else load(FALLBACK, fallback=True)
 
 
@@ -235,3 +198,21 @@ def missing(theme: Theme, model) -> list[tuple[str, str]]:
             )
             out[family] = (where, message)
     return list(out.values())
+
+
+def clashes(theme: Theme, model) -> list[tuple[str, str, str]]:
+    """相鄰兩層換算出同一組顏色就分不出層界：同一個色族，或品牌少了色票、兩個色族退到同一個色票。
+    回傳（規則, 位置, 訊息）。"""
+    out = []
+    for i, (upper, lower) in enumerate(pairwise(model["bands"]), 2):
+        a, b = upper["color"], lower["color"]
+        if a in theme.absent or b in theme.absent or theme.tone(a) != theme.tone(b):
+            continue
+        if a == b:
+            out.append(("layout", f"bands[{i}].color", f"和上一層同色族 {a}：相鄰層要不同色，換一個色族"))
+            continue
+        own = "、".join(f'{FAMILIES[f][0]}: "#RRGGBB"' for f in (a, b) if theme.swatches[f] != FAMILIES[f][0])
+        message = (f"{b} 和上一層的 {a} 在品牌 {theme.path} 都換算成 {theme.swatches[b]}，相鄰兩層同色："
+                   f"補上 {own}，或換一個色族")
+        out.append(("brand", f"bands[{i}].color", message))
+    return out

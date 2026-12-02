@@ -4,7 +4,7 @@
 # ///
 """跨宿主 Hook：檢查含 `tikzpicture` 的 `.qmd`／`.tex` 圖版面壓疊（支援 Claude Code、Cursor、Gemini CLI 與純 CLI）。
 
-- PostToolUse（預設）：檢查被改動的單一檔案；加 `--static-on-edit` 時僅跑毫秒級靜態預檢（不啟動 TeX）。
+- PostToolUse（預設）：檢查被改動的檔案；加 `--static-on-edit` 時只跑讀原始碼的靜態規則（不啟動 TeX）。
 - Stop（`--stop`）：依 git 列出工作樹改過且含 `tikzpicture` 的 `.qmd`／`.tex` 執行完整量測檢查。
 `--` 之後的參數原樣交給 `check.py`（例如 `-- --mode latex --preamble tex/preamble.tex --max-width 16cm`）。
 """

@@ -1,4 +1,4 @@
-"""執行環境：在這台機器找截圖用的瀏覽器、掃已安裝的字型，以及 --doctor 的報告。
+"""這台機器的執行環境（不是 hook 文件裡說的 AI 宿主）：找截圖用的瀏覽器、掃已安裝的字型，給輸出 PNG 與 --doctor 用。
 
 各作業系統要找的位置（與指定執行檔的環境變數名稱）寫在 ../assets/platforms.yml，這裡只有找法：環境變數 → PATH → 標準安裝位置。
 Windows、macOS、Linux 走同一套程式，只差資料檔裡那一段。
@@ -18,7 +18,8 @@ import yaml
 
 PLATFORMS = Path(__file__).resolve().parent.parent / "assets" / "platforms.yml"
 FONT_SUFFIXES = (".ttf", ".otf", ".ttc", ".otc")
-# 字型 name 表裡的家族名稱：1 家族、16 排版家族、21 WWS 家族（CSS font-family 比對的就是這幾個）
+# 字型 name 表裡的家族名稱：1 家族、16 排版家族、21 WWS 家族。CSS font-family 比的是家族名稱，
+# 所以不像 XeTeX 的檢查另認 4（完整名稱）
 FAMILY_NAME_IDS = (1, 16, 21)
 _VAR = re.compile(r"\$\{([^}]+)\}")
 
@@ -101,6 +102,7 @@ def family_names(path: Path) -> set[str]:
         return {
             rec.toUnicode(errors="replace").strip().lower()
             for font in fonts
+            if "name" in font
             for rec in font["name"].names
             if rec.nameID in FAMILY_NAME_IDS
         }
@@ -121,7 +123,7 @@ def installed(families: list[str]) -> dict[str, bool]:
                     continue
                 try:
                     found |= family_names(Path(root) / name) & want
-                except (TTLibError, OSError, KeyError, ValueError, AssertionError):
+                except (TTLibError, OSError, KeyError, ValueError, AssertionError, EOFError):
                     continue  # 壞檔或不支援的格式不影響其他字型
                 if found >= want:
                     return {name: True for name in families}

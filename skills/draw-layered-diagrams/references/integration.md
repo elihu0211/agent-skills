@@ -1,19 +1,24 @@
 # 跨宿主整合與環境接線
 
 `scripts/hook.py` 透過 `--adapter auto|claude|cursor|gemini|plain` 支援跨 AI 宿主與純 Git/CI 環境：
-- 編輯中（`PostToolUse`）預設只執行純 CPU 的 `--check`（不開瀏覽器、不中途覆寫工作樹 `.png`；若想每次改完就重畫可加 `--render-on-edit`）。
-- 收尾時（`Stop`）才檢查工作樹改動過的規格與 PNG 新鮮度（含 `_brand.yml`／`_brand.yaml` 變更與刪除）。
+
+- 編輯中（`PostToolUse`）預設只執行純 CPU 的 `--check`（不開瀏覽器、不中途覆寫工作樹 `.png`；若想每次改完就重畫可加 `--render-on-edit`）。被改的檔是不是規格，和 `draw.py` 找目錄時用同一個判斷（頂層有 `bands` 鍵的 `.yml`／`.yaml`）。
+- 收尾時（`Stop`）才檢查工作樹改動過的規格與 PNG 新鮮度；`_brand.yml`／`_brand.yaml` 有變更或刪除時驗整個專案。
+- 規格沒過守門或 PNG 過期就交回 agent 修；找不到 uv、瀏覽器截圖失敗這類執行環境問題只警告，不擋編輯。
+- `--timeout SEC`（預設 240）是整次檢查的上限，要比宿主給 hook 的時限短，逾時才以警告收場而不是被宿主砍掉；`--files PATH...` 不讀 stdin、直接檢查這些檔（plain 模式）。
+
+下列宿主設定於 2026-12-02 依各宿主文件核對：[Claude Code hooks](https://code.claude.com/docs/en/hooks)、[Cursor hooks](https://cursor.com/docs/agent/hooks)、[Gemini CLI hooks](https://geminicli.com/docs/hooks/)。路徑以專案安裝為例，`$CLAUDE_PROJECT_DIR`、`$CURSOR_PROJECT_DIR`、`$GEMINI_PROJECT_DIR` 由宿主帶入專案根目錄；全域安裝把路徑改成 `$HOME/.agents/skills/draw-layered-diagrams`。
 
 ## 目錄
 
-- Git / CI（Pre-commit 與命令行）
+- Git / CI（pre-commit 與命令列）
 - Claude Code（`PostToolUse` 與 `Stop`）
 - Cursor（`afterFileEdit` 與 `stop`）
 - Gemini CLI（`AfterTool` 與 `AfterAgent`）
 
 ## 方式一：Git / CI（完全與 AI 工具無關）
 
-在 `.pre-commit-config.yaml` 或 CI 加入：
+在 `.pre-commit-config.yaml` 加入（CI 直接跑同一個指令）：
 
 ```yaml
 repos:
@@ -21,14 +26,18 @@ repos:
     hooks:
       - id: layered-diagrams-check
         name: 分層圖規格與 PNG 新鮮度檢查
-        entry: uv run .agents/skills/draw-layered-diagrams/scripts/draw.py --check --verify-png
+        entry: uv run .agents/skills/draw-layered-diagrams/scripts/draw.py --check --verify-png .
         language: system
-        files: \.(ya?ml)$
+        pass_filenames: false
+        always_run: true
+        stages: [pre-push]
 ```
+
+給目錄 `.`、不讓 pre-commit 傳檔名：`draw.py` 會把點名給它的每個 YAML 都當規格驗，`_brand.yml` 這類別的 YAML 傳進去會被報成規格錯；給目錄時它只挑頂層有 `bands` 的檔。驗整個目錄也是〈[一次處理多份規格](spec.md#一次處理多份規格)〉要求的：引擎、品牌或規格任一改動都可能讓別張 PNG 過期。`always_run` 讓只刪 PNG 或只改品牌的推送也驗得到。
 
 ## 方式二：Claude Code
 
-在 `.claude/settings.json` 加入：
+在 `.claude/settings.json` 加入。`timeout` 以秒計（command hook 預設 600），這裡給 300，比 hook 自己的 240 秒長。`if` 只在工具事件（`PostToolUse` 等）生效，一次只放一條權限規則；寫在 `Stop` 的 handler 上會讓它永遠不跑，所以 `Stop` 不寫 `if`。PostToolUse 的結束碼 `2` 不撤銷這次編輯，只把 stderr 交給 Claude 要它修；Stop 的結束碼 `2` 讓 Claude 繼續工作。
 
 ```json
 {
@@ -61,11 +70,11 @@ repos:
 }
 ```
 
-`if` 寫在每個 handler 上，一次只放一條權限規則（[hooks 文件](https://code.claude.com/docs/en/hooks)，2026-12-02 核對）；規格用 `.yaml` 副檔名時再加一個 `Edit(**/*.yaml)` 的 handler。hook 會再依內容（最上層有 `bands:`）判斷是不是規格。`$CLAUDE_PROJECT_DIR` 由 Claude Code 帶入專案根目錄，agent 切到子目錄也找得到 hook；全域安裝把路徑改成 `$HOME/.agents/skills/draw-layered-diagrams`。
+規格用 `.yaml` 副檔名時再加一個 `Edit(**/*.yaml)` 的 handler；hook 會再依內容判斷是不是規格。
 
 ## 方式三：Cursor
 
-在 `.cursor/hooks.json` 加入：
+在 `.cursor/hooks.json` 加入。`timeout` 以秒計，沒寫時用平台預設（文件沒給數字），所以明寫。
 
 ```json
 {
@@ -73,12 +82,14 @@ repos:
   "hooks": {
     "afterFileEdit": [
       {
-        "command": "uv run --quiet \"$CURSOR_PROJECT_DIR\"/.agents/skills/draw-layered-diagrams/scripts/hook.py --adapter cursor"
+        "command": "uv run --quiet \"$CURSOR_PROJECT_DIR\"/.agents/skills/draw-layered-diagrams/scripts/hook.py --adapter cursor",
+        "timeout": 300
       }
     ],
     "stop": [
       {
-        "command": "uv run --quiet \"$CURSOR_PROJECT_DIR\"/.agents/skills/draw-layered-diagrams/scripts/hook.py --adapter cursor --stop"
+        "command": "uv run --quiet \"$CURSOR_PROJECT_DIR\"/.agents/skills/draw-layered-diagrams/scripts/hook.py --adapter cursor --stop",
+        "timeout": 300
       }
     ]
   }
@@ -87,7 +98,7 @@ repos:
 
 ## 方式四：Gemini CLI
 
-在 `.gemini/settings.json` 加入 `AfterTool` 與 `AfterAgent`：
+在 `.gemini/settings.json` 加入 `AfterTool` 與 `AfterAgent`。`timeout` 以毫秒計、預設 60000（一分鐘），比 hook 自己的 240 秒短，所以明寫五分鐘。
 
 ```json
 {
@@ -98,7 +109,8 @@ repos:
         "hooks": [
           {
             "type": "command",
-            "command": "uv run --quiet \"$GEMINI_PROJECT_DIR\"/.agents/skills/draw-layered-diagrams/scripts/hook.py --adapter gemini"
+            "command": "uv run --quiet \"$GEMINI_PROJECT_DIR\"/.agents/skills/draw-layered-diagrams/scripts/hook.py --adapter gemini",
+            "timeout": 300000
           }
         ]
       }
@@ -108,7 +120,8 @@ repos:
         "hooks": [
           {
             "type": "command",
-            "command": "uv run --quiet \"$GEMINI_PROJECT_DIR\"/.agents/skills/draw-layered-diagrams/scripts/hook.py --adapter gemini --stop"
+            "command": "uv run --quiet \"$GEMINI_PROJECT_DIR\"/.agents/skills/draw-layered-diagrams/scripts/hook.py --adapter gemini --stop",
+            "timeout": 300000
           }
         ]
       }

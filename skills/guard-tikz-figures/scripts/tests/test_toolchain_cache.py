@@ -1,0 +1,104 @@
+"""找工具（資料檔列的位置、Windows 的 PATHEXT）、前置與量測快取的鍵，以及有 TeX 時快取真的省下重編。"""
+
+from __future__ import annotations
+
+import shutil
+
+import pytest
+import yaml
+from conftest import FIXTURES, needs_tex, run_json
+from tikz_guard import cache, context, quarto, toolchain
+
+
+def test_platform_table_covers_every_system():
+    homes = yaml.safe_load(toolchain.PLATFORMS.read_text(encoding="utf-8"))["homes"]
+    assert set(homes) == {"darwin", "windows", "linux"} and all(homes.values())
+
+
+def test_finds_windows_tinytex_by_pathext(monkeypatch, tmp_path):
+    """PATH 沒有時找 %APPDATA%\\TinyTeX，並照 PATHEXT 試副檔名；在任何系統上以假目錄模擬。"""
+    bin_dir = tmp_path / "AppData" / "TinyTeX" / "bin" / "windows"
+    bin_dir.mkdir(parents=True)
+    (bin_dir / "xelatex.exe").touch()
+    monkeypatch.setattr(toolchain, "system", lambda: "windows")
+    monkeypatch.setattr(toolchain.shutil, "which", lambda name: None)
+    monkeypatch.setenv("APPDATA", str(tmp_path / "AppData"))
+    for var in ("LOCALAPPDATA", "ProgramFiles"):
+        monkeypatch.delenv(var, raising=False)
+    monkeypatch.setenv("PATHEXT", ".COM;.EXE;.BAT;.CMD")
+    found = toolchain.find_tool("xelatex")
+    assert found and found.endswith("xelatex.exe") and "TinyTeX" in found
+    assert toolchain.find_tool("lualatex") is None
+
+
+def test_figure_key_follows_pymupdf_version(monkeypatch, tmp_path):
+    """換了讀 PDF 的 PyMuPDF，舊的量測不能沿用。"""
+    args = ("ctx", "xelatex", "", tmp_path, "\\begin{tikzpicture}\\end{tikzpicture}")
+    monkeypatch.setattr(cache.metadata, "version", lambda name: "1.24.0")
+    old = cache.figure_key(*args)
+    monkeypatch.setattr(cache.metadata, "version", lambda name: "1.25.0")
+    assert cache.figure_key(*args) != old
+
+
+def test_preamble_key_follows_quarto_version(monkeypatch, tmp_path):
+    """Quarto 換版會改 LaTeX 範本：前置快取（連帶每張圖的量測）要失效。"""
+    (tmp_path / "_quarto.yml").write_text("project:\n  type: default\n", encoding="utf-8")
+    src = tmp_path / "a.qmd"
+    src.write_text("---\nformat: pdf\n---\n", encoding="utf-8")
+    monkeypatch.setattr(quarto, "quarto_binary", lambda: "quarto")
+    monkeypatch.setattr(quarto, "probe", lambda *a: {"preamble": "", "body_head": "", "engine": "xelatex"})
+    monkeypatch.setattr(context, "engine_binary", lambda engine: engine)
+    keys = []
+    for version in ("1.6.40", "1.7.0"):
+        monkeypatch.setattr(quarto, "version", lambda binary, timeout, v=version: v)
+        keys.append(context.quarto_context(src, None, 10, None).key)
+    assert keys[0] != keys[1]
+
+
+def test_preamble_key_covers_brand_and_extensions(tmp_path):
+    """品牌與擴充不以檔名出現在 _quarto.yml，卻會改前置，也要進快取鍵。"""
+    for rel, text in {
+        "_quarto.yml": "project:\n  type: default\n",
+        "docs/_metadata.yml": "format: pdf\n",
+        "_brand.yml": 'color:\n  palette:\n    blue: "#1E3A5F"\n',
+        "_brand/extra.yml": "logo: x\n",
+        "_extensions/acme/brand-tex/brand-tex.lua": "return {}\n",
+        "docs/_extensions/local/_extension.yml": "title: local\n",
+    }.items():
+        (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / rel).write_text(text, encoding="utf-8")
+    got = [str(p.relative_to(tmp_path)) for p in quarto.config_files(tmp_path, tmp_path / "docs")]
+    assert sorted(got) == sorted(["_quarto.yml", "docs/_metadata.yml", "_brand.yml", "_brand/extra.yml",
+                                  "_extensions/acme/brand-tex/brand-tex.lua", "docs/_extensions/local/_extension.yml"])
+
+
+@needs_tex
+def test_cache_recompiles_only_changed_figures(capsys, tmp_path):
+    for name in ("rules.tex", "styles.tex"):
+        shutil.copy(FIXTURES / name, tmp_path / name)
+    src, store = tmp_path / "rules.tex", tmp_path / "cache"
+    _, first = run_json(capsys, src, "--mode", "latex", "--cache-dir", store)
+    _, second = run_json(capsys, src, "--mode", "latex", "--cache-dir", store)
+    assert first["compiled"] == first["figures"] and second["compiled"] == 0
+    assert first["issues"] == second["issues"]
+    text = src.read_text(encoding="utf-8")
+    src.write_text(text.replace("right=-3mm of a] (b) {Beta}", "right=8mm of a] (b) {Beta}", 1), encoding="utf-8")
+    _, third = run_json(capsys, src, "--mode", "latex", "--cache-dir", store)
+    assert third["compiled"] == 1 and len(third["issues"]) == len(first["issues"]) - 1
+
+
+@pytest.mark.parametrize("skipped", ["_output", ".hidden", "node_modules", "site_libs", "docs/a_files"])
+def test_directory_scan_skips_outputs(capsys, tmp_path, skipped):
+    repo = tmp_path / "repo"
+    (repo / "docs" / "sub").mkdir(parents=True)
+    for name in ("clean.tex", "styles.tex"):
+        shutil.copy(FIXTURES / name, repo / "docs" / name)
+    shutil.copy(FIXTURES / "doc.qmd", repo / "docs" / "sub" / "_fragment.qmd")
+    (repo / skipped).mkdir(parents=True)
+    shutil.copy(FIXTURES / "rules.tex", repo / skipped / "rules.tex")
+    (repo / "docs" / "tikz-guard-1234abcd.qmd").write_text("```{=latex}\n\\begin{tikzpicture}\\end{tikzpicture}\n```\n",
+                                                          encoding="utf-8")
+    (repo / "docs" / "preamble.tex").write_text("% 只在註解提到 tikzpicture 的前置檔不算圖\n\\usepackage{tikz}\n",
+                                                encoding="utf-8")
+    _, report = run_json(capsys, repo, "--static-only")
+    assert (report["files"], report["figures"]) == (2, 4)

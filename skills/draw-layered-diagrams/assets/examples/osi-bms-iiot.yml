@@ -1,10 +1,17 @@
 # 範例：兩欄對照、虛線的「標準之上」層、層間說明框、單一寬方塊，以及一格四個方塊（畫布寬由引擎依字數放寬）。
-# 分層依各協定自己的標準歸位，OSI 只作對照；歸層與埠號於 2026-11-25 依一手來源核對（摘要與書目層級）：
-# ASHRAE 135（四層精簡架構、BVLL／BBMD、BACnet/SC 為資料連結選項，SC 不規定埠號、wss 預設 443）、
-# Modbus 應用協定規範 V1.1b3（高位元組在前）與序列線規範 V1.02（RTU 訊框屬 L2）、Modbus 組織 2020 年改稱用戶端／伺服器、
-# IANA 埠號登錄（http 80、https 443、opcua-tcp 4840、mqtt 1883、secure-mqtt 8883、coap 5683、coaps 5684）、RFC 7252、RFC 4301、
-# KNX Association（耦合器過濾表、路由計數、資料點型別；KNXnet/IP 走 UDP 3671，IP Secure 通道走 TCP 3671 依開源實作核對）、DALI（IEC 62386，約 16 V、與 KNX TP 經閘道互通）、
-# IEC 63278-1（資產管理殼掛載子模型）、LoRa Alliance（LoRa 為實體層、LoRaWAN 為 MAC）。ASHRAE 223P 於核對日仍是公開審查草案。
+# 分層依各協定自己的標準歸位，OSI 只作對照。核對（2026-11-25 歸層與埠號；2026-12-02 補核下列各項）：
+# - ASHRAE 135：四層精簡架構對應實體、資料連結、網路、應用層（135-2016 Addendum bj 第 4.1 節全文）；BVLL／BBMD、
+#   BACnet/SC 為資料連結選項，SC 不規定埠號、wss 預設 443（摘要與書目層級）。
+# - Modbus：RTU 訊框以至少 3.5 字元時間的靜默分隔（modbus.org《MODBUS over Serial Line V1.02》§2.5.1.1 全文）；
+#   應用協定規範 V1.1b3 高位元組在前；2020-07-09 Modbus Organization 宣布以用戶端／伺服器取代 master／slave（新聞稿）。
+# - IANA 埠號登錄：http 80、https 443、opcua-tcp 4840、mqtt 1883、secure-mqtt 8883、coap 5683、coaps 5684、
+#   3671 tcp/udp（登錄名 efcp、說明 EIBnet；KNX Association 的文章以 3671 收 KNXnet/IP 請求）；RFC 7252、RFC 4301。
+#   KNX IP Secure 通道走 TCP 3671 只在開源實作核對過。
+# - KNX Association：耦合器過濾表、路由計數、資料點型別；TP 匯流排供電與訊號共用一對線、約 29–30 V 直流（knx.org 技術文章，
+#   規格本文未讀）。
+# - DALI Alliance：匯流排電源典型 16 V、最多 250 mA（dali-alliance.org 系統說明與 Quick Start Guide）；與 KNX TP 經閘道互通。
+# - IEC 63278-1（資產管理殼掛載子模型）；LoRa Alliance：LoRa 是實體層、LoRaWAN 定義 MAC 層（lora-alliance.org）。
+# - ASHRAE 223P 於核對日仍是公開審查草案。
 # 每欄由左而右依協定家族排列，讓同一協定的上下層盡量對齊；IEC 62443 區域與管道是跨層的治理架構，不放進單一層。
 title: BMS 與 IIoT 通訊協定的 OSI 七層架構
 subtitle: （建築管理系統與工業物聯網協定分層對照 — 協定依各自標準的分層歸位，OSI 僅作對照）
@@ -56,7 +63,7 @@ bands:
     en: （Session）
     note: L7 協定內的功能
     cells:
-      - - [BACnet 沒有會議層, 四層精簡架構：實體・資料連結・網路・應用, 會議與表示功能都併入應用層]
+      - - [BACnet 沒有會議層, 四層精簡架構：實體・資料連結・網路・應用, 沒有對應 OSI L4–L6 的層]
       - - [OPC UA 安全通道, SecureChannel, 簽章・加密模式]
         - [OPC UA 工作階段, Session, 使用者身分驗證]
         - [MQTT 工作階段, Keep Alive・持續工作階段, 遺囑訊息（LWT）]
