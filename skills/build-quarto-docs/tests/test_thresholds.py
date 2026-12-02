@@ -6,7 +6,7 @@ import re
 from pathlib import Path
 
 import pytest
-from conftest import SCRIPTS, run_script, write
+from conftest import SCRIPTS, run_check, write
 
 from lint import thresholds
 
@@ -29,20 +29,20 @@ def test_every_default_threshold_is_read_by_its_check():
 
 def test_defaults_apply_without_any_override(repo: Path, lib: Path):
     doc = _paper_library(repo, lib)
-    r = run_script(repo, "check_doc_type.py", str(doc))
+    r = run_check(repo, "doc-type", str(doc))
     assert r.returncode == 1 and "至少 3" in r.stderr, r.stderr
 
 
 def test_project_override_changes_the_threshold(repo: Path, lib: Path):
     doc = _paper_library(repo, lib)
     write(repo / "_quarto.yml", "project:\n  output-dir: _output\ndoc-lint:\n  thresholds:\n    doc-type:\n      min-citations: 1\n")
-    assert run_script(repo, "check_doc_type.py", str(doc)).returncode == 0
+    assert run_check(repo, "doc-type", str(doc)).returncode == 0
 
 
 def test_library_override_wins_over_the_project(repo: Path, lib: Path):
     doc = _paper_library(repo, lib, "  thresholds:\n    doc-type:\n      min-citations: 5\n")
     write(repo / "_quarto.yml", "project:\n  output-dir: _output\ndoc-lint:\n  thresholds:\n    doc-type:\n      min-citations: 1\n")
-    r = run_script(repo, "check_doc_type.py", str(doc))
+    r = run_check(repo, "doc-type", str(doc))
     assert r.returncode == 1 and "至少 5" in r.stderr, r.stderr
 
 
@@ -63,6 +63,6 @@ def test_nested_maps_merge_key_by_key(repo: Path, lib: Path):
 )
 def test_a_mistyped_override_is_blocked_not_ignored(repo: Path, lib: Path, block: str, message: str):
     doc = _paper_library(repo, lib, "  thresholds:\n" + block)
-    check = "check_table_columns.py" if "table-columns" in block else "check_doc_type.py"
-    r = run_script(repo, check, str(doc))
+    check = "table-columns" if "table-columns" in block else "doc-type"
+    r = run_check(repo, check, str(doc))
     assert r.returncode == 2 and message in r.stderr, r.stderr

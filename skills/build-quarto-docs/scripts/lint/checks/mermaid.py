@@ -5,7 +5,10 @@ from __future__ import annotations
 from pathlib import Path
 
 from lint import _mermaid_lint as ml
-from lint.finding import Finding, Result, label, markdown_sources, read_text
+from lint.files import read_text
+from lint.library import markdown_sources
+from lint.project import label
+from lint.result import Finding, Result
 
 NAME = "mermaid"
 STAGE = "source"
@@ -19,8 +22,8 @@ def run(root: Path, _args=None) -> Result:
     res = Result(NAME, label(root))
     blocks_checked = 0
     for path in markdown_sources(root):
-        text = read_text(path)
-        for start_line, block in ml.extract_blocks_from_text(text):
+        read_text(path)  # 非法 UTF-8 由這裡擋成「跑不起來」，再交給共用實作解析
+        for start_line, block in ml.extract_blocks(path):
             blocks_checked += 1
             for issue in ml.lint_block(str(path), start_line, block):
                 res.findings.append(Finding(f"Mermaid {issue.message}", path, issue.line))

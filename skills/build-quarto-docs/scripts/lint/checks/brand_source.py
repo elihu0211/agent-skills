@@ -5,18 +5,11 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-from lint.finding import (
-    Finding,
-    Result,
-    blank_fences,
-    is_raw_latex,
-    label,
-    library_mark,
-    load_yaml,
-    project_root,
-    read_text,
-    sources,
-)
+from lint.files import load_yaml, read_text
+from lint.library import library_mark, sources
+from lint.project import label, project_root
+from lint.result import Finding, Result
+from lint.text import blank_fences, is_raw_latex, strip_latex_comments
 
 NAME = "brand-source"
 STAGE = "source"
@@ -27,7 +20,6 @@ HINT = (
 
 BRAND_FILES = ("_brand.yml", "_brand.yaml", "_brand/_brand.yml", "_brand/_brand.yaml")
 HARDCODED_LATEX = re.compile(r"\\(?:definecolor|setmainfont|setsansfont|setmonofont|setCJKmainfont|setCJKsansfont)\b")
-COMMENT = re.compile(r"(?<!\\)%[^\n]*")
 FONT_KEYS = ("mainfont", "sansfont", "monofont", "CJKmainfont", "CJKsansfont", "CJKmonofont")
 
 
@@ -53,10 +45,8 @@ def run(root: Path, _args=None) -> Result:
 
     n = 0
     for path in sources(root):
-        raw = read_text(path)
         n += 1
-        text = blank_fences(raw, is_raw_latex) if path.suffix == ".qmd" else raw
-        masked = COMMENT.sub("", text)
+        masked = strip_latex_comments(blank_fences(read_text(path), is_raw_latex))
         for i, line in enumerate(masked.splitlines(), 1):
             if m := HARDCODED_LATEX.search(line):
                 res.findings.append(Finding(f"寫死品牌指令 {m.group(0)}（改讀 _brand.yml）", path, i))

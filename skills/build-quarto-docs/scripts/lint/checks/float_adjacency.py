@@ -5,7 +5,7 @@
 在討論它，作者也沒有任何機械手段察覺該圖表已經飄離它的討論段落。
 
 為什麼是產物層而不是來源層:「有沒有跨頁」只有 render 之後才確定。同一份原始碼在
-不同字級、邊界或加了一段話之後，浮動體會落在不同頁——這正是 `rendered_layout` 所
+不同字級、邊界或加了一段話之後，浮動體會落在不同頁——這正是 `layout` 檢查所
 說「無法從原始碼可靠判定」的同一類。
 
 為什麼不改成「所有錨點都必須被引用」:2026-09 盤點時全庫 284 個錨點有 205 個未被
@@ -24,21 +24,12 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-from lint import finding as _finding
-from lint import thresholds
-from lint.finding import (
-    Finding,
-    Result,
-    config,
-    cross_refs,
-    missing_tool,
-    pdf_for,
-    printed_in,
-    read_text,
-    run_tool,
-    stale_outputs,
-)
-from lint.finding import label as library_label
+from lint import pdf, thresholds
+from lint.files import read_text
+from lint.project import label as library_label
+from lint.result import Finding, Result
+from lint.text import cross_refs
+from lint.tools import run_tool
 
 NAME = "float-adjacency"
 STAGE = "pdf"
@@ -224,19 +215,9 @@ def _floats(text: str, limits: dict | None = None) -> list[tuple[int, str, str, 
 
 def run(root: Path, _args=None) -> Result:
     res = Result(NAME, library_label(root))
-    if not config(root).xelatex:
-        res.skipped = "本庫不是 xelatex／lualatex，沒有這些版面問題"
+    if (ready := pdf.prepare(root, res)) is None:
         return res
-    exe = _finding.find_tool("pdftotext")
-    if exe is None:
-        res.blocked = missing_tool("pdftotext")
-        return res
-
-    # 產物落後原始碼時不驗：驗過期的 PDF 全綠不代表什麼，與 rendered_layout 同一原則。
-    printed = printed_in(root)
-    if stale := stale_outputs(printed):
-        res.blocked = f"{stale[0].message}，先修好再 render 後驗：{stale[0].file.name}"
-        return res
+    exe, printed = ready
 
     # 引用是跨檔的：某篇的錨點可能由另一篇引用，故先收齊全庫。
     texts = {src: read_text(src) for src in printed}
@@ -248,11 +229,11 @@ def run(root: Path, _args=None) -> Result:
     aux_cache: dict[Path, dict[str, int]] = {}
     checked = undecided = 0
     for src, doc in ((src, doc) for src, docs in printed.items() for doc in docs):
-        pdf = pdf_for(doc)
-        if pdf not in page_cache:
-            page_cache[pdf] = _pages(exe, pdf)
+        path = pdf.pdf_for(doc)
+        if path not in page_cache:
+            page_cache[path] = _pages(exe, path)
             aux_cache[doc] = _aux_pages(doc)
-        pages = page_cache[pdf]
+        pages = page_cache[path]
         aux_map = aux_cache.get(doc, {})
         for line, label, cap, leads in _floats(texts[src], limits):
             if label in referenced:

@@ -26,8 +26,17 @@ from types import ModuleType
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.dont_write_bytecode = True  # 不在技能目錄或專案裡留下 __pycache__
 
-from lint import finding
-from lint.finding import Blocked, ConfigError, Result
+from lint.files import Blocked, ConfigError
+from lint.library import LIBRARY_MARK, library_roots
+from lint.project import (
+    CONFIG_KEY,
+    label,
+    project_config,
+    project_roots,
+    split_vendored,
+)
+from lint.result import Result
+from lint.settings import config
 
 BUILTIN = Path(__file__).resolve().parent / "lint" / "checks"
 STAGES = ("source", "pdf")
@@ -61,14 +70,15 @@ def _extra(folder: Path) -> list[ModuleType]:
 def registry(project: Path | None) -> dict[str, ModuleType]:
     """全部檢查：技能附的加上專案自己的。名稱重複或介面不齊就擋下，不讓某支檢查悄悄沒跑。"""
     modules = _builtin()
-    if project is not None and (extra := finding.project_config(project).extra_checks) is not None:
+    if project is not None and (extra := project_config(project).extra_checks) is not None:
         modules += _extra(extra)
     out: dict[str, ModuleType] = {}
     for m in modules:
         missing = [a for a in ("NAME", "STAGE", "HINT", "run") if not hasattr(m, a)]
         if missing:
             raise ConfigError(f"{m.__file__} 缺 {', '.join(missing)}，不是檢查模組")
-        if m.STAGE not in STAGES or getattr(m, "SCOPE", "library") not in ("library", "project"):
+        m.SCOPE = getattr(m, "SCOPE", "library")  # 沒寫就是逐庫；在這裡補齊，其餘地方直接讀
+        if m.STAGE not in STAGES or m.SCOPE not in ("library", "project"):
             raise ConfigError(f"{m.__file__} 的 STAGE 要是 source／pdf、SCOPE 要是 library／project")
         if m.NAME in out:
             raise ConfigError(f"檢查名稱 {m.NAME} 重複：{out[m.NAME].__file__} 與 {m.__file__}")
@@ -78,22 +88,45 @@ def registry(project: Path | None) -> dict[str, ModuleType]:
 
 def _run_one(check: ModuleType, target: Path, args, known: set[str]) -> Result:
     """在一個庫（或專案）上跑一支檢查。跑不起來的一律收成 blocked，不讓 Python 的結束碼 1 冒充內容違規。"""
-    name, where = check.NAME, finding.label(target)
+    name, where = check.NAME, label(target)
     try:
-        if getattr(check, "SCOPE", "library") == "library":
-            cfg = finding.config(target)
+        if check.SCOPE == "library":
+            cfg = config(target)
             if unknown := cfg.skip - known:
                 raise ConfigError(f"skip 裡沒有這些檢查：{', '.join(sorted(unknown))}")
             if name in cfg.skip:
-                return Result(name, where, skipped=f"本庫在 {finding.LIBRARY_MARK} 宣告略過")
+                return Result(name, where, skipped=f"本庫在 {LIBRARY_MARK} 宣告略過")
         return check.run(target, args)
     except ConfigError as e:
-        return Result(name, where, blocked=f"{finding.CONFIG_KEY} 設定有誤：{e}")
+        return Result(name, where, blocked=f"{CONFIG_KEY} 設定有誤：{e}")
     except Blocked as e:
         return Result(name, where, blocked=str(e))
     except Exception as e:  # noqa: BLE001 — 檢查本身的錯：是「跑不起來」，不是內容違規
         at = traceback.extract_tb(e.__traceback__)[-1]
         return Result(name, where, blocked=f"檢查本身出錯（{type(e).__name__}: {e}，於 {Path(at.filename).name}:{at.lineno}）")
+
+
+def emit(results: list[Result], hints: dict[str, str]) -> int:
+    """印出全部結果，回傳行程結束碼。0 通過｜1 內容違規｜2 檢查跑不起來。"""
+    worst = 0
+    for r in sorted(results, key=lambda r: (r.check, r.library)):
+        tag = f"{r.check}[{r.library}]"
+        if r.skipped:
+            print(f"⊘ {tag}: {r.skipped}")
+            continue
+        if r.blocked:
+            print(f"✗ {tag}: {r.blocked}", file=sys.stderr)
+        elif r.findings:
+            print(f"✗ {tag}: {len(r.findings)} 處", file=sys.stderr)
+            for f in r.findings:
+                print(f"    {f.human()}", file=sys.stderr)
+        else:
+            print(f"✓ {tag}{': ' + r.summary if r.summary else ''}")
+        worst = max(worst, r.exit_code())
+    # 修法提示只在「內容違規」時印，且只印有違規的檢查：blocked 是檢查跑不起來，對它印修法只會帶錯方向。
+    for name in sorted({r.check for r in results if r.findings}):
+        print(f"\n[{name}]\n{hints.get(name, '').rstrip()}", file=sys.stderr)
+    return worst
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -120,13 +153,13 @@ def main(argv: list[str] | None = None) -> int:
         return 2
 
     try:
-        paths, ignored = finding.split_vendored(paths)
+        paths, ignored = split_vendored(paths)
         if ignored:
             print(f"⊘ doclint: 略過 {len(ignored)} 個路徑：屬於收在隱藏或非內容目錄裡的另一個 Quarto 專案", file=sys.stderr)
         if not paths:
             print("[]" if args.json else "⊘ doclint: 沒有要檢查的路徑")
             return 0
-        projects = finding.project_roots(paths)
+        projects = project_roots(paths)
         checks = registry(projects[0] if projects else None)
         if len(projects) > 1:
             raise Blocked("給的路徑分屬不同的 Quarto 專案，請分開跑")
@@ -134,28 +167,27 @@ def main(argv: list[str] | None = None) -> int:
         return fail_early(str(e))
     if args.list:
         for name, m in checks.items():
-            scope = getattr(m, "SCOPE", "library")
             doc = (m.__doc__ or "").strip().splitlines()[0] if m.__doc__ else ""
-            print(f"{name:20} {m.STAGE:6} {scope:7} {doc}")
+            print(f"{name:20} {m.STAGE:6} {m.SCOPE:7} {doc}")
         return 0
     only = {x.strip() for x in args.only.split(",") if x.strip()}
     if unknown := only - set(checks):
         return fail_early(f"沒有這些檢查：{', '.join(sorted(unknown))}（--list 看可用的）")
     chosen = [m for n, m in checks.items() if (not only or n in only) and (args.stage == "all" or m.STAGE == args.stage)]
     try:
-        libraries = finding.library_roots(paths)
+        libraries = library_roots(paths)
     except (Blocked, ConfigError) as e:
         return fail_early(str(e))
     results = []
     for m in chosen:
-        targets = projects if getattr(m, "SCOPE", "library") == "project" else libraries
+        targets = projects if m.SCOPE == "project" else libraries
         results += [_run_one(m, t, args, set(checks)) for t in targets]
     if args.json:
         print(json.dumps([r.as_dict() for r in results], ensure_ascii=False, indent=2))
         return max((r.exit_code() for r in results), default=0)
-    if not libraries and any(getattr(m, "SCOPE", "library") == "library" for m in chosen):
-        print(f"⊘ doclint: 給的路徑不屬於任何文件庫（沒有宣告 {finding.CONFIG_KEY} 的 {finding.LIBRARY_MARK}）")
-    return finding.emit(results, {m.NAME: m.HINT for m in chosen})
+    if not libraries and any(m.SCOPE == "library" for m in chosen):
+        print(f"⊘ doclint: 給的路徑不屬於任何文件庫（沒有宣告 {CONFIG_KEY} 的 {LIBRARY_MARK}）")
+    return emit(results, {m.NAME: m.HINT for m in chosen})
 
 
 if __name__ == "__main__":

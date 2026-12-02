@@ -27,15 +27,11 @@ import re
 from pathlib import Path
 
 from lint import thresholds
-from lint.finding import (
-    Finding,
-    Result,
-    blank_fences,
-    is_raw_latex,
-    label,
-    read_text,
-    sources,
-)
+from lint.files import read_text
+from lint.library import sources
+from lint.project import label
+from lint.result import Finding, Result
+from lint.text import blank_fences, is_raw_latex, line_of, strip_latex_comments
 
 NAME = "table-template"
 STAGE = "source"
@@ -45,7 +41,6 @@ HINT = (
 )
 
 # tabularx 撐得住的列數上限是門檻（thresholds.yml 的 table-template）。
-_LATEX_COMMENT = re.compile(r"(?<!\\)%[^\n]*")
 
 ENV = re.compile(r"\\begin\{(xltabular|tabularx)\}(.*?)\\end\{\1\}", re.DOTALL)
 FLOAT_OPEN = re.compile(r"\\begin\{table\}(?:\[[^\]]*\])?")
@@ -83,13 +78,11 @@ def run(root: Path, _args=None) -> Result:
     limits = thresholds.of(root, NAME)
     n = 0
     for path in sources(root):
-        raw = read_text(path)
-        text = blank_fences(raw, is_raw_latex) if path.suffix == ".qmd" else raw
-        text = _LATEX_COMMENT.sub("", text)
+        text = strip_latex_comments(blank_fences(read_text(path), is_raw_latex))
         n += 1
         for m in ENV.finditer(text):
             env, body = m.group(1), m.group(2)
-            line = text[: m.start()].count("\n") + 1
+            line = line_of(text, m.start())
             before, after = _float_scope(text, m.start(), m.end())
             rows = body.count("\\\\")
 

@@ -10,16 +10,16 @@ import re
 from pathlib import Path
 
 from lint import thresholds
-from lint.finding import (
-    Finding,
-    Result,
+from lint.files import read_text
+from lint.library import sources
+from lint.project import label
+from lint.result import Finding, Result
+from lint.text import (
     blank_fences,
     display_width,
     is_raw_latex,
-    label,
     line_of,
-    read_text,
-    sources,
+    strip_latex_comments,
 )
 
 NAME = "table-columns"
@@ -43,7 +43,6 @@ TABLE_BEGIN = re.compile(rf"\\begin\{{(tabularx|xltabular)\}}{OPT}\{{[^}}]*\}}{O
 XTABLE = re.compile(rf"\\begin\{{(?:xltabular|tabularx)\}}{OPT}\{{[^}}]*\}}{OPT}\{{(.*?)\}}\s*\n", re.DOTALL)
 REPEAT = re.compile(r"\*\{(\d+)\}\{")
 HSIZE = re.compile(r"\\hsize=([\d.]+)\\hsize")
-_LATEX_COMMENT = re.compile(r"(?<!\\)%[^\n]*")
 
 
 #: 直排的儲存格（\rotatebox{90}{…}）在欄寬上只佔一行高，不是它的字長
@@ -177,9 +176,7 @@ def run(root: Path, _args=None) -> Result:
     n = 0
     limits = thresholds.of(root, NAME)
     for path in sources(root):
-        raw = read_text(path)
-        text = blank_fences(raw, is_raw_latex) if path.suffix == ".qmd" else raw
-        text = _LATEX_COMMENT.sub("", text)
+        text = strip_latex_comments(blank_fences(read_text(path), is_raw_latex))
         n += 1
         _check(text, path, res, limits)
     res.summary = f"{n} 份無 p{{}} 欄、係數平衡、l/c/r 欄不擠壓 X 欄"

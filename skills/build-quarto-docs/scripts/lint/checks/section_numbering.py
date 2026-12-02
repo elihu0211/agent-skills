@@ -13,21 +13,11 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-from lint.finding import (
-    NUMBERED_SECTION,
-    Finding,
-    Result,
-    blank_fences,
-    cross_refs,
-    is_raw_latex,
-    label,
-    libraries_in,
-    line_of,
-    project_config,
-    project_root,
-    read_text,
-    sources,
-)
+from lint.files import read_text
+from lint.library import libraries_in, sources
+from lint.project import label, project_config, project_root
+from lint.result import Finding, Result
+from lint.text import NUMBERED_SECTION, blank_fences, cross_refs, is_raw_latex, line_of
 
 NAME = "section-numbering"
 STAGE = "source"

@@ -22,15 +22,11 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-from lint.finding import (
-    Finding,
-    Result,
-    blank_fences,
-    is_raw_latex,
-    label,
-    markdown_sources,
-    read_text,
-)
+from lint.files import body_start, read_text
+from lint.library import markdown_sources
+from lint.project import label
+from lint.result import Finding, Result
+from lint.text import blank_fences, is_raw_latex, line_of, mask_inline_code
 
 NAME = "punctuation"
 STAGE = "source"
@@ -42,8 +38,6 @@ CJK = "一-鿿　-〿＀-￯"
 
 PATTERN = re.compile(f"([{CJK}])([,;:(])")
 
-INLINE_CODE = re.compile(r"`[^`\n]*`")
-
 FULLWIDTH = {",": "，", ";": "；", ":": "：", "(": "（"}
 
 
@@ -54,17 +48,12 @@ def run(root: Path, _args=None) -> Result:
         text = read_text(path)
         n += 1
         # 程式圍欄與行內程式碼的半形標點是程式語法，不是中文散文；僅保留 `.qmd` 的 raw LaTeX 圍欄（```{=latex}）
-        keep = is_raw_latex if path.suffix == ".qmd" else (lambda _info: False)
+        keep = is_raw_latex if path.suffix == ".qmd" else None
         lines = blank_fences(text, keep).splitlines()
         # frontmatter 不驗：那裡是識別碼與標籤，不是正文。
-        start = 0
-        if lines and lines[0].strip() == "---":
-            for i, line in enumerate(lines[1:], 2):
-                if line.strip() == "---":
-                    start = i
-                    break
+        start = line_of(text, body_start(text)) - 1
         for i, raw in enumerate(lines[start:], start + 1):
-            text_line = INLINE_CODE.sub(lambda m: " " * len(m.group(0)), raw)
+            text_line = mask_inline_code(raw)
             for m in PATTERN.finditer(text_line):
                 half = m.group(2)
                 around = text_line[max(0, m.start() - 12) : m.end() + 12]

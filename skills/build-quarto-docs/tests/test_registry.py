@@ -7,7 +7,7 @@ import json
 from pathlib import Path
 
 import pytest
-from conftest import DOCLINT, SCRIPTS, run_script, write
+from conftest import DOCLINT, SCRIPTS, run_check, write
 
 MODULES = sorted(p.stem for p in (SCRIPTS / "lint" / "checks").glob("*.py") if p.stem != "__init__")
 
@@ -45,10 +45,10 @@ def run(root, _args=None):
 
 def test_project_checks_run_with_the_built_in_ones(repo: Path, lib: Path):
     _project_with_extra(repo, LOCAL)
-    r = run_script(repo, "local-readme", str(lib))
+    r = run_check(repo, "local-readme", str(lib))
     assert r.returncode == 1 and "缺 README.md" in r.stderr, r.stderr
     write(lib / "README.md", "# 說明\n")
-    assert run_script(repo, "local-readme", str(lib)).returncode == 0
+    assert run_check(repo, "local-readme", str(lib)).returncode == 0
 
 
 def test_project_checks_share_private_helper_modules(repo: Path, lib: Path):
@@ -56,7 +56,7 @@ def test_project_checks_share_private_helper_modules(repo: Path, lib: Path):
                         .replace('"README.md"', "WANT"))
     write(repo / "tools" / "checks" / "_shared.py", 'WANT = "NOTES.md"\n')  # 輔助模組：不是檢查，不缺 NAME 也不擋
     write(lib / "README.md", "# 說明\n")
-    r = run_script(repo, "local-readme", str(lib))
+    r = run_check(repo, "local-readme", str(lib))
     assert r.returncode == 1 and "缺 README.md" in r.stderr, r.stderr
 
 
@@ -66,12 +66,12 @@ def test_project_checks_may_define_dataclasses(repo: Path, lib: Path):
         'from dataclasses import dataclass\n\n\n@dataclass(frozen=True)\nclass Rule:\n    name: str\n\n\nNAME = "local-readme"',
     )
     _project_with_extra(repo, "from __future__ import annotations\n" + code)
-    assert run_script(repo, "local-readme", str(lib)).returncode == 1
+    assert run_check(repo, "local-readme", str(lib)).returncode == 1
 
 
 def test_a_project_check_that_fails_to_import_is_blocked(repo: Path, lib: Path):
     _project_with_extra(repo, "import no_such_module_anywhere\n")
-    r = run_script(repo, "links", str(lib))
+    r = run_check(repo, "links", str(lib))
     assert r.returncode == 2 and "載入專案檢查" in r.stderr, r.stderr
 
 
@@ -79,7 +79,7 @@ def test_project_scope_runs_once_for_the_whole_project(repo: Path, lib: Path):
     code = LOCAL.replace('STAGE = "source"', 'STAGE = "source"\nSCOPE = "project"')
     _project_with_extra(repo, code)
     write(repo / "README.md", "# 專案\n")
-    r = run_script(repo, "local-readme", str(lib))
+    r = run_check(repo, "local-readme", str(lib))
     assert r.returncode == 0 and "local-readme[.]" in r.stdout, r.stdout
 
 
@@ -93,21 +93,21 @@ def test_project_scope_runs_once_for_the_whole_project(repo: Path, lib: Path):
 )
 def test_broken_project_checks_are_blocked(repo: Path, lib: Path, code: str, message: str):
     _project_with_extra(repo, code)
-    r = run_script(repo, "links", str(lib))
+    r = run_check(repo, "links", str(lib))
     assert r.returncode == 2 and message in r.stderr, r.stderr
 
 
 def test_a_check_that_crashes_is_blocked_not_a_content_failure(repo: Path, lib: Path):
     _project_with_extra(repo, LOCAL.replace("res = Result(NAME, label(root))", "raise KeyError('boom')"))
-    r = run_script(repo, "local-readme", str(lib))
+    r = run_check(repo, "local-readme", str(lib))
     assert r.returncode == 2 and "檢查本身出錯" in r.stderr, r.stderr
 
 
 def test_unknown_skip_and_only_names_are_blocked(repo: Path, lib: Path):
     write(lib / "_metadata.yml", "doc-lint:\n  skip: [no-such-check]\n")
-    r = run_script(repo, "links", str(lib))
+    r = run_check(repo, "links", str(lib))
     assert r.returncode == 2 and "no-such-check" in r.stderr
-    r = run_script(repo, "no-such-check", str(lib))
+    r = run_check(repo, "no-such-check", str(lib))
     assert r.returncode == 2 and "--list" in r.stderr
 
 

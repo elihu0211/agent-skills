@@ -11,23 +11,17 @@ import re
 from pathlib import Path
 
 from lint import thresholds
-from lint.finding import (
-    NUMBERED_SECTION,
-    Finding,
-    Result,
-    config,
-    frontmatter,
-    label,
-    read_text,
-    sources,
-)
+from lint.files import body_start, frontmatter, read_text
+from lint.library import sources
+from lint.project import label
+from lint.result import Finding, Result
+from lint.settings import config
+from lint.text import NUMBERED_SECTION
 
 NAME = "doc-type"
 STAGE = "source"
 HINT = "  文體標注：type 必須是該庫宣告的詞彙之一（見該庫 _metadata.yml 的 doc-lint.types）。"
 
-#: frontmatter（檔首兩條 --- 之間）；type 只認這裡的，正文裡 yaml 程式碼的 `type:` 不算
-FRONTMATTER = re.compile(r"\A---[ \t]*\n(.*?)\n---[ \t]*(?:\n|\Z)", re.DOTALL)
 #: 月份不是作者：「May 2025」是日期，不是引用
 MONTHS = (
     "January|February|March|April|May|June|July|August|September|October|November|December"
@@ -56,7 +50,6 @@ def run(root: Path, _args=None) -> Result:
             continue  # include 片段不單獨成文，文體跟著 include 它的文件
         text = read_text(path)
         n += 1
-        fm = FRONTMATTER.match(text)
         t = str(frontmatter(text).get("type") or "")
         if not t:
             res.findings.append(Finding(f"frontmatter 缺少 type（應為 {' / '.join(allowed)}）", path))
@@ -66,7 +59,7 @@ def run(root: Path, _args=None) -> Result:
             continue
         if t != cfg.paper_type:
             continue
-        body = text[fm.end() :] if fm else text  # frontmatter 的 nocite 等不是正文引用
+        body = text[body_start(text) :]  # frontmatter 的 nocite 等不是正文引用
         cites = CITE.findall(body) + PANDOC_CITE.findall(body)
         if len(cites) < limits["min-citations"]:
             res.findings.append(Finding(f"宣稱為 {t} 但文獻引用僅 {len(cites)} 處（至少 {limits['min-citations']}）", path))

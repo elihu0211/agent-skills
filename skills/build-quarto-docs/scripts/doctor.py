@@ -17,15 +17,19 @@ import argparse
 import glob
 import json
 import os
-import platform
-import shutil
 import sys
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
 import yaml
 
-PLATFORMS = Path(__file__).resolve().parent.parent / "assets" / "platforms.yml"
+sys.dont_write_bytecode = True  # 不在技能目錄或專案裡留下 __pycache__
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from lint import tools
+from lint.files import Blocked
+from lint.project import project_root
+
 #: Quarto 在專案根找品牌檔的位置（依序），與 brand-latex 濾鏡相同
 BRAND_FILES = ("_brand.yml", "_brand.yaml", "_brand/_brand.yml", "_brand/_brand.yaml")
 FONT_SUFFIXES = (".ttf", ".otf", ".ttc", ".otc")
@@ -35,57 +39,7 @@ FULL_NAME_ID = 4
 GENERIC_FAMILIES = frozenset({"serif", "sans-serif", "monospace", "system-ui", "cursive", "fantasy", "math"})
 
 
-class Stop(Exception):
-    """檢查跑不起來（結束碼 2）。"""
-
-
-def system() -> str:
-    return platform.system().lower()
-
-
-def table() -> dict:
-    return yaml.safe_load(PLATFORMS.read_text(encoding="utf-8"))
-
-
-def expand(pattern: str) -> str | None:
-    """展開 ~ 與 ${VAR}；用到沒設定的環境變數就回 None（這一條不適用這台機器）。"""
-    out, rest = "", pattern
-    while "${" in rest:
-        head, _, tail = rest.partition("${")
-        name, _, rest = tail.partition("}")
-        value = os.environ.get(name)
-        if not value:
-            return None
-        out += head + value
-    return os.path.expanduser(out + rest)
-
-
-def find_tool(name: str, homes: list[str]) -> str | None:
-    if found := shutil.which(name):
-        return found
-    # Windows 的執行檔帶副檔名（xelatex.exe、quarto.cmd），照 PATHEXT 的順序試；其他系統沒有 PATHEXT
-    suffixes = ["", *(ext.lower() for ext in os.environ.get("PATHEXT", "").split(";") if ext)]
-    for pattern in homes:
-        path = expand(pattern)
-        if path is None:
-            continue
-        for d in sorted(glob.glob(path)):
-            for suffix in suffixes:
-                cand = Path(d) / f"{name}{suffix}"
-                if cand.is_file():
-                    return str(cand)
-    return None
-
-
-# ---------- 專案與品牌 ----------
-
-
-def project_root(start: Path) -> Path:
-    start = start.resolve()
-    for d in (start, *start.parents):
-        if (d / "_quarto.yml").is_file() or (d / "_quarto.yaml").is_file():
-            return d
-    raise Stop(f"{start} 與上層都沒有 _quarto.yml：給 Quarto 專案裡的路徑")
+# ---------- 品牌 ----------
 
 
 def brand_file(root: Path) -> Path | None:
@@ -121,7 +75,7 @@ def brand_fonts(path: Path) -> dict[str, list[str]]:
     try:
         data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
     except (OSError, UnicodeDecodeError, yaml.YAMLError) as e:
-        raise Stop(f"讀不懂品牌檔 {path}：{e}") from None
+        raise Blocked(f"讀不懂品牌檔 {path}：{e}") from None
     typography = data.get("typography") if isinstance(data, dict) else None
     if not isinstance(typography, dict):
         return {}
@@ -141,7 +95,7 @@ def brand_fonts(path: Path) -> dict[str, list[str]]:
 def font_dirs(patterns: list[str]) -> list[Path]:
     out = []
     for pattern in patterns:
-        path = expand(pattern)
+        path = tools.expand(pattern)
         if path is not None:
             out += [Path(p) for p in sorted(glob.glob(path)) if Path(p).is_dir()]
     return out
@@ -203,10 +157,10 @@ class Item:
 
 def check(start: Path) -> tuple[Path, Path | None, list[Item]]:
     root = project_root(start)
-    data, here = table(), system()
+    data, here = tools.platforms(), tools.system()
     items = []
     for name, spec in data["tools"].items():
-        path = find_tool(name, spec["homes"].get(here, []))
+        path = tools.find_tool(name, spec["homes"].get(here, []))
         items.append(Item("tool", name, path is not None, bool(spec["required"]), path or spec["role"],
                           spec["install"].get(here, "")))
     brand = brand_file(root)
@@ -238,22 +192,22 @@ def main(argv: list[str] | None = None) -> int:
     args = ap.parse_args(argv)
     try:
         root, brand, items = check(args.path)
-    except Stop as e:
+    except Blocked as e:
         if args.json:
-            print(json.dumps({"project": None, "brand": None, "platform": system(), "ok": False, "error": str(e), "items": []}, ensure_ascii=False, indent=2))
+            print(json.dumps({"project": None, "brand": None, "platform": tools.system(), "ok": False, "error": str(e), "items": []}, ensure_ascii=False, indent=2))
         else:
             print(f"✗ {e}", file=sys.stderr)
         return 2
     except Exception as e:  # noqa: BLE001 — 環境檢查本身出錯是「跑不起來」，不是「缺東西」
         msg = f"doctor 本身出錯（{type(e).__name__}: {e}）"
         if args.json:
-            print(json.dumps({"project": None, "brand": None, "platform": system(), "ok": False, "error": msg, "items": []}, ensure_ascii=False, indent=2))
+            print(json.dumps({"project": None, "brand": None, "platform": tools.system(), "ok": False, "error": msg, "items": []}, ensure_ascii=False, indent=2))
         else:
             print(f"✗ {msg}", file=sys.stderr)
         return 2
     missing = [i for i in items if i.required and not i.ok]
     if args.json:
-        print(json.dumps({"project": str(root), "brand": str(brand) if brand else None, "platform": system(),
+        print(json.dumps({"project": str(root), "brand": str(brand) if brand else None, "platform": tools.system(),
                           "ok": not missing, "items": [asdict(i) for i in items]}, ensure_ascii=False, indent=2))
         return 1 if missing else 0
     print(f"專案：{root}")

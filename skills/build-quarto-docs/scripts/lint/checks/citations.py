@@ -11,18 +11,12 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-from lint.finding import (
-    Finding,
-    Result,
-    blank_fences,
-    config,
-    fences,
-    is_raw_latex,
-    label,
-    line_of,
-    read_text,
-    sources,
-)
+from lint.files import read_text
+from lint.library import sources
+from lint.project import label
+from lint.result import Finding, Result
+from lint.settings import config
+from lint.text import blank_fences, fences, is_raw_latex, line_of, mask_inline_code
 
 NAME = "citations"
 STAGE = "source"
@@ -38,7 +32,6 @@ IN_TEXT_ARXIV = re.compile(r"arXiv:([0-9]{4}\.[0-9]{4,5})")
 # [@a; @b, p. 3] 之中的每一個鍵，以及正文裡的敘述式引用 @key（「@key 指出」）。
 # @fig-／@tbl-／@sec-／@eq-／@lst- 是 Quarto 交叉引用，不是文獻；前面接字母數字的是 email，接 \\ 的是 LaTeX 內部指令。
 CITE_KEY = re.compile(r"(?<![\w\\@])@(?!(?:fig|tbl|sec|eq|lst)-)([A-Za-z0-9_][\w:.-]*)")
-INLINE_CODE = re.compile(r"`[^`\n]*`")
 # 手寫作者年份：（Kelsen, 1991）、（Robertson \& Zaragoza, 2009）、(Chen et al., 2024)
 HANDWRITTEN = re.compile(r"[（(][A-Z][^（）()\n]{0,80}?,\s*(?:19|20)\d{2}[a-z]?[）)]")
 
@@ -62,7 +55,7 @@ def run(root: Path, _args=None) -> Result:
     for path in sources(root):
         text = read_text(path)
         # 程式碼不是引用：圍欄與行內程式碼換成等長空白，行號照舊
-        body = INLINE_CODE.sub(lambda m: " " * len(m.group(0)), blank_fences(text))
+        body = mask_inline_code(blank_fences(text))
         cited = {k.rstrip(".:-") for k in CITE_KEY.findall(body)}
         used |= cited
         missing = sorted(cited - keys)
@@ -76,7 +69,7 @@ def run(root: Path, _args=None) -> Result:
             if not is_raw_latex(info):
                 continue
             for i in range(start + 1, end):
-                if raw := sorted({k.rstrip(".:-") for k in CITE_KEY.findall(INLINE_CODE.sub("", lines[i]))} & keys):
+                if raw := sorted({k.rstrip(".:-") for k in CITE_KEY.findall(mask_inline_code(lines[i]))} & keys):
                     res.findings.append(Finding(f"raw LaTeX 區塊裡的引用不會被處理：{', '.join(raw)}", path, i + 1))
         gap = sorted(set(IN_TEXT_ARXIV.findall(body)) - eprints)
         if gap:
