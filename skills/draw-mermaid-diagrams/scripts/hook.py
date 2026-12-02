@@ -4,7 +4,7 @@
 # ///
 """跨宿主 Hook：編輯或收尾時檢查 `.md`／`.qmd` 內的 Mermaid 圖表是否符合深／淺色主題切換規範。
 
-零外部依賴、毫秒級純離線執行，支援 Claude Code、Cursor、Gemini CLI 與純 CLI（`--adapter`）。
+零外部依賴、純離線執行，支援 Claude Code、Cursor、Gemini CLI 與純 CLI（`--adapter`）。
 """
 
 from __future__ import annotations
@@ -14,54 +14,51 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import _doc_checker as dc
 import _hook_runtime as hr
 import _mermaid_lint as ml
 
 LIMIT = 30
 
 
-def _is_doc_with_mermaid(path: Path) -> bool:
-    if path.suffix.lower() not in ml.DOC_SUFFIXES or not path.is_file():
-        return False
-    try:
-        return bool(ml.extract_blocks(path))
-    except (OSError, UnicodeDecodeError):
-        return False
-
-
 def _check_paths(ctx: hr.HookContext, paths: list[Path], *, require_frontmatter: bool) -> int:
-    targets = [p for p in paths if _is_doc_with_mermaid(p)]
-    if not targets:
-        return hr.emit_pass(ctx)
-
     issues: list[ml.Issue] = []
-    block_count = 0
-    for path in targets:
+    docs = blocks_seen = 0
+    for path in paths:
+        if path.suffix.lower() not in ml.DOC_SUFFIXES or not path.is_file():
+            continue
         try:
             blocks = ml.extract_blocks(path)
         except (OSError, UnicodeDecodeError) as e:
             return hr.emit_env(ctx, f"讀取 {path.name} 失敗：{e}")
-        block_count += len(blocks)
+        if not blocks:
+            continue
+        docs += 1
+        blocks_seen += len(blocks)
         rel = str(path.relative_to(ctx.project_root)) if path.is_relative_to(ctx.project_root) else str(path)
         for start_line, block in blocks:
             issues.extend(ml.lint_block(rel, start_line, block, require_frontmatter=require_frontmatter))
 
+    if not docs:
+        return hr.emit_pass(ctx)
     if issues:
         lines = [f"Mermaid 深／淺色守門發現 {len(issues)} 個問題："]
-        for i in issues[:LIMIT]:
-            lines.append(f"- {i.file}:{i.line} [{i.rule}] {i.message}")
+        lines.extend(f"- {dc.format_finding(i)}" for i in issues[:LIMIT])
         if len(issues) > LIMIT:
             lines.append(f"…另有 {len(issues) - LIMIT} 筆")
         return hr.emit_fail(ctx, "\n".join(lines))
-
-    return hr.emit_pass(ctx, f"Mermaid 檢查通過：{len(targets)} 份文件共 {block_count} 個區塊符合深／淺色切換規範。")
+    return hr.emit_pass(ctx, f"Mermaid 檢查通過：{docs} 份文件共 {blocks_seen} 個區塊符合深／淺色切換規範。")
 
 
 def main(argv: list[str] | None = None) -> int:
     hr.utf8_stdio()
     ap = argparse.ArgumentParser(description="跨宿主 Mermaid 圖表檢查 Hook（PostToolUse / Stop）")
     ap.add_argument("--stop", action="store_true", help="Stop 事件：檢查工作樹改過的 .md／.qmd")
-    ap.add_argument("--require-frontmatter", action="store_true", help="要求每個區塊皆宣告 look: neo YAML frontmatter")
+    ap.add_argument(
+        "--require-frontmatter",
+        action="store_true",
+        help="預設外觀為 neo 的圖表類型須在 config: 下寫明 look: neo",
+    )
     hr.add_host_args(ap)
     args = ap.parse_args(argv)
 

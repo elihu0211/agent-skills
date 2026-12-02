@@ -13,7 +13,7 @@
 
 ## 建議語意邊框色票
 
-若專案已定義 `_brand.yml`（例如與文件／簡報共用），優先取其 `color.palette` 的對應語意主色；未定義品牌時，以下中等明度預設語意色在深色與淺色畫布上皆具足夠對比，僅用於 `stroke` 邊框：
+若專案已定義 `_brand.yml`（例如與文件／簡報共用），優先取其 `color.palette` 的對應語意主色；未定義品牌時，用以下中等明度的語意色，僅用於 `stroke` 邊框；它們對白底 `#ffffff` 與深底 `#0d1117` 的對比都在 3:1 以上（依 WCAG 相對亮度公式計算，2026-12-02）：
 
 | 語意層級 | 色碼 | 適用場景 |
 | --- | --- | --- |
@@ -24,6 +24,8 @@
 | 灰（Slate） | `#64748B` | 保留原庫、延伸未實作項目（搭 `stroke-dasharray: 5 5`） |
 
 ## 分層系統架構圖（flowchart LR）
+
+各層內部由上而下排（`direction TB`），層與層之間由左而右。subgraph 的 `direction` 只在它的節點都沒有連到外部時生效，所以跨層連線連 subgraph 本身（`Sources --> Ingress`），不連進內部節點（Mermaid flowchart 文件〈Direction in subgraphs〉Limitation，2026-12-02 核對；以 mmdc 12.2.0 繪製本範例確認）。
 
 ```mermaid
 ---
@@ -55,9 +57,8 @@ flowchart LR
         Worker -.->|"後續延伸"| Future
     end
 
-    App -->|"JSON"| API
-    Edge -->|"正規化 JSON"| API
-    DB -->|"非同步消費"| Worker
+    Sources -->|"JSON"| Ingress
+    Ingress -->|"非同步消費"| Core
 
     style Sources fill:transparent,stroke:#D97706,stroke-width:1.5px
     style Ingress fill:transparent,stroke:#2563EB,stroke-width:1.5px
