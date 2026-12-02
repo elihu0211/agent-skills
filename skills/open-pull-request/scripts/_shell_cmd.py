@@ -17,6 +17,7 @@
 from __future__ import annotations
 
 import os
+import posixpath
 import re
 from collections.abc import Iterable
 from dataclasses import dataclass
@@ -207,7 +208,8 @@ def _git_command(rest: list[str]) -> Command:
         tok = rest[i]
         if tok in _GIT_GLOBAL_WITH_VALUE:
             if tok == "-C" and i + 1 < len(rest):
-                cwd = os.path.join(cwd, rest[i + 1]) if cwd else rest[i + 1]
+                # 指令是 POSIX shell 語法（Windows 上的 agent 也經 Git Bash 執行），路徑一律用 / 接
+                cwd = posixpath.join(cwd, rest[i + 1]) if cwd else rest[i + 1]
             i += 2
         elif tok.startswith("-"):
             i += 1
