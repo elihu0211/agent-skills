@@ -27,66 +27,39 @@ sys.dont_write_bytecode = True  # 不在技能目錄或專案裡留下 __pycache
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from lint import tools
-from lint.files import Blocked
+from lint.brand import CJK_FIELDS, brand_file, font_stack, latex_fonts
+from lint.files import Blocked, ConfigError
 from lint.project import project_root
 
-#: Quarto 在專案根找品牌檔的位置（依序），與 brand-latex 濾鏡相同
-BRAND_FILES = ("_brand.yml", "_brand.yaml", "_brand/_brand.yml", "_brand/_brand.yaml")
 FONT_SUFFIXES = (".ttf", ".otf", ".ttc", ".otc")
 #: name 表的家族名稱：1 家族、16 排版家族、21 WWS 家族；4 是完整名稱（fontspec 的 BoldFont=* Bold 依它找粗體）
 FAMILY_NAME_IDS = (1, 16, 21)
 FULL_NAME_ID = 4
-GENERIC_FAMILIES = frozenset({"serif", "sans-serif", "monospace", "system-ui", "cursive", "fantasy", "math"})
 
 
 # ---------- 品牌 ----------
 
 
-def brand_file(root: Path) -> Path | None:
-    return next((root / rel for rel in BRAND_FILES if (root / rel).is_file()), None)
+def brand_fonts(path: Path) -> tuple[dict[str, list[str]], set[str]]:
+    """品牌要這台機器有的字型：（家族 → 用到它的欄位, 要有「<家族> Bold」的中文家族）。
 
-
-def _families(value) -> list[str]:
-    """typography 的一個角色（字串或 {family: …}）→ 字型家族清單，去掉通用家族。"""
-    if isinstance(value, dict):
-        value = value.get("family")
-    if not isinstance(value, str):
-        return []
-    names = [part.strip().strip("'\"") for part in value.split(",")]
-    return [n for n in names if n and n.lower() not in GENERIC_FAMILIES]
-
-
-def cjk_families(path: Path) -> set[str]:
-    """brand-latex 填進中文欄位的家族：base 與 headings 字型組的第二個（只寫一個時就是它）與 monospace 的第二個；這些要有「<家族> Bold」。"""
-    typography = (yaml.safe_load(path.read_text(encoding="utf-8")) or {}).get("typography") or {}
-    out = set()
-    for role in ("base", "headings"):
-        names = _families(typography.get(role))
-        if names:
-            out.add(names[1] if len(names) > 1 else names[0])
-    mono = _families(typography.get("monospace"))
-    if len(mono) > 1:  # 等寬字型組的第二個填進 CJKmonofont
-        out.add(mono[1])
-    return out
-
-
-def brand_fonts(path: Path) -> dict[str, list[str]]:
-    """品牌指名的字型家族 → 用到它的角色。"""
+    欄位照 brand-latex 濾鏡的填法（lint/brand.py）；typography.fonts 宣告的家族也算。
+    """
     try:
         data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
     except (OSError, UnicodeDecodeError, yaml.YAMLError) as e:
         raise Blocked(f"讀不懂品牌檔 {path}：{e}") from None
     typography = data.get("typography") if isinstance(data, dict) else None
     if not isinstance(typography, dict):
-        return {}
+        return {}, set()
+    fields = latex_fonts(typography)
     roles: dict[str, list[str]] = {}
-    for role in ("base", "headings", "monospace"):
-        for name in _families(typography.get(role)):
-            roles.setdefault(name, []).append(role)
+    for field, family in fields.items():
+        roles.setdefault(family, []).append(field)
     for entry in typography.get("fonts") or []:
-        for name in _families(entry if isinstance(entry, dict) else None):
+        for name in font_stack(entry if isinstance(entry, dict) else None):
             roles.setdefault(name, []).append("fonts")
-    return roles
+    return roles, {fields[f] for f in CJK_FIELDS if f in fields}
 
 
 # ---------- 字型 ----------
@@ -165,8 +138,8 @@ def check(start: Path) -> tuple[Path, Path | None, list[Item]]:
                           spec["install"].get(here, "")))
     brand = brand_file(root)
     if brand is not None:
-        roles = brand_fonts(brand)
-        bolds = {f"{name} Bold": name for name in sorted(cjk_families(brand))}
+        roles, cjk = brand_fonts(brand)
+        bolds = {f"{name} Bold": name for name in sorted(cjk)}
         present = installed([*roles, *bolds], font_dirs(data["fonts"].get(here, [])))
         hint = data["font_install"].get(here, "")
         items += [Item("font", name, present[name], True, "、".join(roles[name]), hint) for name in roles]
@@ -192,7 +165,7 @@ def main(argv: list[str] | None = None) -> int:
     args = ap.parse_args(argv)
     try:
         root, brand, items = check(args.path)
-    except Blocked as e:
+    except (Blocked, ConfigError) as e:
         if args.json:
             print(json.dumps({"project": None, "brand": None, "platform": tools.system(), "ok": False, "error": str(e), "items": []}, ensure_ascii=False, indent=2))
         else:

@@ -41,8 +41,9 @@ color:
     green: "#059669"
     amber: "#D97706"
     rose: "#E11D48"
+    teal: "#0a0"                                   # CSS 的三位縮寫也要寫得出來
 typography:
-  base: "Noto Serif CJK TC"
+  base: "Noto Serif CJK TC, serif"               # serif 是通用家族，不是字型
   monospace: "JetBrains Mono, Noto Sans CJK TC"   # 程式碼裡的中文用無襯線
 EOF
 printf 'doc-lint:\n  types: [spec]\n' > "$proj/docs/_metadata.yml"
@@ -77,6 +78,7 @@ else
   (cd "$proj" && quarto render docs/a.qmd --quiet)
   tex="$proj/docs/a.tex"
   grep -q 'definecolor{brand-indigo}{HTML}{4F46E5}' "$tex" || { echo "FAIL: 濾鏡沒有寫出品牌色" >&2; exit 1; }
+  grep -q 'definecolor{brand-teal}{HTML}{00AA00}' "$tex" || { echo "FAIL: #RGB 色碼沒有展開成六位" >&2; exit 1; }
   grep -q 'setCJKmainfont\[BoldFont=\* Bold\]{Noto Serif CJK TC}' "$tex" || { echo "FAIL: 中文字型沒有指名粗體" >&2; exit 1; }
   grep -q 'setCJKmonofont\[BoldFont=\* Bold\]{Noto Sans CJK TC}' "$tex" || { echo "FAIL: 等寬的中文沒有取 monospace 的第二個" >&2; exit 1; }
   grep -q 'setmainfont\[BoldFont=\* Bold\]{Noto Serif CJK TC}' "$tex" || { echo "FAIL: 單一字型組的英數粗體沒有指名 Bold" >&2; exit 1; }

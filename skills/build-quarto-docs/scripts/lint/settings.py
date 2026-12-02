@@ -45,14 +45,14 @@ class LibraryConfig:
 
 
 def quarto_settings(root: Path) -> list[tuple[Path, dict]]:
-    """Quarto 套到這個目錄的設定，近者在前：本目錄與各上層的 `_metadata.yml`，最後是專案的 `_quarto.yml`。"""
+    """Quarto 套到這個目錄的設定檔與內容，近者在前：本目錄與各上層的 `_metadata.yml`，最後是專案的 `_quarto.yml`。"""
     project = project_root(root)
     out = []
     for d in (root.resolve(), *root.resolve().parents):
         if mark := metadata_file(d):
-            out.append((d, load_yaml(mark)))
+            out.append((mark, load_yaml(mark)))
         if d == project:
-            out.append((d, load_yaml(project_file(d))))
+            out.append((project_file(d), load_yaml(project_file(d))))
             break
     return out
 
@@ -107,7 +107,7 @@ def config(root: Path) -> LibraryConfig:
     if paper is not None and paper not in types:
         raise ConfigError(f"paper-type「{paper}」不在 types {list(types)} 之內")
     settings = quarto_settings(root)
-    bibliography = [f for where, data in reversed(settings) for f in bibliography_files(where, data.get("bibliography"))]
+    bibliography = [f for path, data in reversed(settings) for f in bibliography_files(path.parent, data.get("bibliography"))]
     engine = None
     if "pdf" in _formats(settings):
         engine = next((e for _, data in settings if (e := _pdf_engine(data))), DEFAULT_LATEX_ENGINE)

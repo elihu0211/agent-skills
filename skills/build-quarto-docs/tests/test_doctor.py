@@ -120,3 +120,13 @@ def test_platform_data_lists_every_os_for_every_tool():
     for name, spec in data["tools"].items():
         assert set(spec["install"]) == {"darwin", "windows", "linux"}, name
     assert set(data["fonts"]) == {"darwin", "windows", "linux"}
+
+
+def test_only_the_fonts_latex_uses_are_required(machine: Path, capsys: pytest.CaptureFixture[str]):
+    """字型組第三個以後與 serif 這類通用家族，濾鏡都不填進 LaTeX，doctor 也不要求裝。"""
+    _install_all(machine)
+    proj = _project(machine)
+    write(proj / "_brand.yml", BRAND.replace('"Probe Sans, Probe CJK"', '"Probe Sans, Probe CJK, Fallback Only, serif"'))
+    assert doctor.main([str(proj), "--json"]) == 0
+    names = {i["name"] for i in json.loads(capsys.readouterr().out)["items"]}
+    assert "Fallback Only" not in names and "serif" not in names

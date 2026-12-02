@@ -12,9 +12,11 @@ import os
 from collections.abc import Callable, Iterable
 from pathlib import Path, PurePath
 
+from lint.brand import brand_file
 from lint.files import load_yaml, read_text
 from lint.project import (
     CONFIG_KEY,
+    PROJECT_FILES,
     existing,
     project_config,
     project_root,
@@ -72,17 +74,29 @@ def library_root(path: Path) -> Path | None:
     return root if _dir_is_library(root, root) else None
 
 
+def settings_scope(path: Path) -> Path | None:
+    """設定檔影響的目錄：`_quarto.yml`、`_metadata.yml` 是它所在的目錄，品牌檔是整個專案；不是設定檔回 None。"""
+    if path.name in PROJECT_FILES or path.name in LIBRARY_FILES:
+        return path.parent
+    project = project_root(path)
+    brand = brand_file(project)
+    return project if brand is not None and brand.resolve() == path.resolve() else None
+
+
 def library_roots(paths: Iterable[str | Path]) -> list[Path]:
     """一批檔案或目錄所屬的文件庫（去重、排序）。
 
-    檔案或庫裡的目錄對到所屬的庫；不在任何庫裡的目錄（如專案根）改找它底下的全部文件庫；不在任何庫裡的檔案略過。
+    檔案或庫裡的目錄對到所屬的庫；不在任何庫裡的目錄（如專案根）改找它底下的全部文件庫；
+    設定檔（含品牌檔）對到它影響的目錄裡的全部文件庫；其餘不在任何庫裡的檔案略過。
     """
     roots: set[Path] = set()
     for p in existing(paths):
-        if (r := library_root(p)) is not None:
+        if p.is_file() and (scope := settings_scope(p)) is not None:
+            roots.update(r.resolve() for r in (library_root(scope), *libraries_in(scope)) if r is not None)
+        elif (r := library_root(p)) is not None:
             roots.add(r)
         elif p.is_dir():
-            roots.update(libraries_in(p))
+            roots.update(r.resolve() for r in libraries_in(p))
     return sorted(roots)
 
 
