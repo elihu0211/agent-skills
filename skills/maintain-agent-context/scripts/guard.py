@@ -3,7 +3,16 @@
 # requires-python = ">=3.11"
 # dependencies = []
 # ///
-"""檢查編輯／建立的 agent 指示檔或技能副本是否違反單一來源規範。"""
+"""檢查要建立或編輯的 agent 指示檔與技能副本是否違反「AGENTS.md 是單一來源」。
+
+擋下的情形：
+- `.agents/skills/<name>/` 底下的檔案，且 `<name>` 列在專案根 `skills-lock.json` 的 `skills`（安裝副本要改來源）。
+- `.cursorrules`（舊制）與 `CLAUDE.local.md`（一律不建；個人覆寫放 `~/.claude/CLAUDE.md`）。
+- 該檔所在目錄往上到專案根有 `AGENTS.md` 時的 `CLAUDE.md`、`.claude/CLAUDE.md`：Claude Code 見到它就不讀
+  `AGENTS.md`。第一個非空行是匯入那份 `AGENTS.md` 的 `@路徑`（轉接檔）時放行；`.agents/maintain-agent-context.json`
+  寫 `{"allow_claude_md": true}` 或設 `ALLOW_CLAUDE_MD=1` 時放行。
+專案根以外的檔案（如 `~/.claude/CLAUDE.md`）一律放行。
+"""
 
 from __future__ import annotations
 
@@ -14,159 +23,109 @@ import sys
 from pathlib import Path
 from typing import Any
 
-
-def _utf8_stdio() -> None:
-    for s in (sys.stdin, sys.stdout, sys.stderr):
-        if hasattr(s, "reconfigure"):
-            try:
-                s.reconfigure(encoding="utf-8")
-            except (OSError, ValueError):
-                pass
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from _hook_runtime import utf8_stdio  # noqa: E402
 
 
-def _load_lockfile(project_root: Path) -> dict[str, Any]:
-    lock_path = project_root / "skills-lock.json"
-    if not lock_path.is_file():
-        return {}
+def _read_json(path: Path) -> dict[str, Any]:
     try:
-        data = json.loads(lock_path.read_text(encoding="utf-8"))
-        return data if isinstance(data, dict) else {}
-    except Exception:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
         return {}
+    return data if isinstance(data, dict) else {}
 
 
-def _load_config(project_root: Path) -> dict[str, Any]:
-    cfg_path = project_root / ".agents" / "maintain-agent-context.json"
-    if not cfg_path.is_file():
-        return {}
-    try:
-        data = json.loads(cfg_path.read_text(encoding="utf-8"))
-        return data if isinstance(data, dict) else {}
-    except Exception:
-        return {}
-
-
-def _has_agents_md(target: Path, project_root: Path) -> Path | None:
+def _nearest_agents_md(target: Path, root: Path) -> Path | None:
     cur = target.parent
-    root_res = project_root.resolve()
     while True:
         cand = cur / "AGENTS.md"
         if cand.is_file():
             return cand
-        if cur.resolve() == root_res or cur.parent == cur:
-            break
+        if cur == root or cur.parent == cur:
+            return None
         cur = cur.parent
-    root_agents = root_res / "AGENTS.md"
-    return root_agents if root_agents.is_file() else None
 
 
-def check_target(target: Path, project_root: Path) -> list[dict[str, str]]:
-    """回傳違規清單，每筆包含 code 與 message。"""
-    issues: list[dict[str, str]] = []
-    root_res = project_root.resolve()
-    try:
-        target_res = target.resolve()
-    except OSError:
-        target_res = target
+def _imports_agents_md(target: Path, text: str) -> bool:
+    """第一個非空行是 `@路徑`，且路徑（相對於這個檔案，同 Claude Code 的匯入規則）指到一份 AGENTS.md。"""
+    first = next((ln.strip() for ln in text.splitlines() if ln.strip()), "")
+    if not first.startswith("@") or " " in first:
+        return False
+    ref = (target.parent / first[1:]).resolve()
+    return ref.name == "AGENTS.md" and ref.is_file()
 
-    # 非專案內的個人全域檔（例如 ~/.claude/CLAUDE.md）放行
-    if not target_res.is_relative_to(root_res):
-        return issues
 
-    rel = target_res.relative_to(root_res)
+def check_target(target: Path, project_root: Path, content: str | None = None) -> list[dict[str, str]]:
+    """回傳違規清單，每筆含 code、path、message。`content` 是整檔寫入的新內容；編輯既有檔時為 None。"""
+    root = project_root.resolve()
+    target = target.resolve()
+    if not target.is_relative_to(root):
+        return []
+    rel = target.relative_to(root)
     parts = rel.parts
-    cfg = _load_config(root_res)
+    issues: list[dict[str, str]] = []
 
-    # 1. 禁止直接編輯受 skills-lock.json 管理的安裝副本
-    if len(parts) >= 3 and parts[0] == ".agents" and parts[1] == "skills":
-        skill_name = parts[2]
-        lock = _load_lockfile(root_res)
-        skills_map = lock.get("skills") if isinstance(lock.get("skills"), dict) else lock
-        if isinstance(skills_map, dict) and skill_name in skills_map:
-            entry = skills_map[skill_name]
+    if len(parts) >= 3 and parts[:2] == (".agents", "skills"):
+        skills = _read_json(root / "skills-lock.json").get("skills")
+        entry = skills.get(parts[2]) if isinstance(skills, dict) else None
+        if entry is not None:
             src = entry.get("source") if isinstance(entry, dict) else None
-            src_hint = f"（來源：{src}）" if src else ""
-            issues.append(
-                {
-                    "code": "locked-skill-copy",
-                    "path": rel.as_posix(),
-                    "message": (
-                        f"`.agents/skills/{skill_name}` 列在 `skills-lock.json` 中，屬下游安裝副本{src_hint}。"
-                        "請勿直接改副本；請改來源 repo 後以 `npx skills update` 或排程 pipeline 同步。"
-                    ),
-                }
-            )
+            issues.append({
+                "code": "locked-skill-copy",
+                "path": rel.as_posix(),
+                "message": (
+                    f"`.agents/skills/{parts[2]}` 列在 `skills-lock.json`，是安裝副本{f'（來源：{src}）' if src else ''}。"
+                    "請改來源 repo，再以 `npx skills update` 或排程 pipeline 同步。"
+                ),
+            })
 
-    # 2. 禁止在已有 AGENTS.md 的專案中新建廠商專屬或舊制指示檔
     name = target.name
-    parent_name = target.parent.name
-    agents_file = _has_agents_md(target_res, root_res)
-
     if name == ".cursorrules":
-        issues.append(
-            {
-                "code": "legacy-cursorrules",
-                "path": rel.as_posix(),
-                "message": "`.cursorrules` 為舊制；共用規範請寫進 `AGENTS.md`，路徑限定規則請改用 `.cursor/rules/*.mdc`。",
-            }
-        )
+        issues.append({
+            "code": "legacy-cursorrules",
+            "path": rel.as_posix(),
+            "message": "`.cursorrules` 為舊制；共用規範請寫進 `AGENTS.md`，路徑限定規則請改用 `.cursor/rules/*.mdc`。",
+        })
     elif name == "CLAUDE.local.md":
-        issues.append(
-            {
-                "code": "claude-local-md",
+        issues.append({
+            "code": "claude-local-md",
+            "path": rel.as_posix(),
+            "message": "不建 `CLAUDE.local.md`（有 `AGENTS.md` 時它也會讓 Claude Code 停讀）；個人覆寫請放 `~/.claude/CLAUDE.md`。",
+        })
+    elif name == "CLAUDE.md" and (agents := _nearest_agents_md(target, root)) is not None:
+        allowed = _read_json(root / ".agents" / "maintain-agent-context.json").get("allow_claude_md") is True
+        allowed = allowed or os.environ.get("ALLOW_CLAUDE_MD") == "1"
+        if content is None and target.is_file():
+            content = target.read_text(encoding="utf-8", errors="replace")
+        if not allowed and not (content is not None and _imports_agents_md(target, content)):
+            kind = ".claude/CLAUDE.md" if target.parent.name == ".claude" else "CLAUDE.md"
+            issues.append({
+                "code": "shadow-claude-md",
                 "path": rel.as_posix(),
-                "message": "禁止建 `CLAUDE.local.md`；個人覆寫請放 `~/.claude/CLAUDE.md` 或 `.claude/settings.local.json`。",
-            }
-        )
-    elif name == "CLAUDE.md" and agents_file is not None:
-        allow_claude = cfg.get("allow_claude_md") is True or os.environ.get("ALLOW_CLAUDE_MD") == "1"
-        if not allow_claude:
-            # 若檔案已存在且以 @AGENTS.md 開頭（為了相容舊版而保留的薄轉接檔），允許維護
-            is_shim = False
-            if target_res.is_file():
-                try:
-                    first_line = target_res.read_text(encoding="utf-8").lstrip().splitlines()[0]
-                    is_shim = first_line.startswith("@AGENTS.md")
-                except Exception:
-                    is_shim = False
-            if not is_shim:
-                kind = ".claude/CLAUDE.md" if parent_name == ".claude" else "CLAUDE.md"
-                issues.append(
-                    {
-                        "code": "shadow-claude-md",
-                        "path": rel.as_posix(),
-                        "message": (
-                            f"專案已存在 `{agents_file.relative_to(root_res)}`：建立 `{kind}` 會讓 Claude Code "
-                            "停止讀取 `AGENTS.md`。共用規範請寫入 `AGENTS.md`（或於 `.agents/maintain-agent-context.json` 設定 `allow_claude_md: true`）。"
-                        ),
-                    }
-                )
-
+                "message": (
+                    f"專案已有 `{agents.relative_to(root).as_posix()}`：建立 `{kind}` 會讓 Claude Code 停讀 `AGENTS.md`。"
+                    "共用規範請寫進 `AGENTS.md`；確實需要時，讓第一行只寫匯入它的 `@路徑`。"
+                ),
+            })
     return issues
 
 
 def main() -> int:
-    _utf8_stdio()
-    parser = argparse.ArgumentParser(description="檢查指示檔或技能副本是否違反單一來源規範")
-    parser.add_argument("files", nargs="+", help="要檢查的檔案路徑")
+    utf8_stdio()
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("files", nargs="+", help="要檢查的檔案路徑（相對路徑以 --root 為準）")
     parser.add_argument("--root", default=".", help="專案根目錄（預設目前目錄）")
-    parser.add_argument("--json", action="store_true", help="輸出 JSON 格式")
+    parser.add_argument("--json", action="store_true", help="輸出 JSON")
     args = parser.parse_args()
 
     root = Path(args.root).resolve()
-    all_issues: list[dict[str, str]] = []
-    for f in args.files:
-        p = Path(f)
-        if not p.is_absolute():
-            p = (root / p).resolve()
-        all_issues.extend(check_target(p, root))
-
+    issues = [it for f in args.files for it in check_target(root / f, root)]
     if args.json:
-        print(json.dumps({"ok": not all_issues, "issues": all_issues}, ensure_ascii=False, indent=2))
-    elif all_issues:
-        for it in all_issues:
+        print(json.dumps({"ok": not issues, "issues": issues}, ensure_ascii=False, indent=2))
+    else:
+        for it in issues:
             print(f"[{it['code']}] {it['path']}: {it['message']}", file=sys.stderr)
-    return 1 if all_issues else 0
+    return 1 if issues else 0
 
 
 if __name__ == "__main__":

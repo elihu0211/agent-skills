@@ -1,19 +1,34 @@
 # Hook 與自動化整合（clean-merged-branches）
 
-`scripts/hook.py` 透過共用的 `_hook_runtime.py` 支援多種 agent harness 與獨立 CLI，負責兩件事：
+`scripts/hook.py` 透過共用的 `_hook_runtime.py` 支援多種 agent harness 與獨立 CLI。三種模式擇一（必填）：
 
-1. **PID 租約（`--session-start` / `--session-end`）**：在 `<git-common-dir>/agent-leases/*.json` 寫入並清理活躍 session 的 PID 與 worktree 路徑，讓 `occupancy.sh` 能辨識純讀或非 git 活動中的 agent，不再只靠 `reflog` 與 `lsof`。死掉的 PID 會自動被略過並清理。
-2. **強刪守衛（`--guard`，PreToolUse）**：在執行 shell 指令前攔截未經 `audit.sh` / `plan.sh` 的高風險指令：
-   - `git branch -D` 或 `git branch --delete --force`
-   - `git worktree remove --force` / `wt remove --force`
-   - `git push --delete` / `-d`（應改走 `gh api` / `glab api`）
+1. **`--session-start`**：在 `<git-common-dir>/agent-leases/` 寫一份租約，記下這個 session（宿主給的 `session_id`）正在用目前的 worktree，並清掉過期的租約。
+2. **`--guard`**（shell 指令執行前）：更新這個 session 在目前 worktree 的租約時間（心跳；還沒有租約就寫一份），並擋下未經 `audit.py`／`plan.sh` 的高風險指令：
+   - 強刪分支：`git branch -D`、`--delete --force`、`git update-ref -d refs/heads/…`、`wt remove -D`
+   - 強制移除 worktree：`git worktree remove --force`、`wt remove --force`
+   - 以 push 刪遠端分支：`git push --delete`、`git push <遠端> :<分支>`、`--prune`、`--mirror`
 
-> 所有腳本路徑皆相對於已安裝的技能目錄（如 `.agents/skills/clean-merged-branches/scripts/hook.py` 或 `~/.claude/skills/clean-merged-branches/scripts/hook.py`），依專案設定調整。
+   指令先拆成逐段的簡單指令再檢查，`bash -c "…"`、`command git …`、`env X=1 git …`、`$(…)`、`git -C <路徑> …` 也看得到；`bash plan.sh` 不受影響。
+3. **`--session-end`**：刪掉這個 session 在本 repo 的所有租約，並清掉過期的。
+
+`audit.py` 把未過期的租約當成佔用：租約檔的修改時間距今不超過 `LEASE_TTL_SECS`（預設 21600 秒）。session 被砍掉、沒跑到 `--session-end` 時，租約在最後一次心跳後 `LEASE_TTL_SECS` 秒失效。
+
+宿主沒給 `session_id` 時不寫租約，守衛照常運作。各宿主的情形（2026-12-02 核對官方文件）：
+
+| 宿主 | `session_id` | 租約效果 |
+|------|--------------|----------|
+| Claude Code | 每個事件的共同輸入欄位（[hooks](https://code.claude.com/docs/en/hooks)） | 開始、心跳、結束都有 |
+| Gemini CLI | 每個事件的基本輸入欄位（[hooks reference](https://geminicli.com/docs/hooks/reference/)） | 開始、心跳、結束都有 |
+| Cursor | 只有 `sessionStart`、`sessionEnd` 有；`beforeShellExecution` 的共同欄位是 `conversation_id`（[hooks](https://cursor.com/docs/hooks)，轉址至 docs.grok.com） | 開始與結束有，沒有心跳：租約從 session 開始算起 `LEASE_TTL_SECS` 秒後過期 |
+
+Claude Code 的 SessionEnd hook 預設只有 1.5 秒（同一份 hooks 文件）；`uv run` 第一次建環境可能超過，沒跑完的清理由 `LEASE_TTL_SECS` 收尾，要更穩可在該 hook 設 `timeout`。
+
+> 所有腳本路徑皆相對於已安裝的技能目錄（如 `.agents/skills/clean-merged-branches/scripts/hook.py` 或 `~/.agents/skills/clean-merged-branches/scripts/hook.py`），依專案設定調整。
 
 ## 目錄
 
 - Claude Code（`SessionStart`、`SessionEnd`、`PreToolUse`）
-- Cursor（`beforeShellExecution`、`sessionStart`、`sessionEnd`）
+- Cursor（`sessionStart`、`sessionEnd`、`beforeShellExecution`）
 - Gemini CLI（`SessionStart`、`SessionEnd`、`BeforeTool`）
 - 獨立或一般 CLI
 
@@ -133,4 +148,6 @@
 uv run --no-project scripts/hook.py --guard --adapter plain --command "git branch -D feat/x"
 ```
 
-`plain` 模式下被攔截時結束碼為 `1`，合規則為 `0`；`claude`／`gemini` 模式會輸出結構化 JSON `permissionDecision: deny`／`decision: deny`。
+`plain` 模式下被攔截時結束碼為 `1`，合規則為 `0`；`claude`／`gemini` 模式會輸出結構化 JSON `permissionDecision: deny`／`decision: deny`。不經宿主時沒有 `session_id`，只做守衛、不寫租約。
+
+舊版的 `--pid` 已移除：它記的是 hook 父行程（`uv`）的 PID，hook 一結束就失效，租約從未生效。三種模式現在必須擇一，不帶模式會以結束碼 2 報錯。

@@ -9,7 +9,7 @@
 | [`audit-obsidian-vault`](skills/audit-obsidian-vault) | 唯讀稽核 Obsidian 知識庫（template／graph／Bases）、斷鏈、孤兒筆記與 Frontmatter |
 | [`build-quarto-docs`](skills/build-quarto-docs) | Quarto＋XeLaTeX 文件庫引擎：跨技能品牌色票、語意 TikZ 樣式、doclint 與環境檢查 |
 | [`build-tech-deck`](skills/build-tech-deck) | 宣告式 YAML 技術簡報（PPTX／PDF）：Quarto 品牌與作者分層、語義色票、圖表與版面 lint |
-| [`clean-merged-branches`](skills/clean-merged-branches) | 稽核並刪除已合併分支與 worktree，含 PID 租約與執行期防呆計畫 |
+| [`clean-merged-branches`](skills/clean-merged-branches) | 稽核並刪除 PR／MR 已合併、遠端已刪的本機分支與 worktree，含 agent 租約與執行前重查 |
 | [`draw-layered-diagrams`](skills/draw-layered-diagrams) | 以 YAML 規格繪製高解析度分層架構／流程 PNG，支援跨技能品牌與文字溢位檢查 |
 | [`draw-mermaid-diagrams`](skills/draw-mermaid-diagrams) | 深／淺色自動切換的 Mermaid 圖表（`look: neo`、透明外框與離線 lint） |
 | [`guard-tikz-figures`](skills/guard-tikz-figures) | 逐張編譯 TikZ 圖、檢查重疊／截斷／溢字，附跨宿主 hook |

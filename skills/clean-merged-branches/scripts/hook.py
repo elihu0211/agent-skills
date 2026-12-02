@@ -3,264 +3,194 @@
 # requires-python = ">=3.11"
 # dependencies = []
 # ///
-"""跨平台 agent hook wrapper：登記 worktree PID 租約與攔截未經稽核的強刪指令。"""
+"""agent hook：依 session 登記 worktree 佔用租約，並攔截未經稽核的強刪分支、worktree 與遠端分支指令。
+
+租約以宿主給的 `session_id` 為鍵，寫在 `<git-common-dir>/agent-leases/`：session 開始時寫入，
+每次經過守衛的 shell 指令前更新檔案時間（心跳），session 結束時刪除；超過 `LEASE_TTL_SECS`
+沒有心跳就算過期，`audit.py` 不再把它當成佔用。宿主沒給 `session_id` 時不寫租約。
+"""
 
 from __future__ import annotations
 
 import argparse
-import glob
 import hashlib
 import json
 import os
-import re
-import shlex
-import subprocess
 import sys
 import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from _hook_runtime import (  # noqa: E402
-    HookContext,
-    add_host_args,
-    emit_deny,
-    emit_pass,
-    read_context,
-    utf8_stdio,
+from _hook_runtime import HookContext, add_host_args, emit_deny, emit_pass, read_context, utf8_stdio  # noqa: E402
+from _shell_cmd import commands, split_options  # noqa: E402
+from audit import LEASE_DIR, git_common_dir, git_out, lease_ttl  # noqa: E402
+
+_BRANCH_LONG_VALUES = ("--set-upstream-to", "--sort", "--format", "--contains", "--no-contains", "--points-at")
+_PUSH_LONG_VALUES = ("--repo", "--push-option", "--receive-pack", "--exec")
+_WT_GLOBAL_WITH_VALUE = {"-C", "--config", "--config-set"}
+
+DENY_BRANCH = (
+    "禁止直接強制刪除分支（`git branch -D`、`--delete --force`、`git update-ref -d refs/heads/…`、"
+    "`wt remove -D`）：先跑稽核 `uv run scripts/audit.py` 確認貢獻已進主幹，再執行它產生的 `plan.sh`"
+    "（含 tip 與佔用守衛）。"
+)
+DENY_WORKTREE = (
+    "禁止強制移除 worktree（`git worktree remove --force`、`wt remove --force`）：會略過未提交變更與佔用守衛；"
+    "請走稽核產生的 `plan.sh`。"
+)
+DENY_PUSH = (
+    "禁止用 push 刪除遠端分支（`git push --delete`、`git push <遠端> :<分支>`、`--prune`、`--mirror`）："
+    "會跑本機 pre-push hook，它檢查的是目前的工作樹，與要刪的分支無關。"
+    "本技能只清本機分支與 worktree；遠端分支請在平台上刪（PR／MR 合併時刪除來源分支，或平台的 API）。"
 )
 
 
-def _git_common_dir(cwd: Path) -> Path | None:
-    try:
-        res = subprocess.run(
-            ["git", "-C", str(cwd), "rev-parse", "--git-common-dir"],
-            capture_output=True,
-            text=True,
-            timeout=5,
-        )
-    except (OSError, subprocess.TimeoutExpired):
+# ---- 租約 -------------------------------------------------------------------
+
+
+def _lease_target(ctx: HookContext) -> tuple[Path, Path] | None:
+    """(租約目錄, worktree 根)；不在 git repo 內時回傳 None。"""
+    top = git_out(ctx.work_dir, "rev-parse", "--show-toplevel")
+    common = git_common_dir(ctx.work_dir) if top else None
+    if common is None:
         return None
-    if res.returncode != 0:
-        return None
-    raw = (res.stdout or "").strip()
-    if not raw:
-        return None
-    p = Path(raw)
-    return p if p.is_absolute() else (cwd / p).resolve()
+    return common / LEASE_DIR, Path(os.path.realpath(top))
 
 
-def _current_branch(cwd: Path) -> str:
-    try:
-        res = subprocess.run(
-            ["git", "-C", str(cwd), "symbolic-ref", "--short", "-q", "HEAD"],
-            capture_output=True,
-            text=True,
-            timeout=5,
-        )
-    except (OSError, subprocess.TimeoutExpired):
-        return ""
-    return (res.stdout or "").strip()
+def _session_key(session_id: str) -> str:
+    return hashlib.sha1(session_id.encode()).hexdigest()[:16]
 
 
-def _pid_alive(pid: int) -> bool:
-    if pid <= 0:
-        return False
-    try:
-        os.kill(pid, 0)
-        return True
-    except PermissionError:
-        return True
-    except OSError:
-        return False
-
-
-def _lease_id(pid: int, wt: Path) -> str:
-    h = hashlib.sha1(f"{pid}:{os.path.realpath(wt)}".encode()).hexdigest()[:12]
-    return f"lease-{pid}-{h}.json"
-
-
-def _prune_dead_leases(lease_dir: Path) -> None:
-    for p in glob.glob(str(lease_dir / "*.json")):
+def _prune_expired(lease_dir: Path) -> None:
+    cutoff = time.time() - lease_ttl()
+    for f in lease_dir.glob("*.json"):
         try:
-            data = json.loads(Path(p).read_text(encoding="utf-8"))
-            pid = int(data.get("pid") or 0)
-            if not _pid_alive(pid):
-                Path(p).unlink(missing_ok=True)
-        except Exception:
+            if f.stat().st_mtime < cutoff:
+                f.unlink()
+        except OSError:
             continue
 
 
-def _handle_session_start(ctx: HookContext, pid_override: int | None) -> int:
-    cwd = Path(ctx.work_dir or ctx.project_root or ".").resolve()
-    common = _git_common_dir(cwd)
-    if common is None:
-        return emit_pass(ctx)
-    lease_dir = common / "agent-leases"
-    lease_dir.mkdir(parents=True, exist_ok=True)
-    _prune_dead_leases(lease_dir)
-
-    pid = pid_override if pid_override is not None else os.getppid()
-    wt_real = Path(os.path.realpath(cwd))
-    payload = {
-        "pid": pid,
-        "worktree": str(wt_real),
-        "branch": _current_branch(wt_real),
-        "harness": ctx.adapter,
-        "started_at": int(time.time()),
-    }
-    lease_file = lease_dir / _lease_id(pid, wt_real)
-    tmp_file = lease_dir / f".{lease_file.name}.tmp"
-    tmp_file.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
-    tmp_file.replace(lease_file)
-    return emit_pass(ctx)
-
-
-def _handle_session_end(ctx: HookContext, pid_override: int | None) -> int:
-    cwd = Path(ctx.work_dir or ctx.project_root or ".").resolve()
-    common = _git_common_dir(cwd)
-    if common is None:
-        return emit_pass(ctx)
-    lease_dir = common / "agent-leases"
-    if not lease_dir.is_dir():
-        return emit_pass(ctx)
-    pid = pid_override if pid_override is not None else os.getppid()
-    wt_real = Path(os.path.realpath(cwd))
-    (lease_dir / _lease_id(pid, wt_real)).unlink(missing_ok=True)
-    _prune_dead_leases(lease_dir)
-    return emit_pass(ctx)
-
-
-_GIT_OPT_WITH_ARG = {"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--super-prefix"}
-
-
-def _split_segments(cmd: str) -> list[list[str]]:
-    """將 shell 指令依 ; / && / || / | / 換行拆為詞串列；失敗時盡力拆解。"""
+def heartbeat(ctx: HookContext) -> None:
+    """寫入或更新這個 session 在目前 worktree 的租約。"""
+    if not ctx.session_id:
+        return
+    target = _lease_target(ctx)
+    if target is None:
+        return
+    lease_dir, worktree = target
+    name = f"{_session_key(ctx.session_id)}-{hashlib.sha1(str(worktree).encode()).hexdigest()[:12]}.json"
+    lease = lease_dir / name
     try:
-        tokens = shlex.split(cmd, comments=True, posix=True)
-    except ValueError:
-        tokens = re.split(r"\s+", cmd.strip())
-    # 再按鏈接符號分段（注意 shlex 未 split 黏在一起的 &&/;/| 時先做正規化）
-    segments: list[list[str]] = []
-    cur: list[str] = []
-    for tok in tokens:
-        if tok in {";", "&&", "||", "|", "&"}:
-            if cur:
-                segments.append(cur)
-                cur = []
-            continue
-        cur.append(tok)
-    if cur:
-        segments.append(cur)
-    return segments
+        if lease.is_file():
+            os.utime(lease)
+            return
+        lease_dir.mkdir(parents=True, exist_ok=True)
+        payload = {
+            "session_id": ctx.session_id,
+            "worktree": str(worktree),
+            "branch": git_out(worktree, "symbolic-ref", "--short", "-q", "HEAD"),
+            "harness": ctx.adapter,
+            "started_at": int(time.time()),
+        }
+        tmp = lease_dir / f".{name}.tmp"
+        tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+        tmp.replace(lease)
+    except OSError:
+        return  # 租約寫不進去不該擋下 agent 的指令
 
 
-def _has_short_flag(tokens: list[str], char: str) -> bool:
-    for t in tokens:
-        if t == "--":
-            break
-        if t.startswith("-") and not t.startswith("--") and char in t[1:]:
-            return True
-    return False
+def release(ctx: HookContext) -> None:
+    """刪掉這個 session 在本 repo 所有 worktree 的租約，順手清掉過期的。"""
+    target = _lease_target(ctx)
+    if target is None or not target[0].is_dir():
+        return
+    lease_dir = target[0]
+    if ctx.session_id:
+        for f in lease_dir.glob(f"{_session_key(ctx.session_id)}-*.json"):
+            f.unlink(missing_ok=True)
+    _prune_expired(lease_dir)
 
 
-def _detect_dangerous_command(cmd: str) -> str | None:
-    if not cmd.strip():
+# ---- 守衛 -------------------------------------------------------------------
+
+
+def _check_git(sub: str, args: list[str]) -> str | None:
+    if sub == "branch":
+        opts, _ = split_options(args, short_values="u", long_values=_BRANCH_LONG_VALUES)
+        names = {n for n, _ in opts}
+        if "-D" in names or (names & {"-d", "--delete"} and names & {"-f", "--force"}):
+            return DENY_BRANCH
+    elif sub == "update-ref":
+        opts, operands = split_options(args, short_values="m")
+        if "-d" in {n for n, _ in opts} and any(o.startswith("refs/heads/") for o in operands[:1]):
+            return DENY_BRANCH
+    elif sub == "worktree" and args[:1] == ["remove"]:
+        opts, _ = split_options(args[1:])
+        if {"-f", "--force"} & {n for n, _ in opts}:
+            return DENY_WORKTREE
+    elif sub == "push":
+        opts, operands = split_options(args, short_values="o", long_values=_PUSH_LONG_VALUES)
+        if {"-d", "--delete", "--prune", "--mirror"} & {n for n, _ in opts}:
+            return DENY_PUSH
+        if any(r.removeprefix("+").startswith(":") and len(r.removeprefix("+")) > 1 for r in operands[1:]):
+            return DENY_PUSH
+    return None
+
+
+def _check_wt(args: list[str]) -> str | None:
+    i = 0
+    while i < len(args) and args[i].startswith("-"):
+        i += 2 if args[i] in _WT_GLOBAL_WITH_VALUE else 1
+    if args[i : i + 1] != ["remove"]:
         return None
-    # 若正在執行 audit.sh 產生的 plan.sh（內含 runtime guard），放行。
-    normalized = re.sub(r"([;&|]+)", r" \1 ", cmd)
-    for seg in _split_segments(normalized):
-        if not seg:
-            continue
-        # 略過前導環境變數與 env
-        idx = 0
-        while idx < len(seg) and (seg[idx] == "env" or ("=" in seg[idx] and not seg[idx].startswith("-"))):
-            idx += 1
-        if idx >= len(seg):
-            continue
-        exe = Path(seg[idx]).name
-        rest = seg[idx + 1 :]
-        if exe == "bash" and rest and Path(rest[0]).name == "plan.sh":
-            continue
-        if exe == "plan.sh":
-            continue
+    names = {n for n, _ in split_options(args[i + 1 :])[0]}
+    if names & {"-D", "--force-delete"}:
+        return DENY_BRANCH
+    if names & {"-f", "--force"}:
+        return DENY_WORKTREE
+    return None
 
-        if exe == "git":
-            i = 0
-            while i < len(rest):
-                t = rest[i]
-                if t in _GIT_OPT_WITH_ARG:
-                    i += 2
-                    continue
-                if any(t.startswith(p + "=") for p in _GIT_OPT_WITH_ARG):
-                    i += 1
-                    continue
-                if t.startswith("-"):
-                    i += 1
-                    continue
-                break
-            sub = rest[i:]
-            if not sub:
-                continue
-            sc = sub[0]
-            args = sub[1:]
-            if sc == "branch":
-                if _has_short_flag(args, "D") or (
-                    ("--delete" in args or _has_short_flag(args, "d"))
-                    and ("--force" in args or _has_short_flag(args, "f"))
-                ):
-                    return (
-                        "禁止直接執行 `git branch -D`：請先執行 `scripts/audit.sh` 驗證貢獻已進主幹，"
-                        "並透過產生的 `plan.sh`（含 tip 與佔用守衛）安全刪除。"
-                    )
-            elif sc == "worktree" and len(args) >= 2 and args[0] == "remove":
-                wargs = args[1:]
-                if "--force" in wargs or _has_short_flag(wargs, "f"):
-                    return (
-                        "禁止執行 `git worktree remove --force`：未提交變更與佔用偵測會被繞過；"
-                        "請走 `scripts/audit.sh` 產生的 `plan.sh`。"
-                    )
-            elif sc == "push":
-                if "--delete" in args or _has_short_flag(args, "d"):
-                    return (
-                        "禁止以 `git push --delete` 刪除遠端分支：這會觸發無關的 pre-push hook。"
-                        "請改用 `gh api` 或 `glab api`（見 `scripts/forge-*.sh`）。"
-                    )
-        elif exe == "wt" and rest and rest[0] == "remove":
-            wargs = rest[1:]
-            if "--force" in wargs or _has_short_flag(wargs, "f"):
-                return (
-                    "禁止執行 `wt remove --force`：會跳過未提交變更與活躍 session 守衛；"
-                    "請走 `scripts/audit.sh` 產生的 `plan.sh`。"
-                )
+
+def detect_dangerous_command(cmd: str) -> str | None:
+    for c in commands(cmd):
+        if c.program == "git" and c.args:
+            reason = _check_git(c.args[0], list(c.args[1:]))
+        elif c.program == "wt":
+            reason = _check_wt(list(c.args))
+        else:
+            reason = None
+        if reason:
+            return reason
     return None
 
 
 def main() -> int:
     utf8_stdio()
-    parser = argparse.ArgumentParser(
-        description="clean-merged-branches 跨平台 hook wrapper（PID 租約與強刪指令守衛）",
-    )
-    mode = parser.add_mutually_exclusive_group()
-    mode.add_argument("--session-start", action="store_true", help="登記當前 worktree 的 agent PID 租約")
-    mode.add_argument("--session-end", action="store_true", help="移除當前 worktree 的 agent PID 租約")
-    mode.add_argument("--guard", action="store_true", help="PreToolUse 守衛：攔截未經稽核的強刪分支／worktree 指令")
-    parser.add_argument("--pid", type=int, default=None, help="覆寫租約 PID（預設為父行程 PID，主要供測試用）")
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--session-start", action="store_true", help="SessionStart：登記目前 worktree 的租約")
+    mode.add_argument("--session-end", action="store_true", help="SessionEnd：刪除這個 session 的租約")
+    mode.add_argument("--guard", action="store_true", help="PreToolUse（shell 指令）：攔截強刪指令並更新租約心跳")
     add_host_args(parser, files=False, command=True)
     args = parser.parse_args()
 
     if args.session_start:
         ctx = read_context(adapter=args.adapter, event="session_start")
-        return _handle_session_start(ctx, args.pid)
+        heartbeat(ctx)
+        target = _lease_target(ctx)
+        if target and target[0].is_dir():
+            _prune_expired(target[0])
+        return emit_pass(ctx)
     if args.session_end:
         ctx = read_context(adapter=args.adapter, event="session_end")
-        return _handle_session_end(ctx, args.pid)
+        release(ctx)
+        return emit_pass(ctx)
 
-    # 預設模式或 --guard
     ctx = read_context(adapter=args.adapter, event="pre_tool", cli_command=args.command)
-    reason = _detect_dangerous_command(ctx.command or "")
-    if reason:
-        return emit_deny(ctx, reason)
-    return emit_pass(ctx)
+    heartbeat(ctx)
+    reason = detect_dangerous_command(ctx.command or "")
+    return emit_deny(ctx, reason) if reason else emit_pass(ctx)
 
 
 if __name__ == "__main__":

@@ -1,16 +1,23 @@
 #!/usr/bin/env bash
 # 分支清理引擎的離線回歸測試（GitLab／GitHub 共用同一份判定）。用合成 repo 重現「曾經真的壞掉」的每一種情形。
-# 不需要 glab／網路：MR 查詢經由 MR_QUERY 注入 stub。
+# 不需要 gh／glab／網路：PR／MR 查詢經由 MR_QUERY 注入 stub，平台 CLI 換成假程式。
 #   bash test.sh
 set -uo pipefail
 LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-AUDIT="$LIB_DIR/audit.sh"
+AUDIT="$LIB_DIR/audit.py"
+HOOK="$LIB_DIR/hook.py"
+unset CLAUDE_PROJECT_DIR CURSOR_PROJECT_DIR GEMINI_PROJECT_DIR CURSOR_VERSION GEMINI_CLI \
+  FORGE DEFAULT_BRANCH PROTECTED_BRANCHES_RE MR_QUERY STALE_MARKER_SECS LEASE_TTL_SECS
 # pwd -P：macOS 的 /var/folders 是 /private/var/folders 的 symlink，git worktree
 # list 回報解析後的實體路徑，測試若拿未解析的路徑比對會假性 FAIL。
 TMP=$(cd "${KEEP_TMP:-$(mktemp -d)}" && pwd -P); [ -z "${KEEP_TMP:-}" ] && trap 'rm -rf "$TMP"' EXIT
 PASS=0; FAIL=0
 ok()  { PASS=$((PASS+1)); printf '  PASS  %s\n' "$1"; }
 bad() { FAIL=$((FAIL+1)); printf '  FAIL  %s\n     ↳ %s\n' "$1" "$2"; }
+audit() { uv run --quiet --no-project "$AUDIT" "$@"; }
+hook()  { uv run --quiet --no-project "$HOOK" "$@"; }
+# 佔用判定：印出理由，沒有佔用時印 FREE
+busy()  { ACTIVE_WINDOW_SECS="${ACTIVE_WINDOW_SECS:-0}" audit --busy "$1" || echo FREE; }
 
 ORIGIN="$TMP/origin.git"; REPO="$TMP/repo"; FIX="$TMP/mrfix"; mkdir -p "$FIX"
 git init -q --bare "$ORIGIN"
@@ -199,8 +206,23 @@ printf 'lower work v2\n' > "$REPO/lower.txt"
 git -C "$REPO" commit -qam "別人後來又改了 lower.txt"
 git -C "$REPO" push -q origin main
 
+
+# --- 情形 8：分支的增刪行與合併帶進來的相同，但排序依地區設定會不同 -----------
+# 舊版用 `LC_ALL=C sort` 排序、再在呼叫端的地區設定下跑 `comm`；en_US.UTF-8 把 "+a" 排在 "+B" 前面，
+# comm 因此把明明出現在合併裡的 "+a" 報成缺少。這裡合併多帶一行 "B"，讓兩份排序真的錯開。
+git -C "$REPO" switch -qc feat/locale "$BASE"
+printf 'a\n' > "$REPO/case.txt"
+git -C "$REPO" add -A && git -C "$REPO" commit -qm "feat/locale 的工作"
+git -C "$REPO" push -q -u origin feat/locale
+git -C "$REPO" switch -q main
+printf 'B\na\n' > "$REPO/case.txt"
+git -C "$REPO" add -A && git -C "$REPO" commit -qm "squash: feat/locale（合併時多帶一行）"
+MERGE8=$(git -C "$REPO" rev-parse HEAD)
+git -C "$REPO" push -q origin main
+printf '[{"iid":109,"state":"merged","merge_commit_sha":"%s","title":"locale"}]\n' "$MERGE8" > "$FIX/feat-locale.json"
+
 git -C "$REPO" push -q origin --delete feat/rename feat/unlanded feat/partial-rename feat/synced \
-  feat/ff-to-main feat/lower feat/upper feat/upper-lost
+  feat/ff-to-main feat/lower feat/upper feat/upper-lost feat/locale
 git -C "$REPO" fetch -q --prune origin
 
 cat > "$TMP/mrstub.sh" <<'STUB'
@@ -213,12 +235,14 @@ chmod +x "$TMP/mrstub.sh"
 run_audit() {
   rm -rf "$TMP/out"; mkdir -p "$TMP/out"
   MR_FIXTURE="$FIX" MR_QUERY="$TMP/mrstub.sh" ACTIVE_WINDOW_SECS=0 \
-    bash "$AUDIT" "$REPO" "$TMP/out" >"$TMP/audit.log" 2>&1
+    audit "$REPO" "$TMP/out" >"$TMP/audit.log" 2>&1
 }
 verdict() { awk -F'\t' -v b="$1" '$1==b{print $3}' "$TMP/out/verdict.tsv"; }
 
 printf '\n判定邏輯\n'
-run_audit
+# 有 en_US.UTF-8 就在它底下跑：它的排序與 C 不同，情形 8 才測得到地區設定
+UTF8=$(locale -a 2>/dev/null | grep -i -m1 -E '^en_US\.utf-?8$' || true)
+LC_ALL="${UTF8:-C}" run_audit
 V=$(verdict feat/rename)
 [ "$V" = SAFE ] && ok "含 rename 的 squash-merged 分支判為 SAFE" \
   || bad "含 rename 的 squash-merged 分支應為 SAFE" "實得 '${V:-空}'（舊技能在此誤判）"
@@ -240,6 +264,9 @@ V=$(verdict feat/upper)
 V=$(verdict feat/upper-lost)
 [ "$V" = NEEDS_HUMAN ] && ok "疊層形狀下、合併當下就沒帶進去的工作仍判 NEEDS_HUMAN" \
   || bad "真落差應為 NEEDS_HUMAN" "實得 '${V:-空}'（放行條件放太寬會吃掉真落差）"
+V=$(verdict feat/locale)
+[ "$V" = SAFE ] && ok "增刪行比對與地區設定無關（${UTF8:-C}）→ SAFE" \
+  || bad "地區設定不該改變判定" "實得 '${V:-空}'（comm 依 LC_COLLATE 比對 LC_ALL=C 排序的輸入）"
 grep -q 'del_branch feat/rename' "$TMP/out/plan.sh" \
   && ok "plan 只對 SAFE 分支產生刪除指令" || bad "plan 應含 feat/rename" "$(grep -c . "$TMP/out/plan.sh") 行"
 grep -q 'del_branch feat/unlanded' "$TMP/out/plan.sh" \
@@ -257,36 +284,41 @@ grep -q 'SKIP feat/rename：tip 已從' <<<"$OUT" \
 git -C "$REPO" show-ref -q --verify refs/heads/feat/rename \
   && ok "被 SKIP 的分支確實沒被刪掉" || bad "分支被誤刪" "refs/heads/feat/rename 不見了"
 
-printf '\n執行期守衛：worktree 在稽核後才變髒\n'
+printf '\n執行期守衛：worktree 在稽核後才變髒或前進\n'
 git -C "$REPO" branch -qf feat/rename "$(git -C "$REPO" rev-parse feat/rename~1)"
 WT="$TMP/wt-rename"
 git -C "$REPO" worktree add -q "$WT" feat/rename
 run_audit
-grep -q "remove_wt $WT" "$TMP/out/plan.sh" || bad "前置：乾淨 worktree 應進 plan" "plan 未含 $WT"
+grep -q "remove_wt $WT " "$TMP/out/plan.sh" || bad "前置：乾淨 worktree 應進 plan" "plan 未含 $WT"
 printf 'uncommitted\n' > "$WT/dirty.txt"
 OUT=$(bash "$TMP/out/plan.sh" 2>&1)
 grep -q "SKIP worktree ${WT}：有 1 個未提交變更" <<<"$OUT" \
   && ok "worktree 在稽核後變髒 → SKIP" || bad "變髒應 SKIP" "$(head -3 <<<"$OUT")"
 [ -f "$WT/dirty.txt" ] && ok "未提交檔案沒被毀掉" || bad "未提交檔案不見了" "$WT/dirty.txt"
+rm -f "$WT/dirty.txt"
+run_audit
+git -C "$WT" commit -q --allow-empty -m "稽核之後在 worktree 裡多了一顆 commit"
+OUT=$(bash "$TMP/out/plan.sh" 2>&1)
+grep -q "SKIP worktree ${WT}：HEAD 已從" <<<"$OUT" && [ -d "$WT" ] \
+  && ok "worktree 的 HEAD 在稽核後前進 → SKIP，不移除" || bad "HEAD 前進應 SKIP" "$(head -3 <<<"$OUT")"
+git -C "$WT" reset -q --hard HEAD~1
 
 printf '\n佔用判定不得複製成兩份\n'
 grep -q 'wt_busy()' "$TMP/out/plan.sh" \
   && bad "plan.sh 自己又定義了 wt_busy" "判定複製成兩份，修一邊不會傳染到另一邊" \
-  || ok "plan.sh 不自帶 wt_busy"
-grep -q '^\. .*occupancy\.sh$' "$TMP/out/plan.sh" \
-  && ok "plan.sh source 共用的 occupancy.sh" || bad "plan.sh 應 source occupancy.sh" "$(grep -c . "$TMP/out/plan.sh") 行"
+  || ok "plan.sh 不自帶佔用判定"
+grep -qF -- "$AUDIT" "$TMP/out/plan.sh" && grep -q -- '--busy' "$TMP/out/plan.sh" \
+  && ok "plan.sh 經 audit.py --busy 判定佔用" || bad "plan.sh 應呼叫 audit.py --busy" "$(grep -c . "$TMP/out/plan.sh") 行"
 
 printf '\nwt 標記 🤖 會擋下移除\n'
 if command -v wt >/dev/null 2>&1; then
-  # 先清掉上一個測試留下的髒檔，否則 wt_busy 會在髒檔那關就短路，測不到標記。
-  rm -f "$WT/dirty.txt"
   wt config state marker set 🤖 --branch feat/rename -C "$REPO" >/dev/null 2>&1 \
     || wt config state marker set 🤖 -C "$WT" >/dev/null 2>&1
-  R=$(REPO="$REPO" ACTIVE_WINDOW_SECS=0 bash -c '. "'"$LIB_DIR"'/occupancy.sh"; wt_busy "'"$WT"'" || true')
+  R=$(busy "$WT")
   case "$R" in *🤖*) ok "🤖 標記擋下移除（訊息：${R:0:40}…）";;
                  *) bad "🤖 標記應擋下移除" "實得 '${R:-無}'";; esac
   sleep 2
-  R=$(REPO="$REPO" ACTIVE_WINDOW_SECS=0 STALE_MARKER_SECS=1 bash -c '. "'"$LIB_DIR"'/occupancy.sh"; wt_busy "'"$WT"'" || echo FREE')
+  R=$(STALE_MARKER_SECS=1 busy "$WT")
   case "$R" in FREE) ok "超過殘留門檻的 🤖 不再擋（自動視為死 session）";;
                *) bad "過期 🤖 應放行" "實得 '${R:-無}'";; esac
   wt config state marker clear --branch feat/rename -C "$REPO" >/dev/null 2>&1
@@ -295,9 +327,8 @@ else
 fi
 
 printf '\nremove_wt 走 wt remove（post-remove hook 才會觸發）\n'
-# 直接 git worktree remove 會繞過 wt 的 post-remove hook（本機用它清該分支的 GLAB_CONFIG_DIR），
-# 每移除一棵樹就留一份沒人收的殘渣。stub 只記錄呼叫並移除工作樹。
-rm -f "$WT/dirty.txt"
+# 直接 git worktree remove 會繞過 wt 的 post-remove hook。stub 只記錄 remove 的參數並移除工作樹；
+# 其他子指令（佔用判定查標記）一律失敗，不能碰到工作樹。
 run_audit
 # 這兩個測試會讓 plan 真的把 feat/rename 刪掉，後面的測試還要用它：還原成「upstream gone 的同一顆 tip」。
 RENAME_TIP=$(git -C "$REPO" rev-parse feat/rename)
@@ -309,6 +340,7 @@ restore_rename() {
 BIN="$TMP/bin"; WTLOG="$TMP/wt-calls.log"; mkdir -p "$BIN"; : >"$WTLOG"
 cat >"$BIN/wt" <<STUB
 #!/usr/bin/env bash
+[ "\$1" = remove ] || exit 1
 printf '%s\n' "\$*" >>"$WTLOG"
 git -C "$REPO" worktree remove "\${@: -1}"
 STUB
@@ -349,6 +381,18 @@ printf '\n保護分支\n'
 grep -qE '^(main|master)$' "$TMP/out/candidates.txt" \
   && bad "保護分支不該進候選" "$(cat "$TMP/out/candidates.txt")" || ok "main 不在候選清單"
 
+# 直接呼叫 audit.query_mrs／pick_mr，平台 CLI 換成 fakebin 裡的假程式
+query() {
+  PATH="$TMP/fakebin:$PATH" uv run --quiet --no-project python - "$LIB_DIR" "$REPO" "$1" <<'PY'
+import json, sys
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+import audit
+r = audit.query_mrs(Path(sys.argv[2]), "any/branch", sys.argv[3], "gitlab.example.com")
+print(json.dumps({"stdout": r.stdout, "pick": audit.pick_mr(r)}, ensure_ascii=False))
+PY
+}
+
 printf '\nGitHub adapter 正規化\n'
 mkdir -p "$TMP/fakebin"
 cat > "$TMP/fakebin/gh" <<'FAKE'
@@ -360,10 +404,10 @@ cat <<'J'
 J
 FAKE
 chmod +x "$TMP/fakebin/gh"
-NORM=$(PATH="$TMP/fakebin:$PATH" bash -c '. "'"$LIB_DIR"'/forge-github.sh"; forge_mr_query "'"$REPO"'" any/branch')
+NORM=$(query github)
 python3 - "$NORM" <<'PY' && ok "gh 的 PR JSON 正規化成引擎要的形狀" || bad "GitHub adapter 正規化錯誤" "$NORM"
 import json,sys
-d=json.loads(sys.argv[1])
+d=json.loads(json.loads(sys.argv[1])["stdout"])
 assert d[0]["iid"]==77 and d[0]["state"]=="merged" and d[0]["merge_commit_sha"]=="abc123def456", d
 assert d[1]["state"]=="closed" and d[1]["merge_commit_sha"] is None, d
 PY
@@ -372,6 +416,7 @@ printf '\nGitLab adapter 正規化\n'
 # squash 合併的 MR：merge_commit_sha 是 null，落地 commit 在 squash_commit_sha。
 cat > "$TMP/fakebin/glab" <<'FAKE'
 #!/usr/bin/env bash
+printf '%s\n' "$*" > "$GLAB_ARGS"
 cat <<'J'
 [{"iid":301,"state":"merged","merge_commit_sha":null,"squash_commit_sha":"sq123abc","title":"squash 合併"},
  {"iid":302,"state":"merged","merge_commit_sha":"mg456def","squash_commit_sha":null,"title":"merge commit 合併"},
@@ -379,21 +424,23 @@ cat <<'J'
 J
 FAKE
 chmod +x "$TMP/fakebin/glab"
-GNORM=$(PATH="$TMP/fakebin:$PATH" bash -c '. "'"$LIB_DIR"'/forge-gitlab.sh"; urlenc() { printf %s "$1"; }; forge_mr_query "'"$REPO"'" any/branch')
-python3 - "$GNORM" <<'PY' && ok "squash 合併的 squash_commit_sha 補進 merge_commit_sha" || bad "GitLab adapter 未補 squash_commit_sha" "$GNORM"
+export GLAB_ARGS="$TMP/glab-args"
+GNORM=$(query gitlab)
+python3 - "$GNORM" <<'PY' && grep -q -- '--hostname gitlab.example.com projects/:id/merge_requests?source_branch=any%2Fbranch&state=all' "$GLAB_ARGS" \
+  && ok "squash 合併的 squash_commit_sha 補進 merge_commit_sha，並帶 --hostname" || bad "GitLab adapter 未補 squash_commit_sha" "$GNORM ／ $(cat "$GLAB_ARGS")"
 import json,sys
-d=json.loads(sys.argv[1])
+d=json.loads(json.loads(sys.argv[1])["stdout"])
 assert d[0]["merge_commit_sha"]=="sq123abc", d
 assert d[1]["merge_commit_sha"]=="mg456def", d
 assert d[2]["merge_commit_sha"] is None, d
 PY
-printf '{not json' > "$TMP/fakebin/glab.out"
 cat > "$TMP/fakebin/glab" <<'FAKE'
 #!/usr/bin/env bash
 printf '404 Not Found'
 FAKE
-GERR=$(PATH="$TMP/fakebin:$PATH" bash -c '. "'"$LIB_DIR"'/forge-gitlab.sh"; urlenc() { printf %s "$1"; }; forge_mr_query "'"$REPO"'" any/branch')
-[ "$GERR" = "404 Not Found" ] && ok "glab 報錯的非 JSON 輸出原樣放行" || bad "非 JSON 輸出被改動" "$GERR"
+GERR=$(query gitlab)
+python3 -c 'import json,sys; d=json.loads(sys.argv[1]); assert d["stdout"]=="404 Not Found" and d["pick"][1]=="PARSE_FAIL", d' "$GERR" \
+  && ok "glab 報錯的非 JSON 輸出原樣放行並判成 PARSE_FAIL" || bad "非 JSON 輸出被改動" "$GERR"
 
 printf '\nforge 自動偵測 + GitHub adapter 端到端\n'
 # origin 換成路徑含 github.com 的本地 bare repo：偵測條件成立，fetch 也還能動，
@@ -411,8 +458,7 @@ J
 FAKE
 chmod +x "$TMP/fakebin/gh"
 rm -rf "$TMP/out"; mkdir -p "$TMP/out"
-PATH="$TMP/fakebin:$PATH" ACTIVE_WINDOW_SECS=0 \
-  bash "$AUDIT" "$REPO" "$TMP/out" >"$TMP/gh.log" 2>&1
+PATH="$TMP/fakebin:$PATH" ACTIVE_WINDOW_SECS=0 audit "$REPO" "$TMP/out" >"$TMP/gh.log" 2>&1
 grep -q '^== forge: github$' "$TMP/gh.log" \
   && ok "origin 在 github.com 上時自動選 github adapter" \
   || bad "forge 偵測應為 github" "$(grep '^== forge' "$TMP/gh.log")"
@@ -420,20 +466,30 @@ grep -q '^== forge: github$' "$TMP/gh.log" \
 GOT=$(awk -F'\t' '$1=="feat/rename"{print $4"|"$3}' "$TMP/out/verdict.tsv")
 [ "$GOT" = "$MERGE4|SAFE" ] && ok "gh 的 mergeCommit.oid 流進引擎並算出判定" \
   || bad "gh adapter 端到端結果不符" "預期 '$MERGE4|SAFE'，實得 '${GOT:-空}'"
+cat > "$TMP/fakebin/gh" <<'FAKE'
+#!/usr/bin/env bash
+echo "gh: To get started with GitHub CLI, please run:  gh auth login" >&2; exit 4
+FAKE
+rm -rf "$TMP/out"; mkdir -p "$TMP/out"
+PATH="$TMP/fakebin:$PATH" ACTIVE_WINDOW_SECS=0 audit "$REPO" "$TMP/out" >"$TMP/gh.log" 2>&1
+NOTE=$(awk -F'\t' '$1=="feat/rename"{print $3"|"$5}' "$TMP/out/verdict.tsv")
+case "$NOTE" in "NEEDS_HUMAN|查 PR／MR 失敗：gh: To get started"*) ok "gh 失敗時判 NEEDS_HUMAN 並說出原因，不當成「查無 PR」";;
+                *) bad "gh 失敗應報出原因" "實得 '${NOTE:-空}'";; esac
 git -C "$REPO" remote set-url origin "$ORIGIN"
 
 printf '\n--json 與 --limit 與 --help 旗標\n'
-bash "$AUDIT" --help >/dev/null && ok "audit.sh --help 成功" || bad "audit.sh --help 失敗" "非 0"
-python3 "$LIB_DIR/hook.py" --help >/dev/null && ok "hook.py --help 成功" || bad "hook.py --help 失敗" "非 0"
+audit --help >/dev/null && ok "audit.py --help 成功" || bad "audit.py --help 失敗" "非 0"
+hook --help >/dev/null && ok "hook.py --help 成功" || bad "hook.py --help 失敗" "非 0"
 rm -rf "$TMP/out-json"; mkdir -p "$TMP/out-json"
 JSON_REP=$(MR_FIXTURE="$FIX" MR_QUERY="$TMP/mrstub.sh" ACTIVE_WINDOW_SECS=0 \
-  bash "$AUDIT" --json --limit 2 "$REPO" "$TMP/out-json")
-python3 - "$JSON_REP" <<'PY' && ok "audit.sh --json --limit 2 回傳合法 JSON 且有限流" || bad "--json / --limit 失敗" "$JSON_REP"
+  audit --json --limit 2 "$REPO" "$TMP/out-json")
+python3 - "$JSON_REP" <<'PY' && ok "audit.py --json --limit 2 回傳合法 JSON 且有限流" || bad "--json / --limit 失敗" "$JSON_REP"
 import json, sys
 d = json.loads(sys.argv[1])
 assert d["default_branch"] == "origin/main", d
 assert d["total_candidates"] <= 2, d
 assert isinstance(d["verdicts"], list) and len(d["verdicts"]) <= 2, d
+assert all({"lease", "busy"} <= set(w) for w in d["worktrees"]), d
 PY
 
 printf '\n保護分支 release/v1.2 與含空白的 worktree 路徑\n'
@@ -455,7 +511,7 @@ git -C "$REPO" worktree remove -f "$WT_SPACE" 2>/dev/null || rm -rf "$WT_SPACE"
 git -C "$REPO" worktree prune 2>/dev/null
 git -C "$REPO" branch -qD release/v1.2 2>/dev/null || true
 
-printf '\n非 main 預設主幹 (trunk) 與 agent PID 租約與 hook 守衛\n'
+printf '\n非 main 預設主幹 (trunk)\n'
 TRUNK_BARE="$TMP/trunk-origin.git"; TRUNK_REPO="$TMP/trunk-repo"
 git init -q --bare "$TRUNK_BARE"
 git -C "$TRUNK_BARE" symbolic-ref HEAD refs/heads/trunk
@@ -479,43 +535,78 @@ git -C "$TRUNK_REPO" fetch -q --prune origin
 printf '[{"iid":9,"state":"merged","merge_commit_sha":"%s","title":"on trunk"}]\n' "$M_TRUNK" > "$FIX/feat-on-trunk.json"
 mkdir -p "$TMP/out-trunk"
 OUT_TRUNK=$(MR_FIXTURE="$FIX" MR_QUERY="$TMP/mrstub.sh" ACTIVE_WINDOW_SECS=0 \
-  bash "$AUDIT" "$TRUNK_REPO" "$TMP/out-trunk" 2>&1)
+  audit "$TRUNK_REPO" "$TMP/out-trunk" 2>&1)
 grep -q 'default: origin/trunk' <<<"$OUT_TRUNK" \
   && grep -q 'SAFE' "$TMP/out-trunk/verdict.tsv" \
   && ok "自動偵測 trunk 為預設主幹並判為 SAFE" \
   || bad "trunk 主幹偵測失敗" "$OUT_TRUNK"
 
-WT_LEASE="$TMP/wt-lease"
+printf '\nagent 租約（依 session_id，經 sh -c "uv run …" 執行，與宿主相同）\n'
+WT_LEASE="$TMP/wt-lease"; LEASES="$REPO/.git/agent-leases"
 git -C "$REPO" worktree add -q "$WT_LEASE" feat/rename
-# 用目前 shell 的活 PID ($$) 測試 --session-start 租約擋下移除，再用 --session-end 釋放
-printf '{"cwd":"%s"}' "$WT_LEASE" | python3 "$LIB_DIR/hook.py" --session-start --adapter claude --pid "$$" >/dev/null
-R_LIVE=$(REPO="$REPO" ACTIVE_WINDOW_SECS=0 bash -c '. "'"$LIB_DIR"'/occupancy.sh"; wt_busy "'"$WT_LEASE"'" || true')
-case "$R_LIVE" in *租約*) ok "活 PID 租約擋下 worktree 移除（${R_LIVE}）";;
-                     *) bad "活 PID 租約應擋下移除" "實得 '${R_LIVE:-無}'";; esac
-printf '{"cwd":"%s"}' "$WT_LEASE" | python3 "$LIB_DIR/hook.py" --session-end --adapter claude --pid "$$" >/dev/null
-printf '{"cwd":"%s"}' "$WT_LEASE" | python3 "$LIB_DIR/hook.py" --session-start --adapter plain --pid 999999 >/dev/null
-R_DEAD=$(REPO="$REPO" ACTIVE_WINDOW_SECS=0 bash -c '. "'"$LIB_DIR"'/occupancy.sh"; wt_busy "'"$WT_LEASE"'" || echo FREE')
-case "$R_DEAD" in FREE) ok "死掉的 PID 租約不阻塞移除";;
-                     *) bad "死 PID 租約不該擋下移除" "實得 '${R_DEAD:-無}'";; esac
+lease_hook() {  # lease_hook <模式> <stdin JSON>：宿主以 sh -c 起 uv，父行程在 hook 結束後就消失
+  printf '%s' "$2" | sh -c "uv run --quiet --no-project '$HOOK' $1 --adapter claude" >/dev/null
+}
+SESSION_JSON=$(printf '{"session_id":"sess-a","cwd":"%s"}' "$WT_LEASE")
+lease_hook --session-start "$SESSION_JSON"
+R=$(busy "$WT_LEASE")
+case "$R" in *租約*sess-a*) ok "session 開始後租約擋下移除（${R}）";;
+                       *) bad "租約應擋下移除" "實得 '${R:-無}'（舊版記的是 hook 的父行程 PID，hook 一結束就失效）";; esac
+lease_hook --session-end "$SESSION_JSON"
+R=$(busy "$WT_LEASE")
+[ "$R" = FREE ] && ok "session 結束後租約釋放" || bad "session 結束應釋放租約" "實得 '${R:-無}'"
+
+lease_hook --session-start "$SESSION_JSON"
+touch -t 200001010000 "$LEASES"/*.json
+R=$(LEASE_TTL_SECS=3600 busy "$WT_LEASE")
+[ "$R" = FREE ] && ok "超過 LEASE_TTL_SECS 沒有心跳的租約不再擋" || bad "過期租約不該擋" "實得 '${R:-無}'"
+lease_hook --guard "$(printf '{"session_id":"sess-a","cwd":"%s","tool_name":"Bash","tool_input":{"command":"git status"}}' "$WT_LEASE")"
+R=$(LEASE_TTL_SECS=3600 busy "$WT_LEASE")
+case "$R" in *租約*) ok "shell 指令前的守衛更新租約心跳";;
+               *) bad "守衛應更新心跳" "實得 '${R:-無}'";; esac
+lease_hook --session-end "$SESSION_JSON"
+lease_hook --session-start "$(printf '{"cwd":"%s"}' "$WT_LEASE")"
+N=$(find "$LEASES" -name '*.json' 2>/dev/null | wc -l | tr -d ' ')
+[ "$N" = 0 ] && ok "宿主沒給 session_id 時不寫租約" || bad "沒有 session_id 不該寫租約" "有 $N 個租約檔"
 git -C "$REPO" worktree remove -f "$WT_LEASE" 2>/dev/null || rm -rf "$WT_LEASE"
 git -C "$REPO" worktree prune 2>/dev/null
 
-# PreToolUse 強刪守衛
-OUT_CLAUDE=$(printf '{"tool_name":"Bash","tool_input":{"command":"git branch -D feat/x"}}' | python3 "$LIB_DIR/hook.py" --guard --adapter claude)
-OUT_GEMINI=$(printf '{"tool_name":"RunShellCommand","tool_input":{"command":"git push origin --delete feat/x"}}' | python3 "$LIB_DIR/hook.py" --guard --adapter gemini)
-set +e
-printf '{"tool_name":"Bash","tool_input":{"command":"git branch -D feat/x"}}' | python3 "$LIB_DIR/hook.py" --guard --adapter plain >/dev/null 2>&1
-RC_PLAIN_DENY=$?
-printf '{"tool_name":"Bash","tool_input":{"command":"git branch -d feat/x"}}' | python3 "$LIB_DIR/hook.py" --guard --adapter plain >/dev/null 2>&1
-RC_PLAIN_OK=$?
-printf '{"tool_name":"Bash","tool_input":{"command":"bash /tmp/out/plan.sh"}}' | python3 "$LIB_DIR/hook.py" --guard --adapter plain >/dev/null 2>&1
-RC_PLAN=$?
-set -e
-grep -q '"permissionDecision": "deny"' <<<"$OUT_CLAUDE" \
-  && grep -q '"decision": "deny"' <<<"$OUT_GEMINI" \
-  && [ "$RC_PLAIN_DENY" -eq 1 ] && [ "$RC_PLAIN_OK" -eq 0 ] && [ "$RC_PLAN" -eq 0 ] \
-  && ok "hook --guard 攔截 git branch -D 與 git push --delete，放行 branch -d 與 plan.sh" \
-  || bad "hook --guard 判定異常" "PLAIN_DENY=$RC_PLAIN_DENY PLAIN_OK=$RC_PLAIN_OK PLAN=$RC_PLAN CLAUDE=$OUT_CLAUDE GEMINI=$OUT_GEMINI"
+printf '\nPreToolUse 強刪守衛\n'
+OUT_CLAUDE=$(printf '{"tool_name":"Bash","tool_input":{"command":"git branch -D feat/x"}}' | hook --guard --adapter claude)
+OUT_GEMINI=$(printf '{"tool_name":"RunShellCommand","tool_input":{"command":"git push origin --delete feat/x"}}' | hook --guard --adapter gemini)
+grep -q '"permissionDecision": "deny"' <<<"$OUT_CLAUDE" && grep -q '"decision": "deny"' <<<"$OUT_GEMINI" \
+  && ok "claude／gemini 轉接輸出 deny" || bad "轉接輸出異常" "CLAUDE=$OUT_CLAUDE GEMINI=$OUT_GEMINI"
+# plain 模式：擋下結束碼 1、放行 0
+guard() {
+  local want="$1" cmd="$2" rc
+  hook --guard --adapter plain --command "$cmd" >/dev/null 2>&1; rc=$?
+  if { [ "$want" = deny ] && [ "$rc" -eq 1 ]; } || { [ "$want" = allow ] && [ "$rc" -eq 0 ]; }; then
+    ok "$want：${cmd//$'\n'/ ⏎ }"
+  else
+    bad "應 $want：${cmd//$'\n'/ ⏎ }" "結束碼 $rc"
+  fi
+}
+guard deny  "git branch -D feat/x"
+guard deny  "git branch --delete --force feat/x"
+guard deny  "git branch -df feat/x"
+guard deny  "git -C repo branch -D feat/x"
+guard deny  "git worktree remove --force ../wt"
+guard deny  "wt -C repo remove --force feat/x"
+guard deny  "wt remove -D feat/x"
+guard deny  "git push origin --delete feat/x"
+guard deny  "git push origin :feat/x"
+guard deny  "git push --prune origin 'refs/heads/*:refs/heads/*'"
+guard deny  'bash -c "git branch -D feat/x"'
+guard deny  "command git branch -D feat/x"
+guard deny  "git update-ref -d refs/heads/feat/x"
+guard deny  $'git status\ngit branch -D feat/x'
+guard allow "git branch -d feat/x"
+guard allow "git branch -m old new"
+guard allow "wt remove feat/x"
+guard allow "git push origin feat/x"
+guard allow "git update-ref -d refs/remotes/origin/feat/x"
+guard allow "bash /tmp/out/plan.sh"
+guard allow 'git commit -m "不要用 git branch -D"'
 
 printf '\n合計：%s passed, %s failed\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]
