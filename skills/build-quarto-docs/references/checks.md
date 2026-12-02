@@ -24,6 +24,7 @@
 | --- | --- | --- | --- |
 | `links` | source | Markdown 連結、include 與 `\href` 的相對路徑指向存在的檔案；展示用路徑（`\texttt{}`、行內程式碼裡的 `.qmd`／`.md`）可相對任一上層或文件庫；連結文字等於目標 `title`（可省略開頭短代號）；`§N` 是目標實有的節 | 無 |
 | `forbidden-chars` | source | xelatex＋中文字型印不出的字元（○、圓圈數字） | 無 |
+| `glyph-coverage` | source | 每個字元都在 XeLaTeX 會交給它的品牌字型裡：照 xeCJK 預設分類分給英數或中文字型，正文、標題、程式碼各用 `base`、`headings`、`monospace`；書目檔會印出的欄位一併比對（LaTeX 重音巨集先轉成 Unicode）；數學式、註解與圖表圍欄不算 | 專案有品牌檔且寫了 `typography.base`，品牌字型裝在這台機器 |
 | `punctuation` | source | 中文字後緊接的 `, ; : (` 用全形；`.md` 的程式碼不算 | 無 |
 | `section-numbering` | source | `## N.` 連續不重複、順序正確；`\ref`／`\cref` 與 Quarto 交叉引用（`@sec-x`、`@fig-x` 等）都有錨點；散文 `§N` 與短代號 `\texttt{03-05} §4` 指到實有的節（短代號可跨庫） | 無 |
 | `table-columns` | source | 文字欄用 `X`、`p{}` 換掉、`\hsize` 係數配平、l/c/r 欄總寬有上限 | 無 |

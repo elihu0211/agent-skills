@@ -14,9 +14,7 @@
 from __future__ import annotations
 
 import argparse
-import glob
 import json
-import os
 import sys
 from dataclasses import asdict, dataclass
 from pathlib import Path
@@ -29,13 +27,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from lint import tools
 from lint.brand import CJK_FIELDS, brand_file, font_stack, latex_fonts
 from lint.files import Blocked, ConfigError
+from lint.fonts import font_dirs, installed
 from lint.project import project_root
-
-FONT_SUFFIXES = (".ttf", ".otf", ".ttc", ".otc")
-#: name 表的家族名稱：1 家族、16 排版家族、21 WWS 家族；4 是完整名稱（fontspec 的 BoldFont=* Bold 依它找粗體）
-FAMILY_NAME_IDS = (1, 16, 21)
-FULL_NAME_ID = 4
-
 
 # ---------- 品牌 ----------
 
@@ -60,59 +53,6 @@ def brand_fonts(path: Path) -> tuple[dict[str, list[str]], set[str]]:
         for name in font_stack(entry if isinstance(entry, dict) else None):
             roles.setdefault(name, []).append("fonts")
     return roles, {fields[f] for f in CJK_FIELDS if f in fields}
-
-
-# ---------- 字型 ----------
-
-
-def font_dirs(patterns: list[str]) -> list[Path]:
-    out = []
-    for pattern in patterns:
-        path = tools.expand(pattern)
-        if path is not None:
-            out += [Path(p) for p in sorted(glob.glob(path)) if Path(p).is_dir()]
-    return out
-
-
-def font_names(path: Path) -> set[str]:
-    """一個字型檔（集合則是其中每一套）在 name 表登記的家族與完整名稱，小寫。"""
-    from fontTools.ttLib import TTCollection, TTFont
-
-    collection = path.suffix.lower() in (".ttc", ".otc")
-    holder = TTCollection(path, lazy=True) if collection else TTFont(path, lazy=True)
-    try:
-        out: set[str] = set()
-        for font in holder.fonts if collection else [holder]:
-            if "name" not in font:
-                continue
-            table = font["name"]
-            text = {r.nameID: r.toUnicode(errors="replace").strip().lower() for r in table.names}
-            out |= {text[i] for i in (*FAMILY_NAME_IDS, FULL_NAME_ID) if i in text}
-            # XeTeX 也認「家族 字重」：舊式（1＋2）與排版用（16＋17）的組合
-            out |= {f"{text[f]} {text[s]}" for f, s in ((1, 2), (16, 17)) if f in text and s in text}
-        return out
-    finally:
-        holder.close()
-
-
-def installed(names: list[str], dirs: list[Path]) -> dict[str, bool]:
-    """每個名稱（家族或完整名稱）有沒有出現在這台機器的字型檔裡（大小寫不分）；全部找到就提早結束。"""
-    from fontTools.ttLib import TTLibError
-
-    want = {name.lower() for name in names}
-    found: set[str] = set()
-    for folder in dirs:
-        for root, _, files in os.walk(folder):
-            for name in files:
-                if not name.lower().endswith(FONT_SUFFIXES):
-                    continue
-                try:
-                    found |= font_names(Path(root) / name) & want
-                except (TTLibError, OSError, KeyError, ValueError, AssertionError, EOFError):
-                    continue  # 壞檔或讀不懂的格式不影響其他字型
-                if found >= want:
-                    return dict.fromkeys(names, True)
-    return {name: name.lower() in found for name in names}
 
 
 # ---------- 報告 ----------

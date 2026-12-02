@@ -1,6 +1,6 @@
 # /// script
 # requires-python = ">=3.11"
-# dependencies = ["pyyaml>=6"]
+# dependencies = ["pyyaml>=6", "fonttools>=4.47"]
 # ///
 """文件庫守門：對 Quarto 專案的文件庫跑來源層（不需 PDF）或產物層（讀編好的 PDF）檢查。
 

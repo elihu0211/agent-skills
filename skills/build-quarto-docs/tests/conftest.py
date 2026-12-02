@@ -23,9 +23,10 @@ def write(path: Path, text: str) -> Path:
 @pytest.fixture(autouse=True)
 def _fresh_caches():
     """專案與庫的設定以 functools.cache 記住；每個測試用新的暫存專案，快取要清掉。"""
-    from lint import library, project, settings, thresholds
+    from lint import fonts, library, project, settings, thresholds
 
-    for fn in (project.project_root, project.project_config, library.library_root, settings.config, thresholds.of):
+    caches = (project.project_root, project.project_config, library.library_root, settings.config, thresholds.of)
+    for fn in (*caches, fonts.charsets):
         fn.cache_clear()
     yield
 
