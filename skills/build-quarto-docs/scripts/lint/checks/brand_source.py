@@ -1,64 +1,64 @@
-"""品牌單一真值源：專案有 `_brand.yml` 時，文件與目錄設定不應另寫死字型或顏色。"""
+"""品牌單一來源：專案有品牌檔時，設定與文件不另寫死字型或顏色。
+
+字型與色碼只寫在品牌檔，濾鏡 brand-latex 在編譯時填進 LaTeX；任何一層另寫一份，品牌一改它就走散。
+所以 Quarto 套到本庫的每一層設定（`_quarto.yml` 與各層 `_metadata.yml`）、每份文件的 frontmatter，
+與正文裡的 LaTeX 字型、色彩指令都要乾淨。
+"""
 
 from __future__ import annotations
 
 import re
 from pathlib import Path
 
-from lint.finding import (
-    Finding,
-    Result,
-    blank_fences,
-    is_raw_latex,
-    label,
-    library_mark,
-    load_yaml,
-    project_root,
-    read_text,
-    sources,
-)
+from lint.brand import brand_file
+from lint.files import frontmatter, read_text
+from lint.library import sources
+from lint.project import label, project_root
+from lint.result import Finding, Result
+from lint.settings import quarto_settings
+from lint.text import blank_fences, is_raw_latex, strip_latex_comments
 
 NAME = "brand-source"
 STAGE = "source"
 HINT = (
-    "  品牌單一真值：色票與字型只寫在 _brand.yml；移除文件或 _metadata.yml 內的"
-    " mainfont／CJKmainfont／\\definecolor／\\setmainfont。"
+    "  品牌單一來源：色票與字型只寫在品牌檔（_brand.yml）；移除設定檔與文件 frontmatter 的"
+    " mainfont／CJKmainfont 等欄位，以及正文的 \\definecolor／\\setmainfont／\\setCJKmainfont 等指令。"
 )
 
-BRAND_FILES = ("_brand.yml", "_brand.yaml", "_brand/_brand.yml", "_brand/_brand.yaml")
-HARDCODED_LATEX = re.compile(r"\\(?:definecolor|setmainfont|setsansfont|setmonofont|setCJKmainfont|setCJKsansfont)\b")
-COMMENT = re.compile(r"(?<!\\)%[^\n]*")
+HARDCODED_LATEX = re.compile(
+    r"\\(?:definecolor|setmainfont|setsansfont|setmonofont|setCJKmainfont|setCJKsansfont|setCJKmonofont)\b"
+)
+#: brand-latex 會填的 Pandoc 字型欄位
 FONT_KEYS = ("mainfont", "sansfont", "monofont", "CJKmainfont", "CJKsansfont", "CJKmonofont")
 
 
-def _has_brand(project: Path) -> bool:
-    return any((project / rel).is_file() for rel in BRAND_FILES)
+def _font_keys(data: dict) -> list[str]:
+    """設定（或 frontmatter）頂層與各格式底下寫了值的字型欄位。"""
+    fmt = data.get("format")
+    scopes = [data, *(v for v in fmt.values() if isinstance(v, dict))] if isinstance(fmt, dict) else [data]
+    return [k for scope in scopes for k in FONT_KEYS if scope.get(k)]
 
 
 def run(root: Path, _args=None) -> Result:
     res = Result(NAME, label(root))
     project = project_root(root)
-    if not _has_brand(project):
-        res.skipped = "專案根沒有 _brand.yml，略過品牌單一來源檢查"
+    if brand_file(project) is None:
+        res.skipped = "專案沒有品牌檔，略過品牌單一來源檢查"
         return res
 
-    mark = library_mark(root)
-    if mark is not None:
-        meta = load_yaml(mark)
-        fmt_pdf = (meta.get("format") or {}).get("pdf") if isinstance(meta.get("format"), dict) else {}
-        for scope in (meta, fmt_pdf if isinstance(fmt_pdf, dict) else {}):
-            for k in FONT_KEYS:
-                if scope.get(k):
-                    res.findings.append(Finding(f"{mark.name} 不應寫死字型欄位 {k}（改寫在 _brand.yml）", mark))
+    for path, data in quarto_settings(root):
+        for key in _font_keys(data):
+            res.findings.append(Finding(f"{path.name} 不應寫死字型欄位 {key}（改寫在品牌檔）", path))
 
     n = 0
     for path in sources(root):
-        raw = read_text(path)
         n += 1
-        text = blank_fences(raw, is_raw_latex) if path.suffix == ".qmd" else raw
-        masked = COMMENT.sub("", text)
+        text = read_text(path)
+        for key in _font_keys(frontmatter(text)):
+            res.findings.append(Finding(f"frontmatter 不應寫死字型欄位 {key}（改寫在品牌檔）", path))
+        masked = strip_latex_comments(blank_fences(text, is_raw_latex))
         for i, line in enumerate(masked.splitlines(), 1):
             if m := HARDCODED_LATEX.search(line):
-                res.findings.append(Finding(f"寫死品牌指令 {m.group(0)}（改讀 _brand.yml）", path, i))
+                res.findings.append(Finding(f"寫死品牌指令 {m.group(0)}（改讀品牌檔）", path, i))
     res.summary = f"{n} 份遵守品牌單一來源"
     return res

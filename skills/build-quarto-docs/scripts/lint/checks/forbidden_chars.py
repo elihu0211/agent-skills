@@ -9,15 +9,11 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-from lint.finding import (
-    Finding,
-    Result,
-    blank_fences,
-    is_raw_latex,
-    label,
-    read_text,
-    sources,
-)
+from lint.files import read_text
+from lint.library import sources
+from lint.project import label
+from lint.result import Finding, Result
+from lint.text import blank_fences, is_raw_latex
 
 NAME = "forbidden-chars"
 STAGE = "source"
@@ -31,10 +27,8 @@ def run(root: Path, _args=None) -> Result:
     res = Result(NAME, label(root))
     n = 0
     for path in sources(root):
-        raw = read_text(path)
         # 程式圍欄裡的範例字元不擋；raw LaTeX 圍欄保留檢查
-        text = blank_fences(raw, is_raw_latex) if path.suffix == ".qmd" else raw
-        lines = text.splitlines()
+        lines = blank_fences(read_text(path), is_raw_latex).splitlines()
         n += 1
         for i, line in enumerate(lines, 1):
             if PATTERN.search(line):

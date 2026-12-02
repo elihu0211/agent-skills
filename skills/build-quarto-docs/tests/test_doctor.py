@@ -15,7 +15,8 @@ from fontTools.fontBuilder import FontBuilder
 from fontTools.pens.ttGlyphPen import TTGlyphPen
 
 sys.path.insert(0, str(SCRIPTS))
-import doctor  # noqa: E402
+import doctor
+from lint import tools
 
 BRAND = """typography:
   fonts:
@@ -45,18 +46,18 @@ def _font(path: Path, family: str, style: str = "Regular") -> Path:
 @pytest.fixture
 def machine(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """這台「機器」：字型目錄與工具目錄都在暫存區，平台資料指向它們。"""
-    fonts, tools = tmp_path / "fonts", tmp_path / "bin"
-    tools.mkdir()
+    fonts, bin_dir = tmp_path / "fonts", tmp_path / "bin"
+    bin_dir.mkdir()
     table = {
         "tools": {
-            "quarto": {"role": "編譯", "required": True, "homes": {doctor.system(): [str(tools)]}, "install": {}},
+            "quarto": {"role": "編譯", "required": True, "homes": {tools.system(): [str(bin_dir)]}, "install": {}},
             "pdftotext": {"role": "PDF 層", "required": False, "homes": {}, "install": {}},
         },
-        "fonts": {doctor.system(): [str(fonts)]},
+        "fonts": {tools.system(): [str(fonts)]},
         "font_install": {},
     }
-    monkeypatch.setattr(doctor, "table", lambda: table)
-    monkeypatch.setattr(doctor.shutil, "which", lambda _name: None)  # 只認資料檔的位置
+    monkeypatch.setattr(tools, "platforms", lambda: table)
+    monkeypatch.setattr(tools.shutil, "which", lambda _name: None)  # 只認資料檔的位置
     return tmp_path
 
 
@@ -108,14 +109,24 @@ def test_windows_style_homes_expand_environment_variables(tmp_path: Path, monkey
     (home / "xelatex.exe").write_text("")
     monkeypatch.setenv("APPDATA", str(tmp_path / "AppData"))
     monkeypatch.setenv("PATHEXT", ".COM;.EXE;.BAT")
-    monkeypatch.setattr(doctor.shutil, "which", lambda _name: None)
-    assert doctor.find_tool("xelatex", ["${APPDATA}/TinyTeX/bin/*"]) == str(home / "xelatex.exe")
+    monkeypatch.setattr(tools.shutil, "which", lambda _name: None)
+    assert tools.find_tool("xelatex", ["${APPDATA}/TinyTeX/bin/*"]) == str(home / "xelatex.exe")
     monkeypatch.delenv("APPDATA")
-    assert doctor.find_tool("xelatex", ["${APPDATA}/TinyTeX/bin/*"]) is None  # 變數沒設的那條略過
+    assert tools.find_tool("xelatex", ["${APPDATA}/TinyTeX/bin/*"]) is None  # 變數沒設的那條略過
 
 
 def test_platform_data_lists_every_os_for_every_tool():
-    data = doctor.table()
+    data = tools.platforms()
     for name, spec in data["tools"].items():
         assert set(spec["install"]) == {"darwin", "windows", "linux"}, name
     assert set(data["fonts"]) == {"darwin", "windows", "linux"}
+
+
+def test_only_the_fonts_latex_uses_are_required(machine: Path, capsys: pytest.CaptureFixture[str]):
+    """字型組第三個以後與 serif 這類通用家族，濾鏡都不填進 LaTeX，doctor 也不要求裝。"""
+    _install_all(machine)
+    proj = _project(machine)
+    write(proj / "_brand.yml", BRAND.replace('"Probe Sans, Probe CJK"', '"Probe Sans, Probe CJK, Fallback Only, serif"'))
+    assert doctor.main([str(proj), "--json"]) == 0
+    names = {i["name"] for i in json.loads(capsys.readouterr().out)["items"]}
+    assert "Fallback Only" not in names and "serif" not in names

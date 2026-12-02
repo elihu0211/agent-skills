@@ -2,8 +2,8 @@
 
 這一類缺陷**無法從原始碼可靠判定**：會不會爆取決於「固定欄總寬 + X 欄最低可讀
 寬」是否超出版面，而版面寬度隨字級、邊界、是否 landscape 而異。以原始碼啟發式
-掃描曾命中 22 張表而實際壞掉只有 5 張——誤報 21 張的守門沒有人會理它。產物層
-則是確定的：逐字直排在 pdftotext 下就是連續的單字行。
+掃描，命中的表多半其實沒壞——誤報為主的守門沒有人會理它。產物層則是確定的：
+逐字直排在 pdftotext 下就是連續的單字行。
 
 跑之前先驗 PDF 有沒有落後原始碼。驗過期的產物全綠也不代表什麼，故不同步時直接
 判為「跑不起來」而非通過。
@@ -14,21 +14,11 @@ from __future__ import annotations
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
-from lint import finding as _finding
-from lint import thresholds
-from lint.finding import (
-    CJK_START,
-    Finding,
-    Result,
-    config,
-    display_width,
-    label,
-    missing_tool,
-    pdf_for,
-    printed_in,
-    run_tool,
-    stale_outputs,
-)
+from lint import pdf, thresholds
+from lint.project import label
+from lint.result import Finding, Result
+from lint.text import CJK_START, display_width
+from lint.tools import run_tool
 
 NAME = "layout"
 STAGE = "pdf"
@@ -43,8 +33,6 @@ HINT = """  [欄位被壓成一兩字寬] 同一張表裡的 l / c / r 欄裝了
     → 下緣溢出通常是前一項的連帶結果：欄被壓窄使列變高，整表撐破版心。"""
 
 # 壓扁的判定（連續幾行、每行多寬）是門檻（thresholds.yml 的 layout）。
-#: 不同步清單印幾筆就夠交代，其餘只報數量。
-STALE_PREVIEW = 5
 
 
 def _cjk_only(s: str) -> bool:
@@ -113,28 +101,15 @@ def _offpage(pdf: Path, bbox: str) -> list[Finding]:
 
 def run(root: Path, _args=None) -> Result:
     res = Result(NAME, label(root))
-    if not config(root).xelatex:
-        res.skipped = "本庫不是 xelatex／lualatex，沒有這些版面問題"
+    if (ready := pdf.prepare(root, res)) is None:
         return res
-    exe = _finding.find_tool("pdftotext")
-    if exe is None:
-        res.blocked = missing_tool("pdftotext")
-        return res
-
-    # 先驗新鮮度：驗過期的產物全綠也不代表什麼，故不同步時判為「跑不起來」。
-    printed = printed_in(root)
-    if stale := stale_outputs(printed):
-        head = "；".join(f.human() for f in stale[:STALE_PREVIEW])
-        more = f"（另 {len(stale) - STALE_PREVIEW} 份）" if len(stale) > STALE_PREVIEW else ""
-        res.blocked = f"PDF 與原始碼不同步，先 render 再驗：{head}{more}"
-        return res
-
+    exe, printed = ready
     limits = thresholds.of(root, NAME)
     # 只驗現有來源對應的 PDF：來源已改名或刪除而留在輸出目錄的舊 PDF 不是這個庫的產物
-    pdfs = sorted({pdf_for(doc) for docs in printed.values() for doc in docs})
-    for pdf in pdfs:
-        res.findings += _crushed(pdf, _pdftotext(exe, str(pdf), "-"), limits)
-        res.findings += _offpage(pdf, _pdftotext(exe, "-bbox", str(pdf), "-"))
+    pdfs = sorted({pdf.pdf_for(doc) for docs in printed.values() for doc in docs})
+    for path in pdfs:
+        res.findings += _crushed(path, _pdftotext(exe, str(path), "-"), limits)
+        res.findings += _offpage(path, _pdftotext(exe, "-bbox", str(path), "-"))
     res.summary = f"{len(pdfs)} 份無壓扁欄位、無內容印到紙外"
     return res
 

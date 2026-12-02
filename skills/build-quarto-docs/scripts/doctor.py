@@ -17,122 +17,49 @@ import argparse
 import glob
 import json
 import os
-import platform
-import shutil
 import sys
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
 import yaml
 
-PLATFORMS = Path(__file__).resolve().parent.parent / "assets" / "platforms.yml"
-#: Quarto 在專案根找品牌檔的位置（依序），與 brand-latex 濾鏡相同
-BRAND_FILES = ("_brand.yml", "_brand.yaml", "_brand/_brand.yml", "_brand/_brand.yaml")
+sys.dont_write_bytecode = True  # 不在技能目錄或專案裡留下 __pycache__
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from lint import tools
+from lint.brand import CJK_FIELDS, brand_file, font_stack, latex_fonts
+from lint.files import Blocked, ConfigError
+from lint.project import project_root
+
 FONT_SUFFIXES = (".ttf", ".otf", ".ttc", ".otc")
 #: name 表的家族名稱：1 家族、16 排版家族、21 WWS 家族；4 是完整名稱（fontspec 的 BoldFont=* Bold 依它找粗體）
 FAMILY_NAME_IDS = (1, 16, 21)
 FULL_NAME_ID = 4
-GENERIC_FAMILIES = frozenset({"serif", "sans-serif", "monospace", "system-ui", "cursive", "fantasy", "math"})
 
 
-class Stop(Exception):
-    """檢查跑不起來（結束碼 2）。"""
+# ---------- 品牌 ----------
 
 
-def system() -> str:
-    return platform.system().lower()
+def brand_fonts(path: Path) -> tuple[dict[str, list[str]], set[str]]:
+    """品牌要這台機器有的字型：（家族 → 用到它的欄位, 要有「<家族> Bold」的中文家族）。
 
-
-def table() -> dict:
-    return yaml.safe_load(PLATFORMS.read_text(encoding="utf-8"))
-
-
-def expand(pattern: str) -> str | None:
-    """展開 ~ 與 ${VAR}；用到沒設定的環境變數就回 None（這一條不適用這台機器）。"""
-    out, rest = "", pattern
-    while "${" in rest:
-        head, _, tail = rest.partition("${")
-        name, _, rest = tail.partition("}")
-        value = os.environ.get(name)
-        if not value:
-            return None
-        out += head + value
-    return os.path.expanduser(out + rest)
-
-
-def find_tool(name: str, homes: list[str]) -> str | None:
-    if found := shutil.which(name):
-        return found
-    # Windows 的執行檔帶副檔名（xelatex.exe、quarto.cmd），照 PATHEXT 的順序試；其他系統沒有 PATHEXT
-    suffixes = ["", *(ext.lower() for ext in os.environ.get("PATHEXT", "").split(";") if ext)]
-    for pattern in homes:
-        path = expand(pattern)
-        if path is None:
-            continue
-        for d in sorted(glob.glob(path)):
-            for suffix in suffixes:
-                cand = Path(d) / f"{name}{suffix}"
-                if cand.is_file():
-                    return str(cand)
-    return None
-
-
-# ---------- 專案與品牌 ----------
-
-
-def project_root(start: Path) -> Path:
-    start = start.resolve()
-    for d in (start, *start.parents):
-        if (d / "_quarto.yml").is_file() or (d / "_quarto.yaml").is_file():
-            return d
-    raise Stop(f"{start} 與上層都沒有 _quarto.yml：給 Quarto 專案裡的路徑")
-
-
-def brand_file(root: Path) -> Path | None:
-    return next((root / rel for rel in BRAND_FILES if (root / rel).is_file()), None)
-
-
-def _families(value) -> list[str]:
-    """typography 的一個角色（字串或 {family: …}）→ 字型家族清單，去掉通用家族。"""
-    if isinstance(value, dict):
-        value = value.get("family")
-    if not isinstance(value, str):
-        return []
-    names = [part.strip().strip("'\"") for part in value.split(",")]
-    return [n for n in names if n and n.lower() not in GENERIC_FAMILIES]
-
-
-def cjk_families(path: Path) -> set[str]:
-    """brand-latex 填進中文欄位的家族：base 與 headings 字型組的第二個（只寫一個時就是它）與 monospace 的第二個；這些要有「<家族> Bold」。"""
-    typography = (yaml.safe_load(path.read_text(encoding="utf-8")) or {}).get("typography") or {}
-    out = set()
-    for role in ("base", "headings"):
-        names = _families(typography.get(role))
-        if names:
-            out.add(names[1] if len(names) > 1 else names[0])
-    mono = _families(typography.get("monospace"))
-    if len(mono) > 1:  # 等寬字型組的第二個填進 CJKmonofont
-        out.add(mono[1])
-    return out
-
-
-def brand_fonts(path: Path) -> dict[str, list[str]]:
-    """品牌指名的字型家族 → 用到它的角色。"""
+    欄位照 brand-latex 濾鏡的填法（lint/brand.py）；typography.fonts 宣告的家族也算。
+    """
     try:
         data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
     except (OSError, UnicodeDecodeError, yaml.YAMLError) as e:
-        raise Stop(f"讀不懂品牌檔 {path}：{e}") from None
+        raise Blocked(f"讀不懂品牌檔 {path}：{e}") from None
     typography = data.get("typography") if isinstance(data, dict) else None
     if not isinstance(typography, dict):
-        return {}
+        return {}, set()
+    fields = latex_fonts(typography)
     roles: dict[str, list[str]] = {}
-    for role in ("base", "headings", "monospace"):
-        for name in _families(typography.get(role)):
-            roles.setdefault(name, []).append(role)
+    for field, family in fields.items():
+        roles.setdefault(family, []).append(field)
     for entry in typography.get("fonts") or []:
-        for name in _families(entry if isinstance(entry, dict) else None):
+        for name in font_stack(entry if isinstance(entry, dict) else None):
             roles.setdefault(name, []).append("fonts")
-    return roles
+    return roles, {fields[f] for f in CJK_FIELDS if f in fields}
 
 
 # ---------- 字型 ----------
@@ -141,7 +68,7 @@ def brand_fonts(path: Path) -> dict[str, list[str]]:
 def font_dirs(patterns: list[str]) -> list[Path]:
     out = []
     for pattern in patterns:
-        path = expand(pattern)
+        path = tools.expand(pattern)
         if path is not None:
             out += [Path(p) for p in sorted(glob.glob(path)) if Path(p).is_dir()]
     return out
@@ -203,16 +130,16 @@ class Item:
 
 def check(start: Path) -> tuple[Path, Path | None, list[Item]]:
     root = project_root(start)
-    data, here = table(), system()
+    data, here = tools.platforms(), tools.system()
     items = []
     for name, spec in data["tools"].items():
-        path = find_tool(name, spec["homes"].get(here, []))
+        path = tools.find_tool(name, spec["homes"].get(here, []))
         items.append(Item("tool", name, path is not None, bool(spec["required"]), path or spec["role"],
                           spec["install"].get(here, "")))
     brand = brand_file(root)
     if brand is not None:
-        roles = brand_fonts(brand)
-        bolds = {f"{name} Bold": name for name in sorted(cjk_families(brand))}
+        roles, cjk = brand_fonts(brand)
+        bolds = {f"{name} Bold": name for name in sorted(cjk)}
         present = installed([*roles, *bolds], font_dirs(data["fonts"].get(here, [])))
         hint = data["font_install"].get(here, "")
         items += [Item("font", name, present[name], True, "、".join(roles[name]), hint) for name in roles]
@@ -238,22 +165,22 @@ def main(argv: list[str] | None = None) -> int:
     args = ap.parse_args(argv)
     try:
         root, brand, items = check(args.path)
-    except Stop as e:
+    except (Blocked, ConfigError) as e:
         if args.json:
-            print(json.dumps({"project": None, "brand": None, "platform": system(), "ok": False, "error": str(e), "items": []}, ensure_ascii=False, indent=2))
+            print(json.dumps({"project": None, "brand": None, "platform": tools.system(), "ok": False, "error": str(e), "items": []}, ensure_ascii=False, indent=2))
         else:
             print(f"✗ {e}", file=sys.stderr)
         return 2
     except Exception as e:  # noqa: BLE001 — 環境檢查本身出錯是「跑不起來」，不是「缺東西」
         msg = f"doctor 本身出錯（{type(e).__name__}: {e}）"
         if args.json:
-            print(json.dumps({"project": None, "brand": None, "platform": system(), "ok": False, "error": msg, "items": []}, ensure_ascii=False, indent=2))
+            print(json.dumps({"project": None, "brand": None, "platform": tools.system(), "ok": False, "error": msg, "items": []}, ensure_ascii=False, indent=2))
         else:
             print(f"✗ {msg}", file=sys.stderr)
         return 2
     missing = [i for i in items if i.required and not i.ok]
     if args.json:
-        print(json.dumps({"project": str(root), "brand": str(brand) if brand else None, "platform": system(),
+        print(json.dumps({"project": str(root), "brand": str(brand) if brand else None, "platform": tools.system(),
                           "ok": not missing, "items": [asdict(i) for i in items]}, ensure_ascii=False, indent=2))
         return 1 if missing else 0
     print(f"專案：{root}")

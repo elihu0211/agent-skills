@@ -10,8 +10,9 @@ import functools
 from pathlib import Path
 from typing import Any
 
-from lint import finding
-from lint.finding import CONFIG_KEY, LIBRARY_MARK, ConfigError
+from lint.files import ConfigError, load_yaml
+from lint.library import metadata_file
+from lint.project import CONFIG_KEY, project_file, project_root
 
 DEFAULTS = Path(__file__).with_name("thresholds.yml")
 KEY = "thresholds"
@@ -19,14 +20,14 @@ KEY = "thresholds"
 
 @functools.cache
 def defaults() -> dict[str, dict[str, Any]]:
-    return finding.load_yaml(DEFAULTS)
+    return load_yaml(DEFAULTS)
 
 
 def _overrides(path: Path) -> dict:
     """一份設定檔 `doc-lint.thresholds` 的內容；沒寫就是 {}。"""
     if not path.is_file():
         return {}
-    block = finding.load_yaml(path).get(CONFIG_KEY) or {}
+    block = load_yaml(path).get(CONFIG_KEY) or {}
     value = block.get(KEY) if isinstance(block, dict) else None
     if value is None:
         return {}
@@ -55,8 +56,8 @@ def of(root: Path, check: str) -> dict[str, Any]:
     if check not in defaults():
         raise KeyError(f"thresholds.yml 沒有 {check} 的門檻")
     merged = defaults()[check]
-    project = finding.project_root(root)
-    layers = [finding.project_file(project), root / LIBRARY_MARK if root.resolve() != project else None]
+    project = project_root(root)
+    layers = [project_file(project), metadata_file(root) if root.resolve() != project else None]
     for path in filter(None, layers):
         overrides = _overrides(path)
         if unknown := set(overrides) - set(defaults()):

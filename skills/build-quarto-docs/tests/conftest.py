@@ -22,10 +22,10 @@ def write(path: Path, text: str) -> Path:
 
 @pytest.fixture(autouse=True)
 def _fresh_caches():
-    """finding 以 functools.cache 記住專案與庫的設定；每個測試用新的暫存專案，快取要清掉。"""
-    from lint import finding, thresholds
+    """專案與庫的設定以 functools.cache 記住；每個測試用新的暫存專案，快取要清掉。"""
+    from lint import library, project, settings, thresholds
 
-    for fn in (finding.project_root, finding.library_root, finding.project_config, finding.config, thresholds.of):
+    for fn in (project.project_root, project.project_config, library.library_root, settings.config, thresholds.of):
         fn.cache_clear()
     yield
 
@@ -44,13 +44,9 @@ def lib(repo: Path) -> Path:
     return repo / "demo" / "docs"
 
 
-def check_name(script: str) -> str:
-    return script.removeprefix("check_").removesuffix(".py").replace("_", "-")
-
-
-def run_script(repo: Path, script: str, *args: str) -> subprocess.CompletedProcess[str]:
+def run_check(repo: Path, check: str, *args: str) -> subprocess.CompletedProcess[str]:
     """在專案根以 doclint 只跑一支檢查（兩個階段都算），與 hook 呼叫的方式相同（以檔案或目錄為位置引數）。"""
     return subprocess.run(
-        [sys.executable, str(DOCLINT), "--stage", "all", "--only", check_name(script), *args],
+        [sys.executable, str(DOCLINT), "--stage", "all", "--only", check, *args],
         cwd=repo, capture_output=True, encoding="utf-8", check=False,
     )

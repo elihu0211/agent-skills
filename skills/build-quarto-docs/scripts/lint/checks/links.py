@@ -1,7 +1,7 @@
 """跨文件相對路徑引用是否指向存在的檔案。
 
 Quarto/pandoc 不驗相對連結，斷鏈不會讓 render 失敗，只會安靜產出一份連結全壞
-的 PDF——2026-08 的命名遷移就這樣留下 181 處死連結。
+的 PDF；一次檔案改名就能留下整批死連結。
 
 Markdown 連結、include 與 \\href 的相對路徑照讀者會怎麼解：只認文件所在目錄（開頭是 / 的從專案根算，
 同 Quarto），任何副檔名都驗目標存在——圖、資料、程式檔斷鏈一樣是死連結。
@@ -21,22 +21,16 @@ import re
 from pathlib import Path
 from urllib.parse import unquote
 
-from lint.finding import (
+from lint.files import Blocked, frontmatter, read_text
+from lint.library import libraries_in, markdown_sources, sources
+from lint.project import label, project_config, project_root
+from lint.result import Finding, Result
+from lint.text import (
     NUMBERED_SECTION,
-    Blocked,
-    Finding,
-    Result,
     blank_fences,
-    frontmatter,
     is_raw_latex,
-    label,
-    libraries_in,
     line_of,
-    markdown_sources,
-    project_config,
-    project_root,
-    read_text,
-    sources,
+    mask_inline_code,
 )
 
 NAME = "links"
@@ -56,9 +50,8 @@ PATTERNS = [
     ("code", re.compile(r"`([^`\n]+)`")),
 ]
 DOC_EXT = re.compile(r"\.(qmd|md)(#.*)?$")
-#: 展示用路徑：寫給人看、不可點，可相對課程根或文件庫；其餘是讀者點得到的連結
+#: 展示用路徑：寫給人看、不可點，可相對某個上層目錄或文件庫；其餘是讀者點得到的連結
 DISPLAY_KINDS = {"texttt", "code"}
-INLINE_CODE = re.compile(r"`[^`\n]*`")
 #: 命名規範文件裡的樣板字串，不是真路徑。
 TEMPLATE_CHARS = ("*", "[", "]", "<", ">", "NN-", "{")
 #: 裸檔名而不含目錄分隔時，這些是 monorepo 的泛稱而非引用。
@@ -121,13 +114,13 @@ def run(root: Path, _args=None) -> Result:
     # 連結檢查看的是所有 .qmd/.md，含 README/AGENTS 這類說明檔——它們一樣會
     # 引用其他文件，一樣會在改名後斷掉。
     for path in markdown_sources(root):
-        keep = is_raw_latex if path.suffix == ".qmd" else (lambda _info: False)
+        keep = is_raw_latex if path.suffix == ".qmd" else None
         lines = blank_fences(read_text(path), keep).split("\n")
         base_dir = str(path.parent)
         for lineno, line in enumerate(lines, 1):
             seen = set()
             # 行內程式碼裡的 `[x](y.md)` 是在講語法，不是連結；展示用路徑（code）本來就在行內程式碼裡找
-            outside_code = INLINE_CODE.sub(lambda m: " " * len(m.group(0)), line)
+            outside_code = mask_inline_code(line)
             for kind, rx in PATTERNS:
                 for m in rx.finditer(line if kind == "code" else outside_code):
                     target = m.group(1).strip()
@@ -161,9 +154,7 @@ def _check_targets(root: Path, res: Result, code: str) -> int:
     """連結文字須等於目標文件的標題，其後的 §N 須是目標文件實有的章節（程式碼圍欄與行內碼略過）。"""
     n = 0
     for path in sources(root):
-        keep = is_raw_latex if path.suffix == ".qmd" else (lambda _info: False)
-        text = blank_fences(read_text(path), keep)
-        text = INLINE_CODE.sub(lambda m: " " * len(m.group(0)), text)
+        text = mask_inline_code(blank_fences(read_text(path), is_raw_latex))
         for m in MD_DOC_LINK.finditer(text):
             target = (path.parent / m.group(2)).resolve()
             if not target.is_file():

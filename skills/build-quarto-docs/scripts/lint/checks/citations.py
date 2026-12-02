@@ -1,9 +1,11 @@
-"""文獻引用：正文只以 [@key] 引用，且每個鍵都存在於書目真值源。
+"""文獻引用：正文只以 [@key] 引用，且每個鍵都存在於文件吃得到的書目檔。
 
-書目在 references.bib 定義一次，各篇以 [@key] 引用、由 citeproc 產生參考文獻；
-手寫的「（作者, 年）」會讓正文與書目各自漂移——同一篇文獻曾有多達五種寫法。
-本檢查擋兩件事：引用了書目沒有的鍵（誤植或杜撰），以及正文出現手寫的作者年份
-引用。另核對 arXiv 編號，它是正文中唯一可機器比對的外部識別碼。
+書目檔定義一次，各篇以 [@key] 引用、由 citeproc 產生參考文獻；手寫的「（作者, 年）」會讓正文與書目各自漂移。
+本檢查擋兩件事：引用了書目沒有的鍵（誤植或杜撰），以及正文出現手寫的作者年份引用。另核對 arXiv 編號，
+它是正文中唯一可機器比對的外部識別碼。
+
+一份文件吃得到的書目，照 Quarto 把 `bibliography` 串接的方式算：專案 `_quarto.yml`、各層 `_metadata.yml`
+與文件自己的 frontmatter，各自相對宣告處的目錄。
 """
 
 from __future__ import annotations
@@ -11,17 +13,19 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-from lint.finding import (
-    Finding,
-    Result,
+from lint import thresholds
+from lint.files import Blocked, read_text
+from lint.library import sources
+from lint.project import label
+from lint.result import Finding, Result
+from lint.settings import config, document_bibliography
+from lint.text import (
+    NOT_QUARTO_REF,
     blank_fences,
-    config,
     fences,
     is_raw_latex,
-    label,
     line_of,
-    read_text,
-    sources,
+    mask_inline_code,
 )
 
 NAME = "citations"
@@ -36,39 +40,58 @@ BIB_KEY = re.compile(r"^@[A-Za-z]+\{([^,\s]+),", re.MULTILINE)
 BIB_EPRINT = re.compile(r"eprint\s*=\s*[{\"]\s*(?:arXiv:)?([0-9]{4}\.[0-9]{4,5})(?:v\d+)?\s*[}\"]", re.IGNORECASE)
 IN_TEXT_ARXIV = re.compile(r"arXiv:([0-9]{4}\.[0-9]{4,5})")
 # [@a; @b, p. 3] 之中的每一個鍵，以及正文裡的敘述式引用 @key（「@key 指出」）。
-# @fig-／@tbl-／@sec-／@eq-／@lst- 是 Quarto 交叉引用，不是文獻；前面接字母數字的是 email，接 \\ 的是 LaTeX 內部指令。
-CITE_KEY = re.compile(r"(?<![\w\\@])@(?!(?:fig|tbl|sec|eq|lst)-)([A-Za-z0-9_][\w:.-]*)")
-INLINE_CODE = re.compile(r"`[^`\n]*`")
-# 手寫作者年份：（Kelsen, 1991）、（Robertson \& Zaragoza, 2009）、(Chen et al., 2024)
-HANDWRITTEN = re.compile(r"[（(][A-Z][^（）()\n]{0,80}?,\s*(?:19|20)\d{2}[a-z]?[）)]")
+# Quarto 交叉引用（@fig-x 等）不是文獻；前面接字母數字的是 email，接 \\ 的是 LaTeX 內部指令。
+CITE_KEY = re.compile(rf"(?<![\w\\@])@{NOT_QUARTO_REF}([A-Za-z0-9_][\w:.-]*)")
+
+
+def _handwritten(author_chars: int) -> re.Pattern:
+    """手寫作者年份：（Kelsen, 1991）、（Robertson \\& Zaragoza, 2009）、(Chen et al., 2024)；作者部分的長度上限是門檻。"""
+    return re.compile(rf"[（(][A-Z][^（）()\n]{{0,{author_chars}}}?,\s*(?:19|20)\d{{2}}[a-z]?[）)]")
+
+
+class _Bibliographies:
+    """書目檔的鍵與 arXiv 編號；同一份檔案只讀一次，找不到就是「跑不起來」。"""
+
+    def __init__(self) -> None:
+        self.keys: dict[Path, set[str]] = {}
+        self.eprints: dict[Path, set[str]] = {}
+
+    def load(self, files) -> tuple[set[str], set[str]]:
+        keys: set[str] = set()
+        eprints: set[str] = set()
+        for bib in files:
+            if bib not in self.keys:
+                if not bib.is_file():
+                    raise Blocked(f"找不到書目檔 {bib}")
+                text = read_text(bib)
+                self.keys[bib], self.eprints[bib] = set(BIB_KEY.findall(text)), set(BIB_EPRINT.findall(text))
+            keys |= self.keys[bib]
+            eprints |= self.eprints[bib]
+        return keys, eprints
 
 
 def run(root: Path, _args=None) -> Result:
     res = Result(NAME, label(root))
-    # 書目真值源就是 Quarto 官方的 `bibliography` 鍵，不另設一份。
-    declared = config(root).bibliography
-    bib = root / declared if declared else None
-    if bib is None:
-        res.skipped = "本庫未宣告書目（_metadata.yml 的 bibliography）"
+    shared = config(root).bibliography
+    texts = {path: read_text(path) for path in sources(root)}
+    own = {path: document_bibliography(path, text) for path, text in texts.items()}
+    if not shared and not any(own.values()):
+        res.skipped = "本庫與其中的文件都沒有宣告書目（bibliography）"
         return res
-    if not bib.is_file():
-        res.blocked = f"找不到書目檔 {bib.name}"
-        return res
-    bib_text = read_text(bib)
-    keys = set(BIB_KEY.findall(bib_text))
-    eprints = set(BIB_EPRINT.findall(bib_text))
+    bibs = _Bibliographies()
+    handwritten = _handwritten(thresholds.of(root, NAME)["handwritten-author-chars"])
 
     used: set[str] = set()
-    for path in sources(root):
-        text = read_text(path)
+    for path, text in texts.items():
+        keys, eprints = bibs.load([*shared, *own[path]])
         # 程式碼不是引用：圍欄與行內程式碼換成等長空白，行號照舊
-        body = INLINE_CODE.sub(lambda m: " " * len(m.group(0)), blank_fences(text))
+        body = mask_inline_code(blank_fences(text))
         cited = {k.rstrip(".:-") for k in CITE_KEY.findall(body)}
         used |= cited
         missing = sorted(cited - keys)
         if missing:
             res.findings.append(Finding(f"引用了書目沒有的鍵：{', '.join(missing)}", path))
-        for m in HANDWRITTEN.finditer(body):
+        for m in handwritten.finditer(body):
             line = line_of(body, m.start())
             res.findings.append(Finding(f"手寫作者年份引用「{m.group(0)}」，應改為 [@key]", path, line))
         lines = text.split("\n")
@@ -76,16 +99,14 @@ def run(root: Path, _args=None) -> Result:
             if not is_raw_latex(info):
                 continue
             for i in range(start + 1, end):
-                if raw := sorted({k.rstrip(".:-") for k in CITE_KEY.findall(INLINE_CODE.sub("", lines[i]))} & keys):
+                if raw := sorted({k.rstrip(".:-") for k in CITE_KEY.findall(mask_inline_code(lines[i]))} & keys):
                     res.findings.append(Finding(f"raw LaTeX 區塊裡的引用不會被處理：{', '.join(raw)}", path, i + 1))
         gap = sorted(set(IN_TEXT_ARXIV.findall(body)) - eprints)
         if gap:
             res.findings.append(Finding(f"引用了書目沒有的 arXiv 編號：{', '.join(gap)}", path))
 
-    orphan = keys - used
+    orphan = set().union(*bibs.keys.values()) - used
     # 未被引用的條目只提醒不擋：書目可先於正文累積。
     note = f"；{len(orphan)} 筆書目未被引用" if orphan else ""
     res.summary = f"{len(used)} 個引用鍵皆有對應書目{note}"
     return res
-
-

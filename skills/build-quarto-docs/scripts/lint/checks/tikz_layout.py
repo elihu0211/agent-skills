@@ -11,16 +11,11 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-from lint.finding import (
-    Finding,
-    Result,
-    blank_fences,
-    is_raw_latex,
-    label,
-    line_of,
-    read_text,
-    sources,
-)
+from lint.files import read_text
+from lint.library import sources
+from lint.project import label
+from lint.result import Finding, Result
+from lint.text import blank_fences, is_raw_latex, line_of, strip_latex_comments
 
 NAME = "tikz-layout"
 STAGE = "source"
@@ -34,7 +29,6 @@ ABS_AT = re.compile(r"\bat\s*\(\s*[-+]?\.?\d")
 # 每個 tikzpicture 選項列應掛佈局引擎。
 TIKZ_BEGIN = re.compile(r"\\begin\{tikzpicture\}\s*")
 HAS_LAYOUT = re.compile(r"diagram/layout(?:/(?:tight|loose))?")
-COMMENT = re.compile(r"(?<!\\)%[^\n]*")
 
 
 def _options(text: str, i: int) -> str:
@@ -53,9 +47,7 @@ def run(root: Path, _args=None) -> Result:
     res = Result(NAME, label(root))
     scanned = 0
     for path in sources(root):
-        raw = read_text(path)
-        text = blank_fences(raw, is_raw_latex) if path.suffix == ".qmd" else raw
-        masked = COMMENT.sub("", text)
+        masked = strip_latex_comments(blank_fences(read_text(path), is_raw_latex))
         if "\\begin{tikzpicture}" not in masked:
             continue
         scanned += 1
