@@ -1,7 +1,7 @@
 #!/usr/bin/env -S uv run --script
 # /// script
 # requires-python = ">=3.11"
-# dependencies = []
+# dependencies = ["pyyaml>=6"]
 # ///
 """跨宿主 Hook：分層圖規格驗證與 PNG 同步守門（支援 Claude Code、Cursor、Gemini CLI 與純 CLI）。
 
@@ -15,27 +15,17 @@ from __future__ import annotations
 
 import argparse
 import json
-import re
 import subprocess
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import _hook_runtime as hr
+import specs
 
-SPEC = re.compile(r"(?m)^bands\s*:")
 BRAND_NAMES = ("_brand.yml", "_brand.yaml")
 DRAW = Path(__file__).resolve().parent / "draw.py"
 LIMIT = 30
-
-
-def is_diagram(path: Path) -> bool:
-    if path.suffix.lower() not in (".yml", ".yaml") or not path.is_file():
-        return False
-    try:
-        return bool(SPEC.search(path.read_text(encoding="utf-8")))
-    except (OSError, UnicodeDecodeError):
-        return False
 
 
 def draw(args: list[str], timeout: float) -> tuple[int, list[dict], str]:
@@ -92,12 +82,12 @@ def _issues(results: list[dict], root: Path) -> str:
 def post_tool_use(ctx: hr.HookContext, timeout: float, *, render_on_edit: bool) -> int:
     if ctx.stdin_error:
         return hr.emit_env(ctx, ctx.stdin_error)
-    specs = [p for p in ctx.files if is_diagram(p)]
-    if not specs:
+    edited = [p for p in ctx.files if specs.is_spec(p)]
+    if not edited:
         return hr.emit_pass(ctx)
 
-    names = "、".join(s.name for s in specs)
-    code, results, rest = draw([*([] if render_on_edit else ["--check"]), *map(str, specs)], timeout)
+    names = "、".join(s.name for s in edited)
+    code, results, rest = draw([*([] if render_on_edit else ["--check"]), *map(str, edited)], timeout)
     has_fail = any(not r.get("ok") for r in results)
     if code == 2 and not has_fail:
         return hr.emit_env(ctx, rest or f"分層圖 hook 的執行環境有問題，沒有檢查 {names}")
@@ -122,7 +112,7 @@ def stop(ctx: hr.HookContext, timeout: float) -> int:
     targets = (
         [ctx.project_root]
         if any(p.name in BRAND_NAMES for p in changed)
-        else [p for p in changed if is_diagram(p)]
+        else [p for p in changed if specs.is_spec(p)]
     )
     if not targets:
         return hr.emit_pass(ctx)

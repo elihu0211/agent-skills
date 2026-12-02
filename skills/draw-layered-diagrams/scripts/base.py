@@ -11,6 +11,10 @@ from brand import FAMILIES, Theme
 
 MARGIN, LABEL_W, LABEL_GAP = 30, 300, 20
 HEAD_Y = 165
+# 畫布寬：兩種模式各從自己的預設寬起、每次加 WIDTH_STEP，取放得下所有文字的最小寬，最多到 WIDTH_MAX
+WIDTH_STEP, WIDTH_MAX = 100, 3000
+# 虛線樣式：層帶框與層名面板分隔線、方塊與群組框、連線、層間說明框的貫穿線
+BAND_DASH, BOX_DASH, EDGE_DASH, BRIDGE_DASH = "10 7", "8 6", "9 6", "6 5"
 # 方塊內各行（標題、重點、補充）的字級與字重
 LINE_STYLE = ((22, 800), (18, 700), (16, 500))
 
@@ -68,6 +72,10 @@ def width(text: str, size: float, bold: bool = False) -> float:
     return total
 
 
+def canvas_widths(start: int) -> range:
+    return range(start, WIDTH_MAX + 1, WIDTH_STEP)
+
+
 class Canvas:
     """累積 SVG 片段，順手記下估寬超出可用空間的字串；theme 是這張圖的品牌色與字型。"""
 
@@ -119,13 +127,13 @@ def draw_band_frame(c: Canvas, x0: float, x1: float, y: float, height: float, co
     """淡色層帶加左側較深的層名面板。"""
     tone = c.theme.tone(color)
     fill, label_fill, border = tone.fill, tone.panel, tone.border
-    dash = "10 7" if dashed else None
+    dash = BAND_DASH if dashed else None
     c.rect(x0, y, x1 - x0, height, 18, fill, border, 2, dash)
     c.parts.append(
         f'<path d="M{x0 + 18},{y} H{x0 + LABEL_W} V{y + height} H{x0 + 18} '
         f'a18,18 0 0 1 -18,-18 V{y + 18} a18,18 0 0 1 18,-18 Z" fill="{label_fill}"/>'
     )
-    line_dash = ' stroke-dasharray="10 7"' if dash else ""
+    line_dash = f' stroke-dasharray="{BAND_DASH}"' if dash else ""
     c.parts.append(
         f'<line x1="{x0 + LABEL_W}" y1="{y + 2}" x2="{x0 + LABEL_W}" y2="{y + height - 2}" '
         f'stroke="{border}" stroke-width="2"{line_dash}/>'

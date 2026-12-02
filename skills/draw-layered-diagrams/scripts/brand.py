@@ -15,28 +15,8 @@ from types import MappingProxyType
 from typing import NamedTuple
 
 import _brand_common as bc
+import specs
 import yaml
-
-
-# YAML 1.2 loader：避免 `no` / `on` / `off` 節點 ID 或鍵在 PyYAML 1.1 下被轉成 bool
-class _Yaml12Loader(yaml.SafeLoader):
-    pass
-
-
-for _ch, _mappings in list(_Yaml12Loader.yaml_implicit_resolvers.items()):
-    _Yaml12Loader.yaml_implicit_resolvers[_ch] = [
-        (tag, regexp) for tag, regexp in _mappings if tag != "tag:yaml.org,2002:bool"
-    ]
-_Yaml12Loader.add_implicit_resolver(
-    "tag:yaml.org,2002:bool",
-    re.compile(r"^(?:true|True|TRUE|false|False|FALSE)$"),
-    list("tTfF"),
-)
-
-
-def yaml12_load(text: str):
-    return yaml.load(text, Loader=_Yaml12Loader)
-
 
 FALLBACK = Path(__file__).resolve().parent.parent / "assets" / "_brand.yml"
 # 規格裡的色族名稱 → 品牌色票候選清單（依序取值，支援跨技能共用同一份 _brand.yml）
@@ -191,7 +171,7 @@ def parse(data, path: Path, fallback: bool = False) -> Theme:
 def load(path: Path, fallback: bool = False) -> Theme:
     path = path.resolve()
     try:
-        data = yaml12_load(path.read_text(encoding="utf-8"))
+        data = specs.load(path.read_text(encoding="utf-8"))
     except (OSError, UnicodeDecodeError, yaml.YAMLError) as e:
         raise BrandError(f"{path}：讀不到品牌檔：{e}") from None
     try:
