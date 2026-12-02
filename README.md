@@ -42,7 +42,7 @@ ci/skills-update.gitlab-ci.yml      GitLab 消費端用的 CI 範本
 
 單人單機先裝全域；只有團隊共用或雲端 session 才裝進專案。Claude Code 的個人技能（`~/.claude/skills/`）對本機所有專案生效，同名時蓋過專案層；雲端 session 讀不到它，只讀專案層（[技能文件](https://code.claude.com/docs/en/skills)，2026-12-02 核對）。
 
-用 [`skills` CLI](https://github.com/vercel-labs/skills) 安裝，`-a` 列出要用的 agent。同時列 `claude-code` 與 `codex` 時，技能放在 `.agents/skills/<name>/`（Codex、Cursor、GitHub Copilot、Gemini CLI、Antigravity 讀這裡），CLI 另建相對連結 `.claude/skills/<name> → ../../.agents/skills/<name>` 給 Claude Code；只列 `claude-code` 時直接複製到 `.claude/skills/<name>/`（skills 1.9.1 實測，2026-12-02）。不要手動複製技能目錄：鎖定檔不認得，更新時會被當成未追蹤。
+用 [`skills` CLI](https://github.com/vercel-labs/skills) 安裝，`-a` 列出要用的 agent。同時列 `claude-code` 與 `codex` 時，技能放在 `.agents/skills/<name>/`（Codex、Cursor、GitHub Copilot、Gemini CLI、Antigravity 讀這裡），CLI 另建相對連結 `.claude/skills/<name> → ../../.agents/skills/<name>` 給 Claude Code；只列 `claude-code` 時直接複製到 `.claude/skills/<name>/`（skills 1.10.0 實測，2026-12-02）。不要手動複製技能目錄：鎖定檔不認得，更新時會被當成未追蹤。
 
 ### 全域（單人單機）
 
