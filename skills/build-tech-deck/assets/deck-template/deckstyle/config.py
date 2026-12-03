@@ -20,6 +20,9 @@ deck.yml 的字串可用 Quarto 官方的 `{{< meta 鍵 >}}` 取分層中繼資�
 給獨立拿掉來用的專案；要讓整個專案的簡報輸出統一鏡射到專案根（例如跟 Quarto 文件的 `_output/` 同一
 套慣例），在專案層 `_quarto.yml` 寫一次 `output-dir: _output`，之後每份簡報就會輸出到
 `<專案根>/<output-dir>/<簡報目錄相對專案根的路徑>/`，不必每份簡報或每次建置各自指定 `-o`。
+`author`／`date`／`lang`／`lint` 是 Quarto 的文件層中繼資料，本來就寫在 `_quarto.yml` 最上層；
+`output-dir` 不同，它是 Quarto 專案本身的設定，官方格式一律寫在 `project:` 底下
+（`project:\n  output-dir: _output`），不是最上層鍵——`load_layer()` 兩處都認。
 """
 
 from __future__ import annotations
@@ -190,8 +193,17 @@ def load_layer(path: Path) -> dict[str, Any]:
     檔案本身的鍵是使用者寫的 kebab-case（如 `output-dir`），`LAYERED` 是比對用的 snake_case，
     兩者不是同一套拼法：比對前先把鍵轉成 snake_case，跟 `resolve()` 那邊（spec 已經過
     `from_yaml` 轉換）用同一套鍵名，兩層合併時才會疊到同一個鍵，不會各自存成一份。
+
+    `output-dir` 是唯一的例外：Quarto 官方格式把它放在 `project:` 底下而不是最上層，
+    真實的 `_quarto.yml` 不會有最上層的 `output-dir`，只找最上層會永遠落空；兩處都找，
+    最上層優先（罕見的手動覆寫），否則取 `project.output-dir`。
     """
-    layer = {k.replace("-", "_"): from_yaml(v) for k, v in _read(path).items() if k.replace("-", "_") in LAYERED}
+    data = _read(path)
+    layer = {k.replace("-", "_"): from_yaml(v) for k, v in data.items() if k.replace("-", "_") in LAYERED}
+    if "output_dir" not in layer:
+        project = data.get("project")
+        if isinstance(project, Mapping) and "output-dir" in project:
+            layer["output_dir"] = from_yaml(project["output-dir"])
     if "author" in layer:
         layer["author"] = normalize_authors(layer["author"], f"{path.name} 的 author")
     return layer

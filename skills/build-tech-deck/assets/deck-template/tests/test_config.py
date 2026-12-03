@@ -192,6 +192,22 @@ def test_output_dir_layers_like_the_other_keys(repo: Path) -> None:
     assert config.resolve({}, repo)["output_dir"] == "_output"
 
 
+def test_output_dir_reads_the_real_quarto_project_nesting(repo: Path) -> None:
+    """Quarto 官方格式把 output-dir 放在 project 底下，不是最上層；真實專案的 _quarto.yml 只會有這種寫法。"""
+    write(repo / "_quarto.yml", "project:\n  type: default\n  output-dir: _output\n")
+    assert config.load_layer(repo / "_quarto.yml") == {"output_dir": "_output"}
+
+
+def test_output_dir_under_project_layers_like_the_other_keys(repo: Path) -> None:
+    write(repo / "_quarto.yml", AUTHOR + "project:\n  output-dir: _output\n")
+    assert config.resolve({}, repo)["output_dir"] == "_output"
+
+
+def test_output_dir_top_level_overrides_the_project_nesting(repo: Path) -> None:
+    write(repo / "_quarto.yml", "project:\n  output-dir: _from_project\noutput-dir: _from_top\n")
+    assert config.load_layer(repo / "_quarto.yml")["output_dir"] == "_from_top"
+
+
 def test_describe_lists_files_and_result(repo: Path) -> None:
     write(repo / "_quarto.yml", AUTHOR)
     text = config.describe({"short_title": "s"}, repo)
