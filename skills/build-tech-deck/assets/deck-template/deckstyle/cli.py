@@ -96,7 +96,17 @@ def _lint_file(
 
 
 def _default_out(spec: dict[str, Any], base: Path) -> Path:
-    return base / "_output" / f"{spec.get('output_file') or base.name}.pptx"
+    """預設輸出位置：`<簡報目錄>/_output/<檔名>.pptx`，緊鄰來源，對外提供的套件無從得知host
+    專案想要什麼慣例，這是唯一不必知道專案結構就能用的預設。專案要統一成鏡射到專案根（像
+    Quarto 文件的 `_output/`），在分層設定（`_quarto.yml`／`_metadata.yml`）宣告 `output-dir`
+    （見 config.py 檔頭），由 `resolve()` 併進 `spec['output_dir']`：這裡改成相對專案根算。
+    """
+    name = f"{spec.get('output_file') or base.name}.pptx"
+    out_dir = spec.get("output_dir")
+    if not out_dir:
+        return base / "_output" / name
+    root = config.project_root(base) or base
+    return root / out_dir / base.resolve().relative_to(root) / name
 
 
 def cmd_build(args: argparse.Namespace) -> int:

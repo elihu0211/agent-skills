@@ -3,9 +3,9 @@
 簡報來源是 `deck.yml`：鍵用 Quarto 慣用的 kebab-case（`short-title`、`col-w`），讀進來後 `from_yaml` 換成內部的
 snake_case，之後引擎、匯出器與驗證都吃同一份形狀。只有一種寫法，沒有別名與相容形式：
 
-- 最上層：`title`、`subtitle`、`category`、`short-title`、`slides` 必填；`author`、`date`、`lang`、`lint` 可來自
-  Quarto 的 `_quarto.yml`／`_metadata.yml` 分層（見 `config.py`）；`output-file`、`meta`、`notes`、`facts`（佔位符的
-  供值函式，見 `facts.py`）、`cover-figure`（分割封面，見 `cover.py`）選填。
+- 最上層：`title`、`subtitle`、`category`、`short-title`、`slides` 必填；`author`、`date`、`lang`、`lint`、
+  `output-dir` 可來自 Quarto 的 `_quarto.yml`／`_metadata.yml` 分層（見 `config.py`）；`output-file`、`meta`、
+  `notes`、`facts`（佔位符的供值函式，見 `facts.py`）、`cover-figure`（分割封面，見 `cover.py`）選填。
 - 每頁是一個 mapping：`type`（`content` 預設、`divider`、`closing`）、`ref`、`title`、`sub`、`meta`、`notes`，
   內容頁另有 `blocks`；每個區塊是 `{block: 名稱, ...欄位}`。
 
@@ -45,7 +45,7 @@ class SpecError(ValueError):
 
 # 會畫成文字的欄位：值須是字串，不然畫到一半才 TypeError。TEXT_MANY 另收字串清單（多行或條列）。
 TEXT_ONE = ("title", "subtitle", "category", "short_title", "ref", "meta", "caption", "label", "time", "name", "alt")
-TEXT_ONE += ("value", "en")
+TEXT_ONE += ("value", "en", "output_dir")
 TEXT_MANY = ("sub", "body", "items", "lines", "edge_labels", "col_headers", "notes")
 _YAML_HINT = (
     "：YAML 會把沒加引號的 2026、3.5、true 讀成數字或布林；方括號清單 [a, b] 以半形逗號分項，"
@@ -106,7 +106,7 @@ def check_table(rows: Sequence[Sequence[Any]], col_w: Sequence[float]) -> None:
 
 
 TOP_REQUIRED = ("title", "subtitle", "category", "short_title", "slides")
-TOP_OPTIONAL = ("author", "date", "lang", "output_file", "meta", "notes", "lint", "facts", "cover_figure")
+TOP_OPTIONAL = ("author", "date", "lang", "output_file", "output_dir", "meta", "notes", "lint", "facts", "cover_figure")
 LINT_KEYS = ("deny", "allow")
 
 
@@ -219,7 +219,7 @@ def validate(spec: Mapping[str, Any]) -> None:
             "規格缺作者（author）：寫在 deck.yml，或放進上層的 _quarto.yml／_metadata.yml 並用 deckstyle build 分層合併"
         )
     _keys("規格", spec, TOP_REQUIRED, TOP_OPTIONAL)
-    for field in ("title", "subtitle", "category", "short_title", "meta", "notes"):
+    for field in ("title", "subtitle", "category", "short_title", "meta", "notes", "output_dir"):
         if field in spec:
             check_text("規格", field, spec[field])
     if "cover_figure" in spec:

@@ -181,6 +181,17 @@ def test_project_quarto_yml_declares_the_author() -> None:
     assert config.format_author(layer["author"])
 
 
+def test_output_dir_kebab_key_is_normalized_to_snake_case(repo: Path) -> None:
+    """使用者在 _quarto.yml 寫 kebab-case 的 output-dir，LAYERED 比對用 snake_case，兩邊要接得起來。"""
+    write(repo / "_quarto.yml", "output-dir: _output\n")
+    assert config.load_layer(repo / "_quarto.yml") == {"output_dir": "_output"}
+
+
+def test_output_dir_layers_like_the_other_keys(repo: Path) -> None:
+    write(repo / "_quarto.yml", AUTHOR + "output-dir: _output\n")
+    assert config.resolve({}, repo)["output_dir"] == "_output"
+
+
 def test_describe_lists_files_and_result(repo: Path) -> None:
     write(repo / "_quarto.yml", AUTHOR)
     text = config.describe({"short_title": "s"}, repo)

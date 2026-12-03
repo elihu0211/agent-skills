@@ -188,6 +188,33 @@ def test_default_output_name_follows_output_file(project: Path) -> None:
     assert (deck / "_output" / "D02_期末簡報_v1.0.pptx").is_file()
 
 
+def test_output_stays_next_to_the_deck_without_output_dir(project: Path) -> None:
+    """沒設 output-dir 時維持舊預設：輸出緊鄰簡報來源，套件不需要知道專案結構。"""
+    deck = project / "slides" / "d"
+    _deck(deck, one_slide([("note", {"lines": ["x"]})]))
+    assert cli.main(["build", str(deck)]) == 0
+    assert (deck / "_output" / "d.pptx").is_file()
+
+
+def test_output_mirrors_to_the_project_root_when_output_dir_is_set(project: Path) -> None:
+    """專案層 _quarto.yml 設 output-dir 後，簡報輸出鏡射到專案根（與 Quarto 文件的 _output/ 同一慣例）。"""
+    write(project / "_quarto.yml", AUTHOR + "output-dir: _output\n")
+    deck = project / "slides" / "d"
+    _deck(deck, one_slide([("note", {"lines": ["x"]})]))
+    assert cli.main(["build", str(deck)]) == 0
+    assert (project / "_output" / "slides" / "d" / "d.pptx").is_file()
+    assert not (deck / "_output").exists()
+
+
+def test_explicit_output_path_overrides_output_dir(project: Path) -> None:
+    write(project / "_quarto.yml", AUTHOR + "output-dir: _output\n")
+    deck = project / "slides" / "d"
+    _deck(deck, one_slide([("note", {"lines": ["x"]})]))
+    out = project / "elsewhere.pptx"
+    assert cli.main(["build", str(deck), "-o", str(out)]) == 0
+    assert out.is_file()
+
+
 def test_kebab_keys_in_deck_yml_reach_the_engine(project: Path) -> None:
     """使用者寫 kebab-case（short-title、arch-graph、col-w），引擎內部用 snake_case，兩邊接得起來。"""
     write(
