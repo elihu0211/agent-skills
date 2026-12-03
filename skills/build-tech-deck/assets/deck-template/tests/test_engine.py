@@ -12,6 +12,7 @@ from typing import Any
 import pytest
 from conftest import TEMPLATE, one_slide
 from pptx import Presentation
+from pptx.enum.dml import MSO_LINE
 from pptx.enum.shapes import MSO_SHAPE_TYPE
 from pptx.enum.text import PP_ALIGN
 from pptx.oxml.ns import qn
@@ -186,6 +187,28 @@ def test_edge_to_unknown_node_names_the_page(build_spec: Build) -> None:
     graph = {"nodes": [{"id": "a", "col": 0, "row": 0, "title": "A"}], "edges": [{"from": "a", "to": "zzz"}]}
     with pytest.raises(SpecError, match=r"第 2 頁「標題」的 arch_graph 區塊.*zzz"):
         build_spec(one_slide([("arch_graph", graph)]))
+
+
+def test_zone_dash_outlines_a_grouping_box(build_spec: Build, theme: Theme) -> None:
+    """無狀態節點池這類分組框：`dash: true` 改虛線；灰框線色等於底色本來不可見，一併換成備用色才畫得出來。"""
+    graph = {
+        "nodes": [{"id": "a", "col": 0, "row": 1, "title": "節點"}],
+        "zones": [{"col": 0, "row": 0, "title": "分組", "dash": True}],
+    }
+    box = _boxes(build_spec(one_slide([("arch_graph", graph)])), {"分組"})[0]
+    assert box.line.dash_style == MSO_LINE.DASH
+    assert box.line.color.rgb == theme.muted
+
+
+def test_zone_without_dash_keeps_a_solid_invisible_line(build_spec: Build) -> None:
+    """沒寫 `dash` 時行為不變：灰框線色仍等於底色（視覺上不可見），不被誤改成虛線或換色。"""
+    graph = {
+        "nodes": [{"id": "a", "col": 0, "row": 1, "title": "節點"}],
+        "zones": [{"col": 0, "row": 0, "title": "分組"}],
+    }
+    box = _boxes(build_spec(one_slide([("arch_graph", graph)])), {"分組"})[0]
+    assert box.line.dash_style != MSO_LINE.DASH
+    assert box.line.color.rgb == box.fill.fore_color.rgb
 
 
 def test_swimlane_step_outside_lanes(build_spec: Build) -> None:

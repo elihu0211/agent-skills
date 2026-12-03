@@ -156,8 +156,9 @@ def _shape(
     fill: RGBColor | None,
     line_color: RGBColor | None,
     weight: float,
+    dash: bool = False,
 ) -> Any:
-    """帶填色與框線的形狀；fill 或 line_color 為 None 表示無填色或無框線。"""
+    """帶填色與框線的形狀；fill 或 line_color 為 None 表示無填色或無框線。`dash` 把框線改虛線。"""
     sh = slide.shapes.add_shape(mso, Inches(x), Inches(y), Inches(w), Inches(h))
     if fill is None:
         sh.fill.background()
@@ -169,6 +170,8 @@ def _shape(
     else:
         sh.line.color.rgb = line_color
         sh.line.width = Pt(weight)
+        if dash:
+            sh.line.dash_style = MSO_LINE.DASH
     sh.shadow.inherit = False
     return sh
 
@@ -190,10 +193,19 @@ def rect(
 
 
 def _rounded(
-    t: Theme, slide: Any, x: float, y: float, w: float, h: float, fill: RGBColor, line_color: RGBColor, weight: float
+    t: Theme,
+    slide: Any,
+    x: float,
+    y: float,
+    w: float,
+    h: float,
+    fill: RGBColor,
+    line_color: RGBColor,
+    weight: float,
+    dash: bool = False,
 ) -> Any:
     """圓角矩形：半徑取自設計參數（design.yml 的 geometry.radius-pt）。"""
-    sh = _shape(slide, MSO_SHAPE.ROUNDED_RECTANGLE, x, y, w, h, fill, line_color, weight)
+    sh = _shape(slide, MSO_SHAPE.ROUNDED_RECTANGLE, x, y, w, h, fill, line_color, weight, dash=dash)
     sh.adjustments[0] = min(0.5, t.radius_pt / 72.0 / max(0.01, min(w, h)))
     return sh
 
@@ -267,16 +279,19 @@ def card(
     en: str | None = None,
     pad_top: float | None = None,
     align: PP_ALIGN = PP_ALIGN.LEFT,
+    dash: bool = False,
+    line_color: RGBColor | None = None,
 ) -> Any:
     """繪製單一語義卡片：圓角、細線、語義強調色。
 
     `en` 是標題下一行較小的英文名稱（中英並列的專有名詞，如「生產系譜」下的 Production Genealogy）：
     字級約標題的七成、不加粗、灰字（深底卡片用內文色），與標題之間不留段距。
     `pad_top` 單獨指定上邊界（英吋），預設同 `pad_y`；卡片上緣疊著徽章時，用它把文字推到徽章下方。
-    `align` 是標題、英文名與內文共用的水平對齊。
+    `align` 是標題、英文名與內文共用的水平對齊。`dash` 把外框改虛線（如無狀態節點池的分組框）；
+    有些 `kind`（如 gray）框線色等於底色、視覺上不可見，這類情形用 `line_color` 另外指定框線色。
     """
     spec = t.cards.get(kind, t.cards["gray"])
-    sh = _rounded(t, slide, x, y, w, h, spec.fill, spec.line, spec.weight)
+    sh = _rounded(t, slide, x, y, w, h, spec.fill, line_color or spec.line, spec.weight, dash=dash)
     tf = sh.text_frame
     tf.word_wrap = True
     tf.vertical_anchor = valign

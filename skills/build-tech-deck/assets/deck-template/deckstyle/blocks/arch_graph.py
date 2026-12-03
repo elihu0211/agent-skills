@@ -26,7 +26,7 @@ from ..draw import (
 )
 from ..measure import line_height, text_em
 from ..outline import md_table, md_titled
-from ..schema import INT, NUM, SCALAR, STR, STRS
+from ..schema import BOOL, INT, NUM, SCALAR, STR, STRS
 from ..spec import KINDS, SpecError, as_lines
 from ..theme import Theme
 from ._base import (
@@ -491,6 +491,8 @@ def draw(
             valign=MSO_ANCHOR.TOP,
             pad_x=0.12,
             pad_y=0.08,
+            dash=z.get("dash", False),
+            line_color=t.muted if z.get("dash") else None,
         )
 
     # 2. 紀錄所有節點座標並繪製節點
@@ -594,7 +596,7 @@ BLOCK = Block(
             },
             "zones": {
                 "req": ("col", "row"),
-                "opt": ("col_span", "row_span", "kind", "title", "sub"),
+                "opt": ("col_span", "row_span", "kind", "title", "sub", "dash"),
                 "kinds": ("kind",),
             },
             "side_thesis": TXT,
@@ -604,6 +606,7 @@ BLOCK = Block(
         **dict.fromkeys(("cols", "rows", "col", "row", "col_span", "row_span"), INT),
         **dict.fromkeys(("id", "en", "from", "to", "label"), STR),
         **dict.fromkeys(("tfs", "bfs"), NUM),
+        "dash": BOOL,
         "col_headers": STRS,
         "badge": SCALAR,
         "badges": {"type": "array", "minItems": 1, "items": {"oneOf": [STR, INT, _BADGE]}},
