@@ -66,9 +66,9 @@
 越靠近文件的優先；物件逐鍵合併、陣列串接、純量由較近的一層覆蓋。和 Quarto 的差別（[Quarto 專案文件](https://quarto.org/docs/projects/quarto-projects.html)，2026-12-02 核對）：Quarto 串接陣列時去掉重複項，純量併進陣列時加進那個陣列；這裡只串接、純量一律覆蓋，作者另依姓名合併成一位。
 
 ```text
-<專案根>/_quarto.yml            專案層：全專案共用的作者與單位
+<專案根>/_quarto.yml            專案層：全專案共用的作者、單位與輸出位置
 <專案根>/<目錄>/_metadata.yml   目錄層：這個目錄要加的作者（選用，可再往下一層）
-<簡報目錄>/deck.yml             文件層：deck.yml 裡的 author、date、lang、lint 最後合併
+<簡報目錄>/deck.yml             文件層：deck.yml 裡的 author、date、lang、lint、output-dir 最後合併
 ```
 
 作者用 Quarto 的結構寫法，封面印「單位 姓名」：
@@ -79,10 +79,11 @@ author:
     affiliation: 範例單位   # 字串或清單；也可寫 affiliations: [..., {name: ...}]
 ```
 
-- 簡報讀 `author`、`date`、`lang`、`lint`；Quarto 自己的鍵（`project`、`format`、`bibliography`…）與作者的其他欄位（`email`、`orcid`…）忽略。
+- 簡報讀 `author`、`date`、`lang`、`lint`、`output-dir`；Quarto 自己的鍵（`project`、`format`、`bibliography`…）與作者的其他欄位（`email`、`orcid`…）忽略。
 - 搜尋範圍是簡報目錄往上到含 `.git` 的目錄；找不到就只看簡報目錄自己，不會誤讀無關的上層檔案。
 - 陣列是串接不是取代：下層加一位作者是在上層作者後面加人（小組報告用），同名的作者合併成一位；相鄰且單位相同的作者併成一組：`範例單位 作者甲　作者乙`。
 - `lang` 預設 `zh-TW`，標在所有文字與文件屬性。`lint.deny`／`lint.allow` 是白話命名檢查的專案專屬名單，也可以放在這幾層。
+- `output-dir` 不設就用預設：輸出緊鄰簡報來源（`<簡報目錄>/_output/`），不需要知道專案結構，這是套件對外提供時唯一不必知道專案慣例就能用的預設。要讓輸出改成鏡射到專案根（例如與 Quarto 文件的 `_output/` 同一個慣例），在 `_quarto.yml`／`_metadata.yml` 設一次 `output-dir: _output`，往下所有簡報的輸出都變成 `<專案根>/<output-dir>/<簡報目錄相對專案根的路徑>/`，不必逐份簡報重複宣告。
 - `uv run deckstyle inspect deck/` 列出參與合併的檔案與合併後的結果。
 
 ### 在 deck.yml 取用其他鍵：`{{< meta 鍵 >}}`

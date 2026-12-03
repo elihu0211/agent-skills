@@ -15,6 +15,11 @@ Quarto 把專案層（`_quarto.yml`）、目錄層（`dir/_metadata.yml`）與�
 deck.yml 的字串可用 Quarto 官方的 `{{< meta 鍵 >}}` 取分層中繼資料的任一個鍵（鍵照 YAML 原樣，`a.b` 取巢狀鍵），
 讓課程名稱這類值只在 `_metadata.yml` 寫一次；找不到或不是純量就報錯，不留下原樣的佔位字。
 `{{< meta author >}}` 例外：取合併後（含 deck.yml）的作者，排成與封面預設相同的「單位 姓名」一行。
+
+`output-dir`：預設輸出緊鄰每份簡報自己的目錄（`<簡報目錄>/_output/`），這是寫死在 `cli.py` 的慣例，
+給獨立拿掉來用的專案；要讓整個專案的簡報輸出統一鏡射到專案根（例如跟 Quarto 文件的 `_output/` 同一
+套慣例），在專案層 `_quarto.yml` 寫一次 `output-dir: _output`，之後每份簡報就會輸出到
+`<專案根>/<output-dir>/<簡報目錄相對專案根的路徑>/`，不必每份簡報或每次建置各自指定 `-o`。
 """
 
 from __future__ import annotations
@@ -28,8 +33,9 @@ from . import yamlio
 from .spec import SpecError, from_yaml
 
 FILES = ("_quarto.yml", "_quarto.yaml", "_metadata.yml", "_metadata.yaml")
-# 可分層的鍵：作者、日期、語言與 lint 名單。標題、輸出檔名與頁面內容是每份簡報自己的，不分層。
-LAYERED = ("author", "date", "lang", "lint")
+# 可分層的鍵：作者、日期、語言、lint 名單與輸出目錄慣例。標題、輸出檔名與頁面內容是每份簡報
+# 自己的，不分層。鍵一律存成 snake_case（與 deck.yml 經 from_yaml 轉換後的鍵一致）。
+LAYERED = ("author", "date", "lang", "lint", "output_dir")
 DEFAULT_LANG = "zh-TW"
 # Quarto 的 meta 短代碼；鍵可含 `-`、`_` 與表示巢狀的 `.`
 META_SHORTCODE = re.compile(r"\{\{<\s*meta\s+([A-Za-z0-9_][A-Za-z0-9_.-]*)\s*>\}\}")
@@ -179,8 +185,13 @@ def _read(path: Path) -> dict[str, Any]:
 
 
 def load_layer(path: Path) -> dict[str, Any]:
-    """讀一份 `_quarto.yml`／`_metadata.yml`；只取 `LAYERED` 的鍵，作者先正規化（才能跨層串接）。"""
-    layer = {k: from_yaml(v) for k, v in _read(path).items() if k in LAYERED}
+    """讀一份 `_quarto.yml`／`_metadata.yml`；只取 `LAYERED` 的鍵，作者先正規化（才能跨層串接）。
+
+    檔案本身的鍵是使用者寫的 kebab-case（如 `output-dir`），`LAYERED` 是比對用的 snake_case，
+    兩者不是同一套拼法：比對前先把鍵轉成 snake_case，跟 `resolve()` 那邊（spec 已經過
+    `from_yaml` 轉換）用同一套鍵名，兩層合併時才會疊到同一個鍵，不會各自存成一份。
+    """
+    layer = {k.replace("-", "_"): from_yaml(v) for k, v in _read(path).items() if k.replace("-", "_") in LAYERED}
     if "author" in layer:
         layer["author"] = normalize_authors(layer["author"], f"{path.name} 的 author")
     return layer
