@@ -45,7 +45,7 @@
 | `columns` | 頂線標題加短條列（對比、結論） | `cols[{title,kind,items}]` |
 | `flow` | 水平流程與管線 | `items[{kind,title,body}]`、`caption`、`numbered`、`edge-labels`、`align` |
 | `swimlane` | 跨角色時序 | `lanes[{name,sub}]`、`steps[{lane,title,sub,kind,edge}]`、`thesis` |
-| `arch-graph` | 系統拓撲、狀態圖 | `nodes[{id,col,row,col-span,row-span,kind,title,en,sub,badge,badges,tfs,bfs}]`、`edges[{from,to,kind,label,arrow}]`、`cols`、`rows`、`col-headers`、`zones[{col,row,col-span,row-span,kind,title,sub}]`、`side-thesis`、`align` |
+| `arch-graph` | 系統拓撲、狀態圖 | `nodes[{id,col,row,col-span,row-span,kind,title,en,sub,badge,badges,tfs,bfs}]`、`edges[{from,to,kind,label,arrow}]`、`cols`、`rows`、`col-headers`、`zones[{col,row,col-span,row-span,kind,title,sub,dash}]`、`side-thesis`、`align` |
 | `timeline-diagram` | 多軌時間軸 | `tracks[{title,phases[{time,kind,title,body}]}]`、`align` |
 | `bench-chart` | 量化長條圖加論證面板 | `groups[{title,bars[{label,ratio,value,kind}]}]`、`thesis` |
 | `table` | 比較與對照 | `rows`、`col-w`、`aligns`、`highlight`；儲存格可寫 `[文字, green]` |
@@ -60,6 +60,7 @@
 
 - `cards` 的 `bullet`：預設每行內文前加「・」條列符號；內文是一句話而不是條列時寫 `bullet: false`。
 - 節點與 `zones` 的 `col-span`、`row-span`：橫跨幾欄、幾列（預設 1）。
+- `zones` 的 `dash: true`：外框改虛線，用於無狀態節點池這類分組框；`kind: gray` 的框線色等於底色本來不可見，寫了 `dash` 會改用備用框線色讓虛線畫得出來。
 - `note` 的 `bold: true`：結論改成墨色粗體，與一般的輔助灰總結區分。
 - 字級覆寫：`banner` 與 `arch-graph` 節點的 `tfs`／`bfs`（標題／內文 pt）、`note` 與 `references` 的 `size`（pt）。預設字級由引擎依區塊與欄數決定；放不下時的規則仍是先縮短文字或拆頁，不調字級。覆寫只留給內容本身就密、改寫也省不掉的頁：一頁十幾個節點的完整架構圖、整頁書目、一句拆不開的結論。零折行檢查照實際字級量，覆寫了仍要通過；橫幅、節點與書目的高度照覆寫後的字級估，`note` 固定一行高。
 
