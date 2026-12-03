@@ -22,7 +22,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-SEMANTIC = ("blue", "green", "amber", "red")
+SEMANTIC = ("blue", "indigo", "green", "amber", "red")
 # 卡片與節點的 kind：語義色（含 _fill 淡底版）加四個中性與墨色。唯一真值是 theme 的 cards，測試比對兩邊一致。
 KINDS = (
     "gray",

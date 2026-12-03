@@ -21,6 +21,7 @@ def test_colors_come_from_the_brand(theme: Theme) -> None:
     assert str(theme.accent) == theme.brand.hex("blue")
     assert str(theme.ink) == theme.brand.hex("ink")
     assert str(theme.tones["red"].line) == theme.brand.hex("rose")
+    assert str(theme.tones["indigo"].line) == theme.brand.hex("indigo")
 
 
 def test_theme_is_immutable(theme: Theme) -> None:
