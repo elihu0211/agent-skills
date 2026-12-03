@@ -20,7 +20,7 @@ _ENGINE_READS = (
     "slate-mute",
     "slate-rule",
     "slate-wash",
-    *(f"{f}{s}" for f in ("blue", "green", "amber", "rose") for s in ("", "-lite", "-text")),
+    *(f"{f}{s}" for f in ("blue", "indigo", "green", "amber", "rose") for s in ("", "-lite", "-text")),
 )
 
 
@@ -78,7 +78,11 @@ def test_invalid_brand_is_rejected(edit: Any, message: str) -> None:
 
 
 def test_minimal_brand_derives_lite_text_and_semantic_colors() -> None:
-    """只要寫 7 個基準色即可自動推導其餘色階與語義色（相容極簡跨技能 _brand.yml）。"""
+    """只要寫 7 個基準色即可自動推導其餘色階與語義色（相容極簡跨技能 _brand.yml）。
+
+    `indigo` 不在七色之內也沒有 `purple` 可借，退到 `blue` 本身：七色的極簡品牌檔仍可用，只是
+    認證／安全的節點暫時跟系統元件同色，與 build-quarto-docs 的 tikz-styles.tex 同一套退用哲學。
+    """
     minimal = {
         "color": {
             "palette": {
@@ -96,6 +100,28 @@ def test_minimal_brand_derives_lite_text_and_semantic_colors() -> None:
     b = brand.parse(minimal)
     assert set(_ENGINE_READS) <= set(b.palette)
     assert set(brand.REQUIRED_COLORS) <= set(b.color)
+    assert b.hex("indigo") == b.hex("blue")
+
+
+def test_indigo_falls_back_to_purple_before_blue() -> None:
+    """有 `purple` 時 indigo 借它，不直接退到 blue——與 tikz-styles.tex 缺 indigo 退用 purple 一致。"""
+    minimal = {
+        "color": {
+            "palette": {
+                "ink": "#0F172A",
+                "white": "#FFFFFF",
+                "slate": "#475569",
+                "blue": "#1E3A5F",
+                "green": "#059669",
+                "amber": "#D97706",
+                "rose": "#E11D48",
+                "purple": "#6F1ED1",
+            }
+        },
+        "typography": {"base": "Source Sans 3, Noto Sans CJK TC"},
+    }
+    b = brand.parse(minimal)
+    assert b.hex("indigo") == "6F1ED1"
 
 
 def test_find_walks_up_to_the_project_root(repo: Path) -> None:

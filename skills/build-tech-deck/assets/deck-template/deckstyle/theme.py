@@ -2,10 +2,11 @@
 
 沒有模組層級的全域狀態：品牌由簡報目錄往上搜尋，不同目錄的簡報可以用不同品牌，測試也不必改全域設定。
 
-版面原則：紙感底色（色票 `paper`）、細線、墨色主文字；顏色只表示語義——
-藍＝資料與結構、綠＝系統確定、琥珀＝只給候選、紅＝須人判斷或失敗、灰藍＝中性。
-規格的語義 `kind` 對到品牌的色族：`blue`、`green`、`amber` 同名，`red` 對到色族 `rose`；每個色族取
-本色（線與填滿）、`-text`（白底小字）與 `-lite`（淡底）三階，名稱對照只在 `_PALETTE_FAMILY`。
+版面原則：紙感底色（色票 `paper`）、細線、墨色主文字；顏色只表示語義，與 build-quarto-docs 的
+`tikz-styles.tex` 同一套對齊，同一個系統在文件與簡報裡用同一個顏色——
+藍＝系統元件／主流程、靛＝認證／安全、綠＝成功／內部、琥珀＝外部／公開、紅＝錯誤／警示、灰藍＝中性。
+規格的語義 `kind` 對到品牌的色族：`blue`、`indigo`、`green`、`amber` 同名，`red` 對到色族 `rose`；
+每個色族取本色（線與填滿）、`-text`（白底小字）與 `-lite`（淡底）三階，名稱對照只在 `_PALETTE_FAMILY`。
 """
 
 from __future__ import annotations
@@ -124,7 +125,7 @@ class Theme:
 
     @property
     def accent(self) -> RGBColor:
-        """簡報的主色（步驟的頂線與序號）：取「資料與結構」的藍。"""
+        """簡報的主色（步驟的頂線與序號）：取「系統元件／主流程」的藍。"""
         return self.tones["blue"].line
 
     @property
@@ -150,7 +151,7 @@ class Theme:
             "dark": Card(white, ink, ink, ink, weight.strong_pt),
             "solid_dark": Card(ink, ink, rule, white, weight.strong_pt),
         }
-        for kind, tone in tones.items():  # blue＝system、green＝certain、amber＝candidate、red＝warn
+        for kind, tone in tones.items():  # blue＝system、indigo＝auth、green＝success、amber＝external、red＝error
             cards[kind] = Card(white, tone.line, ink, tone.text, weight.strong_pt)
             cards[f"{kind}_fill"] = Card(tone.tint, tone.line, ink, tone.text, weight.strong_pt)
         muted = c("slate-mute")

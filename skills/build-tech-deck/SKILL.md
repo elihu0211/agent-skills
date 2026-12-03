@@ -1,7 +1,7 @@
 ---
 name: build-tech-deck
 description: >-
-  以 deckstyle 引擎（python-pptx）把宣告式 YAML 規格（deck.yml）建成高密度技術簡報（PPTX）：紙感底色、細框小圓角、不畫裝飾分隔線、連線標籤透明不留白底、藍綠琥珀玫紅語義色票（品牌讀 Quarto 的 brand.yml）、真正的 PPTX 範本與具名版面、圖表、大數字與實際畫面截圖區塊、單行不折行與白話命名，附可執行的範本、規格驗證與零折行 lint。
+  以 deckstyle 引擎（python-pptx）把宣告式 YAML 規格（deck.yml）建成高密度技術簡報（PPTX）：紙感底色、細框小圓角、不畫裝飾分隔線、連線標籤透明不留白底、藍靛綠琥珀玫紅語義色票（與 Quarto 文件的 TikZ 圖同一套對齊，品牌讀 Quarto 的 brand.yml）、真正的 PPTX 範本與具名版面、圖表、大數字與實際畫面截圖區塊、單行不折行與白話命名，附可執行的範本、規格驗證與零折行 lint。
   用於製作、重排或美化技術提案、專題報告、工程架構與客戶說明投影片，把實際畫面截圖放進簡報，更換品牌色或作者；修正既有簡報的換行雜亂、孤字、折行檢查回報、配色不一致與內容口語不聚焦；把投影片與講稿裡客戶看不懂的路徑、設定鍵、程式識別字與倉庫名稱改成白話；或 deckstyle build 回報某頁某區塊（如 arch-graph、表格、截圖）規格錯誤、欄位寫錯時。
 license: MIT
 compatibility: 需要 uv（python-pptx、pillow、lxml、pyyaml、fonttools、pikepdf 由 uv 依 pyproject 安裝）；檢視與匯出的機器要裝品牌字型；`--pdf` 與 `preview` 支援 macOS／Windows 桌面版 PowerPoint，或任一平台的 LibreOffice（`soffice`，預覽另需 poppler）。
@@ -30,7 +30,7 @@ metadata:
 
 ## 設計原則
 
-- **語義色票**：`blue` 資料與結構、`green` 系統確定、`amber` 只給候選、`red` 須人判斷或失敗、`gray` 中性，`dark`／`solid_dark` 墨色強調。規格只寫 `kind` 名稱，不寫色碼；色票只在 `_brand.yml`。配色、幾何與版式選擇見 [references/style.md](references/style.md)。
+- **語義色票**：`blue` 系統元件／主流程、`indigo` 認證／安全、`green` 成功／內部、`amber` 外部／公開、`red` 錯誤／警示、`gray` 中性，`dark`／`solid_dark` 墨色強調；與 `build-quarto-docs` 的 `tikz-styles.tex` 同一套對齊，重現同一張架構圖時兩邊的 `kind` 該一致。規格只寫 `kind` 名稱，不寫色碼；色票只在 `_brand.yml`。配色、幾何與版式選擇見 [references/style.md](references/style.md)。
 - **單行不折行**：標題、卡片、表格每行都要放得進一行；孤字（折行後末行只剩 3–4 字）一律改寫。各版面的字數上限與區塊欄位見 [references/patterns.md](references/patterns.md)。
 - **內容結構**：「**四字粗體標籤**：精煉說明」，或「現象／後果」兩層；剔除口語贅字，只留作業現象、數據與管理後果。一頁一個結論，主標題寫結論句。
 - **畫面用實際截圖**：用 `shots` 放示範資料的實際截圖，不手繪、不用生成的假畫面；做不到的狀態在頁面寫明，不補假圖。

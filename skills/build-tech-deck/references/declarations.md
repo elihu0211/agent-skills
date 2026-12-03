@@ -29,18 +29,20 @@
 色票與語義色（`deckstyle/brand.py`）：
 
 - **必填七個基準色**：`color.palette` 的 `ink`、`white`、`slate`、`blue`、`green`、`amber`、`rose`，值寫 `"#RRGGBB"`（或 `#RGB`），缺了載入時就擋。沒寫 `amber` 時依序借用 `orange`、`yellow` 的值。
-- **其餘色階沒寫就推導**，寫了就用寫的：`paper`（投影片底色）是 `white` 混 3% `slate`；`slate-lite`、`slate-mute`、`slate-rule`、`slate-wash` 是 `slate` 依 14%、72%、30%、6% 混 `white`；`blue`、`green`、`amber`、`rose` 各自的 `-lite` 是本色 14% 混 `white`，`-text` 從本色起步，在 `-lite` 上對比不到 4.5 就逐步往 `ink` 加深。
+- **`indigo`（認證／安全）不在七色之內**：沒寫時依序借用 `purple`、`blue` 的值——與 `build-quarto-docs` 的 `tikz-styles.tex` 同一套退用順序（該技能缺 `indigo` 退用 `purple`），`blue` 是本引擎才有的最終備援，只寫七色的極簡跨技能 `_brand.yml` 仍可用，只是認證／安全的節點暫時跟系統元件同色。
+- **其餘色階沒寫就推導**，寫了就用寫的：`paper`（投影片底色）是 `white` 混 3% `slate`；`slate-lite`、`slate-mute`、`slate-rule`、`slate-wash` 是 `slate` 依 14%、72%、30%、6% 混 `white`；`blue`、`indigo`、`green`、`amber`、`rose` 各自的 `-lite` 是本色 14% 混 `white`，`-text` 從本色起步，在 `-lite` 上對比不到 4.5 就逐步往 `ink` 加深。
 - **語義色**：`foreground`、`background`、`primary`、`secondary`、`tertiary`、`success`、`warning`、`danger`、`light`、`dark`、`link`，寫色票名稱或 `#RRGGBB`；沒寫的依序取 `ink`、`white`、`blue`、`slate`、`slate-lite`、`green`、`amber`、`rose`、`slate-wash`、`ink`、`blue-text`。`background` 是 Quarto 文件的紙張底色（Typst 拿它填整頁），投影片另用色票 `paper`。
 - `typography`：字型分角色宣告，見下方〈字型角色〉。
 
 規格的語義 `kind` 對到色票色族，`red` 是唯一不同名的：
 
-| 規格的 `kind` | 畫投影片用的色族（本色、`-text`、`-lite`） | 同色族的品牌語義色預設 |
-| :--- | :--- | :--- |
-| `blue` | `blue` | `primary` |
-| `green` | `green` | `success` |
-| `amber` | `amber` | `warning` |
-| `red` | `rose` | `danger` |
+| 規格的 `kind` | 語義（與 tikz-styles.tex 對齊） | 畫投影片用的色族（本色、`-text`、`-lite`） | 同色族的品牌語義色預設 |
+| :--- | :--- | :--- | :--- |
+| `blue` | 系統元件／主流程 | `blue` | `primary` |
+| `indigo` | 認證／安全 | `indigo`（沒有就 `purple`、再沒有就 `blue`） | — |
+| `green` | 成功／內部 | `green` | `success` |
+| `amber` | 外部／公開 | `amber` | `warning` |
+| `red` | 錯誤／警示 | `rose` | `danger` |
 
 引擎畫投影片時讀色票色族，不讀語義色；語義色只寫進佈景主題的槽（下段），所以把 `danger` 改成別的色碼，PowerPoint 的色票變了、`kind: red` 的卡片不變。
 

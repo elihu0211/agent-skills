@@ -132,6 +132,15 @@ def _derive_missing_palette(palette: dict[str, str]) -> dict[str, str]:
     if missing:
         raise BrandError(f"color.palette 缺引擎必要的色票：{', '.join(missing)}")
 
+    # indigo（認證／安全）不在七個基準色之內：沒寫時依序借用 purple、blue——與 build-quarto-docs
+    # 的 tikz-styles.tex 同一套退用順序（該技能缺 indigo 退用 purple），blue 是本引擎才有的最終備援，
+    # 確保只寫七色的極簡跨技能 _brand.yml 仍可用（見 test_minimal_brand_derives_lite_text_and_semantic_colors）。
+    if "indigo" not in out:
+        for alt in ("purple", "blue"):
+            if alt in out:
+                out["indigo"] = out[alt]
+                break
+
     white = f"#{out['white']}"
     ink = f"#{out['ink']}"
     slate = f"#{out['slate']}"
@@ -140,7 +149,7 @@ def _derive_missing_palette(palette: dict[str, str]) -> dict[str, str]:
     out.setdefault("slate-mute", _brand_common.mix_srgb(slate, white, 0.72)[1:])
     out.setdefault("slate-rule", _brand_common.mix_srgb(slate, white, 0.30)[1:])
     out.setdefault("slate-wash", _brand_common.mix_srgb(slate, white, 0.06)[1:])
-    for fam in ("blue", "green", "amber", "rose"):
+    for fam in ("blue", "indigo", "green", "amber", "rose"):
         base = f"#{out[fam]}"
         lite = out.setdefault(f"{fam}-lite", _brand_common.mix_srgb(base, white, 0.14)[1:])
         out.setdefault(f"{fam}-text", _brand_common.derive_text_color(base, f"#{lite}", ink)[1:])
