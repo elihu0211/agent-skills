@@ -197,8 +197,12 @@ def test_output_stays_next_to_the_deck_without_output_dir(project: Path) -> None
 
 
 def test_output_mirrors_to_the_project_root_when_output_dir_is_set(project: Path) -> None:
-    """專案層 _quarto.yml 設 output-dir 後，簡報輸出鏡射到專案根（與 Quarto 文件的 _output/ 同一慣例）。"""
-    write(project / "_quarto.yml", AUTHOR + "output-dir: _output\n")
+    """專案層 _quarto.yml 設 output-dir 後，簡報輸出鏡射到專案根（與 Quarto 文件的 _output/ 同一慣例）。
+
+    `output-dir` 寫在 `project:` 底下，是 Quarto 官方格式、也是真實專案唯一會出現的寫法
+    （不是最上層鍵）；最上層的寫法另有 test_config.py 的 test_output_dir_top_level_overrides_the_project_nesting 測。
+    """
+    write(project / "_quarto.yml", AUTHOR + "project:\n  output-dir: _output\n")
     deck = project / "slides" / "d"
     _deck(deck, one_slide([("note", {"lines": ["x"]})]))
     assert cli.main(["build", str(deck)]) == 0
@@ -207,7 +211,7 @@ def test_output_mirrors_to_the_project_root_when_output_dir_is_set(project: Path
 
 
 def test_explicit_output_path_overrides_output_dir(project: Path) -> None:
-    write(project / "_quarto.yml", AUTHOR + "output-dir: _output\n")
+    write(project / "_quarto.yml", AUTHOR + "project:\n  output-dir: _output\n")
     deck = project / "slides" / "d"
     _deck(deck, one_slide([("note", {"lines": ["x"]})]))
     out = project / "elsewhere.pptx"

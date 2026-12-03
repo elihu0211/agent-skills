@@ -79,11 +79,11 @@ author:
     affiliation: 範例單位   # 字串或清單；也可寫 affiliations: [..., {name: ...}]
 ```
 
-- 簡報讀 `author`、`date`、`lang`、`lint`、`output-dir`；Quarto 自己的鍵（`project`、`format`、`bibliography`…）與作者的其他欄位（`email`、`orcid`…）忽略。
+- 簡報讀 `author`、`date`、`lang`、`lint`、`output-dir`；Quarto 其餘的鍵（`format`、`bibliography`…）與作者的其他欄位（`email`、`orcid`…）忽略。`output-dir` 是唯一的例外：它是 Quarto 專案本身的設定，官方格式寫在 `project:` 底下（`project:\n  output-dir: _output`）而不是最上層，真實的 `_quarto.yml` 不會有最上層的 `output-dir`，這裡認的是 `project.output-dir`。
 - 搜尋範圍是簡報目錄往上到含 `.git` 的目錄；找不到就只看簡報目錄自己，不會誤讀無關的上層檔案。
 - 陣列是串接不是取代：下層加一位作者是在上層作者後面加人（小組報告用），同名的作者合併成一位；相鄰且單位相同的作者併成一組：`範例單位 作者甲　作者乙`。
 - `lang` 預設 `zh-TW`，標在所有文字與文件屬性。`lint.deny`／`lint.allow` 是白話命名檢查的專案專屬名單，也可以放在這幾層。
-- `output-dir` 不設就用預設：輸出緊鄰簡報來源（`<簡報目錄>/_output/`），不需要知道專案結構，這是套件對外提供時唯一不必知道專案慣例就能用的預設。要讓輸出改成鏡射到專案根（例如與 Quarto 文件的 `_output/` 同一個慣例），在 `_quarto.yml`／`_metadata.yml` 設一次 `output-dir: _output`，往下所有簡報的輸出都變成 `<專案根>/<output-dir>/<簡報目錄相對專案根的路徑>/`，不必逐份簡報重複宣告。
+- `output-dir` 不設就用預設：輸出緊鄰簡報來源（`<簡報目錄>/_output/`），不需要知道專案結構，這是套件對外提供時唯一不必知道專案慣例就能用的預設。要讓輸出改成鏡射到專案根（例如與 Quarto 文件的 `_output/` 同一個慣例），在 `_quarto.yml` 的 `project:` 底下設一次 `output-dir: _output`（Quarto 官方格式），往下所有簡報的輸出都變成 `<專案根>/<output-dir>/<簡報目錄相對專案根的路徑>/`，不必逐份簡報重複宣告。
 - `uv run deckstyle inspect deck/` 列出參與合併的檔案與合併後的結果。
 
 ### 在 deck.yml 取用其他鍵：`{{< meta 鍵 >}}`
