@@ -73,6 +73,25 @@ def test_claude_stdin_path_and_flags(monkeypatch: pytest.MonkeyPatch, tmp_path: 
     assert (c.stop_hook_active, c.session_id) == (True, "s1")
 
 
+def test_cursor_file_event_uses_the_top_level_path(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    feed(monkeypatch, {"file_path": str(tmp_path / "deck.yml"), "edits": [{"old_string": "a", "new_string": "b"}]})
+    c = hr.read_context(event="post_tool")
+    assert c.adapter == "cursor"
+    assert c.files == (tmp_path / "deck.yml",)
+
+
+def test_cursor_shell_event_uses_the_top_level_command(monkeypatch: pytest.MonkeyPatch) -> None:
+    feed(monkeypatch, {"command": "git status", "cwd": "/", "sandbox": False})
+    assert hr.read_context(adapter="cursor", event="pre_tool").command == "git status"
+
+
+def test_alias_keys_are_not_a_path_or_a_command(monkeypatch: pytest.MonkeyPatch) -> None:
+    feed(monkeypatch, {"tool_input": {"TargetFile": "a.md", "path": "b.md", "file": "c.md", "CommandLine": "git add .", "cmd": "git push"}})
+    c = hr.read_context(adapter="claude", event="pre_tool")
+    assert c.files == ()
+    assert c.command is None
+
+
 def test_cursor_loop_count_counts_as_retry(monkeypatch: pytest.MonkeyPatch) -> None:
     feed(monkeypatch, {"status": "completed", "loop_count": 1})
     c = hr.read_context(event="stop")

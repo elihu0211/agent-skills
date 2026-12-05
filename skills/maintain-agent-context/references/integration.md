@@ -50,7 +50,7 @@
 }
 ```
 
-`preToolUse` 的 matcher 可用 `Write`，輸出以 `permission: "allow"|"deny"` 決定放行（[Cursor hooks](https://cursor.com/docs/hooks)，轉址至 docs.grok.com，2026-12-02 核對）。`beforeShellExecution` 的輸入只有 `command`、`cwd`、`sandbox`，沒有檔案路徑，接在那裡永遠不會擋。**未核對**：文件沒有列出 Write 工具的 `tool_input` 欄位，hook 依序讀 `tool_input` 的 `file_path`、`path`、`TargetFile`、`file`；若 Cursor 用別的鍵名，hook 讀不到路徑就一律放行。接上後先試建一份 `.cursorrules` 確認會被擋。
+`preToolUse` 的 matcher 可用 `Write`，輸出以 `permission: "allow"|"deny"` 決定放行（[Cursor hooks](https://cursor.com/docs/agent/hooks)，2026-12-05 核對）。`beforeShellExecution` 的輸入是最上層的 `command`、`cwd`、`sandbox`，沒有檔案路徑，接在那裡永遠不會擋。檔案路徑只讀文件欄位：`preToolUse` 的 `tool_input.file_path`，以及 `afterFileEdit`／`beforeReadFile` 最上層的 `file_path`。`path`、`TargetFile`、`file` 這些別名不讀；對不上就沒有路徑，守衛放行。接上後先試建一份 `.cursorrules` 確認會被擋。
 
 ## Gemini CLI（`.gemini/settings.json`）
 
