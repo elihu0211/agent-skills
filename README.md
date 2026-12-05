@@ -40,22 +40,26 @@ ci/skills-update.gitlab-ci.yml      GitLab 消費端用的 CI 範本
 
 ## 安裝
 
-單人單機先裝全域；只有團隊共用或雲端 session 才裝進專案。Claude Code 的個人技能（`~/.claude/skills/`）對本機所有專案生效，同名時蓋過專案層；雲端 session 讀不到它，只讀專案層（[技能文件](https://code.claude.com/docs/en/skills)，2026-12-02 核對）。
+互動使用放全域。會被 hook、CI、建置或雲端 session 執行的裝進專案：`audit-obsidian-vault`、`build-quarto-docs`、`build-tech-deck`、`draw-layered-diagrams`、`guard-tikz-figures`。同名時該倉庫的專案層蓋過全域。Claude Code 的個人技能（`~/.claude/skills/`）對本機所有專案生效；雲端 session 讀不到它，只讀專案層（[技能文件](https://code.claude.com/docs/en/skills)）。
 
-用 [`skills` CLI](https://github.com/vercel-labs/skills) 安裝，`-a` 列出要用的 agent。同時列 `claude-code` 與 `codex` 時，技能放在 `.agents/skills/<name>/`（Codex、Cursor、GitHub Copilot、Gemini CLI、Antigravity 讀這裡），CLI 另建相對連結 `.claude/skills/<name> → ../../.agents/skills/<name>` 給 Claude Code；只列 `claude-code` 時直接複製到 `.claude/skills/<name>/`（skills 1.10.0 實測，2026-12-02）。不要手動複製技能目錄：鎖定檔不認得，更新時會被當成未追蹤。
+用 [`skills` CLI](https://github.com/vercel-labs/skills) 安裝。`-a universal` 寫入共用目錄 `.agents/skills/<name>/`（Codex、Cursor、Gemini CLI、GitHub Copilot 直接讀）。`-a claude-code` 另建 `.claude/skills/<name>` 指回那份。只寫 `-a claude-code` 時，共用目錄不會出現。不要手動複製技能目錄：鎖定檔不認得，更新時會被當成未追蹤。
 
 ### 全域（單人單機）
 
 ```bash
-DISABLE_TELEMETRY=1 npx skills add elihu0211/agent-skills --skill <name> -a claude-code codex -g -y   # 裝到 ~/.agents/skills，來源與雜湊記在 ~/.agents/.skill-lock.json
-DISABLE_TELEMETRY=1 npx skills update -g -y                                                         # 更新
+DISABLE_TELEMETRY=1 npx skills add elihu0211/agent-skills --skill <name> -g -a universal -a claude-code -y
+DISABLE_TELEMETRY=1 npx skills update -g -y
 ```
 
-### 專案（團隊或雲端）
+全域 lock 在 `~/.agents/.skill-lock.json`。
+
+### 專案（團隊、hook、CI 或雲端）
 
 ```bash
-DISABLE_TELEMETRY=1 npx skills add elihu0211/agent-skills --skill <name> -a claude-code codex -y   # 來源與內容雜湊釘在 skills-lock.json
+DISABLE_TELEMETRY=1 npx skills add elihu0211/agent-skills --skill <name> -a universal -a claude-code -y
 ```
+
+來源與內容雜湊釘在倉庫根目錄的 `skills-lock.json`。
 
 各技能的跨宿主 hook 接法（Claude Code、Cursor、Gemini CLI、純 CLI）寫在該技能的 `references/integration.md`（build-quarto-docs 是 `references/setup.md`）。
 
