@@ -2,7 +2,7 @@
 name: build-quarto-docs
 description: >-
   Quarto＋XeLaTeX 報告、論文與專論文件庫的共用引擎：品牌濾鏡把 _brand.yml 的色票與字型（含中文粗體）帶進 PDF，附語意色 TikZ 樣式與佈局約定、Chicago 與 APA 書目樣式，單一入口的文件守門（死連結、章節編號、文獻鍵、表格欄型、全形標點、禁用字元、品牌字型缺字、PDF 版面）與跨平台環境檢查。
-  用於新建或整併 Quarto 文件庫、讓 PDF 文件的字型與色碼改讀品牌、修正 doclint 回報的死連結、章節跳號、書目沒有的引用鍵、表格欄被壓扁、外文字母或符號缺字印不出來，在 Windows 或新電腦確認編得出文件，或把專案自己的文件檢查接到同一套介面時。
+  用於新建或整併 Quarto 文件庫、讓 PDF 文件的字型與色碼改讀品牌、修正 doclint 回報的死連結、章節跳號、書目沒有的引用鍵、表格欄被壓扁、外文字母不見、重音錯位、上標印成空白這類缺字，在 Windows 或新電腦確認編得出文件，或把專案自己的文件檢查接到同一套介面時。
 license: MIT
 compatibility: 需要 uv（pyyaml、fonttools 由腳本的 PEP 723 宣告安裝）；編譯需要 Quarto 1.7 以上（品牌濾鏡用到 1.7 起的 quarto.brand 介面）與 XeLaTeX（TinyTeX、TeX Live 或 MiKTeX）；PDF 層檢查需要 poppler 的 pdftotext。macOS、Windows、Linux 皆可。
 metadata:

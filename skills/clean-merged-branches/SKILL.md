@@ -1,9 +1,9 @@
 ---
 name: clean-merged-branches
 description: >-
-  稽核並刪除 GitHub PR 或 GitLab MR 已合併、遠端分支也已刪除的本機分支與它們的 git worktree，
-  刪除前逐檔驗證內容確實進了預設分支。用於清理或刪除舊分支與 worktree、整理工作區，
-  或 git branch -d 對 squash 合併的分支回報「未完全合併」時。
+  刪除遠端已經消失的本機分支與 worktree，刪除前逐檔驗證內容確實進了預設分支。
+  用於清理或刪除舊分支與 worktree、整理工作區，
+  或 branch -d 對 squash 合併的分支回報「未完全合併」時。
 license: MIT
 compatibility: 需要 git、uv（腳本只用 Python 3.11 以上的標準函式庫），以及已登入的 gh（GitHub）或 glab（GitLab）。有 lsof 時會使用；wt CLI 為選用。
 metadata:
