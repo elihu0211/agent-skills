@@ -5,11 +5,15 @@
 2. 列出 git 工作樹改過的檔案（git 回報的路徑相對 repo 根，再濾到專案目錄之下）。
 3. 把檢查結果翻成各宿主的輸出與結束碼。
 
-各宿主協定（2026-12-02 核對）：
+輸入只讀各宿主文件寫明的欄位，不猜別名（`path`、`TargetFile`、`file`、`CommandLine`、`cmd` 都不讀）：
+- Claude Code、Gemini CLI、Cursor `preToolUse`：`tool_input.file_path`、`tool_input.command`、`tool_input.content`。
+- Cursor `afterFileEdit`／`beforeReadFile`：最上層 `file_path`。`beforeShellExecution`：最上層 `command`。
+
+各宿主協定（2026-12-05 核對）：
 - Claude Code（https://code.claude.com/docs/en/hooks）：exit 2 擋下，stderr 交給 agent
   （PreToolUse 擋工具、PostToolUse 把 stderr 給 agent、Stop 讓對話繼續）；exit 0 讀 stdout JSON。
   Stop 的輸入 `stop_hook_active` 為真，表示這一輪已經因收尾 hook 續跑過。
-- Cursor（https://cursor.com/docs/hooks，轉址至 docs.grok.com/build/agents-window/hooks）：
+- Cursor（https://cursor.com/docs/agent/hooks）：
   exit 0 讀 stdout JSON；exit 2 等同 `permission: "deny"`。權限類事件（beforeShellExecution、
   preToolUse 等）回傳的 JSON 不合格式會擋下動作，所以放行也回 `permission: "allow"`。
   `stop` 以 `followup_message` 續跑，輸入帶 `loop_count`。每個 agent 事件的共同輸入欄位有 `conversation_id`
@@ -115,28 +119,36 @@ def _detect_adapter(requested: str, data: dict[str, Any], tool_name: str) -> str
     return "claude"
 
 
+def _tool_input(data: dict[str, Any]) -> dict[str, Any]:
+    ti = data.get("tool_input")
+    return ti if isinstance(ti, dict) else {}
+
+
+def _native_str(primary: Any, fallback: Any) -> str | None:
+    """先取工具參數，沒有才取該事件最上層的同名欄位。只接受非空白字串。"""
+    for raw in (primary, fallback):
+        if isinstance(raw, str) and raw.strip():
+            return raw
+    return None
+
+
 def _stdin_path(data: dict[str, Any]) -> str | None:
-    ti = data.get("tool_input") if isinstance(data.get("tool_input"), dict) else {}
-    raw = (
-        ti.get("file_path")
-        or ti.get("path")
-        or ti.get("TargetFile")
-        or ti.get("file")
-        or data.get("file_path")
-        or data.get("path")
-    )
-    return raw if isinstance(raw, str) and raw.strip() else None
+    """Claude／Gemini／Cursor preToolUse 的 `tool_input.file_path`，或 Cursor 檔案事件最上層的 `file_path`。"""
+    return _native_str(_tool_input(data).get("file_path"), data.get("file_path"))
 
 
 def _stdin_command(data: dict[str, Any]) -> str | None:
-    ti = data.get("tool_input") if isinstance(data.get("tool_input"), dict) else {}
-    cmd = ti.get("command") or ti.get("CommandLine") or ti.get("cmd") or data.get("command")
-    return cmd if isinstance(cmd, str) else None
+    """Claude／Gemini／Cursor preToolUse 的 `tool_input.command`，或 Cursor `beforeShellExecution` 最上層的 `command`。"""
+    raw = _tool_input(data).get("command")
+    if isinstance(raw, str):
+        return raw
+    top = data.get("command")
+    return top if isinstance(top, str) else None
 
 
 def _stdin_content(data: dict[str, Any]) -> str | None:
-    ti = data.get("tool_input") if isinstance(data.get("tool_input"), dict) else {}
-    content = ti.get("content")
+    """Claude Write 的 `tool_input.content`。Cursor `beforeReadFile` 的最上層 `content` 是檔案現況，不是即將寫入的內容。"""
+    content = _tool_input(data).get("content")
     return content if isinstance(content, str) else None
 
 
