@@ -56,7 +56,7 @@
 | 文件庫 `_metadata.yml` 的 `doc-lint` | `types`、`paper-type`、`skip` | 文體詞彙、須有文獻的文體、略過的檢查 |
 | 專案 `_quarto.yml` 的 `doc-lint` | `extra-checks` | 專案自己的檢查模組目錄 |
 | | `link-ignore` | 連結例外清單檔：一行一個目標，結尾 `/` 的是前綴，`#` 起是註解 |
-| | `exclude-dirs` | 再加的非內容目錄名稱（預設已有 `references`、`assets`、`_assets`、`scripts`、`_output` 與各種快取） |
+| | `exclude-dirs` | 再加的非內容目錄名稱（預設已有 `references`、`assets`、`_assets`、`scripts`、`_output`、`.quarto`、`.venv`、`node_modules`、`.git` 與常見快取目錄） |
 | | `short-code` | 文件短代號的正規表示式，預設 `\d{2}-(?:\d{2}\|A\d)` |
 | | `root-library` | `true` 時專案根本身就是文件庫（單層專案），這時 `types`、`paper-type`、`skip` 也寫在這裡。沒寫 `root-library: true` 卻寫了這三個鍵，回 2 |
 | 專案 `_quarto.yml` 或文件庫 `_metadata.yml` 的 `doc-lint` | `thresholds` | 覆寫檢查門檻（見下節）；文件庫的蓋過專案的 |
