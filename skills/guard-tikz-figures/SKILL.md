@@ -1,7 +1,7 @@
 ---
 name: guard-tikz-figures
 description: >-
-  把 .qmd／.tex 裡的每張 TikZ 圖單獨編譯（Quarto 專案沿用它的 LaTeX 前置），從 PDF 量出節點、連線與邊標籤的實際位置；節點互壓、連線穿過節點、label 蓋住節點或箭頭、字溢出節點、連線共線重疊或圖太寬，就列出位置與修法並以非零結束碼擋下；附跨宿主 hook 與建置、pre-push 接法。
+  把 .qmd／.tex 裡的每張 TikZ 圖單獨編譯（Quarto 專案沿用它的 LaTeX 前置），從 PDF 量出節點、連線與邊標籤的實際位置；節點互壓、連線穿過節點、label 蓋住節點或箭頭、字溢出節點、連線共線重疊（有給 --max-width 時也查圖太寬），就列出位置與修法並以非零結束碼擋下；附跨宿主 hook 與建置、pre-push 接法。
   用於畫或修改 TikZ 的流程圖（標籤壓到菱形或方框、連線穿過方框、圖形壓疊）、狀態與序列圖，修正 check.py 或 hook 回報的 node-overlap、edge-through-node、label-on-node、label-on-arrow、text-overflow 等問題，或替用 TikZ 的 LaTeX／Quarto 文件專案接上圖版面檢查時。
 license: MIT
 compatibility: 需要 uv（pymupdf、shapely、pyyaml 由腳本的 PEP 723 宣告安裝）與 TeX（xelatex 等，TeX Live、TinyTeX 或 MiKTeX；macOS、Linux、Windows 皆可）；quarto 模式另需 Quarto。
@@ -11,7 +11,7 @@ metadata:
 
 # TikZ 圖版面守門
 
-`scripts/check.py` 把每張 `tikzpicture` 抽出來單獨編譯，量的是 PDF 裡真正畫出來的方框、線、箭頭和字，所以抓得到原始碼看不出的壓疊：標籤比線段長、菱形撐不住字、曲線切過別的節點。另讀原始碼擋下絕對座標、落在箭頭上的 `pos` 與寫錯的放行註記。任何一條不過就以結束碼 1 擋下，訊息寫出檔案、行號、`\label{fig:…}`、相關節點的字與修法。守門是畫圖的回饋迴圈，不是畫完再補的檢查：每改一次圖就跑一次。工具自稱 `tikz-guard`：放行註記、快取目錄與暫存檔都用這個名字。
+`scripts/check.py` 把每張 `tikzpicture` 抽出來單獨編譯，量的是 PDF 裡真正畫出來的方框、線、箭頭和字，所以抓得到原始碼看不出的壓疊：標籤比線段長、菱形撐不住字、曲線切過別的節點。另讀原始碼擋下絕對座標、落在箭頭上的 `pos` 與寫錯的放行註記。內容問題結束碼 1（訊息含檔案、行號、`\label{fig:…}`、相關節點與修法）；缺 TeX／Quarto 或前置編譯失敗等環境問題結束碼 2。守門是畫圖的回饋迴圈，不是畫完再補的檢查：每改一次圖就跑一次。工具自稱 `tikz-guard`：放行註記、快取目錄與暫存檔都用這個名字。
 
 ## 先讀
 
@@ -22,7 +22,7 @@ metadata:
 ## 步驟
 
 1. **照版面原則畫**：照下一節〈怎麼畫才不會壓疊〉寫圖。完成：每個節點都以相對定位或 `fit` 放置，每條線的走向都寫得出從哪個錨點到哪個錨點。
-2. **檢查**：`uv run <技能目錄>/scripts/check.py <檔案或目錄>`。上層有 `_quarto.yml` 會自動用 quarto 模式（沿用專案前置）；純 LaTeX 專案加 `--mode latex --preamble <前置檔>`。完成：結束碼 `0`，或拿到結束碼 `1` 的問題清單。
+2. **檢查**：`uv run <技能目錄>/scripts/check.py <檔案或目錄>`。上層有 `_quarto.yml` 會自動用 quarto 模式（沿用專案前置）；純 LaTeX 專案加 `--mode latex --preamble <前置檔>`。完成：結束碼 `0`；內容問題為 `1`；環境問題為 `2`（先修工具鏈，不要改圖硬過）。
 3. **逐條修**：照〈每種訊息的修法〉改圖，重跑到結束碼 `0`。改的是圖的版面，門檻與 `--min-gap` 保持預設。完成：結束碼 `0`，而且沒有為了過關新增 `% tikz-guard: allow`。
 4. **目視**：結束碼 `0` 只代表沒有壓疊；打開建置出的 PDF 看一遍閱讀順序與箭頭方向。完成：每張改過的圖都看過。
 5. **接上守門**（每個 repo 一次）：建置檢查、pre-push 與跨宿主 hook 照 [references/integration.md](references/integration.md) 接。完成：故意把一張圖的兩個節點疊在一起，三處都擋得下。

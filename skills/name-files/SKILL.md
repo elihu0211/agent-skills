@@ -50,7 +50,7 @@ python3 scripts/lint_names.py [路徑 ...] [--root 專案根] [--json] [--limit 
 - 規則代號：`whitespace`、`non-ascii`、`version-word`、`not-kebab-case`、`windows-reserved`、`windows-trailing`、`windows-char`、`case-collision`、`path-too-long`。目錄的問題報在目錄路徑上，只報一次。
 - 問題逐筆印到 stdout（`--limit` 只截斷文字，預設 50）；`--json` 印 `{"ok", "count", "findings": [{"rule", "file", "line", "message"}]}`，列出全部。結束碼：`0` 無問題、`1` 有問題、`2` 用法或環境錯誤（路徑不存在、設定檔格式錯誤或有不認得的鍵）。
 
-工具規定名稱、依語言慣例命名的副檔名、略過的目錄與路徑長度上限（預設 200 字元，替 clone 位置預留 60 字元，是本技能的取捨）都在 `assets/naming-rules.json`；專案用 `.agents/name-files.json` 追加或調整，見 [references/integration.md](references/integration.md)。修改腳本後執行 `bash scripts/test.sh`。
+工具規定名稱、依語言慣例命名的副檔名、略過的目錄與路徑長度上限（程式 enforce 的是 `max_path_length`，預設 200；「替 clone 預留約 60」只是取捨說明，不是獨立常數）都在 `assets/naming-rules.json`；專案用 `.agents/name-files.json` 追加或調整，見 [references/integration.md](references/integration.md)。修改腳本後執行 `bash scripts/test.sh`。
 
 ## 遷移檢核表
 

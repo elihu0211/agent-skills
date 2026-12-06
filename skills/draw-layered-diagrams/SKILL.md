@@ -1,7 +1,7 @@
 ---
 name: draw-layered-diagrams
 description: >-
-  以 YAML 宣告畫分層圖並直接輸出兩倍解析度 PNG：淡色層帶、左側層名面板、圓角方塊、層間說明框或跨層的直角接線與 ★ 結論，整個系列風格一致；顏色與字型讀專案的 _brand.yml（Quarto brand.yml），走線中段、標籤位置、留白、間距與畫布寬由引擎自動排，文字溢出或版面壓疊就停。
+  以 YAML 宣告畫分層圖並直接輸出兩倍解析度 PNG：淡色層帶、左側層名面板、圓角方塊、層間說明框或跨層的直角接線與 ★ 結論，整個系列風格一致；顏色與字型讀專案的 _brand.yml，走線中段、標籤位置、留白、間距與畫布寬由引擎自動排，文字溢出或版面壓疊就停。
   用於畫分層架構圖、有跨層與回饋關係的分層系統圖（關係畫成線，不只用文字說明）、協定堆疊（如 OSI 七層）、多套系統的分層對照或願景藍圖等文件與報告插圖，把風格不一的示意圖重畫成同一系列，換了品牌色或字型後重畫，或修正 draw.py 回報的 overflow、layout、brand 後重新出圖時。
 license: MIT
 compatibility: 需要 uv（pyyaml、fonttools 由腳本的 PEP 723 宣告安裝）與 Chrome、Chromium 或 Edge（headless 截圖；Windows、macOS、Linux 皆可）；只驗規格的 --check 不需要瀏覽器。
