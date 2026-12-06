@@ -118,7 +118,7 @@ repos:
 
 ## Windows 與換電腦
 
-- 先跑 `doctor.py`，缺什麼照它列的指令裝。Windows 的 Quarto、Poppler 可用 `winget` 裝，TeX 用 `quarto install tinytex`。字型建議「為所有使用者安裝」（裝進 `%WINDIR%\Fonts`）：TeX Live（含 TinyTeX）的 XeTeX 在 Windows 經 fontconfig 讀這個目錄（2026-12-02 核對 TinyTeX 附的 `tlpkg/tlpostcode/xetex.pl`）；只為目前使用者安裝的字型它讀不讀得到，未在 Windows 實測。
+- 先跑 `uv run <技能目錄>/scripts/doctor.py`，缺什麼照它列的指令裝。Windows 的 Quarto、Poppler 可用 `winget` 裝，TeX 用 `quarto install tinytex`。字型建議「為所有使用者安裝」（裝進 `%WINDIR%\Fonts`）：TeX Live（含 TinyTeX）的 XeTeX 在 Windows 經 fontconfig 讀這個目錄（2026-12-02 核對 TinyTeX 附的 `tlpkg/tlpostcode/xetex.pl`）；只為目前使用者安裝的字型它讀不讀得到，未在 Windows 實測。
 - 腳本一律以 `uv run` 執行，不依賴 shebang 或系統的 `python3`。輸出固定為 UTF-8，主控台用 cp950 也不會變亂碼。
 - 技能資產的路徑一律用 `/`，Quarto 在 Windows 也認得。
 - Claude Code 的技能入口 `.claude/skills/<名稱>` 是符號連結。Windows 要先開「開發人員模式」並設 `git config --global core.symlinks true`，再 clone。編譯與守門不用符號連結。
