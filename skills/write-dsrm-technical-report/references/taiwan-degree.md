@@ -1,6 +1,16 @@
 # 臺灣學位用技術報告的規範
 
-**以全國法規資料庫與發布機關的現行版本為準。** 下列條文於 2026-10-23 核對；學位授予法（最近修正 107-11-28）第 7 條第 2、4 項、第 16 條第 1 項、第 17 條第 1 項第 2 款、第 18 條，認定準則（108-08-28 發布）第 7 條第 1 項第 2 款與第 2 項、第 9 條、第 10 條第 2 款，以及個人資料保護法所列條文，於 2026-12-06 再核對（網頁條文＋ Open API bulk zip）。pcode 可在全國法規資料庫的 Open API 重查：`https://law.moj.gov.tw/api/ch/law/json`（法律，回傳含 `ChLaw.json` 的 zip）、`https://law.moj.gov.tw/api/ch/order/json`（命令，含認定準則等；回傳含 `ChOrder.json` 的 zip）。舊的單筆 `LawApi/Law/GetLawAll` 已移除。標「二手」者是經學校或媒體轉載讀到的，引用前應取得正本。
+**以全國法規資料庫與發布機關的現行版本為準。** 下列條文於 2026-10-23 核對；學位授予法（最近修正 107-11-28）第 7 條第 2、4 項、第 16 條第 1 項、第 17 條第 1 項第 2 款、第 18 條，認定準則（108-08-28 發布）第 7 條第 1 項第 2 款與第 2 項、第 9 條、第 10 條第 2 款，以及個人資料保護法所列條文，於 2026-12-06 再核對（網頁條文＋ Open API bulk zip）。
+
+**Open API（2026-12-06）：路徑沒搬，是舊的單筆介面下架。** 現行官方開放資料仍是整包 zip（至少自 2024-01 起同一路徑）：
+
+| 用途 | URL | 下載檔 |
+|------|-----|--------|
+| 中文法律 | `https://law.moj.gov.tw/api/ch/law/json`（大小寫不敏感） | `ChLaw.json.zip`（內含 `ChLaw.json`） |
+| 中文命令 | `https://law.moj.gov.tw/api/ch/order/json` | `ChOrder.json.zip`（認定準則等在此） |
+| 英文法律／命令 | `…/api/en/law/json`、`…/api/en/order/json` | `EnLaw.json.zip`／`EnOrder.json.zip` |
+
+JSON 根有 `UpdateDate` 與 `Laws[]`；沒有獨立 `pcode` 欄，從 `LawURL` 的 `?pcode=` 對應（如 `H0030010`）。舊的 `https://law.moj.gov.tw/LawApi/…`（含 `GetLawAll?pcode=`）整段 404「資源已移除」，**沒有等價的單筆 API 取代位址**——要單部法規就下載整包後過濾，或開網頁 `LawClass/LawAll.aspx?pcode=…`／`LawSingle.aspx?pcode=…&flno=…`。政府資料開放平臺資料集（如 [18289](https://data.gov.tw/dataset/18289)）指向同一批檔。標「二手」者是經學校或媒體轉載讀到的，引用前應取得正本。
 
 ## 1. 法源：技術報告可以代替碩士論文
 
