@@ -4,7 +4,7 @@
 
 ## 六項活動（Peffers et al., 2007）
 
-Peffers, K., Tuunanen, T., Rothenberger, M. A., & Chatterjee, S. (2007). A Design Science Research Methodology for Information Systems Research. *Journal of Management Information Systems*, 24(3), 45–77. https://doi.org/10.2753/MIS0742-1222240302 — **書目與摘要**（Crossref、OpenAlex，2026-12-02 核對）。摘要列出六個步驟的名稱；下表「重點」一欄與下一節的四種切入點及其頁碼未對照全文。
+Peffers, K., Tuunanen, T., Rothenberger, M. A., & Chatterjee, S. (2007). A Design Science Research Methodology for Information Systems Research. *Journal of Management Information Systems*, 24(3), 45–77. https://doi.org/10.2753/MIS0742-1222240302 — **書目與摘要**（Crossref、OpenAlex，2026-12-06 核對）。摘要列出六個步驟的名稱；下表「重點」一欄與下一節的四種切入點及其頁碼未對照全文。
 
 | # | 活動 | 重點（通行轉述） | 報告裡要交代的 |
 |---|------|------------------|----------------|
@@ -30,12 +30,12 @@ Peffers, K., Tuunanen, T., Rothenberger, M. A., & Chatterjee, S. (2007). A Desig
 
 ## 準則與循環（Hevner）
 
-- Hevner, A. R., March, S. T., Park, J., & Ram, S. (2004). Design Science in Information Systems Research. *MIS Quarterly*, 28(1), 75–106. https://doi.org/10.2307/25148625 — **書目與摘要**（Crossref、OpenAlex，2026-12-02 核對；兩者的頁碼都是 75–106）。摘要只說提出概念框架與一組準則；下列七項準則的名稱是通行轉述，未對照全文：design as an artifact、problem relevance、design evaluation、research contributions、research rigor、design as a search process、communication of research。
+- Hevner, A. R., March, S. T., Park, J., & Ram, S. (2004). Design Science in Information Systems Research. *MIS Quarterly*, 28(1), 75–106. https://doi.org/10.2307/25148625 — **書目與摘要**（Crossref、OpenAlex，2026-12-06 核對；兩者的頁碼都是 75–106）。摘要只說提出概念框架與一組準則；下列七項準則的名稱是通行轉述，未對照全文：design as an artifact、problem relevance、design evaluation、research contributions、research rigor、design as a search process、communication of research。
 - Hevner, A. R. (2007). A Three Cycle View of Design Science Research. *Scandinavian Journal of Information Systems*, 19(2), Article 4. https://aisel.aisnet.org/sjis/vol19/iss2/4 — **摘要**（AIS eLibrary，2026-12-02 核對；該頁未列頁碼）：相關性循環（把情境需求帶進研究，並把產物送回情境測試）、嚴謹性循環（引用並回饋知識庫）、設計循環（建造與評估的內圈）。
 
 ## 發表綱要與貢獻類型（Gregor & Hevner, 2013）
 
-Gregor, S., & Hevner, A. R. (2013). Positioning and Presenting Design Science Research for Maximum Impact. *MIS Quarterly*, 37(2), 337–355. https://doi.org/10.25300/MISQ/2013/37.2.01 — **書目與摘要**（Crossref、OpenAlex，2026-12-02 核對）。
+Gregor, S., & Hevner, A. R. (2013). Positioning and Presenting Design Science Research for Maximum Impact. *MIS Quarterly*, 37(2), 337–355. https://doi.org/10.25300/MISQ/2013/37.2.01 — **書目與摘要**（Crossref、OpenAlex，2026-12-06 核對）。
 
 - **發表綱要**（摘要）：與一般論文相近，但以「產物描述」取代傳統的結果一節。下列章節順序是通行轉述：導論、文獻、方法、產物描述、評估、討論、結論。
 - **知識貢獻框架**（摘要：以問題領域與解答領域的既有知識兩個維度定位貢獻）。四象限的名稱是通行轉述：發明（新解答、新問題）、改良（新解答、已知問題）、挪用（已知解答、新問題）、例行設計（已知解答、已知問題；通常不構成研究貢獻）。
@@ -43,7 +43,7 @@ Gregor, S., & Hevner, A. R. (2013). Positioning and Presenting Design Science Re
 
 ## 評估框架（FEDS；Venable et al., 2016）
 
-Venable, J., Pries-Heje, J., & Baskerville, R. (2016). FEDS: A Framework for Evaluation in Design Science Research. *European Journal of Information Systems*, 25(1), 77–89. https://doi.org/10.1057/ejis.2014.36 — **書目與摘要**（Crossref、OpenAlex，2026-12-02 核對）。
+Venable, J., Pries-Heje, J., & Baskerville, R. (2016). FEDS: A Framework for Evaluation in Design Science Research. *European Journal of Information Systems*, 25(1), 77–89. https://doi.org/10.1057/ejis.2014.36 — **書目與摘要**（Crossref、OpenAlex，2026-12-06 核對）。
 
 摘要：每一次評估放在兩個維度上，一是功能目的（形成性或總結性），二是典範（人工或自然）。下表的例子是本技能的對應，不是原文：
 

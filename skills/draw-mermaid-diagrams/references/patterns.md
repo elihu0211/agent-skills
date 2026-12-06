@@ -25,7 +25,7 @@
 
 ## 分層系統架構圖（flowchart LR）
 
-各層內部由上而下排（`direction TB`），層與層之間由左而右。subgraph 的 `direction` 只在它的節點都沒有連到外部時生效，所以跨層連線連 subgraph 本身（`Sources --> Ingress`），不連進內部節點（Mermaid flowchart 文件〈Direction in subgraphs〉Limitation，2026-12-02 核對；以 mmdc 12.2.0 繪製本範例確認）。
+各層內部由上而下排（`direction TB`），層與層之間由左而右。subgraph 的 `direction` 只在它的節點都沒有連到外部時生效，所以跨層連線連 subgraph 本身（`Sources --> Ingress`），不連進內部節點（Mermaid flowchart 文件〈Direction in subgraphs〉Limitation，2026-12-06 核對；以 mmdc 12.2.0 繪製本範例確認）。
 
 ```mermaid
 ---

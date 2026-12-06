@@ -11,7 +11,7 @@ metadata:
 
 # 撰寫現代 Mermaid 圖表
 
-產出不寫死色碼、把深／淺色交給閱讀器主題的 Mermaid 圖表，並以離線腳本驗證每個圖表區塊。各閱讀器用自己內建的 Mermaid 版本繪圖，支援的語法與外觀以該版本為準：GitHub 可在 ` ```mermaid ` 區塊寫 `info` 查版本；Obsidian 1.15 起改用自家的 Pele 繪圖，官方稱相容 Mermaid 12.1.0 語法（2026-12-02 核對 GitHub〈Creating diagrams〉與 Obsidian 1.15 changelog）。
+產出不寫死色碼、把深／淺色交給閱讀器主題的 Mermaid 圖表，並以離線腳本驗證每個圖表區塊。各閱讀器用自己內建的 Mermaid 版本繪圖，支援的語法與外觀以該版本為準：GitHub 可在 ` ```mermaid ` 區塊寫 `info` 查版本；Obsidian 1.15 起改用自家的 Pele 繪圖，官方稱相容 Mermaid 12.1.0 語法（2026-12-06 核對 Obsidian 1.15 changelog 與 Pele compatibility）。
 
 ## 先讀
 
@@ -21,7 +21,7 @@ metadata:
 
 ## 步驟
 
-1. **決定圖表類型與閱讀方向**：依訊息結構選型（系統分層用 `flowchart LR` 或 `TB`、呼叫流程用 `sequenceDiagram`、資料表關聯用 `erDiagram`、生命週期用 `stateDiagram-v2`、物件關係用 `classDiagram`）。超過三層的分層架構可用水平 `flowchart LR` 並在各 `subgraph` 內設 `direction TB`，但 subgraph 裡只要有節點連到外部，這個 `direction` 就失效、改沿用外層方向；跨層連線改連 subgraph 本身（`Sources --> Ingress`），不要連進內部節點（Mermaid flowchart 文件〈Direction in subgraphs〉Limitation，2026-12-02 核對）。完成：確定每張圖的類型與主軸方向。
+1. **決定圖表類型與閱讀方向**：依訊息結構選型（系統分層用 `flowchart LR` 或 `TB`、呼叫流程用 `sequenceDiagram`、資料表關聯用 `erDiagram`、生命週期用 `stateDiagram-v2`、物件關係用 `classDiagram`）。超過三層的分層架構可用水平 `flowchart LR` 並在各 `subgraph` 內設 `direction TB`，但 subgraph 裡只要有節點連到外部，這個 `direction` 就失效、改沿用外層方向；跨層連線改連 subgraph 本身（`Sources --> Ingress`），不要連進內部節點（Mermaid flowchart 文件〈Direction in subgraphs〉Limitation，2026-12-06 核對）。完成：確定每張圖的類型與主軸方向。
 2. **套用 YAML frontmatter，不寫死主題**：以 `---` 包裹的 `config:` 宣告 `look: neo` 與間距參數，不寫 `theme` 或 `themeVariables`，主題留給閱讀器依深／淺色模式決定（Mermaid 的 `redux-color`、`redux`、`neo` 各有官方深色版 `redux-dark-color`、`redux-dark`、`neo-dark`，另有供深色模式用的 `dark`；mermaid@12.3.0 `docs/config/theming.md`，2026-12-02 核對）。完成：每個圖表區塊都用 YAML frontmatter，沒有寫死的 `theme` 或文字／背景色碼。
 3. **為所有 `subgraph` 加上 ID、透明底與語意邊框**：寫成 `subgraph <id>["標題"]`，並配對 `style <id> fill:transparent,stroke:<語意色>,stroke-width:1.5px`（延伸或虛線項目可加 `stroke-dasharray: 5 5`），消除暗黑模式預設紫色底與藍字標題撞色。只寫含空白的標題（`subgraph "來源 層"`）時 Mermaid 會自動編號 ID，`style` 指不到它。完成：每個 `subgraph` 都有 ID 與對應的透明底色及語意邊框。
 4. **執行離線驗證腳本**：`python3 <技能目錄>/scripts/lint_mermaid.py <檔案或目錄> --require-frontmatter`（亦可用 `uv run`）。建議依 [references/integration.md](references/integration.md) 接上跨宿主 hook，每次編輯立即驗證。完成：結束碼 `0`。
