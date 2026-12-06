@@ -21,7 +21,7 @@ metadata:
 3. **用字描述內容。** 如 `03-05-pending-source-integration`（而非 `03-05-part-2`）。版本交給 git，檔名結尾不帶 `-final`、`-v3`、`-copy`、`-old`、`-bak`；日期只有在「日期就是身分」時才用 ISO 8601（`2026-10-23-incident.md`）。
 4. **標題放中繼資料。** front matter 的 `title:`（Markdown、Quarto、Pandoc）、`\title{}`（LaTeX），或第一個標題。讀者看到標題，工具看到路徑。輸出（PDF、HTML）顯示標題，所以 ASCII 路徑不損失資訊。
 5. **工具規定的名稱優先。** 保留工具要求的大小寫與形式：`README.md`、`AGENTS.md`、`SKILL.md`、`LICENSE`、`Dockerfile`、`Makefile`、`Gemfile.lock`、`CITATION.cff`、`.gitignore`。開頭的 `_` 保留工具含義（Quarto 的 include 片段與 `_quarto.yml`、`_extensions/`），其後的名稱照規則 1。原始碼依其語言慣例（Python 模組 `snake_case`、TypeScript 元件 `PascalCase`）；LaTeX、Markdown、Shell 腳本等不是程式模組，照規則 1 與 3。
-6. **在 Windows 上也要能用。** 不用保留裝置名稱 `CON`、`PRN`、`AUX`、`NUL`、`COM1`–`COM9`、`LPT1`–`LPT9`（加副檔名也不行，如 `nul.txt`）；名稱不以空白或句點結尾；不用 `< > : " / \ | ? *`；同一目錄裡不要有只差大小寫的名稱（Windows 視為同名）；路徑別太長（`MAX_PATH` 是 260 字元，要算進 clone 位置；Windows 10 1607 起須改登錄或群組原則才能解除）。依據：Microsoft Learn〈Naming Files, Paths, and Namespaces〉（2026-12-02 核對）。
+6. **在 Windows 上也要能用。** 不用保留裝置名稱 `CON`、`PRN`、`AUX`、`NUL`、`COM1`–`COM9`、`LPT1`–`LPT9`（加副檔名也不行，如 `nul.txt`）；名稱不以空白或句點結尾；不用 `< > : " / \ | ? *`；同一目錄裡不要有只差大小寫的名稱（Windows 視為同名）；路徑別太長（`MAX_PATH` 是 260 字元，要算進 clone 位置；Windows 10 1607 起須改登錄或群組原則才能解除）。依據：Microsoft Learn〈Naming Files, Paths, and Namespaces〉（2026-12-06 核對）。
 7. **改名要保留歷史並驗證連結。** 每個檔案都用 `git mv`；重寫每個相對連結與 include：從舊位置解析，再依新位置重算；然後跑 repo 的連結檢查。文件標題維持原樣。
 
 ## 文件為主的 repo 結構

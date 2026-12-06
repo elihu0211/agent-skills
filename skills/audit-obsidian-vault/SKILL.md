@@ -35,7 +35,7 @@ metadata:
 ### 模式 B：`graph`（`layout: "graph"`）
 
 1. **結構與命名（錯誤）**：禁止舊式殼檔（`forbidden_filenames`，如 `庫首頁.md`／`0 章首.md`）、全域唯一檔名（不分大小寫）、路徑段數（含檔名）不超過 `max_depth`（預設 `3`，`0` 不限）。
-2. **Bases 語法（錯誤）**：內嵌 ` ```base ` 區塊與獨立 `.base` 檔要能解析成 YAML、含 `views:`，且至少一個 view 是內建類型（`table`、`cards`、`list`、`map`、`kanban`；外掛可另加類型）；`groupBy.direction` 須為 `ASC` 或 `DESC`。`properties:` 的鍵可寫 `note.status` 或省略前綴寫 `status`。語法頁沒有列出 view 層級的 `sort`；若有寫，其 `direction` 同樣只接受 `ASC`／`DESC`（https://obsidian.md/help/bases/syntax 與 /bases/views，2026-12-02 核對；方向值以語法頁範例為準）。
+2. **Bases 語法（錯誤）**：內嵌 ` ```base ` 區塊與獨立 `.base` 檔要能解析成 YAML、含 `views:`，且至少一個 view 是內建類型（`table`、`cards`、`list`、`map`、`kanban`；外掛可另加類型）；`groupBy.direction` 須為 `ASC` 或 `DESC`。`properties:` 的鍵可寫 `note.status` 或省略前綴寫 `status`。語法頁沒有列出 view 層級的 `sort`（排序用 `order`）；若寫 `groupBy.direction`，只接受 `ASC`／`DESC`（https://obsidian.md/help/bases/syntax 與 /bases/views，2026-12-06 核對；方向值以語法頁範例為準）。
 3. **圖譜連通與 Schema（警告）**：非 `Index.md` 筆記的 `topics` 要有一個 Wikilink 指向 `type: moc` 筆記（找不到目標的 topics 只報一次斷鏈），且所有 MOC 可從 `Index.md` 經連結到達；檢查 `status`、`platforms`（`require_platforms_folders` 下的筆記必填）與 `layer`。`layers` 只檢查頂層主題 MOC：位於 `<分區>/<主題>/<主題>.md`、檔名與所在資料夾同名的 MOC。
 
 ### 連結怎麼解析
