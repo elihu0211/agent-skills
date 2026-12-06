@@ -1,7 +1,7 @@
 ---
 name: clean-merged-branches
 description: >-
-  刪除遠端已經消失的本機分支與 worktree，刪除前逐檔驗證內容確實進了預設分支。
+  刪除遠端已經消失的本機分支與 worktree；刪前確認內容已進預設分支（tip 已在主線可直接 SAFE，否則查 PR／MR 並逐檔比對）。
   用於清理或刪除舊分支與 worktree、整理工作區，
   或 branch -d 對 squash 合併的分支回報「未完全合併」時。
 license: MIT
@@ -28,8 +28,8 @@ metadata:
    uv run scripts/audit.py [--json] [--limit N] [REPO_PATH] [OUTDIR]
    ```
 
-   它先 `git fetch --prune origin`，再對每支候選分支查 PR／MR 並逐檔比對，輸出判定（`SAFE` 或 `NEEDS_HUMAN`）與每個 worktree 的佔用訊號（髒檔、佔用行程、wt 標記、reflog、agent 租約），並寫出 `OUTDIR/plan.sh`（不執行）。
-2. 向使用者列出 `SAFE` 清單（附 PR／MR 編號）與每個被跳過的項目及理由；使用者已說明全刪時可直接進入下一步，否則先確認。
+   它先 `git fetch --prune origin`，再對每支候選分支判定：tip 已落在預設主幹 first-parent 主線則直接 `SAFE`，否則查 PR／MR 並逐檔比對；輸出判定（`SAFE` 或 `NEEDS_HUMAN`）與每個 worktree 的佔用訊號（髒檔、佔用行程、wt 標記、reflog、agent 租約），並寫出 `OUTDIR/plan.sh`（不執行）。
+2. 向使用者列出 `SAFE` 清單（附 PR／MR 編號，若有）與每個被跳過的項目及理由；使用者已說明全刪時可直接進入下一步，否則先確認。
 3. 執行計畫：
 
    ```bash
@@ -47,7 +47,7 @@ metadata:
 |------|------|------|
 | `FORGE` | 依 origin 主機名 | `github` 或 `gitlab` |
 | `DEFAULT_BRANCH` | `origin/HEAD`，再試 main、master、trunk、develop | 預設主幹 |
-| `PROTECTED_BRANCHES_RE` | `main`、`master`、`develop`、`staging`、`release*` | 永不列入候選的分支（Python 正規表示式） |
+| `PROTECTED_BRANCHES_RE` | `main`／`master`／`develop`／`staging`／`release`（含 `release/…`、`release-…`） | 永不列入候選的分支（預設見 `audit.py` 的 `DEFAULT_PROTECTED_RE`） |
 | `ACTIVE_WINDOW_SECS` | 1800 | reflog 多新算有人在動 |
 | `STALE_MARKER_SECS` | 21600 | wt 的 🤖 標記多舊算死 session 的殘留 |
 | `LEASE_TTL_SECS` | 21600 | agent 租約多久沒心跳算過期 |
@@ -55,7 +55,7 @@ metadata:
 
 ## 規則
 
-- 只刪「已合併」**且**逐檔驗證內容已進預設分支的分支；有開啟中 PR／MR 的分支保持原樣。
+- 只刪判定為 `SAFE` 的分支（主線捷徑或逐檔驗證通過）；有開啟中 PR／MR 的分支保持原樣。
 - 保護分支與預設主幹，以及有常駐用途的 worktree 保持原樣。
 - 檢查與刪除分屬不同指令，中間隔著人的確認；同一次呼叫先檢查再刪除等於沒有檢查。
 - squash 合併是常態：`git branch -d` 對它回報未合併，不代表分岔。

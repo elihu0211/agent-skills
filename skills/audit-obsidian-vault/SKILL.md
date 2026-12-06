@@ -4,7 +4,7 @@ description: >-
   唯讀稽核 Obsidian 技術知識庫：支援傳統章節模板（template）與現代平桶圖譜（graph：唯一檔名、Properties、原生 Bases 與圖譜連通），檢查斷鏈、孤兒筆記、Frontmatter 與 aliases 撞名，輸出文字或 JSON 健康報告與修復順序。
   用於檢查、診斷、修復知識庫結構，或健檢誤報 wikilink（如程式碼區塊裡的 `[[ ]]`）、搬移筆記後連結失效、驗證內嵌 Bases 語法時。
 license: MIT
-compatibility: 需要 uv（pyyaml 由腳本的 PEP 723 宣告安裝）；搬移檔案修復時需要 git。
+compatibility: 需要 uv（pyyaml 由腳本的 PEP 723 宣告安裝）。稽核腳本唯讀；人工搬移修復時才需要 git。
 metadata:
   author: elihu0211
 ---
@@ -40,7 +40,7 @@ metadata:
 
 ### 連結怎麼解析
 
-- 先剝除 fenced code（` ``` `、`~~~`，含清單裡縮排的區塊）與 inline code，所以程式碼裡的 `[[ -t 1 ]]` 不計為斷鏈。Frontmatter 裡的 `topics` 連結也一起掃。
+- 先剝除 fenced code（` ``` `、`~~~`，含清單裡縮排的區塊）與 inline code，所以程式碼裡的 `[[ -t 1 ]]` 不計為斷鏈。斷鏈掃描會涵蓋 Frontmatter 區的 wikilink；`graph` 模式下 `topics` 另以 YAML 清單做連通驗證（找不到目標只報一次）。
 - 依路徑尾綴解析（`[[主題/筆記]]` 對得到 `分區/主題/筆記.md`），不分大小寫，與重複檔名的判定一致。Obsidian 說明頁沒有寫明連結是否分大小寫（help.obsidian.md/links，2026-12-02 核對），所以這是本腳本的取捨。
 - 帶副檔名的附件嵌入（`![[diagram.png]]`）以檔案是否存在判斷；附件不套 `ignored_dirs`，`_assets/` 裡的圖片照樣算數。說明檔與忽略目錄裡的 `.md` 也是有效目標，只是不當筆記檢查。
 - 只略過 `.` 開頭的目錄（`.git`、`.obsidian`…）與 `node_modules`，以相對 vault 根的路徑比對，所以 vault 本身放在 `.claude/worktrees/` 底下仍會被完整掃描。

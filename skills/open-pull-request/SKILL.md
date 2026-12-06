@@ -28,7 +28,7 @@ metadata:
    - 在功能分支且只有 commit：繼續。
 
    commit 訊息：`type(scope): 祈使句摘要`，type 為 fix、feat、chore、refactor、docs、test、ci。只加 repo 或環境要求的 trailer。
-3. 第一次 push 前 rebase `origin/<預設分支>`，避免衝突逼出第二次 push 與重複的 pipeline。
+3. 第一次 push 前由你（不是 `pr.py`）rebase `origin/<預設分支>`，避免衝突逼出第二次 push 與重複的 pipeline。
 4. `git push -u origin <分支>`。hook 失敗就修好原因再重新 commit；**禁止用 `--no-verify`／`-n` 繞過 hook**。
 5. 開 PR／MR：`uv run scripts/pr.py create --title "<標題>" --body-file body.md`（草稿加 `--draft`；GitLab 的 `glab mr create` 逾時時，先查 MR 是否已建好，沒有才改走 API）。內文含「摘要」（做什麼、為什麼）與「測試計畫」（已做的打勾，只能靠 CI 驗證的不打勾），有範本時沿用範本結構。
 6. 設定 auto-merge（預設 `--strategy squash`，依 `AGENTS.md` 調整；GitLab 只有 squash 與 merge）：`uv run scripts/pr.py auto-merge`。合併後刪來源分支：GitLab 由 MR 的 `should_remove_source_branch` 處理；GitHub 只有在 gh 當下直接合併時才由 `--delete-branch` 刪，排入佇列的 auto-merge 要靠 repo 設定「Automatically delete head branches」（見 [references/github.md](references/github.md)）。
