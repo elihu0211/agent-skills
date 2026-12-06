@@ -8,11 +8,11 @@
 |------|------|
 | [`audit-obsidian-vault`](skills/audit-obsidian-vault) | 唯讀稽核 Obsidian 知識庫（template／graph／Bases）、斷鏈、孤兒筆記與 Frontmatter |
 | [`build-quarto-docs`](skills/build-quarto-docs) | Quarto＋XeLaTeX 文件庫引擎：跨技能品牌色票、語意 TikZ 樣式、doclint 與環境檢查 |
-| [`build-tech-deck`](skills/build-tech-deck) | 宣告式 YAML 技術簡報（PPTX／PDF）：Quarto 品牌與作者分層、語義色票、圖表與版面 lint |
-| [`clean-merged-branches`](skills/clean-merged-branches) | 稽核並刪除 PR／MR 已合併、遠端已刪的本機分支與 worktree，含 agent 租約與執行前重查 |
-| [`draw-layered-diagrams`](skills/draw-layered-diagrams) | 以 YAML 規格繪製高解析度分層架構／流程 PNG，支援跨技能品牌與文字溢位檢查 |
+| [`build-tech-deck`](skills/build-tech-deck) | 宣告式 YAML 技術簡報（PPTX，可選 PDF）：Quarto 品牌與作者分層、語義色票、圖表與版面 lint |
+| [`clean-merged-branches`](skills/clean-merged-branches) | 刪除遠端已消失的本機分支與 worktree，刪前驗證內容已進預設分支（含 agent 租約） |
+| [`draw-layered-diagrams`](skills/draw-layered-diagrams) | 以 YAML 規格繪製高解析度分層架構 PNG，支援跨技能品牌與文字溢位檢查 |
 | [`draw-mermaid-diagrams`](skills/draw-mermaid-diagrams) | 深／淺色自動切換的 Mermaid 圖表（`look: neo`、透明外框與離線 lint） |
-| [`guard-tikz-figures`](skills/guard-tikz-figures) | 逐張編譯 TikZ 圖、檢查重疊／截斷／溢字，附跨宿主 hook |
+| [`guard-tikz-figures`](skills/guard-tikz-figures) | 逐張編譯 TikZ 圖、檢查重疊／溢字／圖寬，附跨宿主 hook |
 | [`maintain-agent-context`](skills/maintain-agent-context) | 以 `AGENTS.md` 為單一基準，阻止平行廠商檔分裂與誤改鎖定技能副本 |
 | [`name-files`](skills/name-files) | 可攜式小寫 ASCII kebab-case 命名、文件庫結構與自動檢查 |
 | [`open-pull-request`](skills/open-pull-request) | GitHub PR／GitLab MR 全流程自動化、squash auto-merge 與狀態查驗 |
@@ -40,7 +40,7 @@ ci/skills-update.gitlab-ci.yml      GitLab 消費端用的 CI 範本
 
 ## 安裝
 
-互動使用放全域。會被 hook、CI、建置或雲端 session 執行的裝進專案：`audit-obsidian-vault`、`build-quarto-docs`、`build-tech-deck`、`draw-layered-diagrams`、`guard-tikz-figures`。同名時該倉庫的專案層蓋過全域。Claude Code 的個人技能（`~/.claude/skills/`）對本機所有專案生效；雲端 session 讀不到它，只讀專案層（[技能文件](https://code.claude.com/docs/en/skills)）。
+互動使用放全域。腳本會被專案建置、CI 或雲端 session 呼叫的裝進專案：`audit-obsidian-vault`、`build-quarto-docs`、`build-tech-deck`、`draw-layered-diagrams`、`guard-tikz-figures`（其餘多半只要全域；編輯期 hook 另見各技能 `references/integration.md`）。同名時該倉庫的專案層蓋過全域。Claude Code 的個人技能（`~/.claude/skills/`）對本機所有專案生效；雲端 session 讀不到它，只讀專案層（[技能文件](https://code.claude.com/docs/en/skills)）。
 
 用 [`skills` CLI](https://github.com/vercel-labs/skills) 安裝。`-a universal` 寫入共用目錄 `.agents/skills/<name>/`（Codex、Cursor、Gemini CLI、GitHub Copilot 直接讀）。`-a claude-code` 另建 `.claude/skills/<name>` 指回那份。只寫 `-a claude-code` 時，共用目錄不會出現。不要手動複製技能目錄：鎖定檔不認得，更新時會被當成未追蹤。
 
