@@ -19,75 +19,72 @@
 | [`structure-docs`](skills/structure-docs) | Diátaxis 文件結構、索引、斷鏈與 ADR 唯增檢查 |
 | [`write-dsrm-technical-report`](skills/write-dsrm-technical-report) | DSRM 技術報告撰寫與審查（含臺灣學位檢核） |
 
+| 安裝層 | 適用 |
+|--------|------|
+| 專案 | `audit-obsidian-vault`、`build-quarto-docs`、`build-tech-deck`、`draw-layered-diagrams`、`guard-tikz-figures`（建置／CI／雲端會呼叫腳本） |
+| 全域 | 其餘；同名時專案層蓋過全域；雲端 session 只讀專案層（[說明](https://code.claude.com/docs/en/skills)） |
+
 ## 結構
 
-```
-skills/<name>/     SKILL.md、references/、scripts/、assets/
-lib/               執行期共用模組（sync 複製為 _<名稱>.py）
-evals/             觸發評估（每技能 ≥3；_negatives.json 為對照）
-template/          新技能範本
-scripts/           sync、validate、check_descriptions、run_evals
-.claude-plugin/    marketplace.json（sync 產生）
-.github/workflows/ validate.yml；skills-update.yml（消費端可重用）
-ci/                skills-update.gitlab-ci.yml
-```
+| 路徑 | 內容 |
+|------|------|
+| `skills/<name>/` | `SKILL.md`、`references/`、`scripts/`、`assets/` |
+| `lib/` | 執行期共用模組（sync 複製為 `_<名稱>.py`） |
+| `evals/` | 觸發評估（每技能 ≥3；`_negatives.json` 為對照） |
+| `template/` | 新技能範本 |
+| `scripts/` | `sync`、`validate`、`check_descriptions`、`run_evals` |
+| `.claude-plugin/` | `marketplace.json`（sync 產生） |
+| `.github/workflows/` | `validate.yml`；`skills-update.yml`（消費端可重用） |
+| `ci/` | `skills-update.gitlab-ci.yml` |
 
 ## 安裝
 
-互動用全域。建置／CI／雲端會呼叫腳本的裝專案層：`audit-obsidian-vault`、`build-quarto-docs`、`build-tech-deck`、`draw-layered-diagrams`、`guard-tikz-figures`。同名時專案層蓋過全域；雲端 session 只讀專案層（[Claude Code 技能說明](https://code.claude.com/docs/en/skills)）。
+用 [`skills` CLI](https://github.com/vercel-labs/skills)。勿手拷目錄；同一專案勿與 Claude Code plugin 並用。指令前加 `DISABLE_TELEMETRY=1`。
 
-用 [`skills` CLI](https://github.com/vercel-labs/skills)：`-a universal` → `.agents/skills/`（Codex、Cursor、Gemini CLI、GitHub Copilot 讀此）；另加 `-a claude-code` 建立 symlink。只裝 `claude-code` 時不會出現共用目錄。勿手拷技能目錄。
+| | 全域 | 專案 |
+|--|------|------|
+| 時機 | 單人互動 | 團隊、建置、CI、雲端 |
+| 新增 | `npx skills add elihu0211/agent-skills --skill <name> -g -a universal -a claude-code -y` | 同上，去掉 `-g` |
+| 更新 | `npx skills update -g -y` | `npx skills update -p -y` |
+| Lock | `~/.agents/.skill-lock.json` | 倉庫根 `skills-lock.json` |
+| 目錄 | `~/.agents/skills/` | `.agents/skills/` |
 
-### 全域
+| `-a` | 結果 |
+|------|------|
+| `universal` | `.agents/skills/`（Codex、Cursor、Gemini CLI、GitHub Copilot） |
+| `claude-code` | `.claude/skills/<name>` symlink；單用時無共用目錄 |
 
-```bash
-DISABLE_TELEMETRY=1 npx skills add elihu0211/agent-skills --skill <name> -g -a universal -a claude-code -y
-DISABLE_TELEMETRY=1 npx skills update -g -y
-```
+| Claude Code plugin | 指令 |
+|--------------------|------|
+| marketplace | `/plugin marketplace add elihu0211/agent-skills` |
+| 安裝 | `/plugin install <name>@elihu0211-skills` |
 
-Lock：`~/.agents/.skill-lock.json`。
-
-### 專案
-
-```bash
-DISABLE_TELEMETRY=1 npx skills add elihu0211/agent-skills --skill <name> -a universal -a claude-code -y
-```
-
-Lock：倉庫根目錄 `skills-lock.json`。跨宿主 hook 見各技能 `references/integration.md`（`build-quarto-docs` 為 `setup.md`）。
-
-### Claude Code plugin
-
-```
-/plugin marketplace add elihu0211/agent-skills
-/plugin install <name>@elihu0211-skills
-```
-
-同一專案勿與 CLI 安裝並用，否則會載入兩次。
+Hook 接法：各技能 `references/integration.md`（`build-quarto-docs` → `setup.md`）。
 
 ## 更新
 
-消費端排程執行 `npx skills update -p -y`，有變更開合併請求，人工審 diff 後合併（技能以 agent 完整權限執行）。
+`npx skills update -p -y` → 有變更開 PR → 人工審 diff 後合併。
 
-**GitHub**：新增 `.github/workflows/skills-update.yml`，並開啟 *Allow GitHub Actions to create and approve pull requests*。
+| 平台 | 設定 | 引用 |
+|------|------|------|
+| GitHub | 開 *Allow GitHub Actions to create and approve pull requests* | `elihu0211/agent-skills/.github/workflows/skills-update.yml@v1` |
+| GitLab | `SKILLS_UPDATE_TOKEN`；排程 `SKILLS_UPDATE=true`（見範本開頭） | `…/v1/ci/skills-update.gitlab-ci.yml` |
 
 ```yaml
+# GitHub
 on:
   schedule: [{ cron: "0 21 * * 0" }]   # 週一 05:00 Asia/Taipei
   workflow_dispatch:
-permissions:
-  contents: write
-  pull-requests: write
+permissions: { contents: write, pull-requests: write }
 jobs:
   update:
     uses: elihu0211/agent-skills/.github/workflows/skills-update.yml@v1
 ```
 
-**GitLab**：include 範本、設定 `SKILLS_UPDATE_TOKEN`，並以 `SKILLS_UPDATE=true` 排程（細節見範本開頭）。
-
 ```yaml
+# GitLab
 include:
   - remote: https://raw.githubusercontent.com/elihu0211/agent-skills/v1/ci/skills-update.gitlab-ci.yml
-
 skills-update:
   extends: .skills-update
   stage: <該 repo 的其中一個 stage>
@@ -95,24 +92,24 @@ skills-update:
 
 ## 開發
 
-1. 複製 [`template/`](template) 為 `skills/<name>/`，將 `SKILL.template.md` 改名為 `SKILL.md`（勿直接叫 `SKILL.md`，否則 CLI 會當成可安裝技能）。命名與正文規範見 [`AGENTS.md`](AGENTS.md)。
-2. 新增 `evals/<name>.json`，至少 3 個應觸發情境（`query`、`expected_behavior`）。
-3. 有 hook 或共用模組時，由 `lib/` 同步為 `scripts/_*.py`：`uv run scripts/sync.py`。
-4. `uv run scripts/validate.py`；有腳本再跑 `bash skills/<name>/scripts/test.sh`。
-5. `uv run scripts/check_descriptions.py --strict`。觸發率（耗額度）：`uv run scripts/run_evals.py --runner claude --runs 3 [--only <name>]`。
-6. 開 PR。
+規範：[`AGENTS.md`](AGENTS.md)。觸發率：[`scripts/run_evals.py`](scripts/run_evals.py)。
 
-觸發率量測的 runner 行為、情境欄位與判定方式見 [`scripts/run_evals.py`](scripts/run_evals.py)。
+| # | 動作 |
+|:-:|------|
+| 1 | 複製 [`template/`](template) → `skills/<name>/`，改名為 `SKILL.md` |
+| 2 | 新增 `evals/<name>.json`（≥3 應觸發：`query`、`expected_behavior`） |
+| 3 | `uv run scripts/sync.py`（有 hook／共用模組時） |
+| 4 | `uv run scripts/validate.py`；有腳本再 `bash skills/<name>/scripts/test.sh` |
+| 5 | `uv run scripts/check_descriptions.py --strict`；選做 `run_evals.py --runner claude --runs 3` |
+| 6 | 開 PR |
 
 ## 發布
 
-消費端以 `v1` 引用 CI 範本。合併 `ci/` 或 `skills-update.yml` 後移動標籤：
-
-```bash
-git tag -f v1 origin/main && git push -f origin v1
-```
-
-技能內容不打標：`npx skills update` 跟隨預設分支，審查點在消費端 PR。破壞性 CI 變更發 `v2`，不移動 `v1`。
+| 項目 | 規則 |
+|------|------|
+| CI 範本 | 消費端引 `v1`；合併 `ci/` 或 `skills-update.yml` 後 `git tag -f v1 origin/main && git push -f origin v1` |
+| 技能內容 | 不打標；`npx skills update` 跟預設分支，審查在消費端 PR |
+| 破壞性變更 | 發 `v2`，不移動 `v1` |
 
 ## 授權
 
