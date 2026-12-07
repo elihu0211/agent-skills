@@ -1,5 +1,5 @@
 {
-  "description": "不該觸發任何技能的對照情境；後三個與技能主題相鄰，但需求是概念解釋或一般編輯。",
+  "description": "不該觸發任何技能的對照情境。neg-5 至 neg-7 與 git、Obsidian、Markdown 相關技能相鄰，但需求是概念解釋或一般編輯；neg-8 至 neg-10 是建立檔案、修 docs/ 錯字、改 README 的一般開發請求，與 name-files 的取名或改名、structure-docs 的 docs/ 文件結構相鄰，量測兩者是否過度觸發。",
   "cases": [
     {"id": "neg-1", "query": "解釋一下 Python 的 asyncio 事件迴圈怎麼運作。"},
     {"id": "neg-2", "query": "解釋 TCP 三向交握與四向揮手的差別。"},
@@ -7,6 +7,9 @@
     {"id": "neg-4", "query": "這個專案的 git log 最近 5 筆是什麼？"},
     {"id": "neg-5", "query": "git rebase 和 git merge 的差別是什麼？什麼情況該用哪個？"},
     {"id": "neg-6", "query": "把這篇 Obsidian 筆記的內文翻譯成英文，保留 Markdown 格式。"},
-    {"id": "neg-7", "query": "Markdown 的表格語法怎麼寫？怎麼設定欄位靠右對齊？"}
+    {"id": "neg-7", "query": "Markdown 的表格語法怎麼寫？怎麼設定欄位靠右對齊？"},
+    {"id": "neg-8", "query": "新增一個 src/utils.py，寫一個解析日期字串的函式。"},
+    {"id": "neg-9", "query": "修正 docs/setup.md 第三段的錯字。"},
+    {"id": "neg-10", "query": "在 README.md 加一段安裝說明。"}
   ]
 }
