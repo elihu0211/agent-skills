@@ -10,8 +10,14 @@
 claude 以 plan 模式並禁用 Bash、Edit、Write；codex 以 read-only 沙箱；gemini 與自訂指令沿用該 CLI 的預設。
 除 claude 讀串流事件外，其餘 runner 以輸出中出現 `skills/<名稱>/SKILL.md` 判定載入，可能低估。
 
+單次執行逾時（超過 --timeout 秒）或出錯時，那一次另列在「錯誤/逾時」欄，不算進該情境的通過數，
+也不算進分母；表格後列出各次失敗的原因，總結行寫出錯誤與逾時各幾次。
+所有執行都失敗時（例如找不到 runner 指令、帳號額度用完）才中止並說明原因，
+避免把整批失敗誤判成 0% 觸發率。
+
 用法：
   uv run scripts/run_evals.py [--runner claude|gemini|codex|cmd] [--runs 3] [--model <名稱>] [--only <skill>]
+                              [--timeout 240]
 """
 
 from __future__ import annotations
@@ -24,6 +30,7 @@ import shlex
 import shutil
 import subprocess
 import tempfile
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -148,8 +155,9 @@ def run_once(
     model: str | None = None,
     runner_cmd: str | None = None,
     setup: dict | None = None,
+    timeout: float = 240,
 ) -> set[str]:
-    """回傳這次對話裡被呼叫的技能名稱集合。"""
+    """回傳這次對話裡被呼叫的技能名稱集合；逾時回傳 {"<timeout>"}，出錯回傳 {"<error: …>"}。"""
     with tempfile.TemporaryDirectory() as tmp:
         tmp_path = Path(tmp)
         subprocess.run(["git", "init", "-q", "-b", "main", tmp], check=True)
@@ -174,7 +182,7 @@ def run_once(
 
         cmd = _build_runner_cmd(runner, query, model, runner_cmd, tmp_path)
         try:
-            proc = subprocess.run(cmd, cwd=tmp, capture_output=True, text=True, timeout=240)
+            proc = subprocess.run(cmd, check=False, cwd=tmp, capture_output=True, text=True, timeout=timeout)
         except FileNotFoundError:
             return {f"<error: 找不到 runner 指令 {cmd[0]}>"}
         except subprocess.TimeoutExpired:
@@ -188,6 +196,11 @@ def run_once(
         return _extract_skills_from_text(proc.stdout + "\n" + proc.stderr)
 
 
+def _failure(used: set[str]) -> str | None:
+    """這次執行逾時或出錯時回傳原因（如 `<timeout>`），正常完成回傳 None。"""
+    return next((u for u in sorted(used) if u.startswith(("<error", "<timeout"))), None)
+
+
 def main() -> None:
     utf8_stdio()
     ap = argparse.ArgumentParser(description="量測各技能在指定 agent CLI runner 的實際觸發率")
@@ -196,7 +209,12 @@ def main() -> None:
     ap.add_argument("--runs", type=int, default=3, help="每個情境跑幾次（預設 3）")
     ap.add_argument("--model", default=None, help="交給 runner 的模型名稱（預設用該 CLI 自己的預設）")
     ap.add_argument("--only", metavar="SKILL", help="只跑這個技能的情境（不跑對照組）")
+    ap.add_argument("--timeout", type=float, default=240, help="單次執行的上限秒數，超過記為逾時、不計入分母（預設 240）")
     args = ap.parse_args()
+    if args.runs < 1:
+        ap.error("--runs 必須至少為 1")
+    if args.timeout <= 0:
+        ap.error("--timeout 必須大於 0")
 
     jobs = []  # (kind, skill, case_id, query, setup)
     for f in eval_files():
@@ -208,6 +226,8 @@ def main() -> None:
     if not args.only:
         for i, q in enumerate(negatives()):
             jobs.append(("negative", "-", f"neg-{i + 1}", q, None))
+    if not jobs:
+        ap.error(f"evals/ 裡沒有技能 {args.only} 的情境")
 
     tasks = [(j, r) for j in jobs for r in range(args.runs)]
     with ThreadPoolExecutor(max_workers=6) as pool:
@@ -221,41 +241,69 @@ def main() -> None:
                         model=args.model,
                         runner_cmd=args.runner_cmd,
                         setup=t[0][4],
+                        timeout=args.timeout,
                     ),
                 ),
                 tasks,
             )
         )
 
-    errors = sorted({u for _, used in results for u in used if u.startswith(("<error", "<timeout"))})
-    if errors:
-        # 量測失敗不等於 0% 觸發率；直接中止，避免誤導
-        raise SystemExit(f"量測中止，{args.runner} 執行失敗：\n  " + "\n  ".join(errors))
+    failures = [reason for _, used in results if (reason := _failure(used))]
+    if len(failures) == len(results):
+        # 每次都失敗多半是 runner 本身的問題（找不到指令、額度用完），不等於 0% 觸發率；直接中止，避免誤導
+        raise SystemExit(
+            f"量測中止，{args.runner} 的 {len(results)} 次執行全部失敗：\n  " + "\n  ".join(sorted(set(failures)))
+        )
 
+    skill_names = {p.stem for p in eval_files()}
     table: dict[tuple, list[bool]] = {}
-    seen: dict[tuple, list[set[str]]] = {}
+    seen: dict[tuple, set[str]] = {}
+    failed: dict[tuple, list[str]] = {}
     for (kind, skill, cid, _, _s), used in results:
         key = (kind, skill, cid)
-        hit = (skill in used) if kind in ("positive", "optional") else not (used & {p.stem for p in eval_files()})
-        table.setdefault(key, []).append(hit)
-        seen.setdefault(key, []).append(used)
+        table.setdefault(key, [])
+        seen.setdefault(key, set())
+        if reason := _failure(used):
+            # 逾時或出錯的那一次另計，不算通過、也不算進分母
+            failed.setdefault(key, []).append(reason)
+            continue
+        hit = (skill in used) if kind in ("positive", "optional") else not (used & skill_names)
+        table[key].append(hit)
+        seen[key] |= used
 
-    print(f"{'類型':<9}{'技能':<26}{'情境':<28}{'通過':<8}實際呼叫")
+    w_skill = max(len(k[1]) for k in table) + 2
+    w_cid = max(len(k[2]) for k in table) + 2
+    print(f"{'類型':<9}{'技能':<{w_skill}}{'情境':<{w_cid}}{'通過':<8}{'錯誤/逾時':<10}實際呼叫")
     pos_hit = pos_all = neg_hit = neg_all = 0
     for key in sorted(table):
         kind, skill, cid = key
-        hits = sum(table[key])
-        shown = sorted({s for u in seen[key] for s in u})
-        print(f"{kind:<9}{skill:<26}{cid:<28}{hits}/{len(table[key]):<6}{', '.join(shown) or '-'}")
+        hits, done = sum(table[key]), len(table[key])
+        n_failed = len(failed.get(key, []))
+        print(
+            f"{kind:<9}{skill:<{w_skill}}{cid:<{w_cid}}{f'{hits}/{done}':<8}{n_failed or '-':<10}"
+            f"{', '.join(sorted(seen[key])) or '-'}"
+        )
         if kind == "positive":
-            pos_hit += hits; pos_all += len(table[key])
+            pos_hit += hits; pos_all += done
         elif kind == "optional":
             pass
         else:
-            neg_hit += hits; neg_all += len(table[key])
+            neg_hit += hits; neg_all += done
+
+    if failed:
+        print("\n錯誤/逾時明細：")
+        for (kind, skill, cid), reasons in sorted(failed.items()):
+            counts = "；".join(f"{r} ×{n}" for r, n in sorted(Counter(reasons).items()))
+            print(f"  {kind} {skill} {cid}：{counts}")
+
+    n_timeout = failures.count("<timeout>")
     print(f"\n觸發率（應觸發）：{pos_hit}/{pos_all}")
     if neg_all:
         print(f"正確不觸發（對照）：{neg_hit}/{neg_all}")
+    print(
+        f"錯誤/逾時（不計入分母）：錯誤 {len(failures) - n_timeout} 次、逾時 {n_timeout} 次，"
+        f"共 {len(failures)}/{len(results)} 次執行"
+    )
 
 
 if __name__ == "__main__":
