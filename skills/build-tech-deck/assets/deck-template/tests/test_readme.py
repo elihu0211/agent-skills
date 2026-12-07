@@ -31,24 +31,25 @@ def test_render_fills_this_repos_paths(repo: Path) -> None:
     _project(repo)
     text = readme.render(repo)
     assert text.startswith("## 簡報與專論\n")
-    assert "專論與簡報都鏡射到倉庫根 `_output/`" in text
-    assert "`project.render` 是 `docs/**/*.qmd`" in text
-    assert "uv run deckstyle build docs/slides/s0 --pdf" in text
-    assert "`_output/docs/slides/s0/s0-brief.pptx`" in text
-    assert "plan.pptx` 與同名 `.pdf`。\n\n```bash\nuv run deckstyle build docs/slides/s0 --pdf" in text
+    assert "產出在 `_output/`" in text
+    assert "`quarto render` 渲染 `docs/**/*.qmd`" in text
+    assert (
+        "```bash\nquarto render\nuv run deckstyle build docs/slides/plan --pdf\nuv run deckstyle build docs/slides/s0 --pdf\n```"
+        in text
+    )
 
 
 def test_render_without_a_deck_tells_you_to_create_one(repo: Path) -> None:
     write(repo / "_quarto.yml", QUARTO)
     text = readme.render(repo)
     assert "uv run deckstyle new slides/<名稱>" in text
-    assert "產出在 `_output/slides/<名稱>/<名稱>.pptx`" in text
+    assert "產出在 `_output/`" in text
 
 
 def test_render_says_to_set_output_dir_until_it_is_official(repo: Path) -> None:
     write(repo / "_quarto.yml", "project:\n  type: default\n")
     text = readme.render(repo)
-    assert "設 `output-dir: _output` 後" in text
+    assert "先在 `_quarto.yml` 設 `output-dir: _output`" in text
 
 
 def test_write_is_idempotent_and_check_rejects_hand_edits(repo: Path, capsys) -> None:
@@ -64,7 +65,7 @@ def test_write_is_idempotent_and_check_rejects_hand_edits(repo: Path, capsys) ->
     assert (repo / "README.md").read_text(encoding="utf-8") == original
     assert cli.main(["readme", str(repo), "--check"]) == 0
 
-    edited = original.replace("s0-brief.pptx", "手改.pptx")
+    edited = original.replace("docs/slides/s0", "docs/slides/手改")
     (repo / "README.md").write_text(edited, encoding="utf-8")
     assert cli.main(["readme", str(repo), "--check"]) == 1
     assert "不一致" in capsys.readouterr().err
