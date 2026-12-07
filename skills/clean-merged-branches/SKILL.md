@@ -1,8 +1,7 @@
 ---
 name: clean-merged-branches
-description: "刪除遠端已經消失的本機分支與 worktree；刪前確認內容已進預設分支（tip 已在主線可直接判定 SAFE，否則以 PR／MR 逐檔比對）。\
-  用於清理或刪除舊分支與 worktree、整理工作區，\
-  或 branch -d 對 squash 合併的分支回報「未完全合併」時。"
+description: "刪除遠端已經消失的本機分支與 worktree；刪前以主線歷史或 PR／MR 逐檔比對，確認內容已進預設分支。\
+  用於清理已合併的舊分支與 worktree，或 branch -d 對 squash 合併的分支回報「未完全合併」時。"
 license: MIT
 compatibility: 需要 git、uv（腳本只用 Python 3.11 以上的標準函式庫），以及已登入的 gh（GitHub）或 glab（GitLab）。有 lsof 時會使用；wt CLI 為選用。
 metadata:

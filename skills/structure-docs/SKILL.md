@@ -1,7 +1,7 @@
 ---
 name: structure-docs
-description: "以 Diátaxis 架構組織 repo 的文件。用於新增、拆分、整理、更新或審查 docs/ 下的文件，\
-  撰寫維運手冊、指南、參考或決策紀錄，更新既有決策，在文件寫入版本或清單，\
+description: "以 Diátaxis 架構組織 repo 的 docs/。用於規劃、拆分或審查 docs/ 的文件結構，\
+  撰寫維運手冊、指南、參考或 docs/ 裡的決策紀錄（含改選後更新既有決策），在文件寫入版本或清單這類會漂移的值，\
   或一份文件把操作步驟與背景理由混在一起時。"
 license: MIT
 compatibility: 需要 python3（≥ 3.11）；偵測已採用 ADR 異動與 Stop hook 時使用 git；搭配 hook 建議使用 uv。

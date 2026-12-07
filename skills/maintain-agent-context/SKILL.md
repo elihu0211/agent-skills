@@ -1,9 +1,9 @@
 ---
 name: maintain-agent-context
-description: "決定 agent 指示寫進哪個檔並維護這些檔：預設只用與廠商無關的 AGENTS.md、不建 CLAUDE.md 或 CLAUDE.local.md，\
-  個人偏好放 ~/.claude/CLAUDE.md，已安裝的技能改來源、不改副本。\
-  用於要把建置方式、檢查指令或專案規範寫進 CLAUDE.md、AGENTS.md、.cursorrules 或 .cursor/rules，\
-  新增、搬移或整理這些指示檔，或修正 .agents/skills 下已安裝的技能（含錯字；skills-lock.json 登記的技能要改來源）時。"
+description: "決定 agent 指示檔放哪裡並維護它們：專案規範放與廠商無關的 AGENTS.md，個人偏好放 ~/.claude/CLAUDE.md，\
+  已安裝的技能回到來源修改。\
+  用於要把建置方式、檢查指令、專案規範或個人偏好寫進 CLAUDE.md、CLAUDE.local.md、AGENTS.md、.cursorrules 或 .cursor/rules，\
+  新增、搬移或整理這些指示檔，或修正 .agents/skills 下已安裝的技能（含錯字、skills-lock.json 登記的技能）時。"
 license: MIT
 compatibility: 需要 uv（腳本只用 Python 3.11 以上的標準函式庫）；hook 的專案根退路會使用 git；選用 npx skills 管理已安裝技能。
 metadata:
