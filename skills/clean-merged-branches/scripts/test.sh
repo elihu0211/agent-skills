@@ -3,7 +3,9 @@
 # 不需要 gh／glab／網路：PR／MR 查詢經由 MR_QUERY 注入 stub，平台 CLI 換成假程式。
 #   bash test.sh
 set -uo pipefail
-LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# pwd -P：技能常經 symlink 安裝（例如 ~/.claude/skills → ~/.agents/skills），audit.py 寫進
+# plan.sh 的是 resolve 後的實體路徑；這裡用邏輯路徑比對就會假性 FAIL。
+LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 AUDIT="$LIB_DIR/audit.py"
 HOOK="$LIB_DIR/hook.py"
 unset CLAUDE_PROJECT_DIR CURSOR_PROJECT_DIR GEMINI_PROJECT_DIR CURSOR_VERSION GEMINI_CLI \
