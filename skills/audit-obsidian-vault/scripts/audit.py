@@ -58,6 +58,16 @@ CONFIG_SCHEMA: dict[str, str | tuple[str, ...]] = {
     "home_keys": "list[str]",
     "ignored_dirs": "list[str]",
     "doc_files": "list[str]",
+    "h1_matches_filename": "bool",
+    "required_sections": "list[str]",
+    "required_sections_types": "list[str]",
+    "tail_sections": "list[str]",
+    "lead_links_topic": "bool",
+    "forbid_platforms_folders": "list[str]",
+    "forbid_topic_tag": "bool",
+    "order_key": "str",
+    "chapter_step": "int|null",
+    "chapter_name_pattern": "str",
 }
 RULE_DEFAULTS: dict[str, Any] = {
     "layout": "template",
@@ -76,6 +86,18 @@ RULE_DEFAULTS: dict[str, Any] = {
     "home_keys": [],
     "ignored_dirs": [],
     "doc_files": [],
+    # 正文骨架（兩種模式共用；總入口不檢查）
+    "h1_matches_filename": False,  # H1 須與檔名相同
+    "required_sections": [],  # 必有的 H2（前綴比對，`查證補記` 對得到 `查證補記（2026-12-01）`）
+    "required_sections_types": [],  # required_sections 只套用這些 type；空＝全部
+    "tail_sections": [],  # 結尾 H2 的固定順序；第一個出現後，後面只能接清單裡排在它之後的章節
+    # graph 模式
+    "lead_links_topic": False,  # H1 後第一段的第一個 Wikilink 指向 topics 第一項
+    "forbid_platforms_folders": [],  # 不放 platforms 的頂層資料夾
+    "forbid_topic_tag": False,  # tags 不重複所屬主題資料夾名或 moc
+    "order_key": "order",  # 閱讀順序欄位
+    "chapter_step": None,  # 章號步長（如 100）：章入口為其倍數、章內筆記落在章號區間；None 不檢查
+    "chapter_name_pattern": "",  # 章入口檔名的正規式（完整比對），`{topic}` 代入主題資料夾名
 }
 # Bases 內建的 view 類型與 groupBy 方向（https://obsidian.md/help/bases/views 與 /bases/syntax，
 # 2026-12-02 核對；外掛可另加類型，語法頁的方向範例只有 ASC／DESC）
@@ -97,6 +119,9 @@ class Note:
     lists: dict[str, list[str]]
     keys: set[str]
     links: list[tuple[int, str]]  # (行號, [[目標]])
+    h1: tuple[int, str] | None = None  # 正文第一個 H1（行號, 標題）
+    h2: list[tuple[int, str]] = field(default_factory=list)  # 正文的 H2（行號, 標題）
+    lead: tuple[int, str] | None = None  # H1 後第一段的第一行；緊接標題或程式碼區塊時為 None
 
 
 @dataclass
@@ -170,6 +195,34 @@ def path_suffixes(rel_stem: str) -> set[str]:
     return {"/".join(parts[i:]) for i in range(len(parts))}
 
 
+HEADING = re.compile(r"^(#{1,6})\s+(.+?)\s*#*\s*$")
+
+
+def outline(text: str) -> tuple[tuple[int, str] | None, list[tuple[int, str]], tuple[int, str] | None]:
+    """(H1, H2 清單, 首段第一行)：只看 frontmatter 之後、程式碼區塊之外的行，行號 1-based。"""
+    lines = text.splitlines()
+    start = 0
+    if lines and lines[0].rstrip() == "---":
+        start = next((i + 1 for i in range(1, len(lines)) if lines[i].rstrip() == "---"), 0)
+    prose = {ln: s for ln, s in dc.prose_lines(text) if ln > start}
+    h1: tuple[int, str] | None = None
+    h2: list[tuple[int, str]] = []
+    for ln, s in sorted(prose.items()):
+        m = HEADING.match(s)
+        if not m:
+            continue
+        if len(m.group(1)) == 1 and h1 is None:
+            h1 = (ln, m.group(2))
+        elif len(m.group(1)) == 2:
+            h2.append((ln, m.group(2)))
+    after = h1[0] if h1 else start
+    first = next((i + 1 for i in range(after, len(lines)) if lines[i].strip()), None)
+    lead = None
+    if first is not None and first in prose and not HEADING.match(prose[first]):
+        lead = (first, prose[first])
+    return h1, h2, lead
+
+
 def _walk(root: Path):
     for cur, dirs, files in os.walk(root):
         dirs[:] = sorted(d for d in dirs if not d.startswith(".") and d not in SKIP_DIRS)
@@ -208,7 +261,8 @@ def scan(root: Path, rule: dict[str, Any]) -> Vault:
             vault.note_keys.setdefault(k, []).append(rel_str)
         scalars, lists, fm_keys = parse_frontmatter(text)
         links = [(ln, m.group(1).strip()) for ln, line in dc.prose_lines(text) for m in WIKILINK.finditer(line)]
-        vault.notes.append(Note(rel_str, path, text, scalars, lists, fm_keys, links))
+        h1, h2, lead = outline(text)
+        vault.notes.append(Note(rel_str, path, text, scalars, lists, fm_keys, links, h1, h2, lead))
     return vault
 
 
@@ -298,11 +352,43 @@ def common_findings(vault: Vault, index: str, rule: dict[str, Any]) -> list[Audi
                 out.append(AuditFinding("non-integer", note.rel, None, f"{key} 須為整數（實際：{shown}）", "warning"))
         for alias in {a.casefold() for a in note.lists.get("aliases", [])}:
             alias_owners.setdefault(alias, []).append(note.rel)
+        if note.rel != index:
+            out.extend(_skeleton_findings(note, rule))
     for alias, owners in sorted(alias_owners.items()):
         others = [f for f in stem_owners.get(alias, []) if f not in owners]
         if len(owners) > 1 or others:
             clash = sorted(set(owners) | set(others))
             out.append(AuditFinding("alias-conflict", clash[0], None, f"別名 {alias} 撞名：{', '.join(clash)}", "warning"))
+    return out
+
+
+def _section_is(heading: str, name: str) -> bool:
+    return heading == name or heading.startswith(name)
+
+
+def _skeleton_findings(note: Note, rule: dict[str, Any]) -> list[AuditFinding]:
+    """正文骨架：H1 與檔名、必有章節、結尾章節順序。"""
+    out: list[AuditFinding] = []
+    if rule["h1_matches_filename"] and (note.h1 is None or note.h1[1] != note.path.stem):
+        line, shown = note.h1 or (None, "缺")
+        out.append(AuditFinding("h1-mismatch", note.rel, line, f"H1 須與檔名相同（實際：{shown}）", "warning"))
+    types = rule["required_sections_types"]
+    if rule["required_sections"] and (not types or note.scalars.get("type", "") in types):
+        missing = [s for s in rule["required_sections"] if not any(_section_is(h, s) for _, h in note.h2)]
+        if missing:
+            out.append(AuditFinding("missing-section", note.rel, None, f"缺章節：{'、'.join('## ' + s for s in missing)}", "warning"))
+    tail = rule["tail_sections"]
+    if tail:
+        order = " → ".join(tail)
+        reached: int | None = None
+        for line, heading in note.h2:
+            pos = next((i for i, s in enumerate(tail) if _section_is(heading, s)), None)
+            if pos is None and reached is not None:
+                out.append(AuditFinding("section-order", note.rel, line, f"「{heading}」排在結尾章節「{tail[reached]}」之後（結尾順序：{order}）", "warning"))
+            elif pos is not None and reached is not None and pos < reached:
+                out.append(AuditFinding("section-order", note.rel, line, f"「{heading}」須在「{tail[reached]}」之前（結尾順序：{order}）", "warning"))
+            elif pos is not None:
+                reached = pos
     return out
 
 
@@ -426,17 +512,102 @@ def graph_findings(vault: Vault, index: str, rule: dict[str, Any]) -> tuple[list
         if rule["statuses"] and status not in rule["statuses"]:
             out.append(AuditFinding("bad-status", note.rel, None, f"status: {status or '缺'} 不在詞彙內", "warning"))
         plats = note.lists.get("platforms", [])
-        if rel.parts[0] in rule["require_platforms_folders"] and not plats:
+        if rel.parts[0] in rule["forbid_platforms_folders"] and "platforms" in note.keys:
+            out.append(AuditFinding("bad-platforms", note.rel, None, f"{rel.parts[0]} 下的筆記不放 platforms", "warning"))
+        elif rel.parts[0] in rule["require_platforms_folders"] and not plats:
             out.append(AuditFinding("bad-platforms", note.rel, None, "缺 platforms", "warning"))
         elif plats and rule["platforms_values"]:
             invalid = [x for x in plats if x not in rule["platforms_values"]]
             if invalid:
                 out.append(AuditFinding("bad-platforms", note.rel, None, f"無效 platforms：{', '.join(invalid)}", "warning"))
-        # 頂層主題 MOC：<分區>/<主題>/<主題>.md
-        is_topic_moc = note.rel in mocs and len(rel.parts) == 3 and rel.stem == rel.parts[1]
+        is_topic_moc = _is_topic_moc(note.rel, mocs)
         if rule["layers"] and is_topic_moc and note.scalars.get("layer", "") not in rule["layers"]:
             out.append(AuditFinding("missing-layer", note.rel, None, f"layer: {note.scalars.get('layer') or '缺'} 不在詞彙內", "warning"))
+        elif rule["layers"] and not is_topic_moc and "layer" in note.keys and note.rel != index:
+            out.append(AuditFinding("stray-layer", note.rel, None, "layer 只給頂層主題 MOC", "warning"))
+        if note.rel != index and rule["lead_links_topic"]:
+            out.extend(_lead_findings(vault, note))
+        if rule["forbid_topic_tag"] and len(rel.parts) >= 3:
+            banned = {rel.parts[1].casefold(), "moc"}
+            dup = [t for t in note.lists.get("tags", []) if t.casefold() in banned]
+            if dup:
+                out.append(AuditFinding("topic-tag", note.rel, None, f"tags 重複主題名或 moc：{'、'.join(dup)}", "warning"))
+    out.extend(_order_findings(vault, index, mocs, rule))
     return out, {"mocs": len(mocs)}
+
+
+def _is_topic_moc(rel: str, mocs: set[str]) -> bool:
+    """頂層主題 MOC：<分區>/<主題>/<主題>.md。"""
+    parts = Path(rel).parts
+    return rel in mocs and len(parts) == 3 and Path(rel).stem == parts[1]
+
+
+def _first_topic(vault: Vault, note: Note) -> tuple[str, list[str] | None] | None:
+    """topics 第一項的 (連結目標, 解析結果)；沒有 topics 或第一項不是 Wikilink 時為 None。"""
+    entries = note.lists.get("topics", [])
+    m = WIKILINK.search(entries[0]) if entries else None
+    return (m.group(1).strip(), vault.resolve(m.group(1).strip())) if m else None
+
+
+def _lead_findings(vault: Vault, note: Note) -> list[AuditFinding]:
+    """H1 後第一段的第一個 Wikilink 要指向 topics 第一項（缺 topics、斷鏈另有規則報）。"""
+    first = _first_topic(vault, note)
+    if not first or not first[1]:
+        return []
+    target, hits = first
+    link = WIKILINK.search(note.lead[1]) if note.lead else None
+    if link and vault.resolve(link.group(1).strip()) == hits:
+        return []
+    line = note.lead[0] if note.lead else (note.h1[0] if note.h1 else None)
+    got = f"連到 [[{link.group(1).strip()}]]" if link else "沒有連結"
+    return [AuditFinding("lead-link", note.rel, line, f"首段{got}，應先連回 topics 第一項 [[{target}]]", "warning")]
+
+
+def _order_findings(vault: Vault, index: str, mocs: set[str], rule: dict[str, Any]) -> list[AuditFinding]:
+    """閱讀順序：章入口為步長的倍數、章內筆記落在章號區間、同一入口下不重號（總入口底下不比）。"""
+    step, key = rule["chapter_step"], rule["order_key"]
+    if not step or step <= 0:
+        return []
+    pattern = rule["chapter_name_pattern"]
+    by_rel = {n.rel: n for n in vault.notes}
+
+    def order_of(rel: str) -> int | None:
+        value = by_rel[rel].scalars.get(key, "")
+        return int(value) if INTEGER.match(value) else None
+
+    children: dict[str, list[str]] = {}
+    for note in vault.notes:
+        first = _first_topic(vault, note) if note.rel != index else None
+        if first and first[1] and len(first[1]) == 1 and first[1][0] in mocs:
+            children.setdefault(first[1][0], []).append(note.rel)
+    out: list[AuditFinding] = []
+    for parent, kids in sorted(children.items()):
+        if parent == index:
+            continue
+        name = Path(parent).stem
+        if not _is_topic_moc(parent, mocs):
+            base = order_of(parent)
+            if base is not None and base % step:
+                out.append(AuditFinding("order-mismatch", parent, None, f"章入口的 {key} 須為 {step} 的倍數（實際：{base}）", "warning"))
+            elif base is not None:
+                lo, hi = base + 1, base + step - 1
+                for kid in sorted(kids):
+                    value = order_of(kid)
+                    if value is not None and not lo <= value <= hi:
+                        out.append(AuditFinding("order-mismatch", kid, None, f"{key}: {value} 不在章入口 {name}（{base}）的區間 {lo}–{hi}", "warning"))
+            parts = Path(parent).parts
+            if pattern and len(parts) >= 3 and not re.fullmatch(pattern.replace("{topic}", re.escape(parts[1])), name):
+                out.append(AuditFinding("chapter-name", parent, None, f"章入口檔名不符 {pattern}（{{topic}}＝{parts[1]}）", "warning"))
+        seen: dict[int, str] = {}
+        for kid in sorted(kids):
+            value = order_of(kid)
+            if value is None:
+                continue
+            if value in seen:
+                out.append(AuditFinding("order-mismatch", kid, None, f"{key}: {value} 與 {seen[value]} 重複（同屬 {name}）", "warning"))
+            else:
+                seen[value] = Path(kid).stem
+    return out
 
 
 def _topic_findings(vault: Vault, note: Note, mocs: set[str]) -> list[AuditFinding]:
@@ -493,7 +664,12 @@ def load_rules(vault_dir: Path, config: str | None = None) -> dict[str, Any]:
     else:
         path = find_config(vault_dir)
         data = dc.load_json_config(path, CONFIG_SCHEMA) if path else {}
-    return {**RULE_DEFAULTS, **data}
+    rule = {**RULE_DEFAULTS, **data}
+    try:
+        re.compile(rule["chapter_name_pattern"].replace("{topic}", "x"))
+    except re.error as e:
+        raise dc.UsageError(f"chapter_name_pattern 不是有效的正規式：{e}") from None
+    return rule
 
 
 def diagnose(vault_dir: Path, names: dict[str, str] | None = None, rules: dict[str, Any] | None = None) -> Report:
@@ -524,6 +700,9 @@ TEMPLATE_SECTIONS = (
     ("lone-tag", "標籤使用篇數不足", "min_tag_uses"),
     ("missing-topic-tag", "筆記缺所屬主題標籤", "require_topic_tag"),
     ("missing-home-keys", "庫首頁缺必備欄位", "home_keys"),
+    ("h1-mismatch", "H1 與檔名不同", "h1_matches_filename"),
+    ("missing-section", "缺必有章節", "required_sections"),
+    ("section-order", "結尾章節順序不符", "tail_sections"),
     ("unreadable", "無法讀取的檔案", None),
 )
 GRAPH_SECTIONS = (
@@ -542,7 +721,15 @@ GRAPH_SECTIONS = (
     ("non-integer", "欄位值不是整數", "integer_keys"),
     ("bad-platforms", "platforms 缺失或無效", None),
     ("missing-layer", "頂層主題 MOC 缺 layer", None),
+    ("stray-layer", "非頂層筆記帶 layer", "layers"),
     ("alias-conflict", "aliases 撞名", None),
+    ("topic-tag", "tags 重複主題名", "forbid_topic_tag"),
+    ("h1-mismatch", "H1 與檔名不同", "h1_matches_filename"),
+    ("lead-link", "首段未連回 topics 第一項", "lead_links_topic"),
+    ("missing-section", "缺必有章節", "required_sections"),
+    ("section-order", "結尾章節順序不符", "tail_sections"),
+    ("order-mismatch", "閱讀順序與章入口不符", "chapter_step"),
+    ("chapter-name", "章入口檔名不符", "chapter_name_pattern"),
     ("unreadable", "無法讀取的檔案", None),
 )
 
