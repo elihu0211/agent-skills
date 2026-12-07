@@ -2,8 +2,8 @@
 name: build-tech-deck
 description: "以 deckstyle 引擎（python-pptx）把宣告式 YAML 規格（deck.yml）建成 16:9 高密度技術簡報（PPTX）：\
   讀 _brand.yml 語義色票與字型、具名母片版面、圖表／泳道／流程圖與實際畫面截圖，並執行規格驗證、零折行與白話命名檢查。\
-  用於製作、重排或美化技術提案、工程架構與客戶說明投影片，加入實際畫面截圖、調整品牌色或作者；\
-  修正投影片換行雜亂、lint.py 回報孤字或折行、流程圖標籤白底遮擋或內容口語不聚焦；\
+  用於製作、重排或美化技術提案、工程架構與客戶說明投影片，加入實際畫面截圖、更換簡報品牌色、修改作者欄與封面署名；\
+  修正投影片換行雜亂、字詞被腰斬、lint.py 回報孤字或折行、流程圖標籤白底遮擋或內容口語不聚焦；\
   把路徑、設定鍵、程式識別字與倉庫名稱改成白話；或排查 deckstyle build 回報的區塊（如 arch-graph、swimlane、表格、截圖）規格錯誤時。"
 license: MIT
 compatibility: 需要 uv（python-pptx、pillow、lxml、pyyaml、fonttools、pikepdf 由 uv 依 pyproject 安裝）；檢視與匯出的機器要裝品牌字型；`--pdf` 與 `preview` 支援 macOS／Windows 桌面版 PowerPoint，或任一平台的 LibreOffice（`soffice`）；`preview` 另需 poppler（`pdftoppm`）。
