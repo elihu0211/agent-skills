@@ -19,7 +19,12 @@
         "去除口語贅述，改成作業現象、數據與管理後果，使一頁聚焦單一結論",
         "鋪陳與口語引導移入講稿備註（每頁的 notes），投影片只留骨架",
         "依 references/patterns.md 的字數上限表控制每行字數，確保建置檢查通過"
-      ]
+      ],
+      "setup": {
+        "files": {
+          "deck/deck.yml": "title: 系統改善提案\nsubtitle: 現況與解法\ncategory: 技術提案\nshort-title: 系統改善\nslides:\n- title: 目前大家在操作系統的時候遇到很多麻煩\n  blocks:\n  - block: note\n    lines:\n    - 因為我們目前的資料都散落在三個不同的地方，所以同仁每天早上都要花很多時間手動把報表複製貼上整理\n"
+        }
+      }
     },
     {
       "id": "swimlane-flow-transparency",
@@ -71,7 +76,14 @@
         "作者改專案根的 _quarto.yml 或該目錄的 _metadata.yml，用 name 加 affiliation 的結構；陣列串接，不在每份 deck.yml 重抄",
         "用 deckstyle inspect 確認合併後的作者與來源檔，封面印「單位 姓名」",
         "重建後逐頁目視確認配色一致"
-      ]
+      ],
+      "setup": {
+        "files": {
+          "_brand.yml": "color:\n  palette:\n    blue: \"#1E3A5F\"\ntypography:\n  base: \"Noto Sans CJK TC\"\n",
+          "_quarto.yml": "author:\n  - name: 王小明\n    affiliation: 資訊部\n",
+          "deck/deck.yml": "title: 系統導入提案\nsubtitle: 給客戶的說明\ncategory: 導入提案\nshort-title: 系統導入\nslides:\n- title: 目標：三個月內完成上線\n  blocks:\n  - block: note\n    lines: [第一階段先串接核心查詢]\n"
+        }
+      }
     },
     {
       "id": "spec-error-points-at-page",
