@@ -1,8 +1,8 @@
 ---
 name: audit-obsidian-vault
-description: "唯讀稽核 Obsidian 技術知識庫：支援傳統章節模板（template）與現代平桶圖譜（graph：唯一檔名、Properties、原生 Bases 與圖譜連通），\
+description: "以腳本唯讀稽核 Obsidian 知識庫的結構與圖譜：支援章節模板（template）與平桶圖譜（graph：唯一檔名、Properties、原生 Bases）兩種版面，\
   檢查斷鏈、孤兒筆記、Frontmatter 與 aliases 撞名，輸出文字或 JSON 健康報告與修復順序。\
-  用於檢查、診斷、修復知識庫結構，或健檢誤報 wikilink（如程式碼區塊裡的 `[[ ]]`）、搬移筆記後連結失效、驗證內嵌 Bases 語法時。"
+  用於健檢或修復知識庫結構，程式碼區塊裡的 `[[ ]]` 被誤報成斷鏈、搬移筆記後連結失效，或驗證內嵌 Bases 語法時。"
 license: MIT
 compatibility: 需要 uv（pyyaml 由腳本的 PEP 723 宣告安裝）。稽核腳本唯讀；Stop hook 與人工搬移修復時需要 git。
 metadata:
