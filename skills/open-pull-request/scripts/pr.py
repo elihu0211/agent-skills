@@ -14,7 +14,6 @@ from __future__ import annotations
 import argparse
 import json
 import os
-import re
 import subprocess
 import sys
 import urllib.parse
@@ -22,6 +21,7 @@ from pathlib import Path
 from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from _git_forge import detect_default_ref, parse_remote as _parse_remote  # noqa: E402
 from _hook_runtime import utf8_stdio  # noqa: E402
 
 STRATEGIES = ("squash", "merge", "rebase")
@@ -63,30 +63,14 @@ def _repo_root(start: Path) -> Path:
 
 def parse_remote(url: str) -> tuple[str, str]:
     """origin URL → (平台, 主機)。主機名含 github／gitlab 就認得（涵蓋 GHE 與自架 GitLab）；認不出平台時回傳空字串。"""
-    u = url.strip()
-    if "://" in u:
-        host = urllib.parse.urlparse(u).hostname or ""
-    else:
-        m = re.match(r"^(?:[^@/]+@)?([A-Za-z0-9.-]+):", u)
-        host = m.group(1) if m else ""
-    probe = (host or u).lower()
-    if "github" in probe:
-        return "github", host or "github.com"
-    if "gitlab" in probe:
-        return "gitlab", host
-    return "", host
+    return _parse_remote(url, default_github_host="github.com")
 
 
 def _detect_default_branch(repo: Path, override: str | None) -> str:
-    if override:
-        return override.removeprefix("origin/")
-    r = _git(repo, "symbolic-ref", "--short", "refs/remotes/origin/HEAD")
-    if r.returncode == 0 and r.stdout.strip():
-        return r.stdout.strip().removeprefix("origin/")
-    for cand in ("main", "master", "trunk", "develop"):
-        if _git(repo, "rev-parse", "--verify", "--quiet", f"refs/remotes/origin/{cand}").returncode == 0:
-            return cand
-    raise RuntimeError("找不到預設遠端主幹，請用 --target 指定")
+    ref = detect_default_ref(repo, override=override, git_runner=lambda r, a: _git(r, *a))
+    if ref is None:
+        raise RuntimeError("找不到預設遠端主幹，請用 --target 指定")
+    return ref.removeprefix("origin/")
 
 
 def _find_templates(repo: Path) -> list[Path]:

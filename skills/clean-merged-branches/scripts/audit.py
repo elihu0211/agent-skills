@@ -32,6 +32,7 @@ from functools import cached_property
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from _git_forge import detect_default_ref as _detect_default_ref, parse_remote  # noqa: E402
 from _hook_runtime import utf8_stdio  # noqa: E402
 
 DEFAULT_PROTECTED_RE = r"^(main|master|develop|staging|release(/.*|-.*)?)$"
@@ -102,23 +103,6 @@ def git_out(repo: Path, *args: str) -> str:
 def git_common_dir(path: Path) -> Path | None:
     raw = git_out(path, "rev-parse", "--git-common-dir")
     return (path / raw).resolve() if raw else None
-
-
-def parse_remote(url: str) -> tuple[str, str]:
-    """origin URL → (平台, 主機)。主機名含 github／gitlab 就認得（涵蓋 GHE 與自架 GitLab）；
-    本機路徑沒有主機時看整個 URL。認不出平台時回傳空字串。"""
-    u = url.strip()
-    if "://" in u:
-        host = urllib.parse.urlparse(u).hostname or ""
-    else:
-        m = re.match(r"^(?:[^@/]+@)?([A-Za-z0-9.-]+):", u)
-        host = m.group(1) if m else ""
-    probe = (host or u).lower()
-    if "github" in probe:
-        return "github", host
-    if "gitlab" in probe:
-        return "gitlab", host
-    return "", host
 
 
 # ---- 佔用判定 ---------------------------------------------------------------
@@ -355,16 +339,7 @@ class Worktree:
 
 
 def detect_default_ref(repo: Path) -> str | None:
-    override = os.environ.get("DEFAULT_BRANCH")
-    if override:
-        return override if "/" in override else f"origin/{override}"
-    ref = git_out(repo, "symbolic-ref", "--short", "refs/remotes/origin/HEAD")
-    if ref and git(repo, "rev-parse", "--verify", "--quiet", ref).returncode == 0:
-        return ref
-    for cand in ("origin/main", "origin/master", "origin/trunk", "origin/develop"):
-        if git(repo, "rev-parse", "--verify", "--quiet", cand).returncode == 0:
-            return cand
-    return None
+    return _detect_default_ref(repo, override=os.environ.get("DEFAULT_BRANCH"), git_runner=lambda r, a: git(r, *a))
 
 
 def candidates(repo: Path, default_short: str, protected: re.Pattern[str]) -> list[str]:
