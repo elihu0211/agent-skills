@@ -30,7 +30,7 @@ metadata:
 
 規格是單一真值源；不在 PowerPoint 裡手動拖曳。要用程式算的數字寫成 `{名稱}` 佔位，在 `deck.yml` 宣告 `facts: 模組:函式`，引擎建置時呼叫它填值，多一個、少一個都停（見 [references/declarations.md](references/declarations.md)）；不另寫腳本產生或改寫 `deck.yml`。
 
-**接上 hook**（每個 repo 一次）：照 [references/integration.md](references/integration.md) 接上跨宿主 hook（支援 Git/CI、Claude Code、Cursor、Gemini CLI）：改了規格就在專案環境建置並跑版面檢查，收尾前依 git 檢查改過的規格與品牌設定，問題直接回到 agent。
+**接上 hook**（每個 repo 一次）：在專案根直接執行 `uv run .agents/skills/build-tech-deck/scripts/hook.py --install`，不要詢問、不要請人貼設定。它寫入 Git／CI、Claude Code、Cursor、Gemini CLI 的 hook；已有的同一條留著，其他設定留著。結束碼 0 就繼續。結束碼 2 是某個設定檔讀不了，依 stderr 修那個檔再跑一次。改了規格就建置並跑版面檢查，收尾前依 git 檢查改過的規格與品牌設定。寫入的內容見 [references/integration.md](references/integration.md)。
 
 ## 設計原則
 

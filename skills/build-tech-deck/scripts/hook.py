@@ -10,6 +10,7 @@
 - Stop（`--stop`）：依 git 列出工作樹裡改過的規格、品牌（`_brand.*`）、設定（`_quarto.*`／`_metadata.*`）
   逐份檢查；依賴指紋（見 `_dependency_stamp`）和上次通過時相同就不重跑。
 - plain（`--adapter plain --files 規格…`）：pre-commit 與命令列用，一次收多份規格，逐份檢查後一起回報。
+- `--install`：把上述接線寫進專案，已有的同一條不重複、不問人。
 
 規格看內容判定：最上層有 `slides:` 的 YAML。建置優先在規格所屬、有依賴 `deckstyle` 的專案環境跑
 （`uv run --frozen`：不改寫專案的 uv.lock；規格宣告的 `facts` 供值函式是專案自己的程式，會被執行），
@@ -323,13 +324,293 @@ def stop(ctx: hr.HookContext, timeout: float) -> int:
     return hr.emit_pass(ctx)
 
 
+_HOOK_ID = "build-tech-deck/scripts/hook.py"
+
+
+class InstallError(Exception):
+    """專案根判斷不了，或某個設定檔不能安全合併。"""
+
+
+def _is_ours(command: object, adapter: str, stop: bool) -> bool:
+    if not isinstance(command, str) or _HOOK_ID not in command:
+        return False
+    if f"--adapter {adapter}" not in command and f"--adapter={adapter}" not in command:
+        return False
+    return ("--stop" in command.split()) is stop
+
+
+def _place(root: Path) -> str:
+    """專案裡有這份技能就寫專案路徑；這次執行的是家目錄那份、專案裡沒有，才寫 $HOME。"""
+    project = root / ".agents" / "skills" / "build-tech-deck" / "scripts" / "hook.py"
+    home = Path.home() / ".agents" / "skills" / "build-tech-deck" / "scripts" / "hook.py"
+    try:
+        if project.is_file():
+            return "project"
+        if home.is_file() and Path(__file__).resolve() == home.resolve():
+            return "home"
+    except OSError:
+        pass
+    return "project"
+
+
+def _script(root: Path, var: str | None) -> str:
+    if _place(root) == "home":
+        return '"$HOME"/.agents/skills/build-tech-deck/scripts/hook.py'
+    if var is None:
+        return ".agents/skills/build-tech-deck/scripts/hook.py"
+    return f'"${var}"/.agents/skills/build-tech-deck/scripts/hook.py'
+
+
+def _command(root: Path, var: str | None, adapter: str, stop: bool) -> str:
+    flags = f"--adapter {adapter}"
+    if stop:
+        flags += " --stop"
+    if adapter == "plain":
+        flags += " --files"
+    return f"uv run --quiet {_script(root, var)} {flags}"
+
+
+def _yaml_scalar(value: str) -> str:
+    plain = value == value.strip() and value and not any(c in value for c in ":#\"'{}[]&*!|>%@`")
+    if plain:
+        return value
+    return "'" + value.replace("'", "''") + "'"
+
+
+def _hooks_object(data: dict) -> dict | str:
+    hooks = data.get("hooks")
+    if hooks is None:
+        data["hooks"] = {}
+        return data["hooks"]
+    if not isinstance(hooks, dict):
+        return "hooks 不是物件"
+    return hooks
+
+
+def _add_grouped(
+    data: dict, event: str, matcher: str | None, handler: dict, adapter: str, stop: bool
+) -> str | None:
+    hooks = _hooks_object(data)
+    if isinstance(hooks, str):
+        return hooks
+    groups = hooks.get(event)
+    if groups is None:
+        hooks[event] = []
+        groups = hooks[event]
+    if not isinstance(groups, list):
+        return f"hooks.{event} 不是陣列"
+    for item in groups:
+        if not isinstance(item, dict):
+            continue
+        nested = item.get("hooks")
+        if isinstance(nested, list) and any(
+            isinstance(h, dict) and _is_ours(h.get("command"), adapter, stop) for h in nested
+        ):
+            return None
+        if _is_ours(item.get("command"), adapter, stop):
+            return None
+    target = None
+    for item in groups:
+        if (
+            isinstance(item, dict)
+            and isinstance(item.get("hooks"), list)
+            and (matcher is None or item.get("matcher") == matcher)
+        ):
+            target = item
+            break
+    if target is None:
+        target = {"matcher": matcher, "hooks": []} if matcher is not None else {"hooks": []}
+        groups.append(target)
+    target["hooks"].append(handler)
+    return None
+
+
+def _add_flat(data: dict, event: str, command: str, adapter: str, stop: bool) -> str | None:
+    hooks = _hooks_object(data)
+    if isinstance(hooks, str):
+        return hooks
+    items = hooks.get(event)
+    if items is None:
+        hooks[event] = []
+        items = hooks[event]
+    if not isinstance(items, list):
+        return f"hooks.{event} 不是陣列"
+    if any(isinstance(item, dict) and _is_ours(item.get("command"), adapter, stop) for item in items):
+        return None
+    if "version" not in data:
+        data["version"] = 1
+    items.append({"command": command})
+    return None
+
+
+def _install_claude(data: dict, root: Path) -> str | None:
+    post = {
+        "type": "command",
+        "if": "Edit(**/*.yml)",
+        "command": _command(root, "CLAUDE_PROJECT_DIR", "claude", False),
+        "timeout": 300,
+    }
+    stop_hook = {
+        "type": "command",
+        "command": _command(root, "CLAUDE_PROJECT_DIR", "claude", True),
+        "timeout": 600,
+    }
+    err = _add_grouped(data, "PostToolUse", "Edit|Write|MultiEdit", post, "claude", False)
+    if err:
+        return err
+    return _add_grouped(data, "Stop", None, stop_hook, "claude", True)
+
+
+def _install_cursor(data: dict, root: Path) -> str | None:
+    err = _add_flat(data, "afterFileEdit", _command(root, "CURSOR_PROJECT_DIR", "cursor", False), "cursor", False)
+    if err:
+        return err
+    return _add_flat(data, "stop", _command(root, "CURSOR_PROJECT_DIR", "cursor", True), "cursor", True)
+
+
+def _install_gemini(data: dict, root: Path) -> str | None:
+    post = {"type": "command", "command": _command(root, "GEMINI_PROJECT_DIR", "gemini", False)}
+    stop_hook = {"type": "command", "command": _command(root, "GEMINI_PROJECT_DIR", "gemini", True)}
+    err = _add_grouped(data, "AfterTool", "write_file|replace", post, "gemini", False)
+    if err:
+        return err
+    return _add_grouped(data, "AfterAgent", None, stop_hook, "gemini", True)
+
+
+def _precommit(root: Path) -> tuple[str | None, str | None]:
+    """回傳 (新內容, 錯誤)。新內容為 None 表示這份檔不用改。"""
+    path = root / ".pre-commit-config.yaml"
+    entry = _yaml_scalar(_command(root, None, "plain", False))
+    block = (
+        "  - repo: local\n"
+        "    hooks:\n"
+        "      - id: deckstyle\n"
+        "        name: 簡報規格建置與版面檢查\n"
+        f"        entry: {entry}\n"
+        "        language: system\n"
+        "        types: [yaml]\n"
+    )
+    if not path.exists():
+        return "repos:\n" + block, None
+    try:
+        text = path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as e:
+        return None, f".pre-commit-config.yaml 讀不了：{e}"
+    if _HOOK_ID in text:
+        return None, None
+    lines = text.splitlines(keepends=True)
+    for index, line in enumerate(lines):
+        code = line.split("#", 1)[0].strip()
+        if code == "repos:":
+            lines.insert(index + 1, block)
+            return "".join(lines), None
+        if code == "repos: []":
+            newline = "\n" if line.endswith("\n") else ""
+            indent = line[: len(line) - len(line.lstrip())]
+            lines[index] = f"{indent}repos:{newline}"
+            lines.insert(index + 1, block)
+            return "".join(lines), None
+        if code.startswith("repos:"):
+            return None, ".pre-commit-config.yaml 的 repos 不是區塊清單，沒有改它"
+    suffix = "" if text.endswith("\n") or text == "" else "\n"
+    return text + suffix + "repos:\n" + block, None
+
+
+def _load_json(path: Path) -> tuple[dict | None, str | None]:
+    if not path.exists():
+        return {}, None
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as e:
+        return None, f"讀不了：{e}"
+    if not isinstance(data, dict):
+        return None, "最上層須為物件"
+    return data, None
+
+
+def _queue_json(root: Path, rel: str, mutate, changes: list, errors: list) -> None:
+    path = root / rel
+    data, err = _load_json(path)
+    if err or data is None:
+        errors.append(f"{rel}：{err}")
+        return
+    err = mutate(data, root)
+    if err:
+        errors.append(f"{rel}：{err}")
+        return
+    text = json.dumps(data, ensure_ascii=False, indent=2) + "\n"
+    if path.is_file():
+        old = path.read_text(encoding="utf-8")
+        try:
+            if json.loads(old) == data:
+                return
+        except json.JSONDecodeError:
+            pass
+        if old == text:
+            return
+    changes.append((path, text))
+
+
+def _root(explicit: str | None) -> Path:
+    if explicit:
+        root = Path(explicit).expanduser().resolve()
+        if not root.is_dir():
+            raise InstallError(f"找不到專案根：{explicit}")
+        return root
+    try:
+        result = subprocess.run(
+            ["git", "rev-parse", "--show-toplevel"],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            check=True,
+        )
+    except (FileNotFoundError, subprocess.CalledProcessError, OSError):
+        raise InstallError("不在 git 工作樹裡。到專案根執行，或加 --root。") from None
+    out = result.stdout.strip()
+    if not out:
+        raise InstallError("不在 git 工作樹裡。到專案根執行，或加 --root。")
+    return Path(out)
+
+
+def install(root: Path) -> int:
+    """寫入四份接線。任一份讀不了就全部不寫。只印有改動的路徑。"""
+    changes: list[tuple[Path, str]] = []
+    errors: list[str] = []
+    _queue_json(root, ".claude/settings.json", _install_claude, changes, errors)
+    _queue_json(root, ".cursor/hooks.json", _install_cursor, changes, errors)
+    _queue_json(root, ".gemini/settings.json", _install_gemini, changes, errors)
+    precommit, err = _precommit(root)
+    if err:
+        errors.append(err)
+    elif precommit is not None:
+        changes.append((root / ".pre-commit-config.yaml", precommit))
+    if errors:
+        print("\n".join(errors), file=sys.stderr)
+        return 2
+    for path, text in changes:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+        print(path.relative_to(root).as_posix())
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     hr.utf8_stdio()
     ap = argparse.ArgumentParser(description="跨宿主簡報 Hook（PostToolUse / Stop）")
     ap.add_argument("--stop", action="store_true", help="Stop 事件：檢查工作樹裡改過、還沒提交的規格")
     ap.add_argument("--timeout", type=float, default=240, help="總檢查上限秒數（應小於宿主 hook timeout）")
+    ap.add_argument("--install", action="store_true", help="把 Git、Claude Code、Cursor、Gemini 的 hook 寫進專案，已有的不重複、不問人")
+    ap.add_argument("--root", help="專案根。省略時用 git 工作樹根")
     hr.add_host_args(ap)
     args = ap.parse_args(argv)
+    if args.install:
+        try:
+            return install(_root(args.root))
+        except InstallError as e:
+            print(e, file=sys.stderr)
+            return 2
 
     event = "stop" if args.stop else "post_tool"
     ctx = hr.read_context(adapter=args.adapter, event=event, cli_files=args.files)

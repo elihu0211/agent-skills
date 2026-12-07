@@ -96,4 +96,142 @@ printf 'def values():\n    return {"unused": "1"}\n' > "$hp/scripts/values.py"
 hook --stop <<<"{}"
 [ "$rc" -eq 2 ] && grep -q "unused" "$tmp/hook.err" \
   || { echo "FAIL: facts 的供值函式改壞了，Stop 應重建並擋下（$rc）" >&2; exit 1; }
+uv run --no-project python - "$skill" "$tmp" <<'PY'
+import json, os, shutil, subprocess, sys
+from pathlib import Path
+
+skill, tmp = Path(sys.argv[1]), Path(sys.argv[2])
+hook = skill / "scripts" / "hook.py"
+
+
+def run(root: Path, *, home: Path | None = None, cwd: Path | None = None, args: list[str] | None = None):
+    env = os.environ.copy()
+    if home is not None:
+        env["HOME"] = str(home)
+    cmd = [sys.executable, str(hook if home is None else home / ".agents/skills/build-tech-deck/scripts/hook.py")]
+    cmd += args if args is not None else ["--install", "--root", str(root)]
+    return subprocess.run(cmd, cwd=cwd, env=env, capture_output=True, text=True)
+
+
+def fail(msg: str) -> None:
+    sys.stderr.write(msg + "\n")
+    raise SystemExit(1)
+
+
+fresh = tmp / "install-fresh"
+fresh.mkdir()
+first = run(fresh)
+if first.returncode != 0:
+    fail(first.stderr)
+want = {".claude/settings.json", ".cursor/hooks.json", ".gemini/settings.json", ".pre-commit-config.yaml"}
+if set(first.stdout.split()) != want:
+    fail(f"第一次應寫入四份，實際 {first.stdout!r} {first.stderr!r}")
+before = {p.relative_to(fresh).as_posix(): p.read_bytes() for p in fresh.rglob("*") if p.is_file()}
+second = run(fresh)
+if second.returncode != 0 or second.stdout.strip():
+    fail(f"第二次應安靜成功：{second.returncode} {second.stdout!r} {second.stderr!r}")
+after = {p.relative_to(fresh).as_posix(): p.read_bytes() for p in fresh.rglob("*") if p.is_file()}
+if before != after:
+    fail("第二次不該改檔")
+
+claude = json.loads((fresh / ".claude/settings.json").read_text())
+post = claude["hooks"]["PostToolUse"][0]["hooks"][0]
+stop = claude["hooks"]["Stop"][0]["hooks"][0]["command"]
+if post["if"] != "Edit(**/*.yml)" or "--stop" in post["command"].split() or "CLAUDE_PROJECT_DIR" not in post["command"]:
+    fail(f"Claude 編輯 hook 不對：{post}")
+if "--adapter claude --stop" not in stop:
+    fail(f"Claude 收尾 hook 不對：{stop}")
+cursor = json.loads((fresh / ".cursor/hooks.json").read_text())
+if cursor["version"] != 1 or "CURSOR_PROJECT_DIR" not in cursor["hooks"]["afterFileEdit"][0]["command"]:
+    fail(f"Cursor hook 不對：{cursor}")
+if "--adapter cursor --stop" not in cursor["hooks"]["stop"][0]["command"]:
+    fail("Cursor 收尾 hook 不對")
+gemini = json.loads((fresh / ".gemini/settings.json").read_text())
+if gemini["hooks"]["AfterTool"][0]["matcher"] != "write_file|replace":
+    fail(f"Gemini hook 不對：{gemini}")
+pre = (fresh / ".pre-commit-config.yaml").read_text()
+if "id: deckstyle" not in pre or "--adapter plain --files" not in pre or not pre.startswith("repos:\n"):
+    fail(f"pre-commit 不對：{pre}")
+
+merge = tmp / "install-merge"
+(merge / ".claude").mkdir(parents=True)
+kept = {
+    "$schema": "https://example.com/s.json",
+    "hooks": {
+        "PostToolUse": [
+            {
+                "matcher": "Edit|Write|MultiEdit",
+                "hooks": [{"type": "command", "command": "echo keep-me", "statusMessage": "留著"}],
+            }
+        ],
+        "Stop": [
+            {
+                "hooks": [
+                    {
+                        "type": "command",
+                        "command": 'uv run --quiet "$CLAUDE_PROJECT_DIR"/.agents/skills/build-tech-deck/scripts/hook.py --adapter claude --stop',
+                        "timeout": 600,
+                        "statusMessage": "留著",
+                    }
+                ]
+            }
+        ],
+    },
+}
+(merge / ".claude/settings.json").write_text(json.dumps(kept, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+(merge / ".pre-commit-config.yaml").write_text("# 註解\nrepos:\n  - repo: local\n    hooks:\n      - id: ruff\n        entry: ruff\n", encoding="utf-8")
+merged = run(merge)
+if merged.returncode != 0:
+    fail(merged.stderr)
+if ".claude/settings.json" not in merged.stdout.split() or ".pre-commit-config.yaml" not in merged.stdout.split():
+    fail(f"合併應寫入既有檔：{merged.stdout!r}")
+data = json.loads((merge / ".claude/settings.json").read_text())
+hooks = data["hooks"]["PostToolUse"][0]["hooks"]
+if data["$schema"] != kept["$schema"] or hooks[0]["command"] != "echo keep-me" or hooks[0]["statusMessage"] != "留著":
+    fail(f"既有 Claude hook 被改掉：{data}")
+if len(hooks) != 2 or "build-tech-deck/scripts/hook.py" not in hooks[1]["command"]:
+    fail(f"沒有補上編輯 hook：{hooks}")
+stopped = data["hooks"]["Stop"][0]["hooks"]
+if len(stopped) != 1 or stopped[0].get("statusMessage") != "留著":
+    fail(f"已接上的收尾 hook 被改掉：{stopped}")
+pre = (merge / ".pre-commit-config.yaml").read_text()
+if not pre.startswith("# 註解\nrepos:\n") or "id: ruff" not in pre or pre.index("id: deckstyle") > pre.index("id: ruff"):
+    fail(f"pre-commit 既有內容沒留住：{pre}")
+
+bad = tmp / "install-bad"
+(bad / ".claude").mkdir(parents=True)
+(bad / ".claude/settings.json").write_text("{", encoding="utf-8")
+failed = run(bad)
+if failed.returncode != 2 or (bad / ".cursor/hooks.json").exists() or (bad / ".claude/settings.json").read_text() != "{":
+    fail(f"壞 JSON 不該寫任何檔：{failed.returncode} {failed.stderr!r}")
+
+weird = tmp / "install-weird"
+weird.mkdir()
+(weird / ".pre-commit-config.yaml").write_text("repos: [{repo: local}]\n", encoding="utf-8")
+refused = run(weird)
+if refused.returncode != 2 or (weird / ".claude/settings.json").exists():
+    fail(f"repos 不是區塊清單時不該寫其他檔：{refused.returncode} {refused.stderr!r}")
+
+nowhere = tmp / "install-nowhere"
+nowhere.mkdir()
+missing = run(nowhere, cwd=nowhere, args=["--install"])
+if missing.returncode != 2:
+    fail(f"沒有 git、沒有 --root 應結束碼 2：{missing.returncode} {missing.stderr!r}")
+
+home = tmp / "install-home"
+dest = home / ".agents/skills/build-tech-deck/scripts"
+dest.mkdir(parents=True)
+shutil.copy(hook, dest / "hook.py")
+shutil.copy(skill / "scripts" / "_hook_runtime.py", dest / "_hook_runtime.py")
+global_root = tmp / "install-global"
+global_root.mkdir()
+globally = run(global_root, home=home)
+if globally.returncode != 0:
+    fail(globally.stderr)
+home_cmd = json.loads((global_root / ".claude/settings.json").read_text())["hooks"]["PostToolUse"][0]["hooks"][0]["command"]
+if '"$HOME"/.agents/skills/build-tech-deck/scripts/hook.py' not in home_cmd or "CLAUDE_PROJECT_DIR" in home_cmd:
+    fail(f"家目錄安裝應寫 $HOME：{home_cmd}")
+print("ok   hook --install")
+PY
+
 echo "ok   scripts/hook.py"
