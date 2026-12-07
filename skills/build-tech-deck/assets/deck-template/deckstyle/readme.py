@@ -23,7 +23,6 @@ class ReadmeError(Exception):
 class Deck:
     directory: Path
     """相對專案根。"""
-    output_file: str
 
 
 @dataclass(frozen=True)
@@ -57,18 +56,25 @@ def collect(root: Path) -> Facts:
 def render(root: Path) -> str:
     """這份倉庫此刻該放進 README 的說明，結尾有換行。"""
     facts = collect(root)
-    lines = ["## 簡報與專論", "", "兩者都用根目錄 `_brand.yml` 的字型與色票。"]
-    if facts.output_dir == OFFICIAL_OUTPUT:
-        lines.append("專論與簡報都鏡射到倉庫根 `_output/`，不進版控。")
+    setup = "先在 `_quarto.yml` 設 `output-dir: _output`。" if facts.output_dir != OFFICIAL_OUTPUT else ""
+    shown = "、".join(f"`{item}`" for item in facts.render) if facts.render else "`project.render`"
+    commands = ["quarto render"]
+    if facts.decks:
+        commands.extend(f"uv run deckstyle build {deck.directory.as_posix()} --pdf" for deck in facts.decks)
     else:
-        lines.append(
-            "在 `_quarto.yml` 的 `project:` 設 `output-dir: _output` 後，專論與簡報都鏡射到倉庫根 `_output/`，不進版控。"
-        )
-    lines.append("")
-    lines.extend(_papers(facts))
-    lines.append("")
-    lines.extend(_slides(facts))
-    return "\n".join(lines).rstrip() + "\n"
+        commands.extend(["uv run deckstyle new slides/<名稱>", "uv run deckstyle build slides/<名稱> --pdf"])
+    lines = [
+        "## 簡報與專論",
+        "",
+        f"在倉庫根執行。字型色票在 `_brand.yml`，需要 [Quarto](https://quarto.org) 1.7+ 與 XeLaTeX。{setup}產出在 `_output/`，不進版控。",
+        "",
+        "```bash",
+        *commands,
+        "```",
+        "",
+        f"`quarto render` 渲染 {shown}。`deckstyle build` 建簡報，數字在同目錄 `facts.py`。`--pdf` 要 PowerPoint 或 LibreOffice。",
+    ]
+    return "\n".join(lines) + "\n"
 
 
 def splice(text: str, section: str) -> str:
@@ -165,67 +171,5 @@ def _decks(root: Path) -> list[Deck]:
         if spec_name is None:
             continue
         directory = Path(dirpath)
-        found.append(Deck(directory.relative_to(root), _output_stem(directory / spec_name, directory.name)))
+        found.append(Deck(directory.relative_to(root)))
     return found
-
-
-def _output_stem(path: Path, fallback: str) -> str:
-    try:
-        data = yamlio.load(path)
-    except yamlio.YamlError:
-        return fallback
-    if isinstance(data, dict):
-        value = data.get("output-file", data.get("output_file"))
-        if isinstance(value, str) and value:
-            return value
-    return fallback
-
-
-def _papers(facts: Facts) -> list[str]:
-    lines = [
-        "專論是 `.qmd`。在倉庫根目錄渲染；需要 [Quarto](https://quarto.org) 1.7 以上、XeLaTeX，以及品牌檔列出的字型：",
-        "",
-        "```bash",
-        "quarto render",
-        "```",
-        "",
-    ]
-    if facts.render:
-        shown = "、".join(f"`{item}`" for item in facts.render)
-        lines.append(
-            f"`project.render` 是 {shown}。PDF 寫到 `_output/` 下與來源相同的相對路徑。只渲染一份時把路徑接在指令後面。"
-        )
-    else:
-        lines.append("在 `_quarto.yml` 的 `project.render` 列出要渲染的路徑。只渲染一份時把路徑接在指令後面。")
-    return lines
-
-
-def _slides(facts: Facts) -> list[str]:
-    intro = "簡報來源是各目錄的 `deck.yml`。要由程式計算的數字寫在同目錄 `facts.py`，由 `deck.yml` 的 `facts:` 帶入。"
-    if not facts.decks:
-        landed = "產出在" if facts.output_dir == OFFICIAL_OUTPUT else "設好 `output-dir: _output` 之後，產出在"
-        return [
-            intro,
-            "",
-            "尚未建立簡報。在倉庫根目錄執行：",
-            "",
-            "```bash",
-            "uv run deckstyle new slides/<名稱>",
-            "uv run deckstyle build slides/<名稱> --pdf",
-            "```",
-            "",
-            f"{landed} `_output/slides/<名稱>/<名稱>.pptx` 與同名 `.pdf`。`--pdf` 需要 PowerPoint 或 LibreOffice。",
-        ]
-    lines = [intro, "", "在倉庫根目錄執行：", ""]
-    mirror = facts.output_dir == OFFICIAL_OUTPUT
-    for deck in facts.decks:
-        rel = deck.directory.as_posix()
-        lines.extend(["```bash", f"uv run deckstyle build {rel} --pdf", "```", ""])
-        out = f"_output/{rel}/{deck.output_file}.pptx"
-        if mirror:
-            lines.append(f"`{rel}` 的產出是 `{out}` 與同名 `.pdf`。")
-        else:
-            lines.append(f"設好 `output-dir: _output` 之後，`{rel}` 的產出是 `{out}` 與同名 `.pdf`。")
-        lines.append("")
-    lines.append("`--pdf` 需要 PowerPoint 或 LibreOffice。")
-    return lines

@@ -161,7 +161,7 @@ cover-figure:
 
 ## 根目錄說明
 
-每個專案根 `README.md` 的「簡報與專論」是同一份。文字由 `deckstyle readme` 產生，路徑取自這個倉庫的 `project.render` 與每一份 `deck.yml`，不另寫一份說明。
+每個專案根 `README.md` 的「簡報與專論」是同一份。文字由 `deckstyle readme` 產生：一個指令區塊，路徑取自 `project.render` 與每一份 `deck.yml`，產出位置只寫一次。
 
 ```bash
 uv run deckstyle readme --write    # 寫進 README.md 的 deckstyle:readme 標記，並在 .gitignore 補上 _output/
