@@ -22,6 +22,12 @@ GitHub 與 GitLab 共用同一份判定。以下每一條都已在 `scripts/audi
 
 第 3 點只要求包含、不要求相等：main 基準較舊時後者合理地更大。
 
+**從未推上遠端的分支只認第 0 點。** 直接推上主幹的工作流（分支 rebase 後 `git push origin HEAD:main`）不推分支本身，
+分支沒有 upstream，永遠等不到「upstream gone」，session 中斷就留下分支與 worktree。這類分支沒有 PR／MR 可查，
+所以只在 tip 已落在 first-parent 主線上時列為候選，其餘視為還沒合併的本機工作、不列入；不改用 patch-id 或
+`git cherry` 去認「內容其實已進主幹」，理由見下方假結論陷阱。遠端只要還有同名分支（推過但沒加 `-u`），就不算
+從未推上。剛建立、還沒提交的分支 tip 也在主線上，刪了不損失內容；它若有 worktree，由下方的佔用訊號擋下。
+
 GitHub squash-merge 的 `mergeCommit` 是單親 squash commit；GitLab 的 `merge_commit_sha` 在專案採 merge commit
 合併方式時是雙親 merge commit（加上 squash 也一樣，GitLab 會同時產生 squash commit 與 merge commit），採 fast-forward
 方式時沒有 merge commit，落地的 commit 只在 `squash_commit_sha`，查詢時以它補上（GitLab〈Merge methods〉文件，

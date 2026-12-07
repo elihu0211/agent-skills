@@ -33,7 +33,7 @@
     },
     {
       "name": "clean-merged-branches",
-      "description": "刪除遠端已經消失的本機分支與 worktree；刪前以主線歷史或 PR／MR 逐檔比對，確認內容已進預設分支。用於清理已合併的舊分支與 worktree，或 branch -d 對 squash 合併的分支回報「未完全合併」時。",
+      "description": "刪除遠端已經消失、或從未推上遠端的本機分支與 worktree；刪前以主線歷史或 PR／MR 逐檔比對，確認內容已進預設分支。用於清理已合併的舊分支與 worktree（含直接推上主幹後留下的），或 branch -d 對 squash 合併的分支回報「未完全合併」時。",
       "source": "./",
       "skills": [
         "./skills/clean-merged-branches"

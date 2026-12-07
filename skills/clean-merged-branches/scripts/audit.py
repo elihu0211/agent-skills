@@ -5,8 +5,9 @@
 # ///
 """分支清理稽核（唯讀）：判定哪些本機分支與 worktree 可以刪，寫出待人工執行的 plan.sh，不刪任何東西。
 
-候選只有本機分支：upstream 已不存在（遠端分支已刪）、不是保護分支、也不是預設主幹。判定看 PR／MR 狀態，
-再逐檔比對內容是否進了預設主幹；GitHub 與 GitLab 只差在「怎麼查 PR／MR」（query_mrs）。
+候選只有本機分支（不是保護分支、也不是預設主幹）：upstream 已不存在（遠端分支已刪）的，判定看 PR／MR 狀態，
+再逐檔比對內容是否進了預設主幹；從未推上遠端的，只收 tip 已在預設主幹 first-parent 主線上的（直接推上主幹的
+工作流）。GitHub 與 GitLab 只差在「怎麼查 PR／MR」（query_mrs）。
 worktree 佔用的判定只寫在 Occupancy 一處，稽核報表與 plan.sh（經 `--busy`）都用它。
 直接呼叫 git、不經 shell：曾有結論被互動 shell 的 echo 展開跳脫序列、diff 別名成 delta、
 `comm` 依地區設定排序悄悄污染。
@@ -342,14 +343,25 @@ def detect_default_ref(repo: Path) -> str | None:
     return _detect_default_ref(repo, override=os.environ.get("DEFAULT_BRANCH"), git_runner=lambda r, a: git(r, *a))
 
 
-def candidates(repo: Path, default_short: str, protected: re.Pattern[str]) -> list[str]:
-    out = git_out(repo, "for-each-ref", "--format=%(refname)%09%(upstream:track)", "refs/heads")
-    names = []
+def candidates(repo: Path, default_short: str, protected: re.Pattern[str]) -> list[tuple[str, bool]]:
+    """(分支, 是否從未推上遠端)。
+
+    upstream 已消失的照舊列入。沒設 upstream、任何遠端也沒有同名分支的也列入：直接推上主幹的工作流
+    （`git push origin HEAD:main`）從不推分支本身，session 中斷時留下的分支永遠等不到 upstream 消失。
+    只要遠端還有同名分支（推過但沒加 -u），它就還在遠端流程裡，不算從未推上。
+    """
+    out = git_out(repo, "for-each-ref", "--format=%(refname)%09%(upstream)%09%(upstream:track)", "refs/heads")
+    remote = set(git_out(repo, "for-each-ref", "--format=%(refname:lstrip=3)", "refs/remotes").splitlines())
+    names: list[tuple[str, bool]] = []
     for line in out.splitlines():
-        ref, _, track = line.partition("\t")
+        ref, upstream, track = (line.split("\t") + ["", ""])[:3]
         name = ref.removeprefix("refs/heads/")
-        if re.search(r"(^|[\[, ])gone\]$", track) and not protected.search(name) and name != default_short:
-            names.append(name)
+        if protected.search(name) or name == default_short:
+            continue
+        if re.search(r"(^|[\[, ])gone\]$", track):
+            names.append((name, False))
+        elif not upstream and name not in remote:
+            names.append((name, True))
     return names
 
 
@@ -443,7 +455,8 @@ def write_plan(outdir: Path, repo: Path, verdicts: list[dict[str, str]], trees: 
     lines.append("")
     for v in verdicts:
         if v["verdict"] == SAFE:
-            lines.append(f"del_branch {q(v['branch'])} {q(v['tip'])}   # {prefix}{v['iid']}")
+            ref = f"{prefix}{v['iid']}" if v["iid"] != "-" else "從未推上遠端"
+            lines.append(f"del_branch {q(v['branch'])} {q(v['tip'])}   # {ref}")
         else:
             lines.append(f"# 跳過分支 {v['branch']}：{v['note']}")
     plan = outdir / "plan.sh"
@@ -484,20 +497,32 @@ def audit(repo_arg: str, outdir_arg: str | None, limit: int, as_json: bool) -> i
         return 1
     protected = re.compile(os.environ.get("PROTECTED_BRANCHES_RE") or DEFAULT_PROTECTED_RE)
 
-    every = candidates(repo, default_ref.removeprefix("origin/"), protected)
+    mainline = set(git_out(repo, "rev-list", "--first-parent", default_ref).split())
+
+    def tip_of(b: str) -> str:
+        return git_out(repo, "rev-parse", "--verify", "--quiet", f"refs/heads/{b}")
+
+    # 從未推上的分支只收 tip 已在主線上的：其餘是還沒合併的本機工作，不是清理對象。不用 patch-id 或
+    # git cherry 去認「內容其實已進主幹」：它們連 context 行一起雜湊，對 squash 是系統性假結論
+    every = [(b, unpushed) for b, unpushed in candidates(repo, default_ref.removeprefix("origin/"), protected)
+             if not unpushed or tip_of(b) in mainline]
     picked = every[:limit] if limit > 0 else every
     truncated = len(every) - len(picked)
-    (outdir / "candidates.txt").write_text("".join(f"{b}\n" for b in picked), encoding="utf-8")
+    (outdir / "candidates.txt").write_text("".join(f"{b}\n" for b, _ in picked), encoding="utf-8")
 
-    mainline = set(git_out(repo, "rev-list", "--first-parent", default_ref).split())
     verdicts: list[dict[str, str]] = []
-    for b in picked:
+    for b, unpushed in picked:
+        tip = tip_of(b)
+        if unpushed:
+            # 從沒推上遠端就不會有 PR／MR，不必查
+            verdicts.append({"branch": b, "iid": "-", "verdict": SAFE, "merge_commit_sha": "-",
+                             "note": f"從未推上遠端，tip 落在 {default_ref} 的 first-parent 主線上", "tip": tip})
+            continue
         r = query_mrs(repo, b, forge, host)
         key = safe_key(b)
         (outdir / "mr" / f"{key}.json").write_text(r.stdout, encoding="utf-8", errors="surrogateescape")
         (outdir / "mr" / f"{key}.err").write_text(r.stderr, encoding="utf-8", errors="surrogateescape")
         mr = pick_mr(r)
-        tip = git_out(repo, "rev-parse", "--verify", "--quiet", f"refs/heads/{b}")
         err = (r.stderr.strip().splitlines() or [""])[0]
         verdict, note = judge(repo, b, tip, mr, default_ref, mainline, err)
         verdicts.append({"branch": b, "iid": mr[0], "verdict": verdict, "merge_commit_sha": mr[2], "note": note, "tip": tip})
@@ -534,7 +559,7 @@ def audit(repo_arg: str, outdir_arg: str | None, limit: int, as_json: bool) -> i
 
     print(f"== repo: {repo}\n== forge: {forge}\n== default: {default_ref}\n== outdir: {outdir}\n")
     more = f"（另有 {truncated} 支因 --limit={limit} 略過）" if truncated else ""
-    print(f"候選分支（upstream gone，已排除保護分支）：{len(picked)} 支{more}\n")
+    print(f"候選分支（upstream 已消失，或從未推上遠端且 tip 在主線上；已排除保護分支）：{len(picked)} 支{more}\n")
     if not picked:
         print("無事可做。")
     else:

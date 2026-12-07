@@ -228,6 +228,7 @@ git -C "$REPO" fetch -q --prune origin
 cat > "$TMP/mrstub.sh" <<'STUB'
 #!/usr/bin/env bash
 f="$MR_FIXTURE/${2//\//-}.json"
+[ -n "${MR_LOG:-}" ] && printf '%s\n' "$2" >>"$MR_LOG"
 [ -f "$f" ] && cat "$f" || printf '[]\n'
 STUB
 chmod +x "$TMP/mrstub.sh"
@@ -380,6 +381,52 @@ git -C "$REPO" worktree prune 2>/dev/null; git -C "$REPO" branch -qD tmp/ghost 2
 printf '\n保護分支\n'
 grep -qE '^(main|master)$' "$TMP/out/candidates.txt" \
   && bad "保護分支不該進候選" "$(cat "$TMP/out/candidates.txt")" || ok "main 不在候選清單"
+
+printf '\n從未推上遠端的分支（直接推上主幹的工作流）\n'
+# 分支 rebase 後以 `git push origin HEAD:main` 落地，分支本身從沒推上：沒有 upstream，永遠不會「gone」。
+git -C "$REPO" switch -q -c local/landed main
+printf 'landed\n' > "$REPO/landed.txt"
+git -C "$REPO" add -A && git -C "$REPO" commit -qm "直接推上主幹的工作"
+git -C "$REPO" push -q origin HEAD:main
+git -C "$REPO" switch -q main && git -C "$REPO" merge -q --ff-only local/landed
+printf 'after landed\n' > "$REPO/after-landed.txt"
+git -C "$REPO" add -A && git -C "$REPO" commit -qm "主幹之後又前進"
+git -C "$REPO" push -q origin main
+# 對照：還沒合併的本機工作，與推過但沒加 -u（遠端仍有同名分支）的分支
+git -C "$REPO" switch -q -c local/wip main
+printf 'wip\n' > "$REPO/wip.txt"
+git -C "$REPO" add -A && git -C "$REPO" commit -qm "還沒合併的本機工作"
+git -C "$REPO" switch -q -c local/pushed-no-u main
+git -C "$REPO" push -q origin local/pushed-no-u
+git -C "$REPO" switch -q main
+# 剛開、還沒有提交的 worktree：分支判 SAFE（刪了不損失內容），樹由 reflog 擋下
+WT_FRESH="$TMP/wt-fresh"
+git -C "$REPO" worktree add -q "$WT_FRESH" -b local/fresh main
+rm -rf "$TMP/out"; mkdir -p "$TMP/out"; : >"$TMP/mrq.log"
+MR_FIXTURE="$FIX" MR_QUERY="$TMP/mrstub.sh" MR_LOG="$TMP/mrq.log" ACTIVE_WINDOW_SECS=1800 \
+  audit "$REPO" "$TMP/out" >"$TMP/audit.log" 2>&1
+V=$(awk -F'\t' '$1=="local/landed"{print $3"|"$5}' "$TMP/out/verdict.tsv")
+case "$V" in "SAFE|從未推上遠端"*) ok "從未推上、tip 已在主線的分支 → SAFE";;
+            *) bad "直接推上主幹的分支應為 SAFE" "實得 '${V:-空}'（沒有 upstream 就永遠不是候選）";; esac
+grep -q 'del_branch local/landed .*# 從未推上遠端' "$TMP/out/plan.sh" \
+  && ok "plan 對它產生刪除指令" || bad "plan 應含 local/landed" "$(grep -c . "$TMP/out/plan.sh") 行"
+grep -qx 'local/landed' "$TMP/mrq.log" \
+  && bad "從未推上的分支不該查 PR／MR" "$(cat "$TMP/mrq.log" | tr '\n' ' ')" || ok "從未推上的分支不查 PR／MR"
+grep -qx 'local/wip' "$TMP/out/candidates.txt" \
+  && bad "還沒合併的本機分支不該進候選" "$(cat "$TMP/out/candidates.txt" | tr '\n' ' ')" \
+  || ok "從未推上、有獨有提交的分支不進候選"
+grep -qx 'local/pushed-no-u' "$TMP/out/candidates.txt" \
+  && bad "遠端仍有同名分支的不該進候選" "$(cat "$TMP/out/candidates.txt" | tr '\n' ' ')" \
+  || ok "沒加 -u、遠端仍有同名分支的不進候選"
+V=$(verdict local/fresh)
+if [ "$V" = SAFE ] && grep -q "# 稽核時已被擋：$WT_FRESH（reflog" "$TMP/out/plan.sh"; then
+  ok "剛開的 worktree：分支判 SAFE，樹由 reflog 擋下"
+else
+  bad "剛開的 worktree 應判 SAFE 且被 reflog 擋下" "判定 '${V:-空}' ／ $(grep -F "$WT_FRESH" "$TMP/out/plan.sh")"
+fi
+git -C "$REPO" worktree remove "$WT_FRESH"
+git -C "$REPO" push -q origin --delete local/pushed-no-u
+git -C "$REPO" branch -qD local/landed local/wip local/pushed-no-u local/fresh
 
 # 直接呼叫 audit.query_mrs／pick_mr，平台 CLI 換成 fakebin 裡的假程式
 query() {
