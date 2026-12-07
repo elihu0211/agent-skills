@@ -6,7 +6,7 @@
 專案只在根目錄放一份時，兩者找到的是同一份。
 
 色票只有 `CORE_PALETTE` 七個必填，缺了載入時就擋；其餘由它們混色推導，寫了就用寫的（`_derive_missing_palette`）：
-`paper`、`slate-lite`、`slate-mute`、`slate-rule`、`slate-wash` 由 `slate` 與 `white` 混出，四個語義色族的 `-lite`
+`paper`、`slate-lite`、`slate-mute`、`slate-rule`、`slate-wash` 由 `slate` 與 `white` 混出，五個語義色族的 `-lite`
 是本色與 `white` 混色、`-text` 是在 `-lite` 上對比不足 4.5 時往 `ink` 加深的字色。沒寫 `amber` 時依序借用
 `orange`、`yellow`。語義色（`foreground`、`primary`…）可寫色票名稱或 `#RRGGBB`，沒寫的取 `_COLOR_DEFAULTS`。
 

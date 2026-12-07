@@ -119,4 +119,20 @@ grep -q '"decision": "deny"' <<<"$OUT_GEMINI"
 OUT_JUNK=$(printf 'not json' | python3 hook.py --guard --adapter claude)
 grep -q systemMessage <<<"$OUT_JUNK"
 
+# 不帶 --guard／--check 旗標時也維持只攔新建檔
+OUT_DEFAULT_EXIST=$(printf '{"cwd":"%s","tool_name":"Edit","tool_input":{"file_path":"%s/reports/Existing Bad.md"}}' "$TMP" "$TMP" \
+  | python3 hook.py --adapter claude)
+[ -z "$OUT_DEFAULT_EXIST" ]
+
+# 直接傳入 .github 目錄不應計入檢查檔案數
+OUT_DOTDIR=$(python3 lint_names.py --root "$TMP" .github)
+grep -q "檢查 0 個檔案" <<<"$OUT_DOTDIR"
+
+# ignore_globs 跨平台區分大小寫
+mkdir -p "$TMP/FIXTURES" && touch "$TMP/FIXTURES/Bad Upper.txt"
+set +e
+python3 lint_names.py --root "$TMP" FIXTURES >/dev/null 2>&1; RC_CASE=$?
+set -e
+[ "$RC_CASE" -eq 1 ]
+
 echo "name-files test.sh OK"

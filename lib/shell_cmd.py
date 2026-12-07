@@ -38,12 +38,14 @@ class Command:
     program: str  # 程式的 basename，例如 git、wt
     args: tuple[str, ...]  # git 已去掉全域選項，從子指令開始
     cwd: str | None = None  # git `-C` 累積出的目錄（相對於下指令處）；沒有 `-C` 時為 None
+    unquoted_heredoc: bool = False  # 這段指令是否含未加引號的 heredoc（例如 `<<EOF`）
 
 
 @dataclass
 class _Lexed:
     words: list[str | None]  # None 是分段符號
     nested: list[str]  # 要另外解析的指令文字：$(…)、反引號、餵給 shell 的 heredoc
+    unquoted_heredoc_segments: set[int]  # 含未加引號 heredoc 的分段索引（依 None 分段）
 
 
 def commands(line: str) -> list[Command]:
@@ -94,18 +96,20 @@ def _commands(text: str, depth: int) -> Iterable[Command]:
         return
     lexed = _lex(text)
     segment: list[str] = []
+    seg_idx = 0
     for word in [*lexed.words, None]:
         if word is not None:
             segment.append(word)
             continue
         if segment:
-            yield from _unwrap(segment, depth)
+            yield from _unwrap(segment, depth, unquoted_heredoc=seg_idx in lexed.unquoted_heredoc_segments)
         segment = []
+        seg_idx += 1
     for inner in lexed.nested:
         yield from _commands(inner, depth + 1)
 
 
-def _unwrap(words: list[str], depth: int) -> Iterable[Command]:
+def _unwrap(words: list[str], depth: int, *, unquoted_heredoc: bool = False) -> Iterable[Command]:
     """拆掉前綴，必要時遞迴到 `bash -c`／`eval` 的字串裡。"""
     i = 0
     while i < len(words):
@@ -139,9 +143,9 @@ def _unwrap(words: list[str], depth: int) -> Iterable[Command]:
                 yield from _commands(script, depth + 1)
                 return
         if name == "git":
-            yield _git_command(rest)
+            yield _git_command(rest, unquoted_heredoc=unquoted_heredoc)
             return
-        yield Command(name, tuple(rest))
+        yield Command(name, tuple(rest), unquoted_heredoc=unquoted_heredoc)
         return
 
 
@@ -201,7 +205,7 @@ def _shell_c_argument(rest: list[str]) -> str | None:
     return None
 
 
-def _git_command(rest: list[str]) -> Command:
+def _git_command(rest: list[str], *, unquoted_heredoc: bool = False) -> Command:
     cwd: str | None = None
     i = 0
     while i < len(rest):
@@ -215,16 +219,19 @@ def _git_command(rest: list[str]) -> Command:
             i += 1
         else:
             break
-    return Command("git", tuple(rest[i:]), cwd)
+    return Command("git", tuple(rest[i:]), cwd, unquoted_heredoc=unquoted_heredoc)
 
 
 def _lex(text: str) -> _Lexed:
     """POSIX shell 的詞法切分，只保留守衛用得到的部分。"""
     words: list[str | None] = []
     nested: list[str] = []
+    unquoted_heredoc_segments: set[int] = set()
+    seg_idx = 0
     pending_heredocs: list[tuple[str, bool, bool]] = []  # (結束字, 去掉前導 tab, 餵給 shell)
     word: list[str] = []
     in_word = False
+    word_quoted = False
     skip_next_word = False  # 重導向的目標
     heredoc_next: tuple[bool, bool] | None = None  # 下一個詞是 heredoc 結束字
     n = len(text)
@@ -240,15 +247,19 @@ def _lex(text: str) -> _Lexed:
         return ""
 
     def end_word() -> None:
-        nonlocal in_word, skip_next_word, heredoc_next
+        nonlocal in_word, word_quoted, skip_next_word, heredoc_next
         if not in_word:
             return
         value = "".join(word)
         word.clear()
         in_word = False
+        was_quoted = word_quoted
+        word_quoted = False
         if heredoc_next is not None:
             strip_tabs, feeds_shell = heredoc_next
             pending_heredocs.append((value, strip_tabs, feeds_shell))
+            if not was_quoted:
+                unquoted_heredoc_segments.add(seg_idx)
             heredoc_next = None
         elif skip_next_word:
             skip_next_word = False
@@ -281,6 +292,7 @@ def _lex(text: str) -> _Lexed:
                 continue
             word.append(text[i + 1] if i + 1 < n else "")
             in_word = True
+            word_quoted = True
             i += 2
             continue
         if c == "'":
@@ -288,6 +300,7 @@ def _lex(text: str) -> _Lexed:
             end = n if end == -1 else end
             word.append(text[i + 1 : end])
             in_word = True
+            word_quoted = True
             i = end + 1
             continue
         if c == '"':
@@ -314,6 +327,7 @@ def _lex(text: str) -> _Lexed:
                 word.append(ch)
                 i += 1
             in_word = True
+            word_quoted = True
             i += 1
             continue
         if c == "$" and text.startswith("$(", i) and not text.startswith("$((", i):
@@ -341,6 +355,7 @@ def _lex(text: str) -> _Lexed:
         if c == "\n":
             end_word()
             words.append(None)
+            seg_idx += 1
             i = read_heredoc_bodies(i + 1)
             continue
         if c in "<>":
@@ -381,13 +396,14 @@ def _lex(text: str) -> _Lexed:
             if c in ";&|" and j < n and text[j] in ";&|" and text[i : j + 1] in {";;", "&&", "||", "|&", ";&"}:
                 j += 1
             words.append(None)
+            seg_idx += 1
             i = j
             continue
         word.append(c)
         in_word = True
         i += 1
     end_word()
-    return _Lexed(words, nested)
+    return _Lexed(words, nested, unquoted_heredoc_segments)
 
 
 def _match_paren(text: str, open_at: int) -> int:

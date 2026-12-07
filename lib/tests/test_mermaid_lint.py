@@ -64,3 +64,10 @@ def test_sequence_rect_only_in_sequence_diagrams():
 def test_example_inside_an_outer_fence_is_not_a_diagram():
     text = "````markdown\n```mermaid\nflowchart LR\n```\n````\n```{mermaid}\nflowchart LR\n```\n"
     assert ml.extract_blocks_from_text(text) == [(6, "flowchart LR")]
+
+
+def test_unclosed_fence_keeps_last_line():
+    text = "```mermaid\nflowchart LR\n  style A fill:#fff"
+    blocks = ml.extract_blocks_from_text(text)
+    assert blocks == [(1, "flowchart LR\n  style A fill:#fff")]
+    assert [(i.rule, i.line) for i in ml.lint_block("a.md", 1, blocks[0][1])] == [("hardcoded-color", 3)]

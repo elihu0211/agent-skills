@@ -80,7 +80,21 @@ def test_data_is_not_a_command(line: str) -> None:
 
 
 def test_heredoc_body_skipped_but_later_lines_parsed() -> None:
-    assert commands("cat <<EOF > notes.md\ngit add .\nEOF\ngit status") == [Command("cat", ()), git("status")]
+    assert commands("cat <<EOF > notes.md\ngit add .\nEOF\ngit status") == [
+        Command("cat", (), unquoted_heredoc=True),
+        git("status"),
+    ]
+
+
+def test_unquoted_heredoc_tracking() -> None:
+    assert commands("cat <<EOF\nhi\nEOF") == [Command("cat", (), unquoted_heredoc=True)]
+    for quoted in ("cat <<'EOF'\nhi\nEOF", 'cat <<"EOF"\nhi\nEOF', "cat <<\\EOF\nhi\nEOF"):
+        assert commands(quoted) == [Command("cat", (), unquoted_heredoc=False)], quoted
+    nested = commands('gh pr create --body "$(cat <<EOF\nhi\nEOF)"')
+    assert any(c.program == "gh" and c.args[:2] == ("pr", "create") for c in nested)
+    assert any(c.program == "cat" and c.unquoted_heredoc for c in nested)
+    assert commands('echo "gh pr create <<EOF"') == [Command("echo", ("gh pr create <<EOF",))]
+    assert commands("cat <<'EOF'\ngh pr create <<EOF\nEOF") == [Command("cat", (), unquoted_heredoc=False)]
 
 
 @pytest.mark.parametrize(

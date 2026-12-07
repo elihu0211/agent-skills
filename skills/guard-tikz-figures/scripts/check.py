@@ -145,7 +145,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         epilog="結束碼：0 通過｜1 圖有問題（含圖本身編譯失敗）｜2 執行環境問題。規則與修法見 references/rules.md。",
         formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("paths", type=Path, nargs="+", metavar="FILE_OR_DIR",
-                    help=".qmd（從 {=latex} raw block 抽圖）或 .tex；目錄會遞迴找含 tikzpicture 的檔案，略過 . 與 _ 開頭的目錄")
+                    help=".qmd（從 {=latex}／{=tex} raw block 抽圖）或 .tex；目錄會遞迴找含 tikzpicture 的檔案，略過 . 與 _ 開頭的目錄")
     ap.add_argument("--mode", choices=("auto", "quarto", "latex"), default="auto",
                     help="auto（預設）：上層有 _quarto.yml 用 quarto，否則 latex")
     ap.add_argument("--preamble", type=Path, action="append", default=[], metavar="FILE",

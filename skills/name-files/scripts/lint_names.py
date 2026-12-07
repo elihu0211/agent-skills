@@ -122,7 +122,7 @@ def check_path(target: Path, root: Path, rules: Rules, listings: dict[Path, list
     listings = {} if listings is None else listings
     base, rel = _relative(target, root)
     rel_posix = rel.as_posix()
-    if any(fnmatch.fnmatch(rel_posix, g) or fnmatch.fnmatch(target.name, g) for g in rules.ignore_globs):
+    if any(fnmatch.fnmatchcase(rel_posix, g) or fnmatch.fnmatchcase(target.name, g) for g in rules.ignore_globs):
         return []
     parts = rel.parts
     # `.` 開頭目錄裡是工具設定（.github/ISSUE_TEMPLATE），與目錄掃描的剪枝一致
@@ -161,6 +161,9 @@ def scan_paths(paths: list[Path], root: Path, rules: Rules) -> tuple[list[dc.Fin
     targets: list[Path] = []
     for p in paths:
         if p.is_dir():
+            _, rel = _relative(p, root)
+            if p.resolve() != root and any(part.startswith(".") or part in rules.ignore_dirs for part in rel.parts):
+                continue
             for cur, dirs, files in os.walk(p):
                 dirs[:] = sorted(d for d in dirs if d not in rules.ignore_dirs and not d.startswith("."))
                 targets.extend(Path(cur) / f for f in sorted(files))

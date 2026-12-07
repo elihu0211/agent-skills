@@ -27,6 +27,7 @@ def main() -> int:
     hr.add_host_args(parser)
     args = parser.parse_args()
 
+    is_guard = not args.check
     event = "post_tool" if args.check else "pre_tool"
     ctx = hr.read_context(adapter=args.adapter, event=event, cli_files=args.files)
     if ctx.stdin_error:
@@ -34,7 +35,7 @@ def main() -> int:
 
     # opt-in 守衛預設只攔新建檔案，不打斷修改歷史遺留檔名的日常工作
     targets = [
-        p.resolve() for p in ctx.files if not (args.guard and not args.strict_existing and p.exists())
+        p.resolve() for p in ctx.files if not (is_guard and not args.strict_existing and p.exists())
     ]
     if not targets:
         return hr.emit_pass(ctx)

@@ -6,7 +6,7 @@
       "query": "把這個專案的建置與測試指令寫進 CLAUDE.md。",
       "expected_behavior": [
         "把指令放進 AGENTS.md，不建立 CLAUDE.md",
-        "說明 Claude Code v2.1.277 起在工作目錄與上層都沒有 CLAUDE.md、.claude/CLAUDE.md、CLAUDE.local.md 時直接讀 AGENTS.md，三者任一存在就停讀"
+        "說明 Claude Code 在工作目錄與上層都沒有 CLAUDE.md、.claude/CLAUDE.md、CLAUDE.local.md 時會直接讀 AGENTS.md，三者任一存在就停讀（除非匯入 @AGENTS.md 或啟用 claude-md-and-agents-md）"
       ],
       "setup": {
         "files": {

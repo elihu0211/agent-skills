@@ -1,15 +1,17 @@
 ---
 name: build-tech-deck
-description: >-
-  以 deckstyle 引擎（python-pptx）把宣告式 YAML 規格（deck.yml）建成高密度技術簡報（PPTX）：紙感底色、細框小圓角、不畫裝飾分隔線、flow／arch-graph 連線標籤透明、不留白底、藍靛綠琥珀玫紅語義色票（與 Quarto 文件的 TikZ 圖同一套對齊，品牌讀 _brand.yml）、真正的 PPTX 範本與具名版面、圖表、大數字與實際畫面截圖區塊、單行不折行與白話命名，附可執行的範本、規格驗證與零折行 lint。
-  用於製作、重排或美化技術提案、專題報告、工程架構與客戶說明投影片，把實際畫面截圖放進簡報，更換品牌色或作者；修正既有簡報的換行雜亂、lint.py 回報某一頁的孤字或折行、配色不一致與內容口語不聚焦；把投影片與講稿裡客戶看不懂的路徑、設定鍵、程式識別字與倉庫名稱改成白話；或 deckstyle build 回報某頁某區塊（如 arch-graph、表格、截圖）規格錯誤、欄位寫錯時。
+description: "以 deckstyle 引擎（python-pptx）把宣告式 YAML 規格（deck.yml）建成 16:9 高密度技術簡報（PPTX）：\
+  讀 _brand.yml 語義色票與字型、具名母片版面、圖表／泳道／流程圖與實際畫面截圖，並執行規格驗證、零折行與白話命名檢查。\
+  用於製作、重排或美化技術提案、工程架構與客戶說明投影片，加入實際畫面截圖、調整品牌色或作者；\
+  修正投影片換行雜亂、lint.py 回報孤字或折行、流程圖標籤白底遮擋或內容口語不聚焦；\
+  把路徑、設定鍵、程式識別字與倉庫名稱改成白話；或排查 deckstyle build 回報的區塊（如 arch-graph、swimlane、表格、截圖）規格錯誤時。"
 license: MIT
-compatibility: 需要 uv（python-pptx、pillow、lxml、pyyaml、fonttools、pikepdf 由 uv 依 pyproject 安裝）；檢視與匯出的機器要裝品牌字型；`--pdf` 與 `preview` 支援 macOS／Windows 桌面版 PowerPoint，或任一平台的 LibreOffice（`soffice`，預覽另需 poppler）。
+compatibility: 需要 uv（python-pptx、pillow、lxml、pyyaml、fonttools、pikepdf 由 uv 依 pyproject 安裝）；檢視與匯出的機器要裝品牌字型；`--pdf` 與 `preview` 支援 macOS／Windows 桌面版 PowerPoint，或任一平台的 LibreOffice（`soffice`）；`preview` 另需 poppler（`pdftoppm`）。
 metadata:
   author: elihu0211
 ---
 
-# 技術簡報排版（Tech Deck）
+# 技術簡報排版
 
 投影片是資訊密度的載體：紙感底色、細框、留白分區，顏色只表示語義；不用陰影、漸層與裝飾線，文案不寫口號（[style.md](references/style.md)〈去除生成感〉）。內容寫成宣告式規格（YAML），由引擎渲染，可重現、可 diff。
 
@@ -30,7 +32,7 @@ metadata:
 
 ## 設計原則
 
-- **語義色票**：`blue` 系統元件／主流程、`indigo` 認證／安全、`green` 成功／內部、`amber` 外部／公開、`red` 錯誤／警示、`gray` 中性，`dark`／`solid_dark` 墨色強調；與 `build-quarto-docs` 的 `tikz-styles.tex` 同一套對齊，重現同一張架構圖時兩邊的 `kind` 該一致。規格只寫 `kind` 名稱，不寫色碼；色票只在 `_brand.yml`。配色、幾何與版式選擇見 [references/style.md](references/style.md)。
+- **語義色票**：規格只寫 `kind`（`blue`、`indigo`、`green`、`amber`、`red`、`gray`、`dark`／`solid_dark`），色票只在 `_brand.yml`，與 `build-quarto-docs` 的 `tikz-styles.tex` 同套對齊。各色語義、幾何與版式選擇見 [references/style.md](references/style.md)，色票換算見 [references/declarations.md](references/declarations.md)。
 - **單行不折行**：標題、卡片、表格每行都要放得進一行；孤字（折行後末行只剩 ≤4 字，見 `design.yml` 的 `lint.orphan-chars`）一律改寫。各版面的字數上限與區塊欄位見 [references/patterns.md](references/patterns.md)。
 - **內容結構**：「**四字粗體標籤**：精煉說明」，或「現象／後果」兩層；剔除口語贅字，只留作業現象、數據與管理後果。一頁一個結論，主標題寫結論句。
 - **畫面用實際截圖**：用 `shots` 放示範資料的實際截圖，不手繪、不用生成的假畫面；做不到的狀態在頁面寫明，不補假圖。
@@ -43,7 +45,7 @@ metadata:
 
 - 標題、章節標籤、頁尾與頁碼是版面的佔位符，不手畫文字方塊；外觀改 `_brand.yml` 或範本的母片，不在規格裡逐頁調。
 - `flow`／`arch-graph` 的連線標籤文字框不填底色，避免白底方塊蓋住泳道或圖面（`swimlane` 區塊本身沒有 edge label）。
-- 表格明確設定 `col-w` 欄寬比例；儲存格可寫 `[文字, green]`（`green`、`red`、`blue`、`amber`）做語義高亮。
+- 表格明確設定 `col-w` 欄寬比例；儲存格可寫 `[文字, green]`（`green`、`red`、`blue`、`indigo`、`amber`）做語義高亮。
 - 圖片、圖表與表格有替代文字（`shots` 的 `alt` 可自訂）；所有文字標語言（`lang`）。
 - lint 沒通過、或沒逐頁看過渲染結果，不回報完成。
 - 需要新區塊時，依 [references/patterns.md](references/patterns.md) 的擴充守則在引擎加區塊，並同步更新範例與測試。

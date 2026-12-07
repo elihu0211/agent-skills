@@ -24,7 +24,7 @@
 
 ## 品牌：`_brand.yml`
 
-找法：從簡報目錄往上取最近的一份 `_brand.yml`（或 `_brand.yaml`、`_brand/_brand.yml`），到含 `.git` 的專案根為止；找不到就報錯並說明該放哪。這和 Quarto 不同：Quarto 只認專案根（`_quarto.yml` 旁）的 `_brand.yml`，或 `brand:` 鍵指定的路徑（[Quarto 的 brand.yml 文件](https://quarto.org/docs/authoring/brand.html)，2026-12-02 核對）。專案只在根目錄放一份時兩者相同；子目錄另放一份時，簡報用近的那份，Quarto 文件仍用根的那份。
+找法：從簡報目錄往上取最近的一份 `_brand.yml`（或 `_brand.yaml`、`_brand/_brand.yml`、`_brand/_brand.yaml`），到含 `.git` 的專案根為止；找不到就報錯並說明該放哪。這和 Quarto 不同：Quarto 只認專案根（`_quarto.yml` 旁）的 `_brand.yml`，或 `brand:` 鍵指定的路徑（[Quarto 的 brand.yml 文件](https://quarto.org/docs/authoring/brand.html)，2026-12-02 核對）。專案只在根目錄放一份時兩者相同；子目錄另放一份時，簡報用近的那份，Quarto 文件仍用根的那份。
 
 色票與語義色（`deckstyle/brand.py`）：
 
@@ -98,7 +98,7 @@ course-name: 範例課程
 category: "{{< meta course-name >}}｜期末報告"
 ```
 
-- 取的是 `_quarto.yml`／`_metadata.yml` 分層合併後的任一個鍵（不限上面四個），鍵照 YAML 原樣，`a.b` 取巢狀鍵；deck.yml 自己的鍵不是來源。
+- 取的是 `_quarto.yml`／`_metadata.yml` 分層合併後的任一個鍵（不限上面五個），鍵照 YAML 原樣，`a.b` 取巢狀鍵；deck.yml 自己的鍵不是來源。
 - 任何字串欄位都可用（`category`、頁面的 `ref`、區塊文字…），建置、大綱、預覽與 lint 看到的都是換好的文字。
 - `{{< meta author >}}` 與 `{{< meta author-names >}}` 是例外：作者是清單，前者排成「單位 姓名」一行，後者只列姓名（都含 deck.yml 自己加的作者）。封面署名要接指導教授時用後者，作者就不必在 `meta` 重寫一次：`meta: "{{< meta author-names >}}\n指導教授　{{< meta advisor >}}"`。
 - 找不到鍵或值不是字串、數字就報錯，不會把佔位字原樣印上投影片。

@@ -57,8 +57,9 @@ pdftoppm:
       # winget 的 portable 套件把指令連到 Links（使用者與全機兩種安裝範圍）；剛裝好、還沒重開的終端機 PATH 看不到
       - ${LOCALAPPDATA}/Microsoft/WinGet/Links
       - ${ProgramFiles}/WinGet/Links
+      - ${ProgramFiles}/poppler/*/Library/bin
     linux: []
   install:
     darwin: brew install poppler
-    windows: winget install oschwartz10612.Poppler
+    windows: winget install --id oschwartz10612.Poppler
     linux: 用系統的套件管理員安裝 poppler（套件多半叫 poppler-utils）

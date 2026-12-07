@@ -4,7 +4,7 @@
 
 ## 找哪一份品牌
 
-從規格所在目錄往上，用第一份 `_brand.yml`（或 `_brand.yaml`、`_brand/_brand.yml`），上到專案根（含 `.git` 的目錄）為止；`build-tech-deck` 也這樣找。Quarto 自己只認專案根（`_quarto.yml` 旁）那一份，或 `brand:` 指定的路徑，不往上也不往下找（[Quarto brand 文件](https://quarto.org/docs/authoring/brand.html)，2026-12-02 核對）。所以品牌只放在專案根時，三者讀到同一份；子目錄另放 `_brand.yml` 時，分層圖會用子目錄那份、Quarto 不會。專案根之外的品牌不讀，免得用到別的專案的顏色。
+從規格所在目錄往上，用第一份 `_brand.yml`（或 `_brand.yaml`、`_brand/_brand.yml`、`_brand/_brand.yaml`），上到專案根（含 `.git` 的目錄）為止；`build-tech-deck` 也這樣找。Quarto 自己只認專案根（`_quarto.yml` 旁）那一份，或 `brand:` 指定的路徑，不往上也不往下找（[Quarto brand 文件](https://quarto.org/docs/authoring/brand.html)，2026-12-02 核對）。所以品牌只放在專案根時，三者讀到同一份；子目錄另放 `_brand.yml` 時，分層圖會用子目錄那份、Quarto 不會。專案根之外的品牌不讀，免得用到別的專案的顏色。
 
 都找不到時才用技能附的 [`../assets/_brand.yml`](../assets/_brand.yml)：它讓技能的範例與測試在任何機器上都畫得出來，是備用的品牌檔，不是程式裡的第二套色票。專案要自己的顏色就在專案根放 `_brand.yml`，不要改技能裡這份。`draw.py --doctor [目錄]` 印出實際用的是哪一份。
 

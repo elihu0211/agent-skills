@@ -56,7 +56,7 @@ doc-lint:                         # 專案層的守門設定，全部可省略
 
 ## 文件庫的 `_metadata.yml`
 
-文件庫要宣告 `doc-lint`；不宣告的目錄層設定（如共用作者）不算文件庫。只有一個庫、文件直接放在專案根的單層專案，改在根 `_quarto.yml` 的 `doc-lint` 寫 `root-library: true`，`types`、`paper-type`、`skip` 也寫在那裡：
+文件庫要宣告 `doc-lint`；不宣告的目錄層設定（如共用作者）不算文件庫。單層專案（文件直接放在專案根）改在根 `_quarto.yml` 宣告 `root-library: true`（見 [checks.md](checks.md#設定)）：
 
 ```yaml
 format:
@@ -86,10 +86,10 @@ project:
   type: default
   output-dir: _output
   post-render:
-    - "uv run --quiet .agents/skills/build-quarto-docs/scripts/doclint.py --stage pdf ."
+    - "uv run --quiet --no-project .agents/skills/build-quarto-docs/scripts/doclint.py --stage pdf ."
 ```
 
-post-render 失敗會讓整次 `quarto render` 失敗。這裡給 `.` 也只驗這次編出的 PDF：Quarto 把它們列在 `QUARTO_PROJECT_OUTPUT_FILES`，`doclint` 讀這個變數（見 [checks.md](checks.md)〈產物層怎麼找 PDF〉），所以只編一份文件時，別份還沒編不會擋下這次。
+post-render 失敗會讓整次 `quarto render` 失敗，且只驗這次編出的 PDF（依 `QUARTO_PROJECT_OUTPUT_FILES`，見 [checks.md](checks.md#產物層怎麼找-pdf)）。
 
 2. **Git / CI（pre-commit / pre-push）**：
 
@@ -99,20 +99,20 @@ repos:
     hooks:
       - id: doclint
         name: 文件守門（來源層）
-        entry: uv run --quiet .agents/skills/build-quarto-docs/scripts/doclint.py
+        entry: uv run --quiet --no-project .agents/skills/build-quarto-docs/scripts/doclint.py
         language: system
         files: \.(qmd|md|bib)$|(^|/)_(metadata|quarto)\.ya?ml$|(^|/)_brand\.ya?ml$
         require_serial: true
         stages: [pre-push]
 ```
 
-不用 pre-commit 時，也可在 `.githooks/pre-push`（`git config core.hooksPath .githooks`）呼叫 `uv run --quiet .agents/skills/build-quarto-docs/scripts/doclint.py .`。
+不用 pre-commit 時，也可在 `.githooks/pre-push`（`git config core.hooksPath .githooks`）呼叫 `uv run --quiet --no-project .agents/skills/build-quarto-docs/scripts/doclint.py .`。
 
 3. **AI 編輯器即時 Hook（選用，支援 Claude Code／Cursor／Gemini CLI）**：
 
-- Claude Code（`.claude/settings.json`）：`PostToolUse` / `Stop` 執行 `uv run --quiet "$CLAUDE_PROJECT_DIR"/.agents/skills/build-quarto-docs/scripts/hook.py --adapter claude [--stop]`
-- Cursor（`.cursor/hooks.json`）：`afterFileEdit` / `stop` 執行 `uv run --quiet "$CURSOR_PROJECT_DIR"/.agents/skills/build-quarto-docs/scripts/hook.py --adapter cursor [--stop]`
-- Gemini CLI（`.gemini/settings.json`）：`AfterTool` / `AfterAgent` 執行 `uv run --quiet "$GEMINI_PROJECT_DIR"/.agents/skills/build-quarto-docs/scripts/hook.py --adapter gemini [--stop]`
+- Claude Code（`.claude/settings.json`）：`PostToolUse` / `Stop` 執行 `uv run --quiet --no-project "$CLAUDE_PROJECT_DIR"/.agents/skills/build-quarto-docs/scripts/hook.py --adapter claude [--stop]`
+- Cursor（`.cursor/hooks.json`）：`afterFileEdit` / `stop` 執行 `uv run --quiet --no-project "$CURSOR_PROJECT_DIR"/.agents/skills/build-quarto-docs/scripts/hook.py --adapter cursor [--stop]`
+- Gemini CLI（`.gemini/settings.json`）：`AfterTool` / `AfterAgent` 執行 `uv run --quiet --no-project "$GEMINI_PROJECT_DIR"/.agents/skills/build-quarto-docs/scripts/hook.py --adapter gemini [--stop]`
 
 路徑以專案安裝（`.agents/skills/build-quarto-docs`）為例：`$CLAUDE_PROJECT_DIR`、`$CURSOR_PROJECT_DIR`、`$GEMINI_PROJECT_DIR` 由宿主帶入專案根目錄，agent 切到子目錄也找得到 hook；全域安裝改成 `$HOME/.agents/skills/build-quarto-docs`。
 

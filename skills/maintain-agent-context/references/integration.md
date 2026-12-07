@@ -1,4 +1,4 @@
-# Hook 與自動化整合（maintain-agent-context）
+# Hook 與自動化整合
 
 `scripts/hook.py`（底層檢查為 `scripts/guard.py`）在寫入、編輯檔案的工具執行前（`PreToolUse`）把關：
 
@@ -10,7 +10,7 @@
 
 專案根以外的檔案（如 `~/.claude/CLAUDE.md`）一律放行。專案根是宿主帶入的 `$CLAUDE_PROJECT_DIR` 等變數，沒有時是 hook 輸入的 `cwd`，再沒有時是目前目錄所在的 git repo 根。
 
-> 所有腳本路徑皆相對於已安裝的技能目錄（如 `.agents/skills/maintain-agent-context/scripts/hook.py`）。
+> 所有腳本路徑皆相對於已安裝的技能目錄（如專案安裝 `.agents/skills/maintain-agent-context/scripts/hook.py`；全域安裝改 `$HOME/.agents/skills/maintain-agent-context/scripts/hook.py`）。`$CLAUDE_PROJECT_DIR`、`$CURSOR_PROJECT_DIR`、`$GEMINI_PROJECT_DIR` 由宿主帶入專案根目錄，agent 切到子目錄也找得到 hook。
 
 ## Claude Code（`.claude/settings.json`）
 
@@ -23,7 +23,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "uv run --no-project \"$CLAUDE_PROJECT_DIR\"/.agents/skills/maintain-agent-context/scripts/hook.py --guard --adapter claude"
+            "command": "uv run --quiet --no-project \"$CLAUDE_PROJECT_DIR\"/.agents/skills/maintain-agent-context/scripts/hook.py --guard --adapter claude"
           }
         ]
       }
@@ -31,8 +31,6 @@
   }
 }
 ```
-
-路徑以專案安裝（`.agents/skills/maintain-agent-context`）為例：`$CLAUDE_PROJECT_DIR`、`$CURSOR_PROJECT_DIR`、`$GEMINI_PROJECT_DIR` 由宿主帶入專案根目錄，agent 切到子目錄也找得到 hook；全域安裝改成 `$HOME/.agents/skills/maintain-agent-context`。
 
 ## Cursor（`.cursor/hooks.json`）
 
@@ -43,7 +41,7 @@
     "preToolUse": [
       {
         "matcher": "Write",
-        "command": "uv run --no-project \"$CURSOR_PROJECT_DIR\"/.agents/skills/maintain-agent-context/scripts/hook.py --guard --adapter cursor"
+        "command": "uv run --quiet --no-project \"$CURSOR_PROJECT_DIR\"/.agents/skills/maintain-agent-context/scripts/hook.py --guard --adapter cursor"
       }
     ]
   }
@@ -64,7 +62,7 @@
           {
             "name": "agent-context-guard",
             "type": "command",
-            "command": "uv run --no-project \"$GEMINI_PROJECT_DIR\"/.agents/skills/maintain-agent-context/scripts/hook.py --guard --adapter gemini"
+            "command": "uv run --quiet --no-project \"$GEMINI_PROJECT_DIR\"/.agents/skills/maintain-agent-context/scripts/hook.py --guard --adapter gemini"
           }
         ]
       }
@@ -76,8 +74,8 @@
 ## 獨立 CLI 與 CI
 
 ```bash
-uv run scripts/guard.py --json --root . AGENTS.md CLAUDE.md
+uv run --quiet --no-project scripts/guard.py --json --root . AGENTS.md CLAUDE.md
 ```
 
-有違規時結束碼 1。命令列檢查的是磁碟上的現況，不知道將要寫入的內容。
+結束碼：`0` 無違規、`1` 有違規（預設文字印到 stderr）、`2` 鎖定檔或設定檔 JSON 無法解析。`--json` 印出 `{"ok", "issues": [{"code", "path", "message"}]}`。命令列檢查的是磁碟上的現況，不知道將要寫入的內容。
 

@@ -49,7 +49,7 @@ def main(argv: list[str] | None = None) -> int:
         return hr.emit_pass(ctx)
 
     if args.stop:
-        changed = hr.git_changed_files(root)
+        changed = hr.git_changed_files(root, include_deleted=True)
         if changed is None:
             return hr.emit_env(ctx, "audit-obsidian-vault hook 無法執行 git status，略過檢查")
         if not any(_relevant_change(p) for p in changed):

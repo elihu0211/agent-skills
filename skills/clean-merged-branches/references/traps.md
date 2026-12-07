@@ -5,10 +5,10 @@ GitHub 與 GitLab 共用同一份判定。以下每一條都已在 `scripts/audi
 
 ## 目錄
 
-- 判定「貢獻是否已進 main」
-- 假結論陷阱
-- worktree 佔用：五個訊號都要看，沒有一個單獨可靠
-- 不要用 `git push --delete` 刪遠端分支
+- [判定「貢獻是否已進 main」](#判定貢獻是否已進-main)
+- [假結論陷阱](#假結論陷阱)
+- [worktree 佔用：五個訊號都要看，沒有一個單獨可靠](#worktree-佔用五個訊號都要看沒有一個單獨可靠)
+- [不要用 `git push --delete` 刪遠端分支](#不要用-git-push---delete-刪遠端分支)
 
 ## 判定「貢獻是否已進 main」
 

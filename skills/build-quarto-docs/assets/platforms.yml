@@ -49,6 +49,7 @@ tools:
         - /usr/local/bin
       windows:
         - ${LOCALAPPDATA}/Microsoft/WinGet/Links
+        - ${ProgramFiles}/WinGet/Links
         - ${ProgramFiles}/poppler/*/Library/bin
       linux:
         - /usr/bin

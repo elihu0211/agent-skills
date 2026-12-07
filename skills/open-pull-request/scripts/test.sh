@@ -180,8 +180,12 @@ guard deny  "commit -nm 擋下"                      "git commit -nm x"
 guard allow "commit -m 的訊息是 -n 時放行"          'git commit -m "-n flag"'
 guard allow "push -n（--dry-run）不是 --no-verify"  "git push -n origin feat/add-hook"
 guard deny  "pr create 用未加引號 heredoc 擋下"     $'gh pr create --title x --body "$(cat <<EOF\nhi\nEOF\n)"'
+guard deny  "pr create 同段含未加引號 heredoc 擋下" $'cat <<EOF > body.md\nhi\nEOF\ngh pr create --body-file body.md'
 guard allow "pr create 用 --body-file 放行"         "gh pr create --title x --body-file body.md"
 guard allow "pr create 用加引號 heredoc 放行"       $'gh pr create --title x --body "$(cat <<\'EOF\'\nhi\nEOF\n)"'
+guard allow "引號字串內的 gh pr create <<EOF 放行"  'echo "gh pr create <<EOF"'
+guard allow "heredoc 內文裡的 gh pr create 放行"    $'cat <<\'EOF\'\ngh pr create <<EOF\nEOF'
+guard allow "commit 訊息裡的 gh pr create 放行"     'git commit -m "gh pr create <<EOF"'
 guard deny  "推 HEAD:refs/heads/trunk 擋下"         "git push origin HEAD:refs/heads/trunk"
 guard deny  "推 HEAD:refs/heads/main 擋下"          "git push origin HEAD:refs/heads/main"
 guard deny  "推 +main 擋下"                         "git push origin +main"
@@ -196,7 +200,8 @@ guard allow "在預設分支推功能分支放行"               "git push origi
 guard allow "git push --tags 放行"                  "git push --tags"
 guard allow "推標籤 refspec 放行"                    "git push origin refs/tags/v1"
 guard deny  "git -C 指到預設分支的 repo 也擋"        "git -C $REPO commit -m ok" "$TMP"
-PROTECTED_BRANCHES_RE='^release/' guard deny "PROTECTED_BRANCHES_RE 加的分支也受保護" "git push origin HEAD:release/1.0"
+guard deny  "預設受保護的 release/* 分支也擋"       "git push origin HEAD:release/1.0"
+PROTECTED_BRANCHES_RE='^prod/' guard deny "PROTECTED_BRANCHES_RE 加的分支也受保護" "git push origin HEAD:prod/1.0"
 
 OUT_CLAUDE=$(printf '{"cwd":"%s","tool_name":"Bash","tool_input":{"command":"git push origin trunk"}}' "$REPO" \
   | hook --adapter claude)

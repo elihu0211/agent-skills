@@ -1,10 +1,10 @@
 ---
 name: audit-obsidian-vault
-description: >-
-  唯讀稽核 Obsidian 技術知識庫：支援傳統章節模板（template）與現代平桶圖譜（graph：唯一檔名、Properties、原生 Bases 與圖譜連通），檢查斷鏈、孤兒筆記、Frontmatter 與 aliases 撞名，輸出文字或 JSON 健康報告與修復順序。
-  用於檢查、診斷、修復知識庫結構，或健檢誤報 wikilink（如程式碼區塊裡的 `[[ ]]`）、搬移筆記後連結失效、驗證內嵌 Bases 語法時。
+description: "唯讀稽核 Obsidian 技術知識庫：支援傳統章節模板（template）與現代平桶圖譜（graph：唯一檔名、Properties、原生 Bases 與圖譜連通），\
+  檢查斷鏈、孤兒筆記、Frontmatter 與 aliases 撞名，輸出文字或 JSON 健康報告與修復順序。\
+  用於檢查、診斷、修復知識庫結構，或健檢誤報 wikilink（如程式碼區塊裡的 `[[ ]]`）、搬移筆記後連結失效、驗證內嵌 Bases 語法時。"
 license: MIT
-compatibility: 需要 uv（pyyaml 由腳本的 PEP 723 宣告安裝）。稽核腳本唯讀；人工搬移修復時才需要 git。
+compatibility: 需要 uv（pyyaml 由腳本的 PEP 723 宣告安裝）。稽核腳本唯讀；Stop hook 與人工搬移修復時需要 git。
 metadata:
   author: elihu0211
 ---
@@ -24,7 +24,7 @@ metadata:
 ### 兩種模式共用
 
 - **錯誤**：總入口 `Index.md` 存在；`[[wikilink]]` 找得到目標；筆記能以 UTF-8 讀取。
-- **警告**：`updated` 為 ISO 日期；`aliases` 不與其他別名或檔名撞名；選用的 `types`、`allowed_keys` 詞彙；選用的 `required_keys` 必填（總入口不檢查）與 `integer_keys` 須為整數。
+- **警告**：`updated` 為 ISO 日期；`aliases` 不與其他別名或檔名撞名；依設定檔檢查 `types`、`allowed_keys`、`required_keys`（總入口不檢查）與 `integer_keys`。
 
 ### 模式 A：`template`（預設）
 
@@ -55,7 +55,7 @@ uv run scripts/audit.py [vault-path] [--layout template|graph] [--config 檔案]
 
 | 旗標 | 作用 |
 |------|------|
-| `--layout` | 覆寫版面模式（`template` 或 `graph`；預設讀設定檔，沒有就是 `template`） |
+| `--layout` | 覆寫版面模式（預設讀設定檔，沒有就是 `template`） |
 | `--config 檔案` | 指定設定檔（不存在時結束碼 `2`）；不給就讀 vault 內的設定檔 |
 | `--json` | 印出 `{"ok", "count", "findings": [{"rule", "file", "line", "message", "level"}], "layout", "vault", "notes", …}`，全部列出、不截斷；`level` 是 `error` 或 `warning` |
 | `--limit N` | 文字輸出每類最多列 N 筆（預設 20，`0` 為全部），超過會註明剩餘數量 |

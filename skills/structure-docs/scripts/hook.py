@@ -38,7 +38,7 @@ def main() -> int:
     try:
         layout = cd.resolve_layout(ctx.project_root, args.docs_dir, args.index)
         if event == "stop":
-            changed = hr.git_changed_files(layout.root)
+            changed = hr.git_changed_files(layout.root, include_deleted=True)
             if changed is not None and not any(layout.touches(p) for p in changed):
                 return hr.emit_pass(ctx)
         findings, _ = cd.check_docs(layout)

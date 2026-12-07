@@ -155,11 +155,15 @@ def _git_head_text(root: Path, rel_posix: str) -> str | None:
         return None
 
 
-def _is_adr(path: Path, adr_root: Path | None) -> bool:
+def _is_adr(path: Path, adr_root: Path | None, docs_root: Path | None = None) -> bool:
     """位於 `adr_dir`、`adr/`／`adrs/`／`decisions/` 目錄，或檔名有 adr／decision 字詞（或「決策」）。"""
     if adr_root is not None and path.is_relative_to(adr_root):
         return True
-    if path.parent.name.lower() in _ADR_DIRS:
+    if docs_root is not None and path.is_relative_to(docs_root):
+        parent_parts = path.relative_to(docs_root).parts[:-1]
+        if any(part.lower() in _ADR_DIRS for part in parent_parts):
+            return True
+    elif path.parent.name.lower() in _ADR_DIRS:
         return True
     return bool(set(re.split(r"[^a-z0-9]+", path.stem.lower())) & _ADR_WORDS) or "決策" in path.stem
 
@@ -196,7 +200,7 @@ def _check_adr_append_only(root: Path, rel_posix: str, cur_text: str) -> list[dc
                 "舊檔只改狀態為「已取代／Superseded」或「已棄用／Deprecated」，並可加一行指向取代者。",
             )
         ]
-    if not cur_statuses & _LOCKED_NEXT:
+    if not cur_statuses or not cur_statuses <= _LOCKED_NEXT:
         return [
             dc.Finding(
                 "accepted-adr-status-invalid",
@@ -222,11 +226,17 @@ def check_docs(layout: Layout) -> tuple[list[dc.Finding], int]:
         dirs[:] = sorted(d for d in dirs if not d.startswith("."))
         md_files.extend(Path(cur) / f for f in sorted(files) if f.endswith(".md"))
 
+    md_resolved = {d.resolve() for d in md_files}
     findings: list[dc.Finding] = []
     indexed: set[Path] = set()
     if layout.index_path.is_file():
         index_text = layout.index_path.read_text(encoding="utf-8", errors="replace")
         indexed = {(layout.index_path.parent / path).resolve() for _, _, path in _links(index_text)}
+        if layout.index_path.resolve() not in md_resolved:
+            rel_idx = _rel(layout.index_path.resolve(), layout.root)
+            for lno, dest, path in _links(index_text):
+                if not (layout.index_path.parent / path).exists():
+                    findings.append(dc.Finding("broken-link", rel_idx, lno, f"連結目標不存在：{dest}"))
     else:
         findings.append(dc.Finding("missing-index", layout.index_rel, None, "找不到文件索引：每份文件必須登記於單一索引"))
 
@@ -244,7 +254,7 @@ def check_docs(layout: Layout) -> tuple[list[dc.Finding], int]:
             if not (doc.parent / path).exists():
                 findings.append(dc.Finding("broken-link", rel_doc, lno, f"連結目標不存在：{dest}"))
 
-        if _is_adr(doc, layout.adr_root) and doc.is_relative_to(layout.root):
+        if _is_adr(doc, layout.adr_root, layout.docs_root) and doc.is_relative_to(layout.root):
             findings.extend(_check_adr_append_only(layout.root, rel_doc, text))
 
     return findings, len(md_files)

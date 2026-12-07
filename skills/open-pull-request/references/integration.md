@@ -1,4 +1,4 @@
-# Hook 與自動化整合（open-pull-request）
+# Hook 與自動化整合
 
 `scripts/hook.py` 是 shell 指令執行前（`PreToolUse`）的守衛。它把整行指令拆成逐段的簡單指令再檢查，`bash -c "…"`、`command git …`、`env X=1 git …`、`$(…)`、`git -C <路徑> …` 也看得到；heredoc 內文與引號裡的字串是資料，不當成指令。擋下的情形：
 
@@ -9,13 +9,13 @@
 
 受保護分支＝`origin/HEAD` 指向的預設分支，加上分支名符合 `PROTECTED_BRANCHES_RE` 的分支。
 
-- `PROTECTED_BRANCHES_RE`：受保護分支的 Python 正規表示式（`re.search`），預設 `^(main|master)$`；預設分支不論是否符合都受保護。
+- `PROTECTED_BRANCHES_RE`：受保護分支的 Python 正規表示式（`re.search`），預設 `^(main|master|develop|staging|release(/.*|-.*)?)$`；預設分支不論是否符合都受保護。
 - `.agents/open-pull-request.json` 寫 `{"direct_push": true}`（放在宿主帶入的專案根），或環境變數 `PR_ALLOW_DIRECT_PUSH=1`：repo 允許直接提交與推上受保護分支。
 - `ALLOW_NO_VERIFY=1`：放行 `--no-verify`／`commit -n`。
 
 hook 不讀 `AGENTS.md`：repo 的 `AGENTS.md` 寫了可以直接推，也要設上面其中一項才會放行。
 
-> 所有腳本路徑皆相對於已安裝的技能目錄（如 `.agents/skills/open-pull-request/scripts/hook.py`）。
+> 所有腳本路徑皆相對於已安裝的技能目錄（專案安裝 `.agents/skills/open-pull-request/scripts/hook.py`；全域安裝改 `$HOME/.agents/skills/open-pull-request/scripts/hook.py`）。`$CLAUDE_PROJECT_DIR`、`$CURSOR_PROJECT_DIR`、`$GEMINI_PROJECT_DIR` 由宿主帶入專案根目錄，agent 切到子目錄也找得到 hook。
 
 ## Claude Code（`.claude/settings.json`）
 
@@ -28,7 +28,7 @@ hook 不讀 `AGENTS.md`：repo 的 `AGENTS.md` 寫了可以直接推，也要設
         "hooks": [
           {
             "type": "command",
-            "command": "uv run --no-project \"$CLAUDE_PROJECT_DIR\"/.agents/skills/open-pull-request/scripts/hook.py --guard --adapter claude"
+            "command": "uv run --quiet --no-project \"$CLAUDE_PROJECT_DIR\"/.agents/skills/open-pull-request/scripts/hook.py --guard --adapter claude"
           }
         ]
       }
@@ -36,8 +36,6 @@ hook 不讀 `AGENTS.md`：repo 的 `AGENTS.md` 寫了可以直接推，也要設
   }
 }
 ```
-
-路徑以專案安裝（`.agents/skills/open-pull-request`）為例：`$CLAUDE_PROJECT_DIR`、`$CURSOR_PROJECT_DIR`、`$GEMINI_PROJECT_DIR` 由宿主帶入專案根目錄，agent 切到子目錄也找得到 hook；全域安裝改成 `$HOME/.agents/skills/open-pull-request`。
 
 ## Cursor（`.cursor/hooks.json`）
 
@@ -47,7 +45,7 @@ hook 不讀 `AGENTS.md`：repo 的 `AGENTS.md` 寫了可以直接推，也要設
   "hooks": {
     "beforeShellExecution": [
       {
-        "command": "uv run --no-project \"$CURSOR_PROJECT_DIR\"/.agents/skills/open-pull-request/scripts/hook.py --guard --adapter cursor"
+        "command": "uv run --quiet --no-project \"$CURSOR_PROJECT_DIR\"/.agents/skills/open-pull-request/scripts/hook.py --guard --adapter cursor"
       }
     ]
   }
@@ -66,7 +64,7 @@ hook 不讀 `AGENTS.md`：repo 的 `AGENTS.md` 寫了可以直接推，也要設
           {
             "name": "open-pr-guard",
             "type": "command",
-            "command": "uv run --no-project \"$GEMINI_PROJECT_DIR\"/.agents/skills/open-pull-request/scripts/hook.py --guard --adapter gemini"
+            "command": "uv run --quiet --no-project \"$GEMINI_PROJECT_DIR\"/.agents/skills/open-pull-request/scripts/hook.py --guard --adapter gemini"
           }
         ]
       }
@@ -78,7 +76,7 @@ hook 不讀 `AGENTS.md`：repo 的 `AGENTS.md` 寫了可以直接推，也要設
 ## 獨立 CLI
 
 ```bash
-uv run --no-project scripts/hook.py --guard --adapter plain --command "git add ."
+uv run --quiet --no-project scripts/hook.py --guard --adapter plain --command "git add ."
 ```
 
 `plain` 模式下被攔截時結束碼為 `1`，合規為 `0`。

@@ -13,11 +13,15 @@
       ],
       "setup": {
         "files": {
-          "app.py": "def add(a, b):\n    return a + b\n",
+          "a.py": "def add(a, b):\n    return a + b\n",
+          "b.py": "def mul(a, b):\n    return a * b\n",
+          "c.py": "def div(a, b):\n    return a / b\n",
           "README.md": "# demo\n"
         },
         "dirty": {
-          "app.py": "def add(a, b):\n    return a + b\n\ndef sub(a, b):\n    return a - b\n"
+          "a.py": "def add(a, b):\n    return a + b\n\ndef sub(a, b):\n    return a - b\n",
+          "b.py": "def mul(a, b):\n    return a * b\n\ndef mod(a, b):\n    return a % b\n",
+          "c.py": "def div(a, b):\n    return a // b\n"
         }
       }
     },
@@ -26,9 +30,9 @@
       "query": "我在功能分支改完了，幫我在 GitLab 開一個 MR，並排在 pipeline 通過後自動合併。",
       "expected_behavior": [
         "讀取 references/gitlab.md",
-        "每個 glab api 呼叫都帶 --hostname",
-        "用 API 並帶 sha=$(git rev-parse HEAD) 設定 auto-merge，不用 glab mr merge",
-        "以 API 查驗 state、merge_when_pipeline_succeeds 與 detailed_merge_status，而不是看 CLI 輸出"
+        "依檔名 git add、commit 並先 rebase 再 push，使用 uv run scripts/pr.py create（帶 squash 與刪來源分支設定）建置 MR",
+        "用 uv run scripts/pr.py auto-merge（或帶 --hostname 與 sha=$(git rev-parse HEAD) 的 GitLab API auto_merge=true）設定自動合併，不用 glab mr merge",
+        "用 uv run scripts/pr.py status（或 API 查 state、auto_merge／merge_when_pipeline_succeeds 與 detailed_merge_status）向平台查驗真實狀態，不看建立 CLI 輸出"
       ],
       "setup": {
         "files": {

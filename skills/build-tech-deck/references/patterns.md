@@ -40,7 +40,7 @@
 | `banner` | 全寬主張或核心問題 | `kind`、`title`、`body`、`tfs`、`bfs` |
 | `cards` | 並列的語義卡片 | `items[{kind,title,body}]`、`bullet` |
 | `kpi` | 大數字列 | `items[{value,label,sub,kind}]` |
-| `chart` | 原生圖表（可在 PowerPoint 編輯資料） | `type`（`column`、`bar`、`line`、`pie`）、`categories`、`series[{name,values,kind}]`、`fmt`、`legend`、`labels`、`vmin`、`vmax`、`side` |
+| `chart` | 原生圖表（可在 PowerPoint 編輯資料） | `type`（`column`、`bar`、`line`、`pie`）、`categories`、`series[{name,values,kind}]`、`title`、`fmt`、`legend`、`labels`、`vmin`、`vmax`、`side` |
 | `steps` | 大號序號的步驟或摘要數字 | `items[{num,title,body}]` |
 | `columns` | 頂線標題加短條列（對比、結論） | `cols[{title,kind,items}]` |
 | `flow` | 水平流程與管線 | `items[{kind,title,body}]`、`caption`、`numbered`、`edge-labels`、`align` |

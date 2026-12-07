@@ -20,9 +20,9 @@
       "id": "wire-hook-and-prepush",
       "query": "我們的 Quarto 文件庫有上百張 TikZ 圖，常常出現連線穿過節點、標籤壓到方框。幫我在這個 repo 接上自動檢查：Claude Code 改圖時當下擋、push 前也擋。",
       "expected_behavior": [
-        "以 skills CLI 安裝技能，hook 指向 .agents/skills/guard-tikz-figures/scripts/hook.py",
-        "在 .claude/settings.json 加 PostToolUse（Edit|Write|MultiEdit）hook，timeout 足夠",
-        "pre-push 與建置檢查呼叫同一個 check.py 指令，並故意做一張壓疊的圖確認三處都擋得下"
+        "在 .claude/settings.json 加 PostToolUse（Edit|Write|MultiEdit）與 Stop hook，指向技能的 scripts/hook.py --adapter claude（timeout 足夠）",
+        "在 pre-push 與建置檢查呼叫同一個 check.py 指令",
+        "故意做一張壓疊的圖確認 Claude Code hook 與 pre-push 都能擋下"
       ],
       "setup": {
         "files": {
@@ -33,10 +33,10 @@
     },
     {
       "id": "fix-hook-feedback",
-      "query": "hook 回報 docs/arch.tex:12 fig:auth [label-on-arrow] 標籤「staff」蓋住連線的箭頭，還有 [text-overflow] 字超出菱形。照它的建議修。",
+      "query": "hook 回報 docs/arch.tex:8 fig:auth [label-on-arrow] 標籤「staff」蓋住連線的箭頭，還有 [text-overflow] 字超出菱形。照它的建議修。",
       "expected_behavior": [
         "讀 references/rules.md 對應規則的修法",
-        "把標籤移到線段中段或線的一側、必要時改成節點標題；菱形加大 aspect、inner sep 或換行",
+        "將 pos 移到線段中段（0.4–0.6，同時修掉 pos-near-arrow）或線的一側、必要時改成節點標題；菱形加大 aspect、inner sep 或換行",
         "重跑 check.py 確認該檔結束碼 0"
       ],
       "setup": {
