@@ -50,7 +50,7 @@ glab api --hostname <host> -X PUT "projects/:id/merge_requests/<iid>/merge" \
 ```bash
 uv run scripts/pr.py status        # 或手動：
 glab api --hostname <host> "projects/:id/merge_requests/<iid>" \
-  | python3 -c 'import json,sys;d=json.load(sys.stdin);print(d["state"],d["merge_when_pipeline_succeeds"],d["detailed_merge_status"],d.get("squash_commit_sha"))'
+  | python3 -c 'import json,sys;d=json.load(sys.stdin);print(d["state"],bool(d.get("auto_merge") or d.get("merge_when_pipeline_succeeds")),d["detailed_merge_status"],d.get("squash_commit_sha"))'
 glab api --hostname <host> "projects/:id/pipelines/<head_pipeline.id>/jobs?scope[]=failed"
 ```
 

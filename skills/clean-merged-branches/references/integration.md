@@ -1,4 +1,4 @@
-# Hook 與自動化整合（clean-merged-branches）
+# Hook 與自動化整合
 
 `scripts/hook.py` 透過共用的 `_hook_runtime.py` 支援多種 agent harness 與獨立 CLI。三種模式擇一（必填）：
 
@@ -19,11 +19,11 @@
 |------|--------------|----------|
 | Claude Code | `session_id`，每個事件的共同輸入欄位（[hooks](https://code.claude.com/docs/en/hooks)） | 開始、心跳、結束都有 |
 | Gemini CLI | `session_id`，每個事件的基本輸入欄位（[hooks reference](https://geminicli.com/docs/hooks/reference/)） | 開始、心跳、結束都有 |
-| Cursor | `conversation_id`，每個 agent 事件的共同輸入欄位，整段對話不變；`sessionStart` 另帶的 `session_id` 與它相同（[hooks](https://cursor.com/docs/hooks)，轉址至 docs.grok.com/build/agents-window/hooks） | 開始、心跳、結束都有 |
+| Cursor | `conversation_id`，每個 agent 事件的共同輸入欄位，整段對話不變；`sessionStart` 另帶的 `session_id` 與它相同（[hooks](https://cursor.com/docs/agent/hooks)） | 開始、心跳、結束都有 |
 
 Claude Code 的 SessionEnd hook 預設只有 1.5 秒（同一份 hooks 文件）；`uv run` 第一次建環境可能超過，沒跑完的清理由 `LEASE_TTL_SECS` 收尾，要更穩可在該 hook 設 `timeout`。
 
-> 所有腳本路徑皆相對於已安裝的技能目錄（如 `.agents/skills/clean-merged-branches/scripts/hook.py` 或 `~/.agents/skills/clean-merged-branches/scripts/hook.py`），依專案設定調整。
+> 所有腳本路徑皆相對於已安裝的技能目錄（專案安裝 `.agents/skills/clean-merged-branches/scripts/hook.py`；全域安裝改 `$HOME/.agents/skills/clean-merged-branches/scripts/hook.py`）。`$CLAUDE_PROJECT_DIR`、`$CURSOR_PROJECT_DIR`、`$GEMINI_PROJECT_DIR` 由宿主帶入專案根目錄，agent 切到子目錄也找得到 hook。
 
 ## 目錄
 
@@ -42,7 +42,7 @@ Claude Code 的 SessionEnd hook 預設只有 1.5 秒（同一份 hooks 文件）
         "hooks": [
           {
             "type": "command",
-            "command": "uv run --no-project \"$CLAUDE_PROJECT_DIR\"/.agents/skills/clean-merged-branches/scripts/hook.py --session-start --adapter claude"
+            "command": "uv run --quiet --no-project \"$CLAUDE_PROJECT_DIR\"/.agents/skills/clean-merged-branches/scripts/hook.py --session-start --adapter claude"
           }
         ]
       }
@@ -52,7 +52,7 @@ Claude Code 的 SessionEnd hook 預設只有 1.5 秒（同一份 hooks 文件）
         "hooks": [
           {
             "type": "command",
-            "command": "uv run --no-project \"$CLAUDE_PROJECT_DIR\"/.agents/skills/clean-merged-branches/scripts/hook.py --session-end --adapter claude"
+            "command": "uv run --quiet --no-project \"$CLAUDE_PROJECT_DIR\"/.agents/skills/clean-merged-branches/scripts/hook.py --session-end --adapter claude"
           }
         ]
       }
@@ -63,7 +63,7 @@ Claude Code 的 SessionEnd hook 預設只有 1.5 秒（同一份 hooks 文件）
         "hooks": [
           {
             "type": "command",
-            "command": "uv run --no-project \"$CLAUDE_PROJECT_DIR\"/.agents/skills/clean-merged-branches/scripts/hook.py --guard --adapter claude"
+            "command": "uv run --quiet --no-project \"$CLAUDE_PROJECT_DIR\"/.agents/skills/clean-merged-branches/scripts/hook.py --guard --adapter claude"
           }
         ]
       }
@@ -71,8 +71,6 @@ Claude Code 的 SessionEnd hook 預設只有 1.5 秒（同一份 hooks 文件）
   }
 }
 ```
-
-路徑以專案安裝（`.agents/skills/clean-merged-branches`）為例：`$CLAUDE_PROJECT_DIR`、`$CURSOR_PROJECT_DIR`、`$GEMINI_PROJECT_DIR` 由宿主帶入專案根目錄，agent 切到子目錄也找得到 hook；全域安裝改成 `$HOME/.agents/skills/clean-merged-branches`。
 
 ## Cursor（`.cursor/hooks.json`）
 
@@ -82,17 +80,17 @@ Claude Code 的 SessionEnd hook 預設只有 1.5 秒（同一份 hooks 文件）
   "hooks": {
     "beforeShellExecution": [
       {
-        "command": "uv run --no-project \"$CURSOR_PROJECT_DIR\"/.agents/skills/clean-merged-branches/scripts/hook.py --guard --adapter cursor"
+        "command": "uv run --quiet --no-project \"$CURSOR_PROJECT_DIR\"/.agents/skills/clean-merged-branches/scripts/hook.py --guard --adapter cursor"
       }
     ],
     "sessionStart": [
       {
-        "command": "uv run --no-project \"$CURSOR_PROJECT_DIR\"/.agents/skills/clean-merged-branches/scripts/hook.py --session-start --adapter cursor"
+        "command": "uv run --quiet --no-project \"$CURSOR_PROJECT_DIR\"/.agents/skills/clean-merged-branches/scripts/hook.py --session-start --adapter cursor"
       }
     ],
     "sessionEnd": [
       {
-        "command": "uv run --no-project \"$CURSOR_PROJECT_DIR\"/.agents/skills/clean-merged-branches/scripts/hook.py --session-end --adapter cursor"
+        "command": "uv run --quiet --no-project \"$CURSOR_PROJECT_DIR\"/.agents/skills/clean-merged-branches/scripts/hook.py --session-end --adapter cursor"
       }
     ]
   }
@@ -110,7 +108,7 @@ Claude Code 的 SessionEnd hook 預設只有 1.5 秒（同一份 hooks 文件）
           {
             "name": "branch-lease-start",
             "type": "command",
-            "command": "uv run --no-project \"$GEMINI_PROJECT_DIR\"/.agents/skills/clean-merged-branches/scripts/hook.py --session-start --adapter gemini"
+            "command": "uv run --quiet --no-project \"$GEMINI_PROJECT_DIR\"/.agents/skills/clean-merged-branches/scripts/hook.py --session-start --adapter gemini"
           }
         ]
       }
@@ -121,7 +119,7 @@ Claude Code 的 SessionEnd hook 預設只有 1.5 秒（同一份 hooks 文件）
           {
             "name": "branch-lease-end",
             "type": "command",
-            "command": "uv run --no-project \"$GEMINI_PROJECT_DIR\"/.agents/skills/clean-merged-branches/scripts/hook.py --session-end --adapter gemini"
+            "command": "uv run --quiet --no-project \"$GEMINI_PROJECT_DIR\"/.agents/skills/clean-merged-branches/scripts/hook.py --session-end --adapter gemini"
           }
         ]
       }
@@ -133,7 +131,7 @@ Claude Code 的 SessionEnd hook 預設只有 1.5 秒（同一份 hooks 文件）
           {
             "name": "branch-delete-guard",
             "type": "command",
-            "command": "uv run --no-project \"$GEMINI_PROJECT_DIR\"/.agents/skills/clean-merged-branches/scripts/hook.py --guard --adapter gemini"
+            "command": "uv run --quiet --no-project \"$GEMINI_PROJECT_DIR\"/.agents/skills/clean-merged-branches/scripts/hook.py --guard --adapter gemini"
           }
         ]
       }
@@ -145,9 +143,9 @@ Claude Code 的 SessionEnd hook 預設只有 1.5 秒（同一份 hooks 文件）
 ## 獨立或一般 CLI
 
 ```bash
-uv run --no-project scripts/hook.py --guard --adapter plain --command "git branch -D feat/x"
+uv run --quiet --no-project scripts/hook.py --guard --adapter plain --command "git branch -D feat/x"
 ```
 
-`plain` 模式下被攔截時結束碼為 `1`，合規則為 `0`；`claude`／`gemini` 模式會輸出結構化 JSON `permissionDecision: deny`／`decision: deny`。不經宿主時沒有 `session_id`，只做守衛、不寫租約。
+`plain` 模式下被攔截時結束碼為 `1`，合規則為 `0`；`claude`、`cursor`、`gemini` 模式會分別輸出結構化 JSON `permissionDecision: "deny"`、`permission: "deny"`、`decision: "deny"`。不經宿主時沒有 `session_id`，只做守衛、不寫租約。
 
-舊版的 `--pid` 已移除：它記的是 hook 父行程（`uv`）的 PID，hook 一結束就失效，租約從未生效。三種模式現在必須擇一，不帶模式會以結束碼 2 報錯。
+三種模式必須擇一（`--guard`、`--session-start`、`--session-end`），不帶模式會以結束碼 2 報錯（舊版 `--pid` 移除原因見 [traps.md](traps.md)）。

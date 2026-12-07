@@ -52,9 +52,9 @@ class Issue:
     message: str
 
 
-def fences(lines: list[str]) -> list[tuple[int, int, str]]:
-    """頂層 CommonMark 程式碼圍欄：(開頭行, 收尾行, info string)，行號 0-based。"""
-    out: list[tuple[int, int, str]] = []
+def _fence_spans(lines: list[str]) -> list[tuple[int, int, int, str]]:
+    """頂層 CommonMark 程式碼圍欄：(開頭行, 內容結束行, 圍欄結束行, info string)，行號 0-based。"""
+    out: list[tuple[int, int, int, str]] = []
     i = 0
     while i < len(lines):
         m = FENCE_OPEN.match(lines[i])
@@ -66,9 +66,14 @@ def fences(lines: list[str]) -> list[tuple[int, int, str]]:
         j = i + 1
         while j < len(lines) and not close.match(lines[j]):
             j += 1
-        out.append((i, min(j, len(lines) - 1), m.group(2).strip()))
+        out.append((i, j, min(j, len(lines) - 1), m.group(2).strip()))
         i = j + 1
     return out
+
+
+def fences(lines: list[str]) -> list[tuple[int, int, str]]:
+    """頂層 CommonMark 程式碼圍欄：(開頭行, 收尾行, info string)，行號 0-based。"""
+    return [(start, fence_end, info) for start, _, fence_end, info in _fence_spans(lines)]
 
 
 def extract_blocks_from_text(text: str) -> list[tuple[int, str]]:
@@ -78,8 +83,8 @@ def extract_blocks_from_text(text: str) -> list[tuple[int, str]]:
     """
     lines = text.splitlines()
     return [
-        (start + 1, "\n".join(lines[start + 1 : end]))
-        for start, end, info in fences(lines)
+        (start + 1, "\n".join(lines[start + 1 : body_end]))
+        for start, body_end, _, info in _fence_spans(lines)
         if MERMAID_INFO.match(info)
     ]
 

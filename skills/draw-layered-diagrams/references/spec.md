@@ -28,7 +28,7 @@
 | `columns` | 否 | 1–3 欄的對照欄；不寫就是單欄圖 |
 | `bands` | 是 | 由上而下的各層 |
 
-畫布寬由引擎從 2000 起每次加 100，取放得下所有文字的最小寬（最多 3000），一格四個方塊常因此放寬；PNG 再乘 `--scale`。
+畫布寬由引擎從 2000 起每次加 100，取放得下所有文字的最小寬（最多 3000），一格四個方塊常因此放寬；輸出 PNG 的解析度倍率由 `--scale {1,2,3}`（預設 `2`）決定。
 
 ## `columns`
 
@@ -119,7 +119,7 @@
 
 ### `rails`
 
-跨多層的側欄，寫在頂層：`{id, side, bands: [起始層, 結束層], text, title_lines?, color?}`。`side` 是 `left` 或 `right`，`text` 1–8 行畫在中央白卡上；`title_lines` 是前幾行用粗體標題字（側欄常把名稱與角色各寫一行），省略時第一行是標題、放不下就斷成兩行。層帶會自動讓出側欄的寬度。連線可以用側欄的 `id` 接在它的邊上：接到同高的層或節點時，引擎把線拉成水平；轉一次彎時，引擎沿側欄選接點；這兩種都不寫 `@`。側欄接到不同高的對象（例如側欄只跨上兩層、線接到第三層）時，`@` 決定線從側欄的哪一段出發。
+跨多層的側欄，寫在頂層：`{id, side, bands: [起始層, 結束層], text, title_lines?, color?}`。`side` 是 `left` 或 `right`，`text` 1–8 行畫在中央白卡上；`title_lines` 是前幾行用粗體標題字（側欄常把名稱與角色各寫一行），省略時第一行是標題、放不下就斷成兩行。層帶會自動讓出側欄的寬度。連線可以用側欄的 `id` 接在它的邊上；只有側欄接到不同高的對象（例如側欄只跨上兩層、線接到第三層）時才用 `@` 定出發位置。
 
 ### `edges`
 
@@ -159,7 +159,7 @@
 | 標籤位置 | 中心落在線上；沿線試遍守門擋不到、又多留一點空氣的位置，挑前後最寬裕的區段正中。不蓋住自己這條線的轉角，也不放在和別條線共用的段上；選擇最少的標籤先放 |
 | 層內留白、列距、層間距 | 從預設起（上下留白 24、列距 52、有線經過的層間距 52、沒有的 24），群組標題列、層內置中的層名、ㄩ字回路與放不下的標籤需要多少就加大多少，再重排，直到放得下 |
 
-規格寫了這些版面的鍵（`width`、`pad`、`row_gap`、`gap`、節點的 `title_lines`、`channel`、`depth`、`label_at`、`shift`），或在 L 形線、側欄接到同高對象的那一端寫了 `@`，都以 `schema` 擋下，訊息點名要刪的鍵或 `@` 值。側欄的 `title_lines` 是內容怎麼分行，照寫。
+規格寫了這些版面的鍵（`width`、`pad`、`row_gap`、`gap`、節點的 `title_lines`、`channel`、`depth`、`label_at`、`shift`），或在自動算接點的線段端點不當地寫了 `@`，都以 `schema` 擋下，訊息點名要刪的鍵或 `@` 值。側欄的 `title_lines` 是內容怎麼分行，照寫。
 
 ### 版面守門（`layout`）
 
@@ -178,7 +178,7 @@
 
 ## 色族
 
-規格寫的是色族名稱，實際的底色、框線與字色由專案 `_brand.yml` 的色票換算（`gray` 對到品牌的 `slate`，其餘同名；品牌沒有 `purple` 時用 `indigo`，沒有 `yellow`、`orange` 時都用 `amber`）；品牌連退路的色票也沒有時以 `brand` 擋下並點名要補的色票。找品牌、換算與字型見 [brand.md](brand.md)。
+規格寫的是色族名稱，實際顏色由專案 `_brand.yml` 換算（找品牌、退用與對比規則見 [brand.md](brand.md)）。
 
 | 名稱 | 常見用途 |
 | --- | --- |
@@ -191,7 +191,7 @@
 | `gray` | 最底層的實體、設備、基礎設施 |
 | `rose` | 標準之外、延伸、願景（常配 `dashed: true`） |
 
-同一張圖相鄰兩層用不同顏色：相鄰兩層寫了同一個色族以 `layout` 擋下，不同色族在品牌裡換算成同一色（例如只有 `amber` 的品牌裡的 `yellow` 與 `orange`）以 `brand` 擋下。同一個意思在系列圖裡用同一個顏色。說明框沿用它上方那一層的顏色。
+同一張圖相鄰兩層用不同顏色：寫了同一個色族以 `layout` 擋下，退用到同一品牌色以 `brand` 擋下。同一個意思在系列圖裡用同一個顏色。說明框沿用它上方那一層的顏色。
 
 ## 一次處理多份規格
 
@@ -207,6 +207,6 @@
 
 ## 結束碼與 JSON
 
-`0` 成功；`1` 規格有誤、品牌缺色票、文字溢出或版面不乾淨（每條一行 `✗ [規則] 位置：說明`，一次處理多份時位置前加檔名；規則為 `schema`、`brand`、`overflow`、`layout` 或 `png`）；`2` 執行環境問題（讀不到檔、找不到瀏覽器、截圖失敗）。加 `--json` 時每份規格輸出一行 `{spec, ok, issues[{rule, where, message}], size, output}`，`--check` 的 `size` 是畫布尺寸，輸出 PNG 時是 PNG 尺寸；執行環境問題那份輸出 `{spec, ok: false, error}`。找瀏覽器的順序：環境變數 `CHROME_PATH`、`PATH` 上的 Chrome、Chromium 與 Edge、各作業系統的標準安裝位置（[`../assets/platforms.yml`](../assets/platforms.yml)）。
+`0` 成功；`1` 規格有誤、品牌缺色票、文字溢出或版面不乾淨（每條一行 `✗ [規則] 位置：說明`，一次處理多份時位置前加檔名；規則為 `schema`、`brand`、`overflow`、`layout` 或 `png`）；`2` 執行環境問題（讀不到檔、找不到瀏覽器、截圖失敗）。加 `--json` 時每份規格輸出一行 `{spec, ok, issues[{rule, where, message}], size, output}`，`--check` 的 `size` 是畫布尺寸，輸出 PNG 時是 PNG 尺寸；執行環境問題那份輸出 `{spec, ok: false, error}`。瀏覽器搜尋順序見 [brand.md](brand.md#在哪台機器上都一樣)。
 
-`--doctor [PATH]` 不畫圖，檢查這台機器：PATH（預設目前目錄）用哪份品牌、品牌缺哪些色族、找得到哪個瀏覽器、品牌 `base` 與 `headings` 指名的字型家族裝了沒；缺瀏覽器或字型以 `1` 結束，`--json` 輸出 `{ok, brand, fallback, absent_families, browser, browser_found_by, browser_searched, fonts}`，品牌讀不懂時輸出 `{ok: false, error}`、結束碼 `1`。
+`--doctor [PATH]` 不畫圖，輸出品牌與環境檢查結果（細節見 [brand.md](brand.md)）；缺瀏覽器或字型以 `1` 結束，`--json` 輸出 `{ok, brand, fallback, absent_families, browser, browser_found_by, browser_searched, fonts}`，品牌讀不懂時輸出 `{ok: false, error}`、結束碼 `1`。

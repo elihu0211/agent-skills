@@ -33,7 +33,7 @@ uv run <技能目錄>/scripts/check.py FILE_OR_DIR... [--mode auto|quarto|latex]
 
 **結束碼**：`0` 通過｜`1` 圖有問題（含圖本身編譯失敗）｜`2` 執行環境問題（找不到檔案、TeX 或 Quarto，前置編不過，逾時）。
 
-**文字輸出**：問題寫到 stderr，一行一個：`✗ 檔案:行號 標籤 [規則] 訊息`，最後一行是總結；通過時 stdout 印 `✓ N 張圖（M 個檔案，…）：沒有壓疊`，括號裡寫這次編譯幾張、其餘取自快取（`--static-only` 寫「只跑靜態規則」，`--from-pdf` 寫量自哪份 PDF）。警告（缺字、略過的圖、`.qmd` 裡 raw block 外的圖）以 `!` 開頭。
+**文字輸出**：問題寫到 stderr，一行一個：`✗ 檔案:行號 標籤 [規則] 訊息`，最後一行是總結；通過時 stdout 印 `✓ N 張圖（M 個檔案，…）：沒有壓疊`，括號裡寫這次編譯幾張、其餘取自快取（`--static-only` 改印 `：靜態規則通過`，`--from-pdf` 寫量自哪份 PDF；全檔都沒有 `tikzpicture` 時改寫 `沒有找到 tikzpicture` 到 stderr）。警告（缺字、略過的圖、`.qmd` 裡 raw block 外的圖）以 `!` 開頭。
 
 **JSON 輸出**（stdout）：
 
@@ -43,12 +43,12 @@ uv run <技能目錄>/scripts/check.py FILE_OR_DIR... [--mode auto|quarto|latex]
              "rule": "label-on-node", "message": "…", "nodes": ["「節點甲」"]}]}
 ```
 
-`line` 是 `\begin{tikzpicture}` 所在行，`figure` 是該檔第幾張圖，`label` 取同一個 figure 環境的 `\label`（優先 `fig:` 開頭），沒有時取外層 Quarto 區塊的 `#fig-…`。結束碼 `2` 時印 `{"ok": false, "error": "…"}`。
+`line` 是 `\begin{tikzpicture}` 所在行，`figure` 是該檔第幾張圖，`label` 取同一個 figure 環境的 `\label`（優先 `fig` 開頭，如 `fig:`、`fig-`），沒有時取外層 Quarto 區塊的 `#fig-…`。結束碼 `2` 時印 `{"ok": false, "error": "…"}`。
 
 ## 編譯模式與快取
 
 - **quarto**：在來源檔旁暫放 `tikz-guard-<亂數>.qmd`，帶著來源 frontmatter 中會進 LaTeX 前置的鍵（`format`、字型、`geometry`、`include-in-header` 等），以 `quarto render --to pdf -M keep-tex:true` 取得專案實際的前置。暫存檔不能以 `_` 開頭：Quarto 專案略過 `_` 開頭的檔案（[專案文件](https://quarto.org/docs/projects/quarto-projects.html)），明指這種檔名 render 時也不套用 `_quarto.yml` 的 `include-in-header`（2026-12-02 以 Quarto 1.11.9 實測）。結束時刪掉暫存檔、它的 `.tex`／PDF 與 `.quarto/` 下新出現的檔案，並還原 `.quarto/xref/INDEX`。
-- **前置快取**：依 Quarto 版本（它的 LaTeX 範本隨版本改）、`_quarto*.yml`、沿路的 `_metadata.yml`、它們提到的 `.tex`／`.sty`／`.lua`（含品牌濾鏡）與 `\input`/`\include`、品牌（`_brand.yml`、`_brand/`）、沿路 `_extensions/` 下的擴充與上述 frontmatter 的雜湊快取，都沒變就不再呼叫 Quarto；改品牌色、濾鏡或升級 Quarto 會讓前置與每張圖重新量。
+- **前置快取**：依 Quarto 版本（它的 LaTeX 範本隨版本改）、`_quarto*.yml`、沿路的 `_metadata.yml`、它們提到的 `.tex`／`.sty`／`.cls`／`.lua`／`.latex`／`.yml`／`.yaml`（含品牌濾鏡）與 `\input`/`\include`、品牌（`_brand.yml`、`_brand/`）、沿路 `_extensions/` 下的擴充與上述 frontmatter 的雜湊快取，都沒變就不再呼叫 Quarto；改品牌色、濾鏡或升級 Quarto 會讓前置與每張圖重新量。
 - **latex**：以前置檔加上大頁面設定直接編譯。
 - 共用同一份前置的圖在一次 TeX 執行裡編完；某張圖編不過就記成 `compile`，拿掉它重編其餘的。
 - **量測快取**：每張圖量出的圖形與字依「前置、引擎、PyMuPDF 版本、來源目錄、圖原始碼」的雜湊存起來，只重編改過的圖。圖形分類與規則判斷每次重算、不進快取，所以升級 Shapely 或改門檻不必清快取。
@@ -88,7 +88,7 @@ uv run <技能目錄>/scripts/check.py FILE_OR_DIR... [--mode auto|quarto|latex]
         "hooks": [
           {
             "type": "command",
-            "command": "uv run --quiet \"$CLAUDE_PROJECT_DIR\"/.agents/skills/guard-tikz-figures/scripts/hook.py --adapter claude",
+            "command": "uv run --quiet --no-project \"$CLAUDE_PROJECT_DIR\"/.agents/skills/guard-tikz-figures/scripts/hook.py --adapter claude",
             "timeout": 600
           }
         ]
@@ -99,7 +99,7 @@ uv run <技能目錄>/scripts/check.py FILE_OR_DIR... [--mode auto|quarto|latex]
         "hooks": [
           {
             "type": "command",
-            "command": "uv run --quiet \"$CLAUDE_PROJECT_DIR\"/.agents/skills/guard-tikz-figures/scripts/hook.py --adapter claude --stop",
+            "command": "uv run --quiet --no-project \"$CLAUDE_PROJECT_DIR\"/.agents/skills/guard-tikz-figures/scripts/hook.py --adapter claude --stop",
             "timeout": 600
           }
         ]
@@ -116,10 +116,10 @@ uv run <技能目錄>/scripts/check.py FILE_OR_DIR... [--mode auto|quarto|latex]
   "version": 1,
   "hooks": {
     "afterFileEdit": [
-      {"command": "uv run --quiet \"$CURSOR_PROJECT_DIR\"/.agents/skills/guard-tikz-figures/scripts/hook.py --adapter cursor", "timeout": 600}
+      {"command": "uv run --quiet --no-project \"$CURSOR_PROJECT_DIR\"/.agents/skills/guard-tikz-figures/scripts/hook.py --adapter cursor", "timeout": 600}
     ],
     "stop": [
-      {"command": "uv run --quiet \"$CURSOR_PROJECT_DIR\"/.agents/skills/guard-tikz-figures/scripts/hook.py --adapter cursor --stop", "timeout": 600}
+      {"command": "uv run --quiet --no-project \"$CURSOR_PROJECT_DIR\"/.agents/skills/guard-tikz-figures/scripts/hook.py --adapter cursor --stop", "timeout": 600}
     ]
   }
 }
@@ -134,14 +134,14 @@ uv run <技能目錄>/scripts/check.py FILE_OR_DIR... [--mode auto|quarto|latex]
       {
         "matcher": "write_file|replace",
         "hooks": [
-          {"type": "command", "command": "uv run --quiet \"$GEMINI_PROJECT_DIR\"/.agents/skills/guard-tikz-figures/scripts/hook.py --adapter gemini", "timeout": 600000}
+          {"type": "command", "command": "uv run --quiet --no-project \"$GEMINI_PROJECT_DIR\"/.agents/skills/guard-tikz-figures/scripts/hook.py --adapter gemini", "timeout": 600000}
         ]
       }
     ],
     "AfterAgent": [
       {
         "hooks": [
-          {"type": "command", "command": "uv run --quiet \"$GEMINI_PROJECT_DIR\"/.agents/skills/guard-tikz-figures/scripts/hook.py --adapter gemini --stop", "timeout": 600000}
+          {"type": "command", "command": "uv run --quiet --no-project \"$GEMINI_PROJECT_DIR\"/.agents/skills/guard-tikz-figures/scripts/hook.py --adapter gemini --stop", "timeout": 600000}
         ]
       }
     ]
@@ -154,7 +154,7 @@ uv run <技能目錄>/scripts/check.py FILE_OR_DIR... [--mode auto|quarto|latex]
 三處都呼叫同一個指令，差別只在給的範圍：
 
 ```bash
-uv run .agents/skills/guard-tikz-figures/scripts/check.py docs papers --max-width 16cm
+uv run --quiet --no-project .agents/skills/guard-tikz-figures/scripts/check.py docs papers --max-width 16cm
 ```
 
 - **建置檢查**：放在 render 之前，結束碼非 `0` 就停；結束碼 `2` 代表機器缺 TeX 或 Quarto，要修環境，不要略過。

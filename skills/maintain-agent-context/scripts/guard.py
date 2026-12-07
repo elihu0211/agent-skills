@@ -27,32 +27,40 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _hook_runtime import utf8_stdio  # noqa: E402
 
 
+class ConfigError(ValueError):
+    """設定檔或鎖定檔格式錯誤。"""
+
+
 def _read_json(path: Path) -> dict[str, Any]:
+    if not path.is_file():
+        return {}
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return {}
-    return data if isinstance(data, dict) else {}
+    except (OSError, ValueError) as e:
+        raise ConfigError(f"{path}：無法解析 JSON（{e}）") from None
+    if not isinstance(data, dict):
+        raise ConfigError(f"{path}：最上層須為 JSON 物件")
+    return data
 
 
 def _nearest_agents_md(target: Path, root: Path) -> Path | None:
     cur = target.parent
     while True:
-        cand = cur / "AGENTS.md"
-        if cand.is_file():
-            return cand
+        for cand in (cur / "AGENTS.md", cur / ".claude" / "AGENTS.md"):
+            if cand.is_file():
+                return cand
         if cur == root or cur.parent == cur:
             return None
         cur = cur.parent
 
 
-def _imports_agents_md(target: Path, text: str) -> bool:
-    """第一個非空行是 `@路徑`，且路徑（相對於這個檔案，同 Claude Code 的匯入規則）指到一份 AGENTS.md。"""
+def _imports_agents_md(target: Path, text: str, expected_agents: Path) -> bool:
+    """第一個非空行是 `@路徑`，且路徑（相對於這個檔案，同 Claude Code 的匯入規則）指到該份 AGENTS.md。"""
     first = next((ln.strip() for ln in text.splitlines() if ln.strip()), "")
     if not first.startswith("@") or " " in first:
         return False
     ref = (target.parent / first[1:]).resolve()
-    return ref.name == "AGENTS.md" and ref.is_file()
+    return ref.is_file() and ref == expected_agents.resolve()
 
 
 def check_target(target: Path, project_root: Path, content: str | None = None) -> list[dict[str, str]]:
@@ -97,7 +105,7 @@ def check_target(target: Path, project_root: Path, content: str | None = None) -
         allowed = allowed or os.environ.get("ALLOW_CLAUDE_MD") == "1"
         if content is None and target.is_file():
             content = target.read_text(encoding="utf-8", errors="replace")
-        if not allowed and not (content is not None and _imports_agents_md(target, content)):
+        if not allowed and not (content is not None and _imports_agents_md(target, content, agents)):
             kind = ".claude/CLAUDE.md" if target.parent.name == ".claude" else "CLAUDE.md"
             issues.append({
                 "code": "shadow-claude-md",
@@ -119,7 +127,11 @@ def main() -> int:
     args = parser.parse_args()
 
     root = Path(args.root).resolve()
-    issues = [it for f in args.files for it in check_target(root / f, root)]
+    try:
+        issues = [it for f in args.files for it in check_target(root / f, root)]
+    except ConfigError as e:
+        print(f"錯誤：{e}", file=sys.stderr)
+        return 2
     if args.json:
         print(json.dumps({"ok": not issues, "issues": issues}, ensure_ascii=False, indent=2))
     else:

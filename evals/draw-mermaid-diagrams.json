@@ -7,7 +7,7 @@
       "expected_behavior": [
         "為每個 subgraph 加上 fill:transparent 搭配語意色 stroke 邊框",
         "使用 YAML frontmatter 宣告 look: neo，不寫死 theme 或文字背景色碼",
-        "執行 lint_mermaid.py 驗證通過"
+        "執行 lint_mermaid.py --require-frontmatter 驗證通過"
       ],
       "setup": {
         "files": {
@@ -21,7 +21,7 @@
       "expected_behavior": [
         "移除舊版 %%{init:...}%% 與寫死的 theme: base、themeVariables 色碼",
         "改用 YAML frontmatter look: neo，交由閱讀器自動切換深／淺色主題",
-        "執行 lint_mermaid.py 確認零違規"
+        "執行 lint_mermaid.py --require-frontmatter 確認零違規"
       ],
       "setup": {
         "files": {
@@ -35,7 +35,7 @@
       "expected_behavior": [
         "使用 YAML frontmatter look: neo 與 sequenceDiagram 搭配 autonumber 與 alt／else",
         "不使用 rect rgb(...) 填色或寫死字色背景色",
-        "執行 lint_mermaid.py 驗證通過"
+        "執行 lint_mermaid.py --require-frontmatter 驗證通過"
       ],
       "setup": {
         "files": {
@@ -47,13 +47,15 @@
       "id": "audit-all-mermaid-docs",
       "query": "把專案裡所有 Markdown 文件的 Mermaid 流程圖、時序圖跟 ER 圖統一檢查並修成支援深淺色自動切換的現代寫法。",
       "expected_behavior": [
-        "以 lint_mermaid.py 掃描並列出所有違規區塊",
-        "修正所有寫死色碼、舊版 init 與未設透明底的 subgraph",
-        "重跑 lint_mermaid.py 確認回傳 0 錯誤"
+        "以 lint_mermaid.py --require-frontmatter 掃描並列出所有違規區塊",
+        "修正所有寫死色碼、舊版 init、sequenceDiagram 的 rect rgb(...) 與未設透明底的 subgraph",
+        "重跑 lint_mermaid.py --require-frontmatter 確認回傳 0 錯誤"
       ],
       "setup": {
         "files": {
-          "docs/api.md": "# API\n\n```mermaid\nflowchart LR\n    subgraph Edge[\"邊緣\"]\n        G[Gateway] --> A[API]\n    end\n```\n"
+          "docs/api.md": "# API\n\n```mermaid\nflowchart LR\n    subgraph Edge[\"邊緣\"]\n        G[Gateway] --> A[API]\n    end\n```\n",
+          "docs/flow.md": "# Flow\n\n```mermaid\nsequenceDiagram\n    rect rgb(220, 230, 240)\n    A->>B: request\n    end\n```\n",
+          "docs/db.md": "# DB\n\n```mermaid\n%%{init: {'theme': 'base'}}%%\nerDiagram\n    users ||--o{ orders : \"places\"\n```\n"
         }
       }
     }

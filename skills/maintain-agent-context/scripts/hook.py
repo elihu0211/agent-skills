@@ -12,8 +12,8 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from _hook_runtime import add_host_args, emit_deny, emit_pass, read_context, utf8_stdio  # noqa: E402
-from guard import check_target  # noqa: E402
+from _hook_runtime import add_host_args, emit_deny, emit_env, emit_pass, read_context, utf8_stdio  # noqa: E402
+from guard import ConfigError, check_target  # noqa: E402
 
 
 def main() -> int:
@@ -25,9 +25,14 @@ def main() -> int:
     args = parser.parse_args()
 
     ctx = read_context(adapter=args.adapter, event="pre_tool", cli_files=args.files)
+    if ctx.stdin_error:
+        return emit_env(ctx, ctx.stdin_error)
     # content 只有整檔寫入工具（如 Write）才有；一次寫多個檔時無從對應，各檔改看磁碟上的現況
     content = ctx.content if len(ctx.files) == 1 else None
-    issues = [it for f in ctx.files for it in check_target(f, ctx.project_root, content)]
+    try:
+        issues = [it for f in ctx.files for it in check_target(f, ctx.project_root, content)]
+    except ConfigError as e:
+        return emit_env(ctx, str(e))
     if issues:
         return emit_deny(ctx, "\n".join(f"- {it['message']}" for it in issues))
     return emit_pass(ctx)

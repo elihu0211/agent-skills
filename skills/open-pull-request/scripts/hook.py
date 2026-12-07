@@ -5,7 +5,7 @@
 # ///
 """PreToolUse 守衛：擋下整批 `git add`、`--no-verify`、直接提交或推上受保護分支，以及 PR／MR 內文的未加引號 heredoc。
 
-受保護分支＝`origin/HEAD` 指向的預設分支，加上符合 `PROTECTED_BRANCHES_RE`（預設 `^(main|master)$`）的分支。
+受保護分支＝`origin/HEAD` 指向的預設分支，加上符合 `PROTECTED_BRANCHES_RE`（預設 `^(main|master|develop|staging|release(/.*|-.*)?)$`）的分支。
 repo 允許直接推主幹時，在 `.agents/open-pull-request.json` 寫 `{"direct_push": true}` 或設 `PR_ALLOW_DIRECT_PUSH=1`；
 確定要跳過 git hook 時設 `ALLOW_NO_VERIFY=1`。
 """
@@ -24,9 +24,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _hook_runtime import add_host_args, emit_deny, emit_pass, read_context, utf8_stdio  # noqa: E402
 from _shell_cmd import commands, split_options  # noqa: E402
 
-DEFAULT_PROTECTED_RE = r"^(main|master)$"
-_PR_CREATE = re.compile(r"\b(gh\s+pr\s+create|glab\s+mr\s+create)\b")
-_UNQUOTED_HEREDOC = re.compile(r"<<-?\s*[A-Za-z_][A-Za-z0-9_]*\b")
+DEFAULT_PROTECTED_RE = r"^(main|master|develop|staging|release(/.*|-.*)?)$"
 
 # 各子指令裡，值可以寫成下一個參數的選項；其餘選項不吃值
 _COMMIT_SHORT_VALUES = "mFCct"
@@ -121,7 +119,13 @@ def _check_push(args: list[str], current: str | None, repo: Path) -> str | None:
 
 
 def detect_violation(cmd: str, cwd: Path, project_root: Path) -> str | None:
-    if _PR_CREATE.search(cmd) and _UNQUOTED_HEREDOC.search(cmd):
+    cmds = commands(cmd)
+    is_pr_create = any(
+        (c.program == "gh" and c.args[:2] == ("pr", "create"))
+        or (c.program == "glab" and c.args[:2] == ("mr", "create"))
+        for c in cmds
+    )
+    if is_pr_create and any(c.unquoted_heredoc for c in cmds):
         return (
             "PR／MR 內文禁用未加引號的 heredoc（例如 `<<EOF`），反引號與 `$` 會被 shell 展開；"
             "請改用單引號 `<<'EOF'` 或 `--body-file`／`--description-file`。"
@@ -129,7 +133,7 @@ def detect_violation(cmd: str, cwd: Path, project_root: Path) -> str | None:
 
     allow_no_verify = os.environ.get("ALLOW_NO_VERIFY") == "1"
     allow_direct = _allow_direct_push(project_root)
-    for c in commands(cmd):
+    for c in cmds:
         if c.program != "git" or not c.args:
             continue
         sub, args = c.args[0], list(c.args[1:])

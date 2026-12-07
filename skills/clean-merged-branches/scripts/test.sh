@@ -595,9 +595,9 @@ guard() {
   local want="$1" cmd="$2" rc
   hook --guard --adapter plain --command "$cmd" >/dev/null 2>&1; rc=$?
   if { [ "$want" = deny ] && [ "$rc" -eq 1 ]; } || { [ "$want" = allow ] && [ "$rc" -eq 0 ]; }; then
-    ok "$want：${cmd//$'\n'/ ⏎ }"
+    ok "${want}：${cmd//$'\n'/ ⏎ }"
   else
-    bad "應 $want：${cmd//$'\n'/ ⏎ }" "結束碼 $rc"
+    bad "應 ${want}：${cmd//$'\n'/ ⏎ }" "結束碼 $rc"
   fi
 }
 guard deny  "git branch -D feat/x"

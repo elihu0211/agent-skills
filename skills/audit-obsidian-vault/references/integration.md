@@ -10,7 +10,7 @@ repos:
     hooks:
       - id: obsidian-vault-audit
         name: Obsidian 知識庫健康稽核
-        entry: uv run --quiet .agents/skills/audit-obsidian-vault/scripts/audit.py . --strict --limit 20
+        entry: uv run --quiet --no-project .agents/skills/audit-obsidian-vault/scripts/audit.py . --strict --limit 20
         language: system
         pass_filenames: false
         files: \.(md|base)$|\.obsidian-audit\.json$|\.agents/audit\.json$
@@ -20,9 +20,9 @@ repos:
 
 ## 方式二：AI 編輯器 Stop Hook（Claude Code / Cursor / Gemini CLI）
 
-- **Claude Code（`.claude/settings.json`）**：`Stop` 呼叫 `uv run --quiet "$CLAUDE_PROJECT_DIR"/.agents/skills/audit-obsidian-vault/scripts/hook.py --adapter claude --stop --strict`
-- **Cursor（`.cursor/hooks.json`）**：`stop` 呼叫 `uv run --quiet "$CURSOR_PROJECT_DIR"/.agents/skills/audit-obsidian-vault/scripts/hook.py --adapter cursor --stop --strict`
-- **Gemini CLI（`.gemini/settings.json`）**：`AfterAgent` 呼叫 `uv run --quiet "$GEMINI_PROJECT_DIR"/.agents/skills/audit-obsidian-vault/scripts/hook.py --adapter gemini --stop --strict`
+- **Claude Code（`.claude/settings.json`）**：`Stop` 呼叫 `uv run --quiet --no-project "$CLAUDE_PROJECT_DIR"/.agents/skills/audit-obsidian-vault/scripts/hook.py --adapter claude --stop --strict`
+- **Cursor（`.cursor/hooks.json`）**：`stop` 呼叫 `uv run --quiet --no-project "$CURSOR_PROJECT_DIR"/.agents/skills/audit-obsidian-vault/scripts/hook.py --adapter cursor --stop --strict`
+- **Gemini CLI（`.gemini/settings.json`）**：`AfterAgent` 呼叫 `uv run --quiet --no-project "$GEMINI_PROJECT_DIR"/.agents/skills/audit-obsidian-vault/scripts/hook.py --adapter gemini --stop --strict`
 
 hook 的結束碼：`audit.py` 回傳 `1` 時交給 agent 修（plain 模式結束碼 `1`），回傳 `2` 時只提醒、不擋（plain 模式結束碼 `2`）。
 

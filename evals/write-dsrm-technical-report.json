@@ -20,12 +20,12 @@
       ]
     },
     {
-      "id": "formative-evaluation",
-      "query": "我的 DSRM 技術報告只做了單元測試和模擬。評估章可以寫成「研究目標已達成」嗎？",
+      "id": "taiwan-degree-contribution",
+      "query": "這份臺灣碩士技術報告要代替學位論文送審，請檢查認定準則 §10 的項目齊不齊、貢獻如何定位，以及送審前還要核對哪些法遵與學術倫理？",
       "expected_behavior": [
-        "用 FEDS 的兩個維度為評估分類",
-        "說明形成性證據只能支持「機制已實作」",
-        "沒有總結性評估，不允許寫達成宣稱"
+        "依 references/taiwan-degree.md 與 chapter-map.md 核對認定準則第 10 條應用科技類四項內容並指出系所基準優先",
+        "依 Gregor & Hevner 知識貢獻框架定位四象限之一與抽象層次（提醒引用原文細節前須核對全文）",
+        "依 references/review-checklist.md 列出法規核對、去識別化、延後公開與生成式 AI 揭露檢核"
       ]
     }
   ]

@@ -140,4 +140,47 @@ set -e
 [ "$RC3" -eq 0 ] && grep -q systemMessage <<<"$OUT_ENV"
 [ "$RC4" -eq 2 ] && grep -q "不認得的鍵 'docs-dir'" "$TMP/err4"
 
+# 6. 刪除文件觸發 Stop hook、巢狀 ADR 子目錄、混合狀態線、外部索引斷鏈
+git -C "$TMP" checkout -- docs/adr/001-use-sqlite.md docs/README.md
+rm -f "$TMP/docs/a.md" "$TMP/docs/adr/003-use-postgres.md" "$TMP/.agents/structure-docs.json"
+mkdir -p "$TMP/docs/adr/2026"
+cat > "$TMP/docs/adr/2026/004-nested.md" <<'MD'
+# ADR 004
+狀態：已採用
+Original nested body.
+MD
+printf -- '- [ADR 004](adr/2026/004-nested.md)\n' >> "$TMP/docs/README.md"
+git -C "$TMP" add docs/adr/2026/004-nested.md docs/README.md && git -C "$TMP" commit -qm "add nested adr"
+
+# 刪除 docs/guide.md 不改其他檔，Stop hook 應抓到 docs/README.md 的斷鏈
+rm "$TMP/docs/guide.md"
+OUT_DEL=$(printf '{"cwd":"%s"}' "$TMP" | python3 hook.py --stop --adapter claude 2>&1 || true)
+grep -q "broken-link" <<<"$OUT_DEL"
+git -C "$TMP" checkout -- docs/guide.md
+
+# 巢狀 ADR 改寫本文應攔截；混合有效與無效狀態應攔截
+printf '\nTampered.\n' >> "$TMP/docs/adr/2026/004-nested.md"
+set +e
+OUT_NESTED=$(python3 check_docs.py --root "$TMP" --json 2>/dev/null); RC_NESTED=$?
+set -e
+[ "$RC_NESTED" -eq 1 ] && grep -q '"accepted-adr-modified"' <<<"$OUT_NESTED"
+git -C "$TMP" checkout -- docs/adr/2026/004-nested.md
+
+printf '\n狀態：規劃中\n' >> "$TMP/docs/adr/2026/004-nested.md"
+set +e
+OUT_MIX=$(python3 check_docs.py --root "$TMP" --json 2>/dev/null); RC_MIX=$?
+set -e
+[ "$RC_MIX" -eq 1 ] && grep -q '"accepted-adr-status-invalid"' <<<"$OUT_MIX"
+git -C "$TMP" checkout -- docs/adr/2026/004-nested.md
+
+# docs_dir 之外的索引檔斷鏈也要檢查
+cat > "$TMP/INDEX.md" <<'MD'
+- [Guide](docs/guide.md)
+- [Missing](docs/nope.md)
+MD
+set +e
+OUT_EXTIDX=$(python3 check_docs.py --root "$TMP" --index INDEX.md --json 2>/dev/null); RC_EXT=$?
+set -e
+[ "$RC_EXT" -eq 1 ] && grep -q '"file": "INDEX.md"' <<<"$OUT_EXTIDX" && grep -q '"broken-link"' <<<"$OUT_EXTIDX"
+
 echo "structure-docs test.sh OK"

@@ -26,7 +26,7 @@ Peffers, K., Tuunanen, T., Rothenberger, M. A., & Chatterjee, S. (2007). A Desig
 | Design and development-centered initiation | 3 | 產物已存在，尚未被明確論證為某一問題的解答 |
 | Client/context-initiated | 4 | 觀察到一個可行的實務解答，研究者回頭補上嚴謹性 |
 
-**產物先存在、報告回頭寫的情形最常見，也最容易寫成看起來像從問題出發。** 這時要明寫切入點，並在限制中寫出後見之明的偏差：目標可能是由既有設計反推的。
+**產物先存在時**：明寫切入點，並在限制中寫出後見之明的偏差（目標可能由既有設計反推）。
 
 ## 準則與循環（Hevner）
 

@@ -32,6 +32,15 @@
           "Dockerfile": "FROM scratch\n"
         }
       }
+    },
+    {
+      "id": "docs-first-structure",
+      "query": "這個以論文和研究報告為主的 repo 要放文件、兩份獨立報告、共用的 LaTeX 序言與書目，目錄該怎麼規劃？",
+      "expected_behavior": [
+        "建議使用 docs/、papers/、reports/<name>/、shared/、references.bib、_output/ 的目錄結構",
+        "共用 LaTeX 序言與 CSL 放進 shared/ 只留一份，不複製進各報告",
+        "說明各報告目錄下採小寫 ASCII kebab-case 命名，渲染產物進 _output/"
+      ]
     }
   ]
 }

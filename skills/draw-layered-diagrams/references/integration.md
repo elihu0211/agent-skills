@@ -26,7 +26,7 @@ repos:
     hooks:
       - id: layered-diagrams-check
         name: 分層圖規格與 PNG 新鮮度檢查
-        entry: uv run .agents/skills/draw-layered-diagrams/scripts/draw.py --check --verify-png .
+        entry: uv run --quiet --no-project .agents/skills/draw-layered-diagrams/scripts/draw.py --check --verify-png .
         language: system
         pass_filenames: false
         always_run: true
@@ -49,7 +49,7 @@ repos:
           {
             "type": "command",
             "if": "Edit(**/*.yml)",
-            "command": "uv run --quiet \"$CLAUDE_PROJECT_DIR\"/.agents/skills/draw-layered-diagrams/scripts/hook.py --adapter claude",
+            "command": "uv run --quiet --no-project \"$CLAUDE_PROJECT_DIR\"/.agents/skills/draw-layered-diagrams/scripts/hook.py --adapter claude",
             "timeout": 300
           }
         ]
@@ -60,7 +60,7 @@ repos:
         "hooks": [
           {
             "type": "command",
-            "command": "uv run --quiet \"$CLAUDE_PROJECT_DIR\"/.agents/skills/draw-layered-diagrams/scripts/hook.py --adapter claude --stop",
+            "command": "uv run --quiet --no-project \"$CLAUDE_PROJECT_DIR\"/.agents/skills/draw-layered-diagrams/scripts/hook.py --adapter claude --stop",
             "timeout": 300
           }
         ]
@@ -82,13 +82,13 @@ repos:
   "hooks": {
     "afterFileEdit": [
       {
-        "command": "uv run --quiet \"$CURSOR_PROJECT_DIR\"/.agents/skills/draw-layered-diagrams/scripts/hook.py --adapter cursor",
+        "command": "uv run --quiet --no-project \"$CURSOR_PROJECT_DIR\"/.agents/skills/draw-layered-diagrams/scripts/hook.py --adapter cursor",
         "timeout": 300
       }
     ],
     "stop": [
       {
-        "command": "uv run --quiet \"$CURSOR_PROJECT_DIR\"/.agents/skills/draw-layered-diagrams/scripts/hook.py --adapter cursor --stop",
+        "command": "uv run --quiet --no-project \"$CURSOR_PROJECT_DIR\"/.agents/skills/draw-layered-diagrams/scripts/hook.py --adapter cursor --stop",
         "timeout": 300
       }
     ]
@@ -109,7 +109,7 @@ repos:
         "hooks": [
           {
             "type": "command",
-            "command": "uv run --quiet \"$GEMINI_PROJECT_DIR\"/.agents/skills/draw-layered-diagrams/scripts/hook.py --adapter gemini",
+            "command": "uv run --quiet --no-project \"$GEMINI_PROJECT_DIR\"/.agents/skills/draw-layered-diagrams/scripts/hook.py --adapter gemini",
             "timeout": 300000
           }
         ]
@@ -120,7 +120,7 @@ repos:
         "hooks": [
           {
             "type": "command",
-            "command": "uv run --quiet \"$GEMINI_PROJECT_DIR\"/.agents/skills/draw-layered-diagrams/scripts/hook.py --adapter gemini --stop",
+            "command": "uv run --quiet --no-project \"$GEMINI_PROJECT_DIR\"/.agents/skills/draw-layered-diagrams/scripts/hook.py --adapter gemini --stop",
             "timeout": 300000
           }
         ]

@@ -5,8 +5,8 @@
       "id": "create-engineering-deck",
       "query": "請幫我用專業工程簡報風格（白底極簡、細線圓角、依語義配色）製作一份 16:9 的專題提案 PPTX。",
       "expected_behavior": [
-        "複製 assets/deck-template 到專案（引擎、_brand.yml、_quarto.yml），品牌與作者放專案根，內容只寫進 deck.yml",
-        "用 deckstyle new 建立簡報目錄，使用 16:9 版心、白底細線圓角與藍（資料與結構）、綠（系統確定）、琥珀（只給候選）、玫紅（須人判斷或失敗）的語義 kind，規格不寫色碼",
+        "在專案的 pyproject.toml 以 [tool.uv.sources] path 依賴引用 assets/deck-template（不另複製引擎），只複製 _brand.yml 與 _quarto.yml 到專案根",
+        "用 deckstyle new 建立簡報目錄，使用 16:9 版心、紙感底色細框小圓角與 blue（系統元件／主流程）、indigo（認證／安全）、green（成功／內部）、amber（外部／公開）、red（錯誤／警示）語義 kind，規格不寫色碼",
         "用 deckstyle build 建置（先驗證規格再自動跑零折行與白話命名檢查），有違規就改寫文字並重跑",
         "逐頁轉 PDF 或圖片目視（deckstyle preview），通過後才回報完成"
       ]
@@ -15,20 +15,19 @@
       "id": "fix-messy-wrap-and-focus",
       "query": "這張投影片換行太亂、字詞被腰斬，內容口語不夠聚焦，請幫我排版優化到滿分。",
       "expected_behavior": [
-        "重構卡片內文為「四字粗體標籤：精煉說明」或單行精確短句",
-        "依 references/patterns.md 的字數上限表控制每行字數（3 欄卡片每行 12 字內），消除末尾落單的孤字",
-        "去除口語贅述，改成作業現象、數據與管理後果",
+        "重構卡片內文為「四字粗體標籤：精煉說明」或「現象／後果」兩層結構",
+        "去除口語贅述，改成作業現象、數據與管理後果，使一頁聚焦單一結論",
         "鋪陳與口語引導移入講稿備註（每頁的 notes），投影片只留骨架",
-        "以 scripts/lint.py 或 deckstyle build 的內建檢查確認沒有折行或孤字"
+        "依 references/patterns.md 的字數上限表控制每行字數，確保建置檢查通過"
       ]
     },
     {
       "id": "swimlane-flow-transparency",
       "query": "請在簡報中繪製三泳道流程圖，連接線上的標籤文字背景要透明，不要有一塊塊白底覆蓋。",
       "expected_behavior": [
-        "使用範本引擎既有的 swimlane（跨角色時序）區塊，欄位寫在 deck.yml，不手動拖曳形狀",
-        "連線標籤文字框透明無填色，連線為直角折線；步驟的語義用 kind 表示，不寫色碼",
-        "若現有區塊不夠，依 references/patterns.md 的擴充守則新增，簽章為 (t, slide, y, height=可用高度, **欄位)，並同步 spec.py、schema.py、outline.py 與範例 deck.yml"
+        "使用範本引擎既有的 swimlane（跨角色時序）區塊，欄位寫在 deck.yml，不手動拖曳形狀；並說明 swimlane 本身沒有 edge label（flow／arch-graph 的連線標籤則為透明無填色）",
+        "步驟與節點語義用 kind 表示，不寫色碼",
+        "若現有區塊不夠，依 references/patterns.md 的擴充守則在引擎新增，簽章為 (t, slide, y, height, ctx, *, 欄位…) -> 實際佔用的高度，並透過 REGISTRY 動態註冊（不手動改寫 spec.py、schema.py、outline.py）"
       ]
     },
     {

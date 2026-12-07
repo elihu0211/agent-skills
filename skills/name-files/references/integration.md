@@ -1,4 +1,4 @@
-# Hook 與自動化整合（name-files，選擇性啟用）
+# Hook 與自動化整合（選擇性啟用）
 
 `scripts/hook.py` 與 `scripts/lint_names.py` 採用 **opt-in（選擇性啟用）** 設計：
 - **僅擋新建檔案**：`PreToolUse --guard` 預設只檢查尚不存在的新檔路徑（除非加 `--strict-existing`），編輯既有的歷史遺留檔名不會被打斷。`--check`（編輯後）新舊檔案都查。
@@ -14,7 +14,7 @@
   `allow_names` 追加工具規定名稱、`ignore_dirs` 追加略過的目錄名稱（任何深度）、`ignore_globs` 以相對專案根的路徑或檔名比對、`max_path_length` 取代預設的路徑長度上限。只接受這四個鍵；JSON 格式錯誤、鍵名打錯或型別不對時，`lint_names.py` 以結束碼 `2` 停下，hook 改成提醒、不擋。
 - **結束碼**：hook 在 plain 模式（`--files`）與 `lint_names.py` 相同：`0` 通過、`1` 有問題、`2` 輸入或設定錯誤。
 
-> 所有腳本路徑皆相對於已安裝的技能目錄（如 `.agents/skills/name-files/scripts/hook.py`）。
+> 所有腳本路徑皆相對於已安裝的技能目錄（專案安裝 `.agents/skills/name-files/scripts/hook.py`；全域安裝改 `$HOME/.agents/skills/name-files/scripts/hook.py`）。`$CLAUDE_PROJECT_DIR`、`$CURSOR_PROJECT_DIR`、`$GEMINI_PROJECT_DIR` 由宿主帶入專案根目錄，agent 切到子目錄也找得到 hook。
 
 ## Git / CI（`.pre-commit-config.yaml`）
 
@@ -24,7 +24,7 @@ repos:
     hooks:
       - id: name-files-lint
         name: 可攜式檔名檢查
-        entry: uv run --no-project .agents/skills/name-files/scripts/lint_names.py
+        entry: uv run --quiet --no-project .agents/skills/name-files/scripts/lint_names.py
         language: system
         pass_filenames: true
 ```
@@ -40,7 +40,7 @@ repos:
         "hooks": [
           {
             "type": "command",
-            "command": "uv run --no-project \"$CLAUDE_PROJECT_DIR\"/.agents/skills/name-files/scripts/hook.py --guard --adapter claude"
+            "command": "uv run --quiet --no-project \"$CLAUDE_PROJECT_DIR\"/.agents/skills/name-files/scripts/hook.py --guard --adapter claude"
           }
         ]
       }
@@ -49,17 +49,16 @@ repos:
 }
 ```
 
-路徑以專案安裝（`.agents/skills/name-files`）為例：`$CLAUDE_PROJECT_DIR`、`$CURSOR_PROJECT_DIR`、`$GEMINI_PROJECT_DIR` 由宿主帶入專案根目錄，agent 切到子目錄也找得到 hook；全域安裝改成 `$HOME/.agents/skills/name-files`。
-
 ## Cursor（`.cursor/hooks.json`）
 
 ```json
 {
   "version": 1,
   "hooks": {
-    "afterFileEdit": [
+    "preToolUse": [
       {
-        "command": "uv run --no-project \"$CURSOR_PROJECT_DIR\"/.agents/skills/name-files/scripts/hook.py --check --adapter cursor"
+        "matcher": "Write",
+        "command": "uv run --quiet --no-project \"$CURSOR_PROJECT_DIR\"/.agents/skills/name-files/scripts/hook.py --guard --adapter cursor"
       }
     ]
   }
@@ -78,7 +77,7 @@ repos:
           {
             "name": "name-files-guard",
             "type": "command",
-            "command": "uv run --no-project \"$GEMINI_PROJECT_DIR\"/.agents/skills/name-files/scripts/hook.py --guard --adapter gemini"
+            "command": "uv run --quiet --no-project \"$GEMINI_PROJECT_DIR\"/.agents/skills/name-files/scripts/hook.py --guard --adapter gemini"
           }
         ]
       }

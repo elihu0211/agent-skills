@@ -60,7 +60,23 @@ printf '@AGENTS.md\n\n# Claude 專屬補充\n' > "$P/CLAUDE.md"
 expect 0 "編輯既有的轉接檔（第一行匯入 AGENTS.md）放行" --root "$P" CLAUDE.md
 printf '@README.md\n' > "$P/CLAUDE.md"
 expect 1 "第一行匯入別的檔案仍擋下"            --root "$P" CLAUDE.md
-rm "$P/CLAUDE.md"
+mkdir -p "$P/other" && printf '# Other\n' > "$P/other/AGENTS.md"
+printf '@other/AGENTS.md\n' > "$P/CLAUDE.md"
+expect 1 "第一行匯入不同一份 AGENTS.md 仍擋下"  --root "$P" CLAUDE.md
+rm -rf "$P/CLAUDE.md" "$P/other"
+
+# .claude/AGENTS.md 亦視為專案 AGENTS.md
+D="$TMP/dotclaude"; mkdir -p "$D/.claude"
+printf '# Claude dir AGENTS\n' > "$D/.claude/AGENTS.md"
+expect 1 ".claude/AGENTS.md 存在時 CLAUDE.md 擋下" --root "$D" CLAUDE.md
+
+# 壞掉的 skills-lock.json：guard.py 回 2，hook.py 改為提醒
+cp "$P/skills-lock.json" "$TMP/lock.bak"
+printf '{bad json' > "$P/skills-lock.json"
+expect 2 "壞掉的 skills-lock.json 回結束碼 2" --root "$P" .agents/skills/demo-skill/SKILL.md
+OUT_BADLOCK=$(write_json Write "$P/.agents/skills/demo-skill/SKILL.md" "x" | hook --adapter claude)
+grep -q systemMessage <<<"$OUT_BADLOCK" && ok "hook：壞掉的 skills-lock.json 改成提醒" || bad "hook 應提醒壞 lock" "$OUT_BADLOCK"
+cp "$TMP/lock.bak" "$P/skills-lock.json"
 
 mkdir -p "$P/.agents"
 printf '{"allow_claude_md": true}\n' > "$P/.agents/maintain-agent-context.json"
@@ -93,6 +109,8 @@ grep -q '"permission": "allow"' <<<"$OUT" && ok "cursor preToolUse：放行時�
 # plain 模式沒有宿主帶入的 cwd，專案根取目前目錄所在的 git repo
 (cd "$P" && hook --adapter plain --files CLAUDE.md >/dev/null 2>&1)
 [ $? -eq 1 ] && ok "plain --files 擋下時結束碼 1" || bad "plain 結束碼" "非 1"
+OUT_JUNK=$(printf 'not json' | hook --adapter claude)
+grep -q systemMessage <<<"$OUT_JUNK" && ok "hook：壞 stdin JSON 改成提醒" || bad "hook 應提醒壞 JSON" "$OUT_JUNK"
 
 printf '\n合計：%s passed, %s failed\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]

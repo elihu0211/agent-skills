@@ -49,7 +49,12 @@ def main(argv: list[str] | None = None) -> int:
         description="檢查 Markdown／Quarto 文件中的 Mermaid 圖表是否符合深／淺色主題自動切換規範。"
     )
     parser.add_argument("paths", nargs="+", type=Path, help="要檢查的檔案或目錄")
-    parser.add_argument("--json", action="store_true", dest="as_json", help=dc.JSON_HELP)
+    parser.add_argument(
+        "--json",
+        action="store_true",
+        dest="as_json",
+        help="印出 JSON：{ok, count, findings: [{rule, file, line, message}], files_checked, blocks_checked}",
+    )
     parser.add_argument("--check-mmdc", action="store_true", help="額外呼叫 mmdc 檢查 Mermaid 語法")
     parser.add_argument("--mmdc-timeout", type=float, default=30.0, help="每個圖表呼叫 mmdc 的逾時秒數（預設 30）")
     parser.add_argument(
