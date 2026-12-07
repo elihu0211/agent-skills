@@ -472,6 +472,131 @@ def test_graph_platforms_topics_unreachable_moc_and_json():
         assert run_audit_with(root, GRAPH_RULES, strict=True) == 1
 
 
+
+SKELETON_RULES = {
+    **GRAPH_RULES,
+    "allowed_keys": [*GRAPH_RULES["allowed_keys"], "order"],
+    "h1_matches_filename": True,
+    "lead_links_topic": True,
+    "required_sections": ["待確認事項"],
+    "required_sections_types": ["moc", "concept"],
+    "tail_sections": ["查證補記", "待確認事項", "參考來源"],
+}
+
+
+def note(fm: str, body: str) -> str:
+    return f"---\n{fm}status: evergreen\nupdated: 2026-11-30\n---\n{body}"
+
+
+def test_graph_skeleton_rules_are_off_by_default():
+    with tempfile.TemporaryDirectory() as d:
+        root = Path(d)
+        make_graph_vault(root)  # 沒有 H1、首段與待確認事項
+        (root / "10 專論" / "主題A" / "概念一.md").write_text(
+            note('type: concept\ntopics:\n  - "[[主題A]]"\ntags: [主題A]\nlayer: 專論\nplatforms: [macOS]\n', "# 別名\n## 參考來源\n## 相關\n"),
+            encoding="utf-8",
+        )
+        rep = diagnose(root, rules={**GRAPH_RULES, "layers": []})
+        new_rules = ("h1-mismatch", "lead-link", "missing-section", "section-order", "topic-tag", "stray-layer", "order-mismatch", "chapter-name")
+        assert [f.rule for f in rep.findings if f.rule in new_rules] == []
+        assert run_audit_with(root, {**GRAPH_RULES, "layers": []}, strict=True) == 0
+
+
+def test_graph_h1_lead_and_sections():
+    with tempfile.TemporaryDirectory() as d:
+        root = Path(d)
+        make_graph_vault(root)
+        t = root / "10 專論" / "主題A"
+        (t / "主題A.md").write_text(
+            note('type: moc\ntopics:\n  - "[[Index]]"\nlayer: 專論\n', "# 主題A\n\n回到 [[Index]]。\n\n[[概念一]] [[壞一]] [[壞二]] [[事故]]\n\n## 待確認事項\n"),
+            encoding="utf-8",
+        )
+        (t / "概念一.md").write_text(
+            note('type: concept\ntopics:\n  - "[[主題A]]"\n', "# 概念一\n\n回到 [[主題A|上層]]。\n\n## 相關筆記\n\n## 查證補記（2026-12-01）\n\n## 待確認事項\n\n## 參考來源\n"),
+            encoding="utf-8",
+        )
+        (t / "壞一.md").write_text(
+            note('type: concept\ntopics:\n  - "[[主題A]]"\n', "# 別的標題\n\n回到 [[Index]]。\n\n## 待確認事項\n\n## 相關筆記\n\n## 參考來源\n\n## 查證補記（2026-12-01）\n"),
+            encoding="utf-8",
+        )
+        (t / "壞二.md").write_text(
+            note('type: concept\ntopics:\n  - "[[主題A]]"\n', "# 壞二\n\n```mermaid\nflowchart LR\n  A --> B\n```\n\n回到 [[主題A]]。\n"),
+            encoding="utf-8",
+        )
+        (t / "事故.md").write_text(  # postmortem 不在 required_sections_types
+            note('type: postmortem\ntopics:\n  - "[[主題A]]"\n', "# 事故\n回到 [[主題A]]。\n"),
+            encoding="utf-8",
+        )
+        rep = diagnose(root, rules=SKELETON_RULES)
+        assert [(f.file, f.line) for f in rep.of("h1-mismatch")] == [("10 專論/主題A/壞一.md", 8)]
+        assert rules_of(rep, "lead-link") == [
+            ("10 專論/主題A/壞一.md", "首段連到 [[Index]]，應先連回 topics 第一項 [[主題A]]"),
+            ("10 專論/主題A/壞二.md", "首段沒有連結，應先連回 topics 第一項 [[主題A]]"),
+        ]
+        assert files_of(rep, "missing-section") == ["10 專論/主題A/壞二.md"]
+        assert [(f.file, f.line) for f in rep.of("section-order")] == [("10 專論/主題A/壞一.md", 14), ("10 專論/主題A/壞一.md", 18)]
+        assert "「相關筆記」排在結尾章節「待確認事項」之後" in rep.of("section-order")[0].message
+        assert "「查證補記（2026-12-01）」須在「參考來源」之前" in rep.of("section-order")[1].message
+        assert run_audit_with(root, SKELETON_RULES, strict=True) == 1
+
+
+def test_graph_order_and_chapter_entries():
+    with tempfile.TemporaryDirectory() as d:
+        root = Path(d)
+        make_graph_vault(root)
+        t = root / "10 專論" / "主題A"
+        (root / "Index.md").write_text(note("type: moc\n", "[[主題A]] [[主題B]]\n"), encoding="utf-8")
+        (root / "10 專論" / "主題B").mkdir()
+        (root / "10 專論" / "主題B" / "主題B.md").write_text(  # 與主題A 同為 order 1：總入口底下不比
+            note('type: moc\ntopics:\n  - "[[Index]]"\nlayer: 專論\norder: 1\n', ""), encoding="utf-8"
+        )
+        links = "[[主題A 第一章總覽]] [[第二章入口]] [[概念一]] [[散篇]]"
+        (t / "主題A.md").write_text(note('type: moc\ntopics:\n  - "[[Index]]"\nlayer: 專論\norder: 1\n', links), encoding="utf-8")
+        entries = {"主題A 第一章總覽": 100, "第二章入口": 250}
+        for name, order in entries.items():
+            (t / f"{name}.md").write_text(note(f'type: moc\ntopics:\n  - "[[主題A]]"\norder: {order}\n', ""), encoding="utf-8")
+        kids = {"一之一": ("主題A 第一章總覽", 101), "一之二": ("主題A 第一章總覽", 201), "一之三": ("主題A 第一章總覽", 101), "二之一": ("第二章入口", 251)}
+        for name, (parent, order) in kids.items():
+            (t / f"{name}.md").write_text(note(f'type: concept\ntopics:\n  - "[[{parent}]]"\norder: {order}\n', ""), encoding="utf-8")
+        (t / "概念一.md").write_text(note('type: concept\ntopics:\n  - "[[主題A]]"\norder: 1\n', ""), encoding="utf-8")
+        (t / "散篇.md").write_text(  # 沒有章入口的章（如依來源分群）：掛主題 MOC 時不比區間
+            note('type: concept\ntopics:\n  - "[[主題A]]"\norder: 1001\n', ""), encoding="utf-8"
+        )
+        rules = {**GRAPH_RULES, "allowed_keys": [*GRAPH_RULES["allowed_keys"], "order"], "chapter_step": 100, "chapter_name_pattern": "{topic} .+總覽"}
+        rep = diagnose(root, rules=rules)
+        assert rules_of(rep, "order-mismatch") == [
+            ("10 專論/主題A/一之二.md", "order: 201 不在章入口 主題A 第一章總覽（100）的區間 101–199"),
+            ("10 專論/主題A/一之三.md", "order: 101 與 一之一 重複（同屬 主題A 第一章總覽）"),
+            ("10 專論/主題A/第二章入口.md", "章入口的 order 須為 100 的倍數（實際：250）"),
+        ]
+        assert files_of(rep, "chapter-name") == ["10 專論/主題A/第二章入口.md"]
+        assert diagnose(root, rules={**rules, "chapter_step": None}).of("order-mismatch") == []
+
+
+def test_graph_platforms_layer_and_topic_tag_rules():
+    with tempfile.TemporaryDirectory() as d:
+        root = Path(d)
+        make_graph_vault(root)
+        (root / "10 專論" / "主題A" / "概念一.md").write_text(
+            note('type: concept\ntopics:\n  - "[[主題A]]"\nplatforms: [macOS]\nlayer: 專論\ntags: [主題a, MOC, 跨主題]\n', ""),
+            encoding="utf-8",
+        )
+        rules = {**GRAPH_RULES, "forbid_platforms_folders": ["10 專論"], "forbid_topic_tag": True}
+        rep = diagnose(root, rules=rules)
+        assert rules_of(rep, "bad-platforms") == [("10 專論/主題A/概念一.md", "10 專論 下的筆記不放 platforms")]
+        assert files_of(rep, "stray-layer") == ["10 專論/主題A/概念一.md"]  # 主題A.md 的 layer 不算
+        assert rules_of(rep, "topic-tag") == [("10 專論/主題A/概念一.md", "tags 重複主題名或 moc：主題a、MOC")]
+
+
+def test_bad_chapter_pattern_is_a_usage_error():
+    with tempfile.TemporaryDirectory() as d:
+        root = Path(d)
+        make_graph_vault(root)
+        (root / ".obsidian-audit.json").write_text('{"layout": "graph", "chapter_name_pattern": "{topic} (.+"}', encoding="utf-8")
+        raises_usage(lambda: load_rules(root), "chapter_name_pattern 不是有效的正規式")
+        (root / ".obsidian-audit.json").write_text('{"layout": "graph", "chapter_step": "100"}', encoding="utf-8")
+        raises_usage(lambda: load_rules(root), "'chapter_step' 須為整數或 null")
+
 if __name__ == "__main__":
     failed = 0
     for name, fn in list(globals().items()):
