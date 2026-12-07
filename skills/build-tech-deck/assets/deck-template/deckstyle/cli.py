@@ -1,4 +1,4 @@
-"""命令列入口：`deckstyle new | build | preview | lint | outline | inspect | schema | template | theme | doctor`。
+"""命令列入口：`deckstyle new | build | preview | lint | outline | inspect | readme | schema | template | theme | doctor`。
 
     uv run deckstyle new deck/                       # 從範本建一份簡報（deck.yml 與 screens/）
     uv run deckstyle build deck/                     # 建置並跑 lint；加 --pdf 另匯出向量 PDF（PowerPoint，沒有才用 LibreOffice）
@@ -6,6 +6,7 @@
     uv run deckstyle lint out.pptx --deny shop-api   # 只檢查既有的 .pptx
     uv run deckstyle outline deck/                   # 規格 → Markdown 大綱（供 diff 與審稿）
     uv run deckstyle inspect deck/                   # 列出作者等中繼資料的分層來源與合併結果
+    uv run deckstyle readme --write                  # 把統一的簡報與專論說明寫進根 README；--check 核對是否還一致
     uv run deckstyle schema spec -o spec.schema.json # 輸出 JSON Schema，給編輯器補全與驗證 deck.yml
     uv run deckstyle template -o brand.pptx          # 輸出空的品牌範本（主題、母片、具名版面）
     uv run deckstyle theme                           # 驗證並列出品牌（_brand.yml）與設計參數（design.yml）
@@ -27,7 +28,7 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
-from . import brand, config, design, facts, yamlio
+from . import brand, config, design, facts, readme, yamlio
 from .export import ExportError
 from .preview import PreviewError
 from .spec import SpecError, from_yaml
@@ -287,6 +288,45 @@ def cmd_theme(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_readme(args: argparse.Namespace) -> int:
+    root = config.project_root(args.start.resolve())
+    if root is None:
+        raise CliError(f"{args.start} 往上找不到專案根（含 .git 的目錄）")
+    section = readme.render(root)
+    issues = readme.problems(root)
+    if args.json:
+        facts = readme.collect(root)
+        print(
+            json.dumps(
+                {
+                    "root": str(root),
+                    "output_dir": facts.output_dir,
+                    "render": list(facts.render),
+                    "decks": [deck.directory.as_posix() for deck in facts.decks],
+                    "problems": issues,
+                    "section": section,
+                },
+                ensure_ascii=False,
+                indent=2,
+            )
+        )
+    if args.write:
+        path = root / "README.md"
+        current = path.read_text(encoding="utf-8") if path.is_file() else ""
+        path.write_text(readme.splice(current, section), encoding="utf-8")
+        readme.ensure_gitignore(root)
+        if not args.json:
+            print(f"✓ {path}", file=sys.stderr)
+        return 0
+    if args.check:
+        if issues and not args.json:
+            print("\n".join(issues), file=sys.stderr)
+        return 1 if issues else 0
+    if not args.json:
+        print(section, end="")
+    return 0
+
+
 def cmd_doctor(args: argparse.Namespace) -> int:
     from . import doctor, platforms
 
@@ -315,7 +355,12 @@ def parser() -> argparse.ArgumentParser:
 
     b = sub.add_parser("build", help="由規格產出 .pptx 並跑 lint")
     b.add_argument("spec", type=Path, help="deck.yml，或含它的目錄")
-    b.add_argument("-o", "--output", type=Path, help="輸出 .pptx（預設：<簡報目錄>/_output/<output-file>.pptx）")
+    b.add_argument(
+        "-o",
+        "--output",
+        type=Path,
+        help="輸出 .pptx（預設：專案設了 output-dir 就鏡射到專案根，否則 <簡報目錄>/_output/<output-file>.pptx）",
+    )
     only = b.add_mutually_exclusive_group()
     only.add_argument(
         "--pdf",
@@ -361,6 +406,16 @@ def parser() -> argparse.ArgumentParser:
     i.add_argument("spec", type=Path)
     i.set_defaults(fn=cmd_inspect)
 
+    rd = sub.add_parser("readme", help="印出或寫入根 README 的簡報與專論說明")
+    rd.add_argument("start", type=Path, nargs="?", default=Path(), help="從這個目錄往上找專案根（預設目前目錄）")
+    mode = rd.add_mutually_exclusive_group()
+    mode.add_argument("--write", action="store_true", help="寫進 <專案根>/README.md，並在 .gitignore 補上 _output/")
+    mode.add_argument(
+        "--check", action="store_true", help="說明過期、輸出目錄不是 _output，或 _output/ 沒被忽略時以 1 結束"
+    )
+    rd.add_argument("--json", action="store_true", help="以 JSON 輸出路徑與檢查結果")
+    rd.set_defaults(fn=cmd_readme)
+
     sc = sub.add_parser("schema", help="輸出 JSON Schema")
     sc.add_argument("name", choices=("spec", "metadata"))
     sc.add_argument("-o", "--output", type=Path)
@@ -402,7 +457,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     except FileNotFoundError as e:
         print(f"檔案不存在：{e}", file=sys.stderr)
         return 2
-    except (CliError, ExportError, PreviewError) as e:
+    except (CliError, ExportError, PreviewError, readme.ReadmeError) as e:
         print(e, file=sys.stderr)
         return 2
 

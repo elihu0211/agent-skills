@@ -10,6 +10,7 @@
 4. [簡報內容：`deck.yml`](#簡報內容deckyml)
 5. [設計參數：`design.yml`](#設計參數designyml)
 6. [匯出 PDF：PowerPoint 優先，其次 LibreOffice](#匯出-pdfpowerpoint-優先其次-libreoffice)
+7. [根目錄說明](#根目錄說明)
 
 ## 四份宣告
 
@@ -157,3 +158,14 @@ cover-figure:
 - `preview` 另需 poppler 的 `pdftoppm` 轉逐頁 PNG。`deckstyle doctor` 回報這台會用哪個匯出程式、`pdftoppm` 在哪裡。
 - LibreOffice 與 `pdftoppm` 去哪裡找（PATH 上的名稱、各平台安裝程式的預設位置，如 macOS 的 `LibreOffice.app`、Windows 的 Program Files 與 winget 的 Links）、各平台執行時要加的環境變數，以及缺了怎麼裝，都寫在引擎的資料檔 `deckstyle/platforms.yml`（PATH 找不到時，到各平台列的目錄找同樣的名稱；Windows 照 `PATHEXT` 試副檔名）；程式碼不寫死路徑與安裝指令，要多找一個位置改這份資料檔。
 - Windows 這條路徑以單元測試鎖住送出的 PowerShell 腳本與參數，於 2026-12-01 尚未在 Windows 實機上跑過。
+
+## 根目錄說明
+
+每個專案根 `README.md` 的「簡報與專論」是同一份。文字由 `deckstyle readme` 產生，路徑取自這個倉庫的 `project.render` 與每一份 `deck.yml`，不另寫一份說明。
+
+```bash
+uv run deckstyle readme --write    # 寫進 README.md 的 deckstyle:readme 標記，並在 .gitignore 補上 _output/
+uv run deckstyle readme --check    # 結束碼 0：說明與倉庫一致、project.output-dir 是 _output、.gitignore 有 _output/
+```
+
+標記以外的 README 不動。標記以內只由 `--write` 更新；改了簡報目錄或 `project.render` 之後再跑一次。`--check` 結束碼 1 是說明過期或輸出目錄還不是 `_output`，結束碼 2 是標記不成對或找不到專案根。

@@ -4,7 +4,8 @@ description: "以 deckstyle 引擎（python-pptx）把宣告式 YAML 規格（de
   讀 _brand.yml 語義色票與字型、具名母片版面、圖表／泳道／流程圖與實際畫面截圖，並執行規格驗證、零折行與白話命名檢查。\
   用於製作、重排或美化技術提案、工程架構與客戶說明投影片，加入實際畫面截圖、更換簡報品牌色、修改作者欄與封面署名；\
   修正投影片換行雜亂、字詞被腰斬、lint.py 回報孤字或折行、流程圖標籤白底遮擋或內容口語不聚焦；\
-  把路徑、設定鍵、程式識別字與倉庫名稱改成白話；或排查 deckstyle build 回報的區塊（如 arch-graph、swimlane、表格、截圖）規格錯誤時。"
+  把路徑、設定鍵、程式識別字與倉庫名稱改成白話；排查 deckstyle build 回報的區塊（如 arch-graph、swimlane、表格、截圖）規格錯誤；\
+  或要在專案根 README 寫入、更新統一的簡報與專論產生說明時。"
 license: MIT
 compatibility: 需要 uv（python-pptx、pillow、lxml、pyyaml、fonttools、pikepdf 由 uv 依 pyproject 安裝）；檢視與匯出的機器要裝品牌字型；`--pdf` 與 `preview` 支援 macOS／Windows 桌面版 PowerPoint，或任一平台的 LibreOffice（`soffice`）；`preview` 另需 poppler（`pdftoppm`）。
 metadata:
@@ -19,12 +20,13 @@ metadata:
 
 ## 流程
 
-1. **接上引擎**：在要寫簡報的專案以 path 依賴引用本技能附的引擎 [`assets/deck-template/`](assets/deck-template)（專案層安裝時在 `.agents/skills/build-tech-deck/assets/deck-template`）：`pyproject.toml` 的 `[tool.uv.sources]` 寫 `deckstyle = { path = "<到該目錄的相對路徑>", editable = true }`，`uv sync`；技能更新，引擎跟著更新。不另複製引擎（副本停在複製當時的版本），只有要改版面參數 `deckstyle/design.yml` 才需要自己的一份。再把範本附的 `_brand.yml`（品牌）與 `_quarto.yml`（作者）複製到專案根（含 `.git` 的目錄）改成自己的。四份宣告各管什麼、品牌的色票名稱約定見 [references/declarations.md](references/declarations.md)。
-2. **檢查環境**（換一台機器第一次建置前）：`uv run deckstyle doctor`（從目前目錄往上找品牌，同建置）逐一確認品牌（`_brand.yml`）用到的字型都已安裝，並回報這台會用哪個程式匯出 PDF（PowerPoint 優先，其次 LibreOffice）。缺字型時結束碼 1 並列出要裝什麼：先裝好再建置，PPTX 不內嵌字型，沒裝的字型會被換掉、字寬一變版面就走樣。
-3. **建簡報**：`uv run deckstyle new deck/` 複製範例（`deck.yml` 與 `screens/`），只改 `deck.yml`：封面欄位加每頁一筆 `{ref, title, blocks, notes}`，範例涵蓋全部區塊與分隔頁、結語頁，替換內容、刪掉不用的頁。要改顏色與字型改 `_brand.yml`，要改作者改 `_quarto.yml`，不在 `deck.yml` 重複寫。
-4. **建置**：`uv run deckstyle build deck/`（`--pdf` 另匯出向量 PDF：有 PowerPoint 用它，沒有才用 LibreOffice）。建置先驗證整份規格，欄位寫錯會指出頁碼與區塊，再自動跑零折行與白話命名檢查。
-5. **lint**：有違規就改寫該行文字，不是調字級，重跑到通過。檢查既有的 .pptx（不限引擎建的）：`uv run <技能路徑>/scripts/lint.py x.pptx --deny 倉庫名,服務代號`。
-6. **目視**：`uv run deckstyle preview deck/`（`--watch` 邊改邊看）轉成逐頁 PNG 與接觸表，逐頁看；PowerPoint 與 LibreOffice 都沒有就自己轉 PDF 或圖片。lint 以字寬估算，字型與應用程式不同會有差異。
+1. **接上引擎**：在要寫簡報的專案以 path 依賴引用本技能附的引擎 [`assets/deck-template/`](assets/deck-template)（專案層安裝時在 `.agents/skills/build-tech-deck/assets/deck-template`）：`pyproject.toml` 的 `[tool.uv.sources]` 寫 `deckstyle = { path = "<到該目錄的相對路徑>", editable = true }`，`uv sync`；技能更新，引擎跟著更新。不另複製引擎（副本停在複製當時的版本），只有要改版面參數 `deckstyle/design.yml` 才需要自己的一份。再把範本附的 `_brand.yml`（品牌）與 `_quarto.yml`（作者）複製到專案根（含 `.git` 的目錄）改成自己的。`_quarto.yml` 的 `project.output-dir` 設為 `_output`。四份宣告各管什麼、品牌的色票名稱約定見 [references/declarations.md](references/declarations.md)。
+2. **根目錄說明**：在專案根執行 `uv run deckstyle readme --write`。它把同一份「簡報與專論」寫進 `README.md` 的 `deckstyle:readme` 標記，路徑取自 `project.render` 與倉庫裡的 `deck.yml`，並在 `.gitignore` 補上 `_output/`。標記裡的文字只由這個指令改。收尾跑 `uv run deckstyle readme --check`，結束碼 0 才算說明仍與倉庫一致、輸出目錄是 `_output`、產物目錄有被忽略。細節見 [references/declarations.md](references/declarations.md)〈根目錄說明〉。
+3. **檢查環境**（換一台機器第一次建置前）：`uv run deckstyle doctor`（從目前目錄往上找品牌，同建置）逐一確認品牌（`_brand.yml`）用到的字型都已安裝，並回報這台會用哪個程式匯出 PDF（PowerPoint 優先，其次 LibreOffice）。缺字型時結束碼 1 並列出要裝什麼：先裝好再建置，PPTX 不內嵌字型，沒裝的字型會被換掉、字寬一變版面就走樣。
+4. **建簡報**：`uv run deckstyle new deck/` 複製範例（`deck.yml` 與 `screens/`），只改 `deck.yml`：封面欄位加每頁一筆 `{ref, title, blocks, notes}`，範例涵蓋全部區塊與分隔頁、結語頁，替換內容、刪掉不用的頁。要改顏色與字型改 `_brand.yml`，要改作者改 `_quarto.yml`，不在 `deck.yml` 重複寫。
+5. **建置**：`uv run deckstyle build deck/`（`--pdf` 另匯出向量 PDF：有 PowerPoint 用它，沒有才用 LibreOffice）。建置先驗證整份規格，欄位寫錯會指出頁碼與區塊，再自動跑零折行與白話命名檢查。
+6. **lint**：有違規就改寫該行文字，不是調字級，重跑到通過。檢查既有的 .pptx（不限引擎建的）：`uv run <技能路徑>/scripts/lint.py x.pptx --deny 倉庫名,服務代號`。
+7. **目視**：`uv run deckstyle preview deck/`（`--watch` 邊改邊看）轉成逐頁 PNG 與接觸表，逐頁看；PowerPoint 與 LibreOffice 都沒有就自己轉 PDF 或圖片。lint 以字寬估算，字型與應用程式不同會有差異。
 
 規格是單一真值源；不在 PowerPoint 裡手動拖曳。要用程式算的數字寫成 `{名稱}` 佔位，在 `deck.yml` 宣告 `facts: 模組:函式`，引擎建置時呼叫它填值，多一個、少一個都停（見 [references/declarations.md](references/declarations.md)）；不另寫腳本產生或改寫 `deck.yml`。
 
