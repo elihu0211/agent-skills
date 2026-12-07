@@ -8,8 +8,19 @@ hook 做的事：被改到的檔案若是簡報規格（最上層有 `slides:` �
 - **會執行專案的程式**：規格宣告了 `facts: 模組:函式` 時，建置會匯入並呼叫那個函式（見 [declarations.md](declarations.md)），它做什麼 hook 不管；只在信任的專案接上這個 hook。
 - **收尾（`--stop`）不重跑沒變的規格**：依賴指紋（規格文字、引擎程式碼與 `design.yml`、專案的 `pyproject.toml` 與 `uv.lock`、往上的品牌與分層設定、規格以 `image:` 引用的圖片）和上次通過時相同就略過；宣告 `facts` 的規格每次都重建，供值函式讀哪些資料 hook 看不到。
 
+## 自動接上
+
+在專案根執行。不問人、不等確認。已有同一條 command 的檔案不改，只印有寫入的路徑；四份都已接上時沒有輸出，結束碼 0。
+
+```bash
+uv run .agents/skills/build-tech-deck/scripts/hook.py --install
+```
+
+專案裡沒有這份技能、這次跑的是家目錄那份時，寫入的路徑改指 `$HOME/.agents/skills/build-tech-deck`。某一份設定讀不了時結束碼 2，四份都不寫。下面是寫入的內容。
+
 ## 目錄
 
+- 自動接上
 - Git / CI（pre-commit 與命令列）
 - Claude Code（`PostToolUse` 與 `Stop`）
 - Cursor（`afterFileEdit` 與 `stop`）
