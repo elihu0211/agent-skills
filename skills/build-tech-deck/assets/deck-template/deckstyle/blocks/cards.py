@@ -1,17 +1,17 @@
-"""`cards`：並列的語義卡片；方框依字最多的那格取高度，最高到 `limits.card-max-h`。"""
+"""`cards`：並列的論證註記；每則是語義色的上緣細線、標題與說明，不畫外框，高度依字最多的那則，最高到 `limits.card-max-h`。"""
 
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from pptx.enum.text import MSO_ANCHOR
-
-from ..draw import card, split
+from ..draw import note, note_height, split
 from ..outline import md_titled
 from ..schema import BOOL
 from ..theme import Theme
-from ._base import TXT, Block, Context, content_box_h
+from ._base import TXT, Block, Context
+
+_GAP = 0.32  # 並列註記之間（英吋）：沒有外框，靠留白分開
 
 
 def _cards_fonts(t: Theme, n: int, small: bool) -> tuple[float, float]:
@@ -21,11 +21,12 @@ def _cards_fonts(t: Theme, n: int, small: bool) -> tuple[float, float]:
 
 
 def cards_box_h(t: Theme, items: Sequence[dict[str, Any]], bullet: bool = True) -> float:
-    """`cards` 方框的高度：依內容，最高到 `card-max-h`。"""
+    """`cards` 的高度：字最多的那則註記，最高到 `card-max-h`。"""
     n = len(items)
     tfs, bfs = _cards_fonts(t, n, small=False)
-    cw = split(t.layout.left, t.layout.width, n, 0.24)[0][1]
-    return min(t.limits.card_max_h, content_box_h(t, items, cw, tfs, bfs, bullet=bullet))
+    cw = split(t.layout.left, t.layout.width, n, _GAP)[0][1]
+    need = max(note_height(t, cw, it["title"], it.get("body"), tfs, bfs, bullet=bullet) for it in items)
+    return min(t.limits.card_max_h, need)
 
 
 def draw(
@@ -40,26 +41,15 @@ def draw(
 ) -> float:
     n = len(items)
     need = cards_box_h(t, items, bullet)  # 依內容取高度；配到的高度比內容需要的還矮才改小字
-    box_h = min(height, need)
-    small = box_h < need - 1e-6 and box_h < 2.2
+    small = height < need - 1e-6
     tfs, bfs = _cards_fonts(t, n, small)
-    for (x, cw), it in zip(split(t.layout.left, t.layout.width, n, 0.24), items, strict=True):
-        card(
-            t,
-            slide,
-            x,
-            y,
-            cw,
-            box_h,
-            it.get("kind", "gray"),
-            it["title"],
-            it.get("body"),
-            tfs=tfs,
-            bfs=bfs,
-            bullet=bullet,
-            valign=MSO_ANCHOR.MIDDLE,
+    used = 0.0
+    for (x, cw), it in zip(split(t.layout.left, t.layout.width, n, _GAP), items, strict=True):
+        h = note(
+            t, slide, x, y, cw, it.get("kind", "gray"), it["title"], it.get("body"), tfs=tfs, bfs=bfs, bullet=bullet
         )
-    return box_h
+        used = max(used, h)
+    return min(height, used)
 
 
 def _height(t: Theme, kw: Mapping[str, Any], share: float) -> float:

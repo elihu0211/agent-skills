@@ -1,4 +1,4 @@
-"""`layers`：分層金字塔；左側由窄到寬疊放的層，右側是各層的對應說明，以細虛線相連。"""
+"""`layers`：分層金字塔；左側由窄到寬疊放的層，右側是各層的對應說明（不加框），以細虛線相連。"""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ from typing import Any
 
 from pptx.enum.text import MSO_ANCHOR
 
-from ..draw import card, seg
+from ..draw import card, note, note_height, seg
 from ..outline import md_table
 from ..schema import NUM, STR
 from ..spec import as_lines
@@ -29,7 +29,7 @@ def draw(
     n = len(tiers)
     gap = 0.10
     th = min(1.30, (height - gap * (n - 1)) / n)
-    rx = t.layout.left + left_w + 0.55
+    rx = t.layout.left + left_w + 0.55 + 0.14  # 說明不加框：文字從原本框內距的位置起排
     rw = t.layout.right - rx
     for i, tier in enumerate(tiers):
         ty = y + i * (th + gap)
@@ -64,21 +64,20 @@ def draw(
             dash=True,
             arrow=False,
         )
-        card(
+        tfs, bfs = t.size("layers", "title"), t.size("layers", "body")
+        text_h = note_height(t, rw, tier["title"], tier.get("body"), tfs, bfs, rule=False)
+        note(
             t,
             slide,
             rx,
-            ty,
+            ty + max(0.0, (th - text_h) / 2),
             rw,
-            th,
-            "white",
+            None,
             tier["title"],
             tier.get("body"),
-            tfs=t.size("layers", "title"),
-            bfs=t.size("layers", "body"),
-            valign=MSO_ANCHOR.MIDDLE,
-            pad_x=0.14,
-            pad_y=0.06,
+            tfs=tfs,
+            bfs=bfs,
+            rule=False,
         )
     return n * th + (n - 1) * gap
 

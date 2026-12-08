@@ -53,12 +53,13 @@ class Theme:
     design: Design
     lang: str
     # 墨色與中性
-    ink: RGBColor  # 標題、主要內文、表頭底
+    ink: RGBColor  # 標題、主要內文、表格的頭尾粗線
     gray: RGBColor  # 次要文字、說明
     muted: RGBColor  # 頁尾、一般連線
     rule: RGBColor  # 細分隔線
+    dim: RGBColor  # 圖表裡沒被強調的資料（淡化的長條）
     white: RGBColor
-    row_alt: RGBColor  # 泳道與時程軌道的交錯列底
+    row_alt: RGBColor  # 泳道的交錯列底
     gray_fill: RGBColor  # 中性卡片底
     tones: Mapping[str, Tone]
     cards: Mapping[str, Card]
@@ -163,6 +164,7 @@ class Theme:
             gray=gray,
             muted=muted,
             rule=rule,
+            dim=c("slate-dim"),
             white=white,
             row_alt=c("slate-wash"),
             gray_fill=gray_fill,

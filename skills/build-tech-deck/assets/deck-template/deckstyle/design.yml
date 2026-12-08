@@ -44,35 +44,46 @@ frame:
   cover-subtitle-w: 5.83   # 封面副標的行寬上限，長句不拉滿整頁
   divider-ref-y: 2.2
   divider-title-y: 2.65
-  divider-title-h: 1.2
+  divider-title-h: 1.4
   divider-sub-y: 4.2
   divider-sub-h: 0.8
   closing-title-y: 2.5
   closing-title-h: 1.4
   closing-sub-h: 0.8
 
-# 字級（pt）：頁面框架與跨區塊共用的幾階；各區塊自己的字級在下面的 blocks。line-em 是行高倍數，不是字級。
+# 字級表（pt）：整份簡報只用這七階，type 與 blocks 都寫階名。相鄰兩階至少差 1.5 pt，投影時看得出層級；
+# 從前 10–14.5 pt 之間有十種字級，彼此差 0.2–0.5 pt，只讓小字看起來參差。加階前先想能不能併進現有的一階。
+scale:
+  xs: 10.5       # 頁尾、資料來源、署名下行、連線標籤與徽章
+  sm: 12         # 圖表文字與數值、註記內文、節點與泳道內文、密表格內文
+  md: 14         # 表格、註記標題、圖表標題、結論列、卡片
+  lg: 16         # 流程標題、KPI 與門檻標題、封面副標
+  xl: 20         # 分層名、分隔頁副標
+  xxl: 25.5      # 每頁標題
+  display: 40    # 封面與結語標題、KPI 與門檻的大數字
+
+# 頁面框架與跨區塊共用的字級（字級表的階名）；line-em 等是倍數，不是字級。
 type:
-  cover-category: 11     # 眉標（單位｜場合）
-  cover-title: 38        # 封面標題（50 px），最多兩行
-  cover-subtitle: 15     # 封面副標（20 px）
-  cover-author: 11.5     # 封面與結語頁左下的署名（粗體墨色）
-  cover-meta: 10.5       # 署名下的單位、指導與日期（輔助灰）
-  divider-ref: 12        # 分隔頁的章節標籤
-  divider-title: 34
-  divider-sub: 18
-  closing-title: 40
-  slide-ref: 11
-  slide-title: 25.5
-  footer: 10.5
-  note: 14.5
-  source: 10.5        # 資料來源列（輔助灰）
-  panel-title: 14.0   # 右側論證卡片（arch_graph、bench_chart、shots、chart 共用）
-  panel-body: 11.8
-  label: 10.0         # 連線標籤與序號徽章的小字
-  kpi-value: 40       # kpi 區塊的大數字
-  body: 18            # 範本「標題與內容」版面的內文第一層，往下每層小 2 pt；手工加的文字框也用它
-  body-min: 12        # 內文往下遞減的下限
+  cover-category: sm     # 眉標（單位｜場合）
+  cover-title: display   # 封面標題，最多兩行
+  cover-subtitle: lg     # 封面副標
+  cover-author: sm       # 封面與結語頁左下的署名（粗體墨色）
+  cover-meta: xs         # 署名下的單位、指導與日期（輔助灰）
+  divider-ref: sm        # 分隔頁的章節標籤
+  divider-title: display
+  divider-sub: xl
+  closing-title: display
+  slide-ref: sm
+  slide-title: xxl
+  footer: xs
+  note: md
+  source: xs          # 資料來源列（輔助灰）
+  panel-title: md     # 右側論證註記與泳道圖下方的論證（arch_graph、bench_chart、shots、chart、swimlane 共用）
+  panel-body: sm
+  label: xs           # 連線標籤與序號徽章的小字
+  kpi-value: display  # kpi 區塊的大數字
+  body: lg            # 範本「標題與內容」版面的內文第一層，往下每層小 2 pt（lg、md、sm）；手工加的文字框也用它
+  body-min: sm        # 內文往下遞減的下限
   title-line: 1.22     # 封面、分隔頁、結語頁大標題的行高倍數
   title-tracking: 0.02 # 大標題的字距（em）：中文字距微調 +2%
   subtitle-line: 1.55  # 封面副標的行高倍數
@@ -106,32 +117,32 @@ lint:
   bold-extra: 0.05
   single-line: 0.95
 
-# 各區塊的局部字級（pt），鍵是規格裡的區塊名稱。寫成清單的依項目多寡分階，第一階給項目最少的：
-# cards 3 欄以內／4 欄以上，flow 4 個以內／5 個／6 個以上，columns 2 欄／3 欄以上，arch-graph 沒有／有右側論證欄，
-# table 的內文是基準列高夠高／不夠高。cards 的 small-* 是配到的高度比內容需要的矮時改用的小一號。
+# 各區塊的局部字級（字級表的階名），鍵是規格裡的區塊名稱。寫成清單的依項目多寡分階，第一階給項目最少的：
+# cards 3 欄以內／4 欄以上，flow 4 個以內／5 個／6 個以上，table 的內文是基準列高夠高／不夠高。
+# cards 的 small-* 是配到的高度比內容需要的矮時改用的小一號。
 # 改了就重跑 tests/test_limits.py，字數上限表（references/patterns.md）跟著更新。
 blocks:
-  banner: {title: 16.5, body: 13.5}
-  cards: {title: [18.5, 15.5], body: [14.5, 12.5], small-title: [15.5, 14.0], small-body: [12.5, 11.5]}
-  flow: {title: [16.0, 14.5, 13.5], body: [12.5, 11.5, 11.0], caption: 13.0}
-  swimlane: {lane: 13.0, title: 13.5, body: 11.0, thesis-title: 13.5, thesis-body: 11.5}
+  banner: {title: lg, body: md}
+  cards: {title: md, body: [md, sm], small-title: md, small-body: sm}
+  flow: {title: [lg, md, md], body: sm, caption: md}
+  swimlane: {lane: md, title: md, body: sm}
   arch-graph:
-    title: [14.5, 13.5]
-    body: [11.8, 11.2]
-    zone-title: 14.0
-    zone-body: 11.5
-    header: 12.5        # 欄標題
-    pill: 9.0           # 三字以上的徽章
-    blocked-mark: 9.5   # 阻斷邊中點的「✕」
-  bench-chart: {title: 13.5, label: 11.5}
-  timeline-diagram: {track: 14.5, time: 11.0, title: 13.5, body: 11.5}
-  table: {head: 13.0, body: [13.5, 12.5]}
-  steps: {num: 38.0, title: 18.5, body: 14.0}
-  columns: {title: [20.0, 18.5], body: [14.5, 13.8]}
-  shots: {caption: 12.0}
-  layers: {name: 20.0, sub: 12.5, title: 16.0, body: 12.5}
-  kpi: {label: 16.0, sub: 12.5}
-  chart: {title: 13.5, text: 12.0, value: 11.0}   # text：圖例與類別標籤；value：數值軸與資料標籤
-  scatter: {axis: 12.5, tick: 11.0, label: 12.0, quadrant: 12.5}   # 軸名、起訖值、點的名稱、象限名稱
-  references: {size: 14.0}
+    title: md
+    body: sm
+    zone-title: md
+    zone-body: sm
+    header: sm          # 欄標題
+    pill: xs            # 三字以上的徽章
+    blocked-mark: xs    # 阻斷邊中點的「✕」
+  timeline-diagram: {track: md, time: sm, title: md, body: sm}
+  table: {head: md, body: [md, sm]}
+  steps: {num: display, title: lg, body: md}
+  columns: {title: lg, body: md}
+  shots: {caption: sm}
+  layers: {name: xl, sub: sm, title: lg, body: sm}
+  kpi: {label: lg, sub: sm}
+  chart: {title: md, text: sm, value: sm}   # text：圖例與類別標籤；value：數值軸與資料標籤
+  scatter: {axis: sm, tick: xs, label: sm, quadrant: sm}   # 軸名、起訖值、點的名稱、象限名稱
+  references: {size: md}
+  # 封面的架構縮影是一張縮小的圖：字級跟著圖的比例走，不進字級表
   cover-figure: {tag: 7.5, boundary: 8.5, title: 12.5, sub: 9.0, one-row-title: 10.5, item: 10.0, item-sub: 7.0, caption: 7.0}

@@ -1,4 +1,4 @@
-"""繪製原語：文字、線、圓角卡片、徽章、膠囊與卡片疊放。區塊（`blocks/`）的形狀多由這裡畫；原生表格、圖表、圖片與
+"""繪製原語：文字、線、圓角卡片、無框註記、徽章、膠囊與註記疊放。區塊（`blocks/`）的形狀多由這裡畫；原生表格、圖表、圖片與
 自動折行的文字框沒有對應的原語，區塊直接用 python-pptx。
 
 每個函式的第一個參數是 `Theme`：色票、線寬、字級都從它取，沒有模組層級的全域設定。
@@ -255,7 +255,6 @@ def pill(t: Theme, slide: Any, x: float, y: float, w: float, h: float, text: str
 _TITLE_SPACING = 1.12
 _EN_SPACING = 1.05
 _BODY_SPACING = 1.14
-_EN_RATIO = 0.70  # 英文名稱字級對標題字級的比
 _PARA_GAP = 3.0  # 段與段的間距（pt）
 
 
@@ -285,7 +284,7 @@ def card(
     """繪製單一語義卡片：圓角、細線、語義強調色。
 
     `en` 是標題下一行較小的英文名稱（中英並列的專有名詞，如「生產系譜」下的 Production Genealogy）：
-    字級約標題的七成、不加粗、灰字（深底卡片用內文色），與標題之間不留段距。
+    字級是字級表最小一階（`type.label`）、不加粗、灰字（深底卡片用內文色），與標題之間不留段距。
     `pad_top` 單獨指定上邊界（英吋），預設同 `pad_y`；卡片上緣疊著徽章時，用它把文字推到徽章下方。
     `align` 是標題、英文名與內文共用的水平對齊。`dash` 把外框改虛線（如無狀態節點池的分組框）；
     有些 `kind`（如 gray）框線色等於底色、視覺上不可見，這類情形用 `line_color` 另外指定框線色。
@@ -311,7 +310,7 @@ def card(
             pe.alignment = align
             pe.space_after = Pt(_PARA_GAP if items else 0)
             pe.line_spacing = _EN_SPACING
-            runs(t, pe, en, round(tfs * _EN_RATIO * 2) / 2, spec.ink if kind == "solid_dark" else t.muted, bold=False)
+            runs(t, pe, en, t.type.label, spec.ink if kind == "solid_dark" else t.muted, bold=False)
     for i, item in enumerate(items):
         p = tf.paragraphs[0] if (i == 0 and not title) else tf.add_paragraph()
         p.alignment = align
@@ -341,7 +340,7 @@ def card_text_height(
         total += wrap_count(title, tfs * (1 + t.lint.bold_extra), inner) * lh(tfs, _TITLE_SPACING)
         total += _PARA_GAP / 72.0 if items and not en else 0.0
         if en:
-            en_size = round(tfs * _EN_RATIO * 2) / 2
+            en_size = t.type.label
             total += wrap_count(en, en_size, inner) * lh(en_size, _EN_SPACING)
             total += _PARA_GAP / 72.0 if items else 0.0
     for i, item in enumerate(items):
@@ -365,6 +364,72 @@ _NOTE_RULE = 0.12  # 註記上緣色線到標題的距離（英吋）
 _NOTE_GAP = 0.34  # 註記之間的距離上限（英吋）
 
 
+def note_colors(t: Theme, kind: str | None) -> tuple[RGBColor, RGBColor]:
+    """註記的（上緣線色, 標題色）：語義 kind（含 `_fill`）取色族的本色與 `-text`，`dark`、`solid_dark` 取墨色，
+    其餘（gray、white）是中性灰線與墨色標題。"""
+    base = (kind or "gray").removesuffix("_fill")
+    if base in t.tones:
+        return t.tones[base].line, t.tones[base].text
+    return (t.ink, t.ink) if base in ("dark", "solid_dark") else (t.muted, t.ink)
+
+
+def note_height(
+    t: Theme,
+    w: float,
+    title: str,
+    body: str | Sequence[str] | None,
+    tfs: float,
+    bfs: float,
+    *,
+    bullet: bool = False,
+    rule: bool = True,
+) -> float:
+    """`note` 以這些參數排版後佔的高度（英吋），含上緣線到標題的距離。"""
+    return (_NOTE_RULE if rule else 0.0) + card_text_height(t, w, title, body, tfs, bfs, bullet, pad_x=0)
+
+
+def note(
+    t: Theme,
+    slide: Any,
+    x: float,
+    y: float,
+    w: float,
+    kind: str | None,
+    title: str,
+    body: str | Sequence[str] | None = None,
+    *,
+    tfs: float,
+    bfs: float,
+    bullet: bool = False,
+    rule: bool = True,
+) -> float:
+    """一則註記：語義色的上緣細線、標題（語義字色）與說明，不畫外框、不填底；回傳佔的高度（英吋）。
+
+    文字卡片一律畫成註記：方框只會把空白框起來，還和圖表搶視線。`rule=False` 不畫上緣線
+    （已有連線指過來的說明，如分層圖右側）。
+    """
+    line_color, head = note_colors(t, kind)
+    if rule:
+        line(t, slide, x, y, w, color=line_color, weight=t.line_strong)
+    top = _NOTE_RULE if rule else 0.0
+    th = card_text_height(t, w, title, body, tfs, bfs, bullet, pad_x=0)
+    tb = slide.shapes.add_textbox(Inches(x), Inches(y + top), Inches(w), Inches(th))
+    tf = tb.text_frame
+    tf.word_wrap = True
+    tf.margin_left = tf.margin_right = tf.margin_top = tf.margin_bottom = 0
+    items = as_lines(body)
+    p0 = tf.paragraphs[0]
+    p0.space_after = Pt(_PARA_GAP if items else 0)
+    p0.line_spacing = _TITLE_SPACING
+    runs(t, p0, title, tfs, head, bold=True)
+    for i, item in enumerate(items):
+        p = tf.add_paragraph()
+        p.space_after = Pt(_PARA_GAP if i < len(items) - 1 else 0)
+        p.line_spacing = _BODY_SPACING
+        runs(t, p, ("・" + item) if bullet else item, bfs, t.ink, bold=False)
+    return top + th
+
+
 def card_stack(
     t: Theme,
     slide: Any,
@@ -382,29 +447,16 @@ def card_stack(
     註記貼著圖表上緣排，讀者的視線從圖直接走到解讀。放不下 `gap` 的間距時，間距縮到剛好放得下。
     """
     tfs, bfs = t.type.panel_title, t.type.panel_body
-    heights = [card_text_height(t, w, it["title"], it.get("body"), tfs, bfs, bullet, pad_x=0) for it in items]
-    room = h - sum(heights) - _NOTE_RULE * len(items)
+    heights = [note_height(t, w, it["title"], it.get("body"), tfs, bfs, bullet=bullet) for it in items]
+    room = h - sum(heights)
     want = _NOTE_GAP if gap is None else gap
     step = min(want, room / (len(items) - 1)) if len(items) > 1 else 0.0
     cy = y
-    for it, th in zip(items, heights, strict=True):
-        kind = it.get("kind", "gray")
-        line(t, slide, x, cy, w, color=t.muted if kind in ("gray", "white") else kind_line(t, kind), weight=1.5)
-        tb = slide.shapes.add_textbox(Inches(x), Inches(cy + _NOTE_RULE), Inches(w), Inches(th))
-        tf = tb.text_frame
-        tf.word_wrap = True
-        tf.margin_left = tf.margin_right = tf.margin_top = tf.margin_bottom = 0
-        body = as_lines(it.get("body"))
-        p0 = tf.paragraphs[0]
-        p0.space_after = Pt(_PARA_GAP if body else 0)
-        p0.line_spacing = _TITLE_SPACING
-        runs(t, p0, it["title"], tfs, kind_head(t, kind), bold=True)
-        for i, item in enumerate(body):
-            p = tf.add_paragraph()
-            p.space_after = Pt(_PARA_GAP if i < len(body) - 1 else 0)
-            p.line_spacing = _BODY_SPACING
-            runs(t, p, ("・" + item) if bullet else item, bfs, t.ink, bold=False)
-        cy += _NOTE_RULE + th + step
+    for it in items:
+        used = note(
+            t, slide, x, cy, w, it.get("kind", "gray"), it["title"], it.get("body"), tfs=tfs, bfs=bfs, bullet=bullet
+        )
+        cy += used + step
 
 
 # ---- 依 kind 取色 ----
@@ -430,14 +482,15 @@ def kind_head(t: Theme, kind: str | None) -> RGBColor:
 
 
 def badge_fill(t: Theme, kind: str | None) -> RGBColor:
-    """序號徽章底色：語義卡片取線色，墨框與實心墨底用墨色（實心墨底上的徽章反白，否則數字隱形）。"""
+    """序號徽章底色：語義卡片取 `-text` 深色（白字在上面要 4.5:1，本色如綠、琥珀不到），墨框與實心墨底用墨色
+    （實心墨底上的徽章反白，否則數字隱形）。"""
     if kind == "solid_dark":
         return t.white
     base = (kind or "").removesuffix("_fill")
-    return t.tones[base].line if base in t.tones else t.ink
+    return t.tones[base].text if base in t.tones else t.ink
 
 
 def pill_kind(kind: str | None) -> str:
-    """徽章與時序膠囊的樣式：語義色用淡底，其餘用墨底。"""
+    """節點上膠囊徽章的樣式：語義色用淡底，其餘用墨底。"""
     base = (kind or "").removesuffix("_fill")
     return f"{base}_fill" if base in SEMANTIC else "solid_dark"

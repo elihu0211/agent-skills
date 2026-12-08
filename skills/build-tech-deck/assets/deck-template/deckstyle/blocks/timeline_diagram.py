@@ -1,4 +1,8 @@
-"""`timeline-diagram`：多軌時間軸；每軌一列階段卡片，上方是時序膠囊，階段之間以箭頭推進。"""
+"""`timeline-diagram`：多軌時間軸；每軌一列階段方框，上方是時序標籤，階段之間以箭頭推進。
+
+軌道不加底色與外框，只在上緣畫一條細線分開；時序是語義色的粗體小字，不做墨底膠囊。墨底方框留給規格指定的終點
+（`kind: solid_dark`），其餘階段都是白底細框，一頁的重點才不會被一排墨塊稀釋。
+"""
 
 from __future__ import annotations
 
@@ -7,7 +11,7 @@ from typing import Any
 
 from pptx.enum.text import MSO_ANCHOR
 
-from ..draw import card, pill, pill_kind, rect, seg, split, text_box
+from ..draw import card, line, seg, split, text_box
 from ..outline import md_table
 from ..schema import STR
 from ..spec import as_lines
@@ -26,24 +30,15 @@ def draw(
     align: str = "left",
 ) -> float:
     """雙軌時序軸與狀態推進閘門圖：視覺化展示同步波次推進、兩步探針切換或優雅關閉時間窗。"""
-    for ti, ((ty, th), tr) in enumerate(zip(split(y, height, len(tracks), 0.26), tracks, strict=True)):
-        # 軌道背景框與標題
-        rect(
-            t,
-            slide,
-            t.layout.left,
-            ty,
-            t.layout.width,
-            th,
-            fill=t.row_alt if ti % 2 == 0 else t.white,
-            line_color=t.rule,
-        )
+    for (ty, th), tr in zip(split(y, height, len(tracks), 0.26), tracks, strict=True):
+        # 軌道：上緣細線與標題，不加底色與外框
+        line(t, slide, t.layout.left, ty, t.layout.width, color=t.rule, weight=t.line_hair)
         text_box(
             t,
             slide,
-            t.layout.left + 0.16,
+            t.layout.left,
             ty + 0.08,
-            t.layout.width - 0.32,
+            t.layout.width,
             0.28,
             tr["title"],
             size=t.size("timeline-diagram", "track"),
@@ -56,11 +51,12 @@ def draw(
         ph = th - 0.54
         p_gap = 0.34
         for pi, ((px, pw), ph_info) in enumerate(
-            zip(split(t.layout.left + 0.18, t.layout.width - 0.36, len(phases), p_gap), phases, strict=True)
+            zip(split(t.layout.left, t.layout.width, len(phases), p_gap), phases, strict=True)
         ):
-            # 頂部時序／波次膠囊標籤
+            # 時序標籤：語義色的粗體小字（中性的用輔助灰），對齊方框
             tag_h = 0.28
-            pill(
+            base = (ph_info.get("kind") or "").removesuffix("_fill")
+            text_box(
                 t,
                 slide,
                 px,
@@ -68,8 +64,11 @@ def draw(
                 pw,
                 tag_h,
                 ph_info["time"],
-                kind=pill_kind(ph_info.get("kind")),
-                fs=t.size("timeline-diagram", "time"),
+                size=t.size("timeline-diagram", "time"),
+                color=t.tones[base].text if base in t.tones else t.gray,
+                bold=True,
+                align=ALIGN[align],
+                anchor=MSO_ANCHOR.BOTTOM,
             )
 
             # 下方階段卡片
@@ -82,7 +81,7 @@ def draw(
                 card_y,
                 pw,
                 card_h,
-                ph_info.get("kind", "white" if ti % 2 == 0 else "gray"),
+                ph_info.get("kind", "white"),
                 ph_info["title"],
                 ph_info.get("body"),
                 tfs=t.size("timeline-diagram", "title"),

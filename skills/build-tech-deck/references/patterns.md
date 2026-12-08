@@ -18,27 +18,27 @@
 | 版面 | 每行上限（全形） | 超過的後果 |
 | :--- | :---: | :--- |
 | 主標題 | 25 | 折行或壓到版心外 |
-| `note` 單行 | 46 | 壓迫頁尾 |
-| `banner` 標題／內文 | 38／48 | 折行 |
-| `cards` 2 欄（含條列符號） | 20 | 長句破壞整齊 |
-| `cards` 3 欄 | 12 | 末尾 1–4 字落單成孤字 |
-| `cards` 4 欄 | 10 | 多行破碎 |
-| `cards` 5 欄 | 7 | 多行破碎 |
-| `columns` 2 欄／3 欄 | 21／14 | 長句自然斷開 |
-| `flow` 3／4／5／6 個節點的標題 | 12／8／7／6 | 標題折行 |
-| `flow` 3／4／5／6 個節點的內文 | 16／11／9／7 | 內文折行 |
-| `table` 3／4／5 欄的儲存格 | 15／11／9 | 儲存格折行，列高被撐開 |
+| `note` 單行 | 48 | 壓迫頁尾 |
+| `banner` 標題／內文 | 39／47 | 折行 |
+| `cards` 2 欄（含條列符號） | 22 | 長句破壞整齊 |
+| `cards` 3 欄 | 14 | 末尾 1–4 字落單成孤字 |
+| `cards` 4 欄 | 11 | 多行破碎 |
+| `cards` 5 欄 | 9 | 多行破碎 |
+| `columns` 2 欄／3 欄 | 22／14 | 長句自然斷開 |
+| `flow` 3／4／5／6 個節點的標題 | 12／8／7／5 | 標題折行 |
+| `flow` 3／4／5／6 個節點的內文 | 16／12／9／7 | 內文折行 |
+| `table` 3／4／5 欄的儲存格 | 15／11／8 | 儲存格折行，列高被撐開 |
 
 內文放不進一行時，先縮短文字或拆成「標籤＋說明」，不是調小字級；多的移進講稿備註。標題以明確換行排成兩行時，各行分開估寬，每行各自守上限；表格儲存格與文字框裡以 `\n` 分行的文字也一樣，各行各自守上限。
 
 ## 區塊欄位速查
 
-鍵用 kebab-case（`col-w`、`arch-graph`）。每頁的區塊是 `{block: 名稱, ...欄位}`。`kind` 只用語義名稱（`gray`、`white`、`blue`、`indigo`、`green`、`amber`、`red`、`dark`、`solid_dark`，語義色另有 `_fill` 淡底版），不寫色碼。高度由引擎依內容決定，規格不寫 `h`（寫了建置就停下）：`flow`、`cards` 的方框依字最多的那格取高度（上限 `flow-max-h`、`card-max-h`），`kpi` 依大數字、標題與最多行的副說明取高度，表格一行字的列最高 `row-max-h`、多行的列撐到放得下，`steps`、`columns`、`chart`、`scatter` 到各自的上限；這些區塊拿走需要的量後，剩下的高度給 `arch-graph`、`timeline-diagram`、`swimlane`、`shots`，其中 `arch-graph` 的列高也不超過字最多的節點所需（節點少、字少的圖不撐成大方塊）。`banner` 一行主張固定一行高、帶內文就加高到放得下。整頁內容畫完比可用高度矮時，整組垂直置中；`note` 釘在底部。放不下時減少區塊或內容，不靠手調高度。
+鍵用 kebab-case（`col-w`、`arch-graph`）。每頁的區塊是 `{block: 名稱, ...欄位}`。`kind` 只用語義名稱（`gray`、`white`、`blue`、`indigo`、`green`、`amber`、`red`、`dark`、`solid_dark`，語義色另有 `_fill` 淡底版），不寫色碼。高度由引擎依內容決定，規格不寫 `h`（寫了建置就停下）：`flow` 的方框、`cards` 的註記依字最多的那格取高度（上限 `flow-max-h`、`card-max-h`），`kpi` 依大數字、標題與最多行的副說明取高度，表格一行字的列最高 `row-max-h`、多行的列撐到放得下，`steps`、`columns`、`chart`、`scatter` 到各自的上限；這些區塊拿走需要的量後，剩下的高度給 `arch-graph`、`timeline-diagram`、`swimlane`、`shots`，其中 `arch-graph` 的列高也不超過字最多的節點所需（節點少、字少的圖不撐成大方塊）。`banner` 一行主張固定一行高、帶內文就加高到放得下。整頁內容畫完比可用高度矮時，整組垂直置中；`note` 釘在底部。放不下時減少區塊或內容，不靠手調高度。
 
 | 區塊 | 用在 | 主要欄位 |
 | :--- | :--- | :--- |
 | `banner` | 輔助：全寬的請求或核心問題 | `kind`、`title`、`body`、`tfs`、`bfs` |
-| `cards` | 輔助：並列的語義卡片 | `items[{kind,title,body}]`、`bullet` |
+| `cards` | 輔助：並列的論證註記（語義色上緣線，不加框） | `items[{kind,title,body}]`、`bullet` |
 | `kpi` | 輔助：大數字列 | `items[{value,label,sub,kind}]` |
 | `chart` | 原生圖表（可在 PowerPoint 編輯資料） | `type`（`column`、`bar`、`line`、`pie`、`waterfall`）、`categories`、`series[{name,values,kind}]`、`title`、`fmt`、`legend`、`labels`、`vmin`、`vmax`、`highlight`、`totals`、`side` |
 | `scatter` | 散佈圖；寫 `split` 成為 2×2 矩陣 | `x-axis{title,range}`、`y-axis{title,range}`、`items[{label,x,y,kind}]`、`split`、`quadrants`、`fmt`、`side` |

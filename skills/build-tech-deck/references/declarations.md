@@ -31,7 +31,7 @@
 
 - **必填七個基準色**：`color.palette` 的 `ink`、`white`、`slate`、`blue`、`green`、`amber`、`rose`，值寫 `"#RRGGBB"`（或 `#RGB`），缺了載入時就擋。沒寫 `amber` 時依序借用 `orange`、`yellow` 的值。
 - **`indigo`（認證／安全）不在七色之內**：沒寫時依序借用 `purple`、`blue` 的值——與 `build-quarto-docs` 的 `tikz-styles.tex` 同一套退用順序（該技能缺 `indigo` 退用 `purple`），`blue` 是本引擎才有的最終備援，只寫七色的極簡跨技能 `_brand.yml` 仍可用，只是認證／安全的節點暫時跟系統元件同色。
-- **其餘色階沒寫就推導**，寫了就用寫的：`paper`（投影片底色）是 `white` 混 3% `slate`；`slate-lite`、`slate-mute`、`slate-rule`、`slate-wash` 是 `slate` 依 14%、72%、30%、6% 混 `white`；`blue`、`indigo`、`green`、`amber`、`rose` 各自的 `-lite` 是本色 14% 混 `white`，`-text` 從本色起步，在 `-lite` 上對比不到 4.5 就逐步往 `ink` 加深。
+- **其餘色階沒寫就推導**，寫了就用寫的：`paper`（投影片底色）是 `white` 混 3% `slate`；`slate-lite`、`slate-rule`、`slate-wash` 是 `slate` 依 14%、30%、6% 混 `white`；`slate-mute`（頁尾與輔助小字）是 72% 混出後，在 `slate-lite` 上對比不到 4.5 就往 `ink` 加深；`slate-dim`（圖表裡淡化的資料）從 `slate-rule` 往 `slate` 加深到對 `paper` 有 2:1；`blue`、`indigo`、`green`、`amber`、`rose` 各自的 `-lite` 是本色 14% 混 `white`，`-text` 從本色起步，在 `-lite` 上對比不到 4.5 就逐步往 `ink` 加深。
 - **語義色**：`foreground`、`background`、`primary`、`secondary`、`tertiary`、`success`、`warning`、`danger`、`light`、`dark`、`link`，寫色票名稱或 `#RRGGBB`；沒寫的依序取 `ink`、`white`、`blue`、`slate`、`slate-lite`、`green`、`amber`、`rose`、`slate-wash`、`ink`、`blue-text`。`background` 是 Quarto 文件的紙張底色（Typst 拿它填整頁），投影片另用色票 `paper`。
 - `typography`：字型分角色宣告，見下方〈字型角色〉。
 
@@ -141,7 +141,7 @@ cover-figure:
 
 ## 設計參數：`design.yml`
 
-版面（版心、區塊間距、資料來源列、頁尾）、頁框幾何（各種頁面的標題、副標與署名位置）、字級與行高（頁面框架的在 `type`，各區塊自己的在 `blocks`，依欄數分階的寫成清單）、區塊高度上限、轉場（預設 `none`）、頁尾開關（`page.footer`）、線寬與圓角（含表格格線）、lint 門檻。區塊內的間距與內距是各區塊模組的局部常數，不在這裡。載入時逐項驗證：缺鍵、未知鍵、型別與版面關係（`left < right`、`side-w + side-gap` 小於內容寬…）不合就停下並指出位置。改這裡就改全部簡報，改完重建要交付的簡報，並重測字數上限（見 [patterns.md](patterns.md)）。
+版面（版心、區塊間距、資料來源列、頁尾）、頁框幾何（各種頁面的標題、副標與署名位置）、字級與行高（字級表在 `scale`，頁面框架的在 `type`，各區塊自己的在 `blocks`，都寫字級表的階名，依欄數分階的寫成清單；封面的架構縮影寫數字，不跟字級表）、區塊高度上限、轉場（預設 `none`）、頁尾開關（`page.footer`）、線寬與圓角（含表格格線）、lint 門檻。區塊內的間距與內距是各區塊模組的局部常數，不在這裡。載入時逐項驗證：缺鍵、未知鍵、型別與版面關係（`left < right`、`side-w + side-gap` 小於內容寬…）不合就停下並指出位置。改這裡就改全部簡報，改完重建要交付的簡報，並重測字數上限（見 [patterns.md](patterns.md)）。
 
 ## 匯出 PDF：PowerPoint 優先，其次 LibreOffice
 

@@ -514,7 +514,7 @@ def test_badges_draw_side_by_side_in_their_own_colors(build_spec: Build, theme: 
     assert dots[0].left + dots[0].width < dots[1].left
     assert dots[0].top == dots[1].top == dots[2].top
     fills = [d.fill.fore_color.rgb for d in dots]
-    assert fills == [theme.tones["blue"].line, theme.tones["green"].line, theme.white]
+    assert fills == [theme.tones["blue"].text, theme.tones["green"].text, theme.white]  # 白字要 4.5:1：取 -text 深色
 
 
 def test_badges_have_a_white_ring_to_stand_off_same_colored_cards(build_spec: Build, theme: Theme) -> None:
@@ -681,8 +681,8 @@ def test_edge_running_through_a_node_stops_the_build(build_spec: Build) -> None:
 
 def test_numbered_flow_step_reports_text_under_its_badge(build_spec: Build) -> None:
     """流程圖的圓形序號壓在方塊左上角，方塊太矮放不下文字時一樣停在建置時。"""
-    items = [{"title": "一二三四五六", "body": [f"第 {i} 行" for i in range(6)], "kind": "blue"}]
-    with pytest.raises(SpecError, match="徽章"):  # 六行說明超過 flow-max-h，方框高度到頂仍放不下
+    items = [{"title": "一二三四五六", "body": [f"第 {i} 行" for i in range(8)], "kind": "blue"}]
+    with pytest.raises(SpecError, match="徽章"):  # 八行說明超過 flow-max-h，方框高度到頂仍放不下
         build_spec(one_slide([("flow", {"items": items, "numbered": True})]))
 
 
@@ -862,12 +862,13 @@ def test_flow_box_height_follows_its_text(build_spec: Build, theme: Theme) -> No
     assert short[0].height < cap - Inches(0.3)
 
 
-def test_auto_sized_cards_keep_the_large_type(build_spec: Build) -> None:
-    """卡片依內容取高度後放得下大字，不因方框變矮而改小字。"""
+def test_auto_sized_cards_keep_the_large_type(build_spec: Build, theme: Theme) -> None:
+    """卡片依內容取高度後放得下第一階字級，不因高度變矮而改小字。"""
     items = [{"kind": "blue", "title": "甲卡", "body": "一行"}, {"kind": "green", "title": "乙卡", "body": "一行"}]
     box = _boxes(build_spec(one_slide([("cards", {"items": items})])), {"甲卡"})[0]
     assert box.height < Inches(2.2)
-    assert box.text_frame.paragraphs[0].runs[0].font.size == Pt(18.5)
+    assert box.text_frame.paragraphs[0].runs[0].font.size == Pt(theme.size("cards", "title"))
+    assert box.text_frame.paragraphs[1].runs[0].font.size == Pt(theme.size("cards", "body"))
 
 
 def test_stack_shorter_than_the_page_is_centered(build_spec: Build, theme: Theme) -> None:
