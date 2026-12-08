@@ -328,3 +328,13 @@ def test_outline_lists_symbols_edges_and_groups() -> None:
     }
     text = REGISTRY["flowchart"].outline(sample)
     assert "收件" in text and "審查" in text and "送出" in text and "審查端" in text
+
+
+def test_straight_labelled_exit_needs_no_extra_gap() -> None:
+    """直走的邊整個層距都能放標籤，短標籤不必把層距撐開；要轉彎的邊才補不夠的部分。"""
+    nodes = [_n("d", w=1.5, h=0.9, decision=True), _n("yes"), _n("no")]
+    plain = layout(nodes, [_e("d", "yes"), _e("d", "no")], direction="LR")
+    short = layout(nodes, [_e("d", "yes", (0.25, 0.2)), _e("d", "no", (0.25, 0.2))], direction="LR")
+    assert short.width == pytest.approx(plain.width)
+    wide = layout(nodes, [_e("d", "yes", (0.9, 0.2)), _e("d", "no")], direction="LR")
+    assert wide.width > plain.width
