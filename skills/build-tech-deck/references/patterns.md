@@ -33,7 +33,7 @@
 
 ## 區塊欄位速查
 
-鍵用 kebab-case（`col-w`、`arch-graph`）。每頁的區塊是 `{block: 名稱, ...欄位}`。`kind` 只用語義名稱（`gray`、`white`、`blue`、`indigo`、`green`、`amber`、`red`、`dark`、`solid_dark`，語義色另有 `_fill` 淡底版），不寫色碼。高度由引擎依內容決定，規格不寫 `h`（寫了建置就停下）：`flow` 的方框、`cards` 的註記依字最多的那格取高度（上限 `flow-max-h`、`card-max-h`），`kpi` 依大數字、標題與最多行的副說明取高度，表格一行字的列最高 `row-max-h`、多行的列撐到放得下，`steps`、`columns`、`chart`、`scatter` 到各自的上限；這些區塊拿走需要的量後，剩下的高度給 `arch-graph`、`timeline-diagram`、`swimlane`、`shots`，其中 `arch-graph` 的列高也不超過字最多的節點所需（節點少、字少的圖不撐成大方塊）。`banner` 一行主張固定一行高、帶內文就加高到放得下。整頁內容畫完比可用高度矮時，整組垂直置中；`note` 釘在底部。放不下時減少區塊或內容，不靠手調高度。
+鍵用 kebab-case（`col-w`、`arch-graph`）。每頁的區塊是 `{block: 名稱, ...欄位}`。`kind` 只用語義名稱（`gray`、`white`、`blue`、`indigo`、`green`、`amber`、`red`、`dark`、`solid_dark`，語義色另有 `_fill` 淡底版），不寫色碼。高度由引擎依內容決定，規格不寫 `h`（寫了建置就停下）：`flow` 的方框、`cards` 的註記依字最多的那格取高度（上限 `flow-max-h`、`card-max-h`），`kpi` 依大數字、標題與最多行的副說明取高度，表格一行字的列最高 `row-max-h`、多行的列撐到放得下，`steps`、`columns`、`chart`、`scatter` 到各自的上限，`flowchart` 取排版算出的圖高；這些區塊拿走需要的量後，剩下的高度給 `arch-graph`、`timeline-diagram`、`swimlane`、`shots`，其中 `arch-graph` 的列高也不超過字最多的節點所需（節點少、字少的圖不撐成大方塊）。`banner` 一行主張固定一行高、帶內文就加高到放得下。整頁內容畫完比可用高度矮時，整組垂直置中；`note` 釘在底部。放不下時減少區塊或內容，不靠手調高度。
 
 | 區塊 | 用在 | 主要欄位 |
 | :--- | :--- | :--- |
@@ -46,7 +46,8 @@
 | `columns` | 輔助：頂線標題加短條列（取捨、對比） | `cols[{title,kind,items}]` |
 | `flow` | 水平流程與管線 | `items[{kind,title,body}]`、`caption`、`numbered`、`edge-labels`、`align` |
 | `swimlane` | 跨角色時序 | `lanes[{name,sub}]`、`steps[{lane,title,sub,kind,edge}]`、`thesis` |
-| `arch-graph` | 系統拓撲、狀態圖、流程圖 | `nodes[{id,col,row,col-span,row-span,kind,shape,title,en,sub,badge,badges,tfs,bfs}]`、`edges[{from,to,kind,label,arrow,from-side,to-side}]`、`cols`、`rows`、`col-headers`、`zones[{col,row,col-span,row-span,kind,title,sub,dash}]`、`side-thesis`、`align` |
+| `flowchart` | 自動排版的流程圖：判斷、回圈、分岔匯流、分組 | `nodes[{id,title,shape,kind,sub,badge,rank}]`、`edges[{from,to,label,kind,arrow}]`、`groups[{title,members,kind}]`、`direction` |
+| `arch-graph` | 系統拓撲、狀態圖、要逐格指定位置的流程圖 | `nodes[{id,col,row,col-span,row-span,kind,shape,title,en,sub,badge,badges,tfs,bfs}]`、`edges[{from,to,kind,label,arrow,from-side,to-side}]`、`cols`、`rows`、`col-headers`、`zones[{col,row,col-span,row-span,kind,title,sub,dash}]`、`side-thesis`、`align` |
 | `timeline-diagram` | 多軌時間軸 | `tracks[{title,phases[{time,kind,title,body}]}]`、`align` |
 | `bench-chart` | 幾組實測的原生橫條圖疊放，右側論證欄 | `groups[{title,categories,values,fmt,kind,highlight}]`（欄位同 `chart`）、`thesis` |
 | `table` | 比較與對照 | `rows`、`col-w`、`aligns`（省略時數字欄靠右）、`highlight`；儲存格可寫 `[文字, green]` |
@@ -59,7 +60,17 @@
 
 邊的 `kind`：`forward`（一般，預設）、`green`（確定）、`dashed`（候選）、`blocked`（攔截，帶 ✕）。同一對節點之間有來回兩個方向時寫一條邊加 `arrow: both`（雙向箭頭），不要疊兩條。節點可用 `row-span` 跨列（如代表整台主機的高方框）：它和左右鄰居的邊畫在鄰居的中心高度，每個鄰居一條水平線。`arch-graph` 的欄距與列距由版面上要放的東西決定：橫向邊的標籤比欄距寬時欄距加大，有直向的 `blocked` 邊時列距加大到放得下「✕」與箭頭，節點尺寸隨之略減。`arch-graph` 的節點兩行副標在 `rows: 4` 時會頂到框外，列數多就寫單行；`zones` 的標題會壓到第一列節點，自己留一列。節點的 `en` 是標題下一行小字英文（中英並列的專有名詞），整張圖要嘛每個節點都寫、要嘛都不寫；有 `en` 的節點副標寫一行。節點的 `badge` 壓在卡片上緣：文字離上緣太近時引擎會把整塊文字往下推到徽章下方，推了仍放不下（常見於三列圖的四行卡片：標題、`en`、兩行副標）就在建置時報錯，少放一行或少放一列。一個節點要標好幾種屬性（如部署位置：雲端、邊緣、兩端都有）時改寫 `badges: [[雲, blue], [邊, green]]`：每項一個圓形徽章，由左往右排在左上角，`[文字, kind]` 取該 kind 的線色、只寫文字的沿用節點顏色，每個徽章帶白色外圈，深色徽章壓在深底卡片上也分得開；每項最多兩個字，與 `badge` 擇一，代號的意思寫在備註或圖例。流程圖 `numbered` 與泳道圖的序號圓點同樣處理。
 
-流程圖也用 `arch-graph`，寫法比照 Mermaid flowchart 與 Graphviz：判斷節點寫 `shape: decision` 畫成菱形，文字只能用菱形寬的六成、高的四成，寫成條件短句（「面積達五百平方公尺」），不寫問句，是與否寫在連線標籤；菱形不跨列，徽章放在外框左上角，不擋頂點進出的連線。邊寫 `from-side`、`to-side`（`top`、`right`、`bottom`、`left`）指定從哪一邊出、從哪一邊進，例如「否」從菱形下方頂點往下；沒寫時照預設畫水平、垂直或 L 型。指定了出入邊，或預設路線會穿過其他節點時，引擎改走欄距與列距的中線繞過去（正交繞線），取長度加轉角最少的一條，標籤寫在出口第一段旁；繞線不出圖面，怎麼繞都會穿過節點就在建置時報錯，調整節點位置或出入邊。分支多的流程把主線排成一列、例外與結果排在下一列或右欄，繞線才有通道可走。
+流程圖用 `flowchart`：寫法比照 Mermaid flowchart，只寫節點、邊與分組，位置與連線由引擎照 Graphviz dot、dagre 的分層法自動排（分層、減少交叉、對齊主線、正交繞線）。
+
+- `direction`：`TB`（預設，由上往下）、`LR`、`BT`、`RL`。步驟多、每步字少用 `LR`；有判斷與回圈用 `TB`。圖比版面寬或高時建置停下，訊息會建議改另一個方向或拆頁。
+- `shape`（ISO 5807 符號，畫成 PowerPoint 內建的流程圖圖案）：`terminal` 開始與結束、`process` 處理（預設）、`decision` 判斷、`io` 輸入輸出、`subprocess` 已定義的子流程、`document` 文件、`database` 資料庫、`manual` 人工作業、`preparation` 準備或分派、`connector` 接點（一兩個字的代號，接到別頁）。字放在符號的內框，零折行檢查量的就是內框寬；節點寬依各自最長一行，同一張圖的方框類同高。
+- 主線：每個節點寫在最前面的那條出邊排成直線；判斷的第一條出邊直走，其他分支從左右頂點開出（最多三條出邊）。想讓哪一支直走就把它寫在前面。三條以上奇數條的分岔與匯流對齊中間那條，分岔的邊共用同一個出口、在層間通道同一軌散開，匯進同一節點的邊也併成一軌。
+- 指回前面步驟的邊（補件後重審）是回頭邊：引擎試過兩側與各種進出法，取最短、交叉最少的一條，走在所有節點外側，從終點側邊進或繞到終點上方與其他入邊會合；首尾的通道只在回頭邊用到時才留。不畫指回自己的邊，改經過一個「重做」節點。
+- 邊的 `label` 寫分支條件，先找出口第一段旁的空位，沒有就沿路線往後找，碰到節點、其他連線、分組框或其他標籤都不放；整條路線都放不下才報錯。`kind` 同其他圖，`blocked` 在最長的一段畫 ✕。
+- `groups` 是 Mermaid 的 subgraph：同一角色或系統的節點圈成虛線框加標題（`kind` 取框色，預設 `gray`），一個節點只屬一組；組內節點排在一起，框會圈到組外節點時報錯。標題靠左，被連線穿過就改靠右或置中。
+- `rank` 指定節點最早排在第幾層（從 0 起算），用來讓不相連的節點對齊同一層。
+
+`arch-graph` 也畫得出流程圖，只用在要逐格指定位置的圖（與架構圖並排、或位置本身有意義），寫法比照 Mermaid flowchart 與 Graphviz：判斷節點寫 `shape: decision` 畫成菱形，文字只能用菱形寬的六成、高的四成，寫成條件短句（「面積達五百平方公尺」），不寫問句，是與否寫在連線標籤；菱形不跨列，徽章放在外框左上角，不擋頂點進出的連線。邊寫 `from-side`、`to-side`（`top`、`right`、`bottom`、`left`）指定從哪一邊出、從哪一邊進，例如「否」從菱形下方頂點往下；沒寫時照預設畫水平、垂直或 L 型。指定了出入邊，或預設路線會穿過其他節點時，引擎改走欄距與列距的中線繞過去（正交繞線），取長度加轉角最少的一條，標籤寫在出口第一段旁；繞線不出圖面，怎麼繞都會穿過節點就在建置時報錯，調整節點位置或出入邊。分支多的流程把主線排成一列、例外與結果排在下一列或右欄，繞線才有通道可走。
 
 少數欄位改的是預設外觀，用到才寫：
 
@@ -168,7 +179,7 @@ slides:
 2. `draw`：簽章 `(t, slide, y, height, ctx, *, 欄位…) -> 實際佔用的高度`；`height` 是頁面配給它的高度上限，`ctx`（`Context`）帶簡報目錄 `assets` 與同頁共用的卡片欄寬 `side_min`、類別標籤欄寬 `label_min`，規格不寫。
 3. `outline`：這個區塊在 Markdown 大綱裡的一段。
 4. 需要時：`check`（欄位表以外的驗證，如表格形狀）、`height`（配到某個高度時實際畫多高；不給就撐滿配額）、`side`（右側卡片欄要多寬）、`label`（橫條圖類別標籤欄寬）、`placement`（`fixed` 先拿自己的高度，`bottom` 釘在頁底）、`data`（畫的是量測或統計數據：故事線會標出沒寫 `source` 的頁）、`exhibit`（圖、表或圖解，能當一頁的主圖；文字區塊不設，只有文字區塊的頁故事線會標出）。
-5. `deckstyle/template/deck.yml`：加一頁示範。
+5. `deckstyle/templates/default/deck.yml`：加一頁示範（測試要求預設範本用到每個區塊）。
 
 其餘規則：
 

@@ -25,7 +25,7 @@ tar -C assets --exclude=.venv --exclude=__pycache__ --exclude=.pytest_cache --ex
 # 假專案：.git 標出專案根，帶範本附的品牌與作者設定
 mkdir -p "$tmp/.git" "$tmp/deck"
 cp "$TEMPLATE/_brand.yml" "$TEMPLATE/_quarto.yml" "$tmp/"
-cp -R "$TEMPLATE/deckstyle/template/." "$tmp/deck/"
+cp -R "$TEMPLATE/deckstyle/templates/default/." "$tmp/deck/"
 uv run --isolated --project "$TEMPLATE" deckstyle build "$tmp/deck" -o "$tmp/ok.pptx"
 uv run scripts/lint.py "$tmp/ok.pptx"
 uv run scripts/lint.py --help > /dev/null
@@ -49,7 +49,7 @@ hp="$tmp/hookproj"
 mkdir -p "$hp/deck"
 git -C "$hp" init -q
 cp "$TEMPLATE/_brand.yml" "$TEMPLATE/_quarto.yml" "$hp/"
-cp -R "$TEMPLATE/deckstyle/template/." "$hp/deck/"
+cp -R "$TEMPLATE/deckstyle/templates/default/." "$hp/deck/"
 payload() { printf '{"tool_input": {"file_path": "%s"}}' "$1"; }
 hook() {  # $1：hook 參數；stdin：hook JSON；回傳結束碼存在 rc
   set +e
@@ -98,7 +98,7 @@ rm -r "$hp/other"
 # 用一份一建置就會失敗的規格證明它沒被建置（略過時 plain 不印任何東西）
 mkdir -p "$hp/.agents/skills/demo"
 printf 'slides:\n- title: 範例\n  blocks:\n  - block: no-such-block\n' > "$hp/.agents/skills/demo/deck.yml"
-hook "--adapter plain --files $hp/.agents/skills/demo/deck.yml $skill/$TEMPLATE/deckstyle/template/deck.yml" <<<""
+hook "--adapter plain --files $hp/.agents/skills/demo/deck.yml $skill/$TEMPLATE/deckstyle/templates/default/deck.yml" <<<""
 [ "$rc" -eq 0 ] && [ ! -s "$tmp/hook.out" ] && [ ! -s "$tmp/hook.err" ] \
   || { echo "FAIL: 技能目錄與 .agents/ 裡的規格不該檢查（$rc）：$(cat "$tmp/hook.out" "$tmp/hook.err")" >&2; exit 1; }
 hook --stop <<<"{}"

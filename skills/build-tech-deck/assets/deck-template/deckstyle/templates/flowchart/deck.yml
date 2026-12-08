@@ -1,0 +1,138 @@
+# 範本：流程說明（線性、判斷與回圈、並行分岔與匯流、分組交棒、資料流符號），每頁示範一種流程圖畫法
+# 簡報來源：只改這個檔案。建置：`uv run deckstyle build .`；預覽：`uv run deckstyle preview .`。
+# 範例內容為虛構的「線上請款」流程，數字皆為示例。版面規則同預設範本：每頁一張主圖、標題寫成論點、不寫問句。
+#
+# flowchart 只寫節點（nodes）、邊（edges）與分組（groups），位置、繞線與標籤位置由引擎算：
+# - direction：TB 由上往下（預設）、LR 由左往右、BT、RL。步驟多、每步字少用 LR；有判斷與回圈用 TB。
+# - shape：terminal 開始或結束、process 處理（預設）、decision 判斷、io 輸入輸出、subprocess 子流程、
+#   document 文件、database 資料庫、manual 人工作業、preparation 準備或分派、connector 接點（一兩個字，接到別頁）。
+# - 主線：每個節點寫在最前面的那條出邊是主線，排成直線；判斷的第一條出邊直走，其他分支往旁邊開。
+#   想讓哪一支直走，就把它寫在前面。三條以上的分岔與匯流會對齊中間那條。
+# - 指回前面步驟的邊（補件後重審）自動走圖外側的回頭道；不畫指回自己的邊。
+# - 邊的 label 寫分支條件（是、否、逾期），kind 標語義：blocked 是被擋下的路（紅色虛線加 ✕）、dashed 是例外或回頭。
+# - groups 把同一個角色或系統的節點圈起來（虛線框加標題），一個節點只屬一組。
+# - 字放不下、連線穿過節點、標籤被擋住或圖超出版面，建置會停下並說明怎麼改（改 direction、拆頁或縮短字）。
+title: |-
+  請款改走線上核銷
+  結案天數由 12 天縮到 4 天
+subtitle: 三項查核同時跑，退件只剩一次來回
+category: 財務處｜流程改善
+short-title: 線上請款 · 流程改善
+output-file: claims-flow-demo
+lint:
+  deny: []
+  allow: []
+notes: 今天請大家同意下季起全面改走線上請款：試辦兩個月，平均結案天數由 12 天降到 4 天。
+slides:
+# 摘要：整條新流程一頁看完；步驟少、每步字少，用 LR 排成一列，上方放成效。
+- ref: 摘要
+  title: 新流程五步走完，申請人只上傳一次單據
+  blocks:
+  - block: kpi
+    items:
+    - {value: 4 天, label: 平均結案天數, sub: 改善前 12 天, kind: green}
+    - {value: 1 次, label: 平均退件來回, sub: 改善前 2.4 次, kind: green}
+    - {value: 82%, label: 自動核准比例, sub: 三項查核全數通過, kind: blue}
+  - block: flowchart
+    direction: LR
+    nodes:
+    - {id: apply, shape: terminal, title: 提出請款}
+    - {id: upload, shape: io, title: 上傳單據}
+    - {id: check, shape: subprocess, title: 自動查核}
+    - {id: approve, title: 主管核准, sub: 只看例外}
+    - {id: pay, shape: terminal, title: 撥款, kind: green}
+    edges:
+    - {from: apply, to: upload}
+    - {from: upload, to: check}
+    - {from: check, to: approve}
+    - {from: approve, to: pay}
+  source: 資料來源：試辦兩個月的請款紀錄；示例數據
+  notes: 新流程只有五步，申請人上傳一次單據，之後由系統查核、主管只看例外，平均四天撥款。
+# 現況：判斷加退件回圈。判斷的第一條出邊（是）直走，否往旁邊開；退回後重審是回頭邊，自動繞到圖外側。
+- ref: 現況
+  title: 紙本流程缺件就退回重跑，一張單平均來回 2.4 次
+  blocks:
+  - block: flowchart
+    nodes:
+    - {id: receive, shape: terminal, title: 收單}
+    - {id: complete, shape: decision, title: 憑證齊全}
+    - {id: sign, title: 主管簽核, sub: 平均等 5 天}
+    - {id: back, title: 退回補件, sub: 平均等 4 天, kind: amber}
+    - {id: book, shape: terminal, title: 入帳付款}
+    edges:
+    - {from: receive, to: complete}
+    - {from: complete, to: sign, label: 是}
+    - {from: complete, to: back, label: 否}
+    - {from: back, to: complete, label: 補件後, kind: dashed}
+    - {from: sign, to: book}
+  source: 資料來源：改善前三個月的紙本請款單；示例數據
+  notes: 紙本流程最耗時的是退件：缺一張憑證就整張退回，補件後從頭再審，一張單平均來回 2.4 次。
+# 做法：並行分岔與匯流。preparation 表示分派，三項查核同時跑，再匯進同一個判斷。
+- ref: 做法
+  title: 三項查核同時跑，全數通過就自動核准
+  blocks:
+  - block: flowchart
+    nodes:
+    - {id: upload, shape: io, title: 上傳單據}
+    - {id: split, shape: preparation, title: 分派查核}
+    - {id: budget, title: 預算餘額}
+    - {id: invoice, title: 發票真偽}
+    - {id: dup, title: 重複請款}
+    - {id: pass, shape: decision, title: 全數通過}
+    - {id: auto, shape: terminal, title: 自動核准, kind: green}
+    - {id: manual, title: 轉主管複核, kind: amber}
+    edges:
+    - {from: upload, to: split}
+    - {from: split, to: budget}
+    - {from: split, to: invoice}
+    - {from: split, to: dup}
+    - {from: budget, to: pass}
+    - {from: invoice, to: pass}
+    - {from: dup, to: pass}
+    - {from: pass, to: auto, label: 是}
+    - {from: pass, to: manual, label: 否}
+  notes: 三項查核彼此獨立，同時跑完才判定；全數通過就自動核准，只有例外才交給主管。
+# 做法：分組交棒。每個角色一組，跨組的邊就是交棒點；退回修正是回頭邊。
+- ref: 做法
+  title: 申請人、系統與會計各管一段，只在兩處交棒
+  blocks:
+  - block: flowchart
+    direction: LR
+    groups:
+    - {title: 申請人, members: [fill, upload]}
+    - {title: 系統, members: [read, match], kind: blue}
+    - {title: 會計, members: [book], kind: green}
+    nodes:
+    - {id: fill, title: 填請款單}
+    - {id: upload, shape: io, title: 上傳發票}
+    - {id: read, shape: subprocess, title: 辨識欄位}
+    - {id: match, shape: decision, title: 金額一致}
+    - {id: book, shape: manual, title: 抽核入帳}
+    edges:
+    - {from: fill, to: upload}
+    - {from: upload, to: read, label: 送出}
+    - {from: read, to: match}
+    - {from: match, to: book, label: 是}
+    - {from: match, to: fill, label: 否, kind: dashed}
+  notes: 申請人只負責填單與上傳，系統辨識並比對金額，會計抽核後入帳。交棒只有送出與比對通過兩處，比對不符就退回申請人修正。
+# 做法：資料流。io、database、document、manual 分別是輸入、資料庫、產出的文件與人工作業；connector 接到別頁。
+- ref: 做法
+  title: 單據只存一份主檔，核銷單與月報都由它產生
+  blocks:
+  - block: flowchart
+    nodes:
+    - {id: scan, shape: io, title: 上傳發票}
+    - {id: fix, shape: manual, title: 人工更正}
+    - {id: read, shape: subprocess, title: 欄位辨識}
+    - {id: master, shape: database, title: 發票主檔}
+    - {id: voucher, shape: document, title: 核銷單}
+    - {id: report, shape: document, title: 月報表}
+    - {id: next, shape: connector, title: A}
+    edges:
+    - {from: scan, to: read}
+    - {from: fix, to: read}
+    - {from: read, to: master}
+    - {from: master, to: voucher}
+    - {from: master, to: report}
+    - {from: voucher, to: next}
+  notes: 發票辨識後只寫進一份主檔，核銷單和月報表都從主檔產生，不再各自抄一份；A 接到撥款流程。

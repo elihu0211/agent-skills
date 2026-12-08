@@ -134,6 +134,12 @@ blocks:
     header: sm          # 欄標題
     pill: xs            # 三字以上的徽章
     blocked-mark: xs    # 阻斷邊中點的「✕」
+  flowchart:
+    title: sm
+    body: xs
+    group: sm           # 分組框的標題
+    pill: xs            # 三字以上的徽章
+    blocked-mark: xs    # 阻斷邊中點的「✕」
   timeline-diagram: {track: md, time: sm, title: md, body: sm}
   table: {head: md, body: [md, sm]}
   steps: {num: display, title: lg, body: md}

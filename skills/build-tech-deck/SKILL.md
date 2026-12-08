@@ -23,7 +23,7 @@ metadata:
 1. **接上引擎**：在要寫簡報的專案以 path 依賴引用本技能附的引擎 [`assets/deck-template/`](assets/deck-template)（專案層安裝時在 `.agents/skills/build-tech-deck/assets/deck-template`）：`pyproject.toml` 的 `[tool.uv.sources]` 寫 `deckstyle = { path = "<到該目錄的相對路徑>", editable = true }`，`uv sync`；技能更新，引擎跟著更新。不另複製引擎（副本停在複製當時的版本），只有要改版面參數 `deckstyle/design.yml` 才需要自己的一份。再把範本附的 `_brand.yml`（品牌）與 `_quarto.yml`（作者）複製到專案根（含 `.git` 的目錄）改成自己的。`_quarto.yml` 的 `project.output-dir` 設為 `_output`。四份宣告各管什麼、品牌的色票名稱約定見 [references/declarations.md](references/declarations.md)。
 2. **根目錄說明**：在專案根執行 `uv run deckstyle readme --write`。它把同一份「簡報與專論」寫進 `README.md` 的 `deckstyle:readme` 標記，路徑取自 `project.render` 與倉庫裡的 `deck.yml`，`uv run` 的位置取自宣告 deckstyle 依賴的 `pyproject.toml`（引擎掛在子專案時，這裡的指令也加 `--project <子目錄>`），並在 `.gitignore` 補上 `_output/`；專案不能直接 `quarto render` 時，先在 `_quarto.yml` 宣告 `deckstyle.render-command`。標記裡的文字只由這個指令改。收尾跑 `uv run deckstyle readme --check`，結束碼 0 才算說明仍與倉庫一致、輸出目錄是 `_output`、產物目錄有被忽略。細節見 [references/declarations.md](references/declarations.md)〈根目錄說明〉。
 3. **檢查環境**（換一台機器第一次建置前）：`uv run deckstyle doctor`（從目前目錄往上找品牌，同建置）逐一確認品牌（`_brand.yml`）用到的字型都已安裝，並回報這台會用哪個程式匯出 PDF（PowerPoint 優先，其次 LibreOffice）。缺字型時結束碼 1 並列出要裝什麼：先裝好再建置，PPTX 不內嵌字型，沒裝的字型會被換掉、字寬一變版面就走樣。
-4. **建簡報**：`uv run deckstyle new deck/` 複製範例（`deck.yml` 與 `screens/`），只改 `deck.yml`：封面欄位加每頁一筆 `{ref, title, blocks, source, notes}`。範例照「摘要、現況、做法、成效、下一步、附錄」排序、涵蓋全部區塊，每頁都以圖或表為主；替換內容、刪掉不用的頁。要改顏色與字型改 `_brand.yml`，要改作者改 `_quarto.yml`，不在 `deck.yml` 重複寫。
+4. **建簡報**：`uv run deckstyle new deck/` 複製範例（`deck.yml` 與 `screens/`；`--list` 列出內建範本，整份是流程說明時加 `--template flowchart`），只改 `deck.yml`：封面欄位加每頁一筆 `{ref, title, blocks, source, notes}`。範例照「摘要、現況、做法、成效、下一步、附錄」排序、涵蓋全部區塊，每頁都以圖或表為主；替換內容、刪掉不用的頁。要改顏色與字型改 `_brand.yml`，要改作者改 `_quarto.yml`，不在 `deck.yml` 重複寫。
 5. **先寫故事線**：封面標題寫頂層主張、副標寫最有力的證據或請求；每頁先只寫 `ref`（屬於哪一段）與行動標題，第一個內容頁是執行摘要。跑 `uv run deckstyle outline --titles deck/`，只讀這份清單就能講完整個論證，才往下填區塊。
 6. **填展圖**：每頁依要證明的結論選一張圖、表或圖解當主圖（[storyline.md](references/storyline.md)〈依分析問題選展圖〉），`highlight` 或語義 `kind` 標出重點，右側卡片放解讀所需的證據，`note` 寫這個發現對建議的意義，有數據就寫 `source`。卡片、條列、大數字只當輔助，疊在主圖旁或下方；條列文字改寫成表格或圖表。請求寫進摘要與最後一頁，細部證據與備用分析移到最後一頁之後的附錄（`ref` 標「附錄」）。
 7. **建置**：`uv run deckstyle build deck/`（`--pdf` 另匯出向量 PDF：有 PowerPoint 用它，沒有才用 LibreOffice）。建置先驗證整份規格，欄位寫錯會指出頁碼與區塊，再自動跑零折行、白話命名與生成式套路（否定對比、總結套語、粗體標頭條列、口號、表情符號、問句與自問自答、標籤式標題、後設描述、佔位文字）檢查。
@@ -54,7 +54,7 @@ metadata:
 ## 規則
 
 - 標題、章節標籤、頁尾與頁碼是版面的佔位符，不手畫文字方塊；外觀改 `_brand.yml` 或範本的母片，不在規格裡逐頁調。
-- `flow`／`arch-graph` 的連線標籤文字框不填底色，避免白底方塊蓋住泳道或圖面（`swimlane` 區塊本身沒有 edge label）。
+- `flow`／`arch-graph`／`flowchart` 的連線標籤文字框不填底色，避免白底方塊蓋住泳道或圖面（`swimlane` 區塊本身沒有 edge label）。
 - 表格明確設定 `col-w` 欄寬比例；儲存格可寫 `[文字, green]`（`green`、`red`、`blue`、`indigo`、`amber`）做語義高亮。
 - 圖片、圖表與表格有替代文字（`shots` 的 `alt` 可自訂）；所有文字標語言（`lang`）。
 - lint 沒通過、故事線的 ⚠ 沒處理、或沒逐頁看過渲染結果，不回報完成。

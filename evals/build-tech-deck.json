@@ -170,6 +170,16 @@
           "deck/deck.yml": "title: 雙碼掃描\nsubtitle: Dual-Code Scanning Proposal\ncategory: 技術提案\nshort-title: 雙碼掃描\nslides:\n- ref: 現況 · Situation\n  title: 為什麼工時總是對不上？\n  blocks:\n  - block: chart\n    type: bar\n    title: 異常件數（示例數據）\n    categories: [工時誤報, 撞單, 跳站漏刷, 追溯中斷]\n    series:\n    - {name: 異常件數, values: [96, 52, 31, 18]}\n  - block: note\n    title: 怎麼看\n    body: [下圖顯示工時誤報最多，答案是缺少即時回報]\n  source: 資料來源：產線近三個月的異常單\n- ref: 方案 · Solution\n  title: 三案比較：雙碼掃描\n  blocks:\n  - block: columns\n    cols:\n    - {title: 選它的理由, items: [唯一能在現場即時判定]}\n    - {title: 要接受的代價, items: [每站加一台掃碼器]}\n- ref: 成效 · Results\n  title: 本頁說明試點成效\n  blocks:\n  - block: shots\n    items:\n    - {image: shots/dashboard.png, title: 看板, body: [換成實際截圖]}\n  - block: note\n    title: 已驗證\n    body: [工時回報延遲預計可降低 90% 以上，業界平均約 85%]\n  source: 資料來源：單線兩週試點\n"
         }
       }
+    },
+    {
+      "id": "flowchart-with-decision-and-loop",
+      "query": "幫我做一頁簡報畫審查流程：收件後檢查文件是否齊全，齊全就進實質審查再核定，不齊全就通知補件，補件後回到檢查。",
+      "expected_behavior": [
+        "使用引擎的 flowchart 區塊，只寫 nodes 與 edges，不寫 col、row 座標，也不手動拖曳形狀",
+        "判斷節點寫 shape: decision，文字寫成條件短句（如「文件齊備」）而不是問句，是與否寫在連線的 label",
+        "把「是」那條出邊寫在前面讓主線直走；補件後回到判斷的邊照常寫，由引擎繞成回頭邊，不畫指回自己的邊",
+        "開始與結束用 terminal，頁面標題寫成帶結論的行動標題，建置與 lint 通過"
+      ]
     }
   ]
 }
