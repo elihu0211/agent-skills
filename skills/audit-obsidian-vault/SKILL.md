@@ -24,7 +24,7 @@ metadata:
 ### 兩種模式共用
 
 - **錯誤**：總入口 `Index.md` 存在；`[[wikilink]]` 找得到目標；筆記能以 UTF-8 讀取。
-- **警告**：`updated` 為 ISO 日期；`aliases` 不與其他別名或檔名撞名；依設定檔檢查 `types`、`allowed_keys`、`required_keys`（總入口不檢查）與 `integer_keys`。
+- **警告**：`updated` 為 ISO 日期；`aliases` 不與其他別名或檔名撞名；依設定檔檢查 `types`、`allowed_keys`、`required_keys`（總入口不檢查）、`integer_keys`，以及 `required_keys_by_glob`（只對相對路徑符合 glob 的筆記要求額外的鍵）與 `enum_keys`（自訂屬性的受控詞彙，清單逐項比對）。
 - **正文骨架（警告，設了才查；總入口不查）**：`h1_matches_filename` 要求第一個 H1 與檔名相同；`required_sections` 列必有的 H2，`required_sections_types` 限定只查哪些 `type`；`tail_sections` 是結尾 H2 的固定順序，第一個結尾章節出現後，後面只能接清單裡排在它之後的章節。H2 以前綴比對，`查證補記` 對得到 `查證補記（2026-12-01）`；程式碼區塊裡的 `#` 不算標題。
 
 ### 模式 A：`template`（預設）
@@ -80,6 +80,7 @@ uv run scripts/audit.py [vault-path] [--layout template|graph] [--config 檔案]
 | `layout` | 共用 | `"template"` 或 `"graph"` |
 | `types`、`allowed_keys` | 共用 | `type` 詞彙；允許的 frontmatter 鍵 |
 | `required_keys`、`integer_keys` | 共用 | 每篇筆記必填的鍵（總入口除外）；出現時值須為整數的鍵，如排序用的 `order` |
+| `required_keys_by_glob`、`enum_keys` | 共用 | `{"glob": [鍵]}`：相對路徑以 `fnmatch` 符合的筆記另須有的鍵（`*` 也跨 `/`）；`{"鍵": [值]}`：出現時每個值都須在詞彙內，讓 Bases 依屬性篩選時不漏筆記 |
 | `ignored_dirs` | 共用 | 不當筆記檢查、也不當主題的目錄名稱（任何深度）；`graph` 模式另外固定略過 `_templates`、`_assets` |
 | `doc_files` | 共用 | 不當筆記的說明檔名，加在 `README.md`、`AGENTS.md`、`CLAUDE.md` 之外 |
 | `min_tag_uses`、`require_topic_tag`、`home_keys` | template | 標籤至少幾篇使用；筆記要帶所屬主題標籤；主題首頁必備欄位 |

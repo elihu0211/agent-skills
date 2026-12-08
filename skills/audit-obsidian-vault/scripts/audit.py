@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
+import fnmatch
 import os
 import re
 import sys
@@ -51,6 +52,8 @@ CONFIG_SCHEMA: dict[str, str | tuple[str, ...]] = {
     "allowed_keys": "list[str]",
     "required_keys": "list[str]",
     "integer_keys": "list[str]",
+    "required_keys_by_glob": "dict[str,list[str]]",
+    "enum_keys": "dict[str,list[str]]",
     "forbidden_filenames": "list[str]",
     "max_depth": "int|null",
     "min_tag_uses": "int",
@@ -79,6 +82,8 @@ RULE_DEFAULTS: dict[str, Any] = {
     "allowed_keys": [],
     "required_keys": [],  # 每篇筆記必填的鍵；總入口不檢查
     "integer_keys": [],  # 出現時值須為整數的鍵（如排序用的 order）
+    "required_keys_by_glob": {},  # 相對路徑符合 glob（fnmatch）的筆記另須有的鍵，如 {"技能/*/*.md": ["upstream"]}
+    "enum_keys": {},  # 受控詞彙：出現時每個值（純量或清單元素）都須在詞彙內，如 {"trigger": ["自動", "斜線"]}
     "forbidden_filenames": [],
     "max_depth": None,  # None：graph 模式 3、template 模式不限；0 表示不限
     "min_tag_uses": 0,
@@ -343,6 +348,9 @@ def common_findings(vault: Vault, index: str, rule: dict[str, Any]) -> list[Audi
         if extra:
             out.append(AuditFinding("bad-keys", note.rel, None, f"未允許的欄位：{', '.join(extra)}", "warning"))
         missing = [k for k in rule["required_keys"] if not note.lists.get(k)] if note.rel != index else []
+        for pattern, keys in rule["required_keys_by_glob"].items():
+            if note.rel != index and fnmatch.fnmatchcase(note.rel, pattern):
+                missing += [k for k in keys if not note.lists.get(k) and k not in missing]
         if missing:
             out.append(AuditFinding("missing-keys", note.rel, None, f"缺必填欄位：{', '.join(missing)}", "warning"))
         for key in rule["integer_keys"]:
@@ -350,6 +358,9 @@ def common_findings(vault: Vault, index: str, rule: dict[str, Any]) -> list[Audi
             if key in note.keys and not INTEGER.match(value):
                 shown = value or "、".join(note.lists.get(key, [])) or "空"
                 out.append(AuditFinding("non-integer", note.rel, None, f"{key} 須為整數（實際：{shown}）", "warning"))
+        for key, vocab in rule["enum_keys"].items():
+            if bad := [v for v in note.lists.get(key, []) if v not in vocab]:
+                out.append(AuditFinding("bad-enum", note.rel, None, f"{key} 的值不在詞彙內：{'、'.join(bad)}（可用：{'、'.join(vocab)}）", "warning"))
         for alias in {a.casefold() for a in note.lists.get("aliases", [])}:
             alias_owners.setdefault(alias, []).append(note.rel)
         if note.rel != index:
@@ -697,6 +708,7 @@ TEMPLATE_SECTIONS = (
     ("bad-keys", "frontmatter 出現未允許的欄位", "allowed_keys"),
     ("missing-keys", "缺少必填欄位", "required_keys"),
     ("non-integer", "欄位值不是整數", "integer_keys"),
+    ("bad-enum", "欄位值不在詞彙內", "enum_keys"),
     ("lone-tag", "標籤使用篇數不足", "min_tag_uses"),
     ("missing-topic-tag", "筆記缺所屬主題標籤", "require_topic_tag"),
     ("missing-home-keys", "庫首頁缺必備欄位", "home_keys"),
@@ -719,6 +731,7 @@ GRAPH_SECTIONS = (
     ("bad-keys", "frontmatter 出現未允許欄位", None),
     ("missing-keys", "缺少必填欄位", "required_keys"),
     ("non-integer", "欄位值不是整數", "integer_keys"),
+    ("bad-enum", "欄位值不在詞彙內", "enum_keys"),
     ("bad-platforms", "platforms 缺失或無效", None),
     ("missing-layer", "頂層主題 MOC 缺 layer", None),
     ("stray-layer", "非頂層筆記帶 layer", "layers"),

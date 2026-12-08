@@ -89,7 +89,7 @@
     },
     {
       "name": "structure-docs",
-      "description": "以 Diátaxis 架構組織 repo 的 docs/。用於規劃、拆分或審查 docs/ 的文件結構，撰寫維運手冊、指南、參考或 docs/ 裡的決策紀錄（含改選後更新既有決策），在文件寫入版本或清單這類會漂移的值，或一份文件把操作步驟與背景理由混在一起時。",
+      "description": "以 Diátaxis 架構組織 repo 的 docs/。用於規劃、拆分或審查 docs/ 的文件結構，撰寫維運手冊、指南、參考、故障排除或 docs/ 裡的決策紀錄（含改選後更新既有決策），在文件寫入版本或清單這類會漂移的值，或一份文件把操作步驟與背景理由混在一起時。",
       "source": "./",
       "skills": [
         "./skills/structure-docs"

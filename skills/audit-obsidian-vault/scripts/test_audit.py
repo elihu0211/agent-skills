@@ -301,6 +301,31 @@ def test_required_and_integer_keys():
         assert run_audit_with(root, rules, strict=True) == 1
 
 
+def test_required_keys_by_glob_and_enum_keys():
+    with tempfile.TemporaryDirectory() as d:
+        root = Path(d)
+        make_vault(root, "[[技能甲]] [[技能乙]] [[技能丙]] [[丁]]\n")
+        note = "---\nupdated: 2026-01-01\n{}---\n"
+        (root / "T" / "技能甲.md").write_text(note.format("trigger: 自動\nplacement: [全域, 專案層]\n"), encoding="utf-8")
+        (root / "T" / "技能乙.md").write_text(note.format("trigger: 手動\nplacement: [全域, 雲端]\n"), encoding="utf-8")
+        (root / "T" / "技能丙.md").write_text(note.format("placement: [全域]\n"), encoding="utf-8")
+        (root / "T" / "丁.md").write_text(note.format(""), encoding="utf-8")  # 不在 glob 範圍
+        rules = {
+            "required_keys_by_glob": {"T/技能*.md": ["trigger", "placement"]},
+            "enum_keys": {"trigger": ["自動", "斜線"], "placement": ["全域", "專案層", "要用時"]},
+        }
+        r = diagnose(root, rules=rules)
+        assert rules_of(r, "missing-keys") == [("T/技能丙.md", "缺必填欄位：trigger")]
+        assert sorted(rules_of(r, "bad-enum")) == [
+            ("T/技能乙.md", "placement 的值不在詞彙內：雲端（可用：全域、專案層、要用時）"),
+            ("T/技能乙.md", "trigger 的值不在詞彙內：手動（可用：自動、斜線）"),
+        ]
+        assert all(f.level == "warning" for f in r.of("bad-enum"))
+        assert run_audit_with(root, rules) == 0
+        assert run_audit_with(root, rules, strict=True) == 1
+        raises_usage(lambda: run_audit_with(root, {"enum_keys": {"trigger": "自動"}}), "'enum_keys' 須為物件（值為字串陣列）")
+
+
 def run_audit_with(root: Path, rules: dict, **kw) -> int:
     cfg = root / "rules.json"
     cfg.write_text(json.dumps(rules), encoding="utf-8")
