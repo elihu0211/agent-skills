@@ -348,3 +348,24 @@ def test_outline_cli_writes_file(project: Path) -> None:
     assert "## 01 測試　測試頁" in out.read_text(encoding="utf-8")
     assert cli.main(["build", str(path), "-o", str(project / "o.pptx"), "--outline", str(project / "x.md")]) == 0
     assert (project / "x.md").is_file()
+
+
+def test_new_list_names_every_template(capsys: pytest.CaptureFixture[str]) -> None:
+    assert cli.main(["new", "--list"]) == 0
+    out = capsys.readouterr().out
+    for name, about in cli.templates().items():
+        assert about, f"範本 {name} 的 deck.yml 第一行要寫「# 範本：」說明"
+        assert name in out and about in out
+
+
+def test_new_without_a_dir_or_with_an_unknown_template_fails(project: Path) -> None:
+    assert cli.main(["new"]) == 2
+    assert cli.main(["new", str(project / "d"), "--template", "沒有這個"]) == 2
+
+
+@pytest.mark.parametrize("name", list(cli.templates()))
+def test_every_template_builds_clean(project: Path, name: str) -> None:
+    """每個內建範本複製出來就能建置，且零折行、白話與文風檢查全過。"""
+    dest = project / name
+    assert cli.main(["new", str(dest), "--template", name]) == 0
+    assert cli.main(["build", str(dest)]) == 0

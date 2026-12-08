@@ -210,6 +210,14 @@ def _rounded(
     return sh
 
 
+def outline(
+    t: Theme, slide: Any, mso: Any, x: float, y: float, w: float, h: float, kind: str, *, dash: bool = False
+) -> Any:
+    """只畫外形的語義形狀（填色與框線同 `card` 的 kind），文字另用 `card(..., bare=True)` 疊上去。"""
+    spec = t.cards.get(kind, t.cards["gray"])
+    return _shape(slide, mso, x, y, w, h, spec.fill, spec.line, spec.weight, dash=dash)
+
+
 def badge(
     t: Theme,
     slide: Any,
@@ -281,6 +289,7 @@ def card(
     dash: bool = False,
     line_color: RGBColor | None = None,
     diamond: bool = False,
+    bare: bool = False,
 ) -> Any:
     """繪製單一語義卡片：圓角、細線、語義強調色。
 
@@ -290,6 +299,7 @@ def card(
     `align` 是標題、英文名與內文共用的水平對齊。`dash` 把外框改虛線（如無狀態節點池的分組框）；
     有些 `kind`（如 gray）框線色等於底色、視覺上不可見，這類情形用 `line_color` 另外指定框線色。
     `diamond` 改畫流程圖的判斷菱形：色票與文字排法同卡片；文字放在菱形中央、寬為 `w - 2 * pad_x` 的透明方框，回傳該方框。
+    `bare` 只畫文字：透明、無框的方框，字色照 `kind`；流程圖的其他符號先用 `outline` 畫外形，再把字疊在符號的內框。
     """
     spec = t.cards.get(kind, t.cards["gray"])
     border = line_color or spec.line
@@ -299,6 +309,8 @@ def card(
         _shape(slide, MSO_SHAPE.DIAMOND, x, y, w, h, spec.fill, border, spec.weight, dash=dash)
         sh = _shape(slide, MSO_SHAPE.RECTANGLE, x + pad_x, y, w - 2 * pad_x, h, None, None, 0)
         pad_x = 0.0
+    elif bare:
+        sh = _shape(slide, MSO_SHAPE.RECTANGLE, x, y, w, h, None, None, 0)
     else:
         sh = _rounded(t, slide, x, y, w, h, spec.fill, border, spec.weight, dash=dash)
     tf = sh.text_frame

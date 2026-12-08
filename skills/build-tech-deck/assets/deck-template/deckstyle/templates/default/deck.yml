@@ -1,3 +1,4 @@
+# 範本：技術提案全套（摘要、現況、做法、成效、下一步、附錄），每個區塊都示範一次
 # 簡報來源：只改這個檔案，其他由引擎產生。建置：`uv run deckstyle build .`（加 `--pdf` 另以 PowerPoint 匯出向量 PDF）。
 # 編輯器補全：`uv run deckstyle schema spec -o spec.schema.json`，再在檔頭加一行
 # `# yaml-language-server: $schema=spec.schema.json`（VS Code 的 YAML 延伸套件）。
@@ -304,6 +305,28 @@ slides:
     - {kind: green, title: 確定的由系統判, body: 同樣輸入恆得同樣結果}
     - {kind: red, title: 例外交給人, body: 系統只攔截，不代替裁決}
   notes: 沿著編號走一遍：作業員掃兩碼，終端送出事件，雲端重播流水判定；撞單在這一步被擋下，交給主管放行或退回。
+# flowchart 自動排版：只寫節點與邊，位置、繞線與標籤位置由引擎算。每個節點規格裡的第一條出邊是主線（直走），
+# 判斷的其他分支往旁邊開；shape 用 ISO 5807 符號（terminal、decision、io、manual……），direction 是 TB、BT、LR、RL。
+- ref: 附錄
+  title: 撞單判定先比工單再比機台，任一不符就擋下交主管
+  blocks:
+  - block: flowchart
+    direction: LR
+    nodes:
+    - {id: scan, shape: terminal, title: 掃兩碼}
+    - {id: order, shape: decision, title: 工單已開立}
+    - {id: machine, shape: decision, title: 機台相符}
+    - {id: start, title: 開始計時, sub: 寫入流水, kind: green}
+    - {id: stop, title: 擋下並告警, sub: 終端亮紅燈, kind: red}
+    - {id: judge, shape: manual, title: 主管裁決, kind: amber}
+    edges:
+    - {from: scan, to: order}
+    - {from: order, to: machine, label: 是}
+    - {from: order, to: stop, label: 否, kind: blocked}
+    - {from: machine, to: start, label: 是}
+    - {from: machine, to: stop, label: 否, kind: blocked}
+    - {from: stop, to: judge}
+  notes: 判定只有兩關：先看工單有沒有開立，再看機台和工單登記的是否一致。任何一關不符就在終端擋下，交給主管裁決。
 # 數字標明實測、示例或估算；沒驗證的部分照寫，不把試點結果說成全廠結論。
 - ref: 附錄
   title: 試點四週兩項指標達標，長期穩定度仍未驗證

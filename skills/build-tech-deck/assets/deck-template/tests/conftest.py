@@ -15,7 +15,7 @@ import pytest
 from deckstyle import brand, cli, config, engine
 from deckstyle.theme import Theme
 
-TEMPLATE = Path(engine.__file__).parent / "template"
+TEMPLATE = Path(engine.__file__).parent / "templates" / "default"
 # 範本自帶的品牌與作者設定（使用者複製到自己專案根再改的那兩份），與 pyproject.toml 同一層
 BRAND_FILE = Path(__file__).resolve().parents[1] / "_brand.yml"
 QUARTO_FILE = BRAND_FILE.with_name("_quarto.yml")

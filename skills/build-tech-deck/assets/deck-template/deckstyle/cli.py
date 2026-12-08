@@ -1,6 +1,7 @@
 """命令列入口：`deckstyle new | build | preview | lint | outline | inspect | readme | schema | template | theme | doctor`。
 
     uv run deckstyle new deck/                       # 從範本建一份簡報（deck.yml 與 screens/）
+    uv run deckstyle new deck/ --template flowchart  # 流程說明範本；--list 列出全部範本
     uv run deckstyle build deck/                     # 建置並跑 lint；加 --pdf 另匯出向量 PDF（PowerPoint，沒有才用 LibreOffice）
     uv run deckstyle preview deck/ --watch           # 建置、轉成逐頁 PNG 與接觸表，來源一變就重建
     uv run deckstyle lint out.pptx --deny shop-api   # 只檢查既有的 .pptx
@@ -34,7 +35,10 @@ from .preview import PreviewError
 from .spec import SpecError, from_yaml
 from .theme import Theme
 
-TEMPLATE_DIR = Path(__file__).with_name("template")
+TEMPLATES_DIR = Path(__file__).with_name("templates")
+DEFAULT_TEMPLATE = "default"
+TEMPLATE_DIR = TEMPLATES_DIR / DEFAULT_TEMPLATE
+_ABOUT = "# 範本："  # 每個範本 deck.yml 的第一行：一句話說明它示範什麼，`deckstyle new --list` 照印
 SPEC_FILES = ("deck.yml", "deck.yaml")  # 傳目錄時依序找
 SPEC_NAME = SPEC_FILES[0]
 
@@ -162,12 +166,40 @@ def cmd_lint(args: argparse.Namespace) -> int:
     return status
 
 
+def templates() -> dict[str, str]:
+    """內建範本：名稱 → 一句話說明（取自各範本 deck.yml 的第一行）。"""
+    out: dict[str, str] = {}
+    for d in sorted(TEMPLATES_DIR.iterdir()):
+        spec = d / SPEC_NAME
+        if not spec.is_file():
+            continue
+        first = spec.read_text(encoding="utf-8").splitlines()[0]
+        out[d.name] = first.removeprefix(_ABOUT).strip() if first.startswith(_ABOUT) else ""
+    return out
+
+
 def cmd_new(args: argparse.Namespace) -> int:
+    found = templates()
+    if args.list:
+        width = max(map(len, found))
+        for name, about in found.items():
+            mark = "（預設）" if name == DEFAULT_TEMPLATE else ""
+            print(f"{name:<{width}}  {about}{mark}")
+        return 0
+    if args.dir is None:
+        raise CliError("要給目錄：deckstyle new <目錄> [--template 名稱]；看有哪些範本用 --list")
+    if args.template not in found:
+        raise CliError(f"沒有範本「{args.template}」；可用：{'、'.join(found)}")
     dest: Path = args.dir
     if (dest / SPEC_NAME).exists() and not args.force:
         raise CliError(f"{dest / SPEC_NAME} 已存在；要覆蓋請加 --force")
-    shutil.copytree(TEMPLATE_DIR, dest, dirs_exist_ok=True, ignore=shutil.ignore_patterns("__pycache__", "_output"))
-    print(f"✓ 範本已複製到 {dest}：改 {SPEC_NAME}，再執行 deckstyle build {dest}", file=sys.stderr)
+    shutil.copytree(
+        TEMPLATES_DIR / args.template,
+        dest,
+        dirs_exist_ok=True,
+        ignore=shutil.ignore_patterns("__pycache__", "_output"),
+    )
+    print(f"✓ 範本「{args.template}」已複製到 {dest}：改 {SPEC_NAME}，再執行 deckstyle build {dest}", file=sys.stderr)
     return 0
 
 
@@ -397,7 +429,9 @@ def parser() -> argparse.ArgumentParser:
     li.set_defaults(fn=cmd_lint)
 
     n = sub.add_parser("new", help="從範本建立簡報目錄")
-    n.add_argument("dir", type=Path)
+    n.add_argument("dir", type=Path, nargs="?")
+    n.add_argument("--template", default=DEFAULT_TEMPLATE, help="用哪個範本（預設 default；--list 看全部）")
+    n.add_argument("--list", action="store_true", help="列出內建範本與各自示範什麼")
     n.add_argument("--force", action="store_true", help="目錄已有 deck.yml 時覆蓋")
     n.set_defaults(fn=cmd_new)
 

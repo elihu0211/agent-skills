@@ -2,7 +2,7 @@
 它的欄位表、繪圖函式、大綱文字，以及需要時的額外驗證、高度估算、卡片欄寬與標籤欄寬（見 `_base.Block`）。
 
 `REGISTRY` 依序收齊所有區塊；驗證（`spec`）、JSON Schema（`schema`）、大綱（`outline`）與版面配置（`engine`）都從它讀，
-新增區塊只要加一個模組、登記進 `REGISTRY`，再在範本（`template/deck.yml`）加一頁示範。`BLOCKS`、`planned_height`、
+新增區塊只要加一個模組、登記進 `REGISTRY`，再在預設範本（`templates/default/deck.yml`）加一頁示範。`BLOCKS`、`planned_height`、
 `side_need`、`bar_label_need` 是給既有呼叫端的同名入口。
 """
 
@@ -20,6 +20,7 @@ from . import (
     chart,
     columns,
     flow,
+    flowchart,
     kpi,
     layers,
     note,
@@ -44,6 +45,7 @@ REGISTRY: dict[str, Block] = {
         cards,
         flow,
         swimlane,
+        flowchart,
         arch_graph,
         bench_chart,
         timeline_diagram,
