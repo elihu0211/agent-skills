@@ -206,3 +206,37 @@ def test_storyline_flags_data_without_source() -> None:
     assert "沒寫資料來源" in outline.storyline(spec)
     spec["slides"][0]["source"] = "資料來源：甲"
     assert "⚠" not in outline.storyline(spec)
+
+
+def test_storyline_flags_filler_pages() -> None:
+    """分隔頁與結語頁不帶資訊：段落靠 ref 標示，請求寫進摘要與最後一頁。"""
+    spec = one_slide([("table", {"col_w": [1, 1], "rows": [["甲", "乙"], ["1", "2"]]})], title="乙是甲的兩倍")
+    spec["slides"] += [
+        {"type": "divider", "ref": "附錄", "title": "附錄", "sub": "明細"},
+        {"type": "closing", "title": "謝謝，歡迎提問"},
+    ]
+    text = outline.storyline(spec)
+    assert "## 附錄　明細　⚠ 分隔頁不帶資訊" in text
+    assert "4. （結語）謝謝，歡迎提問　⚠ 結語頁不帶資訊" in text
+
+
+@pytest.mark.parametrize(
+    ("blocks", "hollow"),
+    [
+        ([("cards", {"items": [{"title": "甲", "body": "說明"}]})], True),
+        ([("columns", {"cols": [{"title": "甲", "items": ["一"]}]}), ("note", {"lines": ["結論"]})], True),
+        ([("kpi", {"items": [{"value": "1", "label": "甲"}]})], True),
+        (
+            [("kpi", {"items": [{"value": "1", "label": "甲"}]}), ("table", {"col_w": [1], "rows": [["甲"], ["1"]]})],
+            False,
+        ),
+        ([("references", {"items": ["作者（2020）。書名。出版社。"]})], False),
+    ],
+)
+def test_storyline_flags_pages_without_a_figure_or_table(
+    blocks: list[tuple[str, dict[str, Any]]], hollow: bool
+) -> None:
+    """主圖要是圖、表或圖解；只有文字區塊（含大數字）的頁標出來，參考文獻頁不算。"""
+    spec = one_slide(blocks, title="乙是甲的兩倍")
+    spec["slides"][0]["source"] = "資料來源：甲"
+    assert ("沒有圖或表" in outline.storyline(spec)) is hollow

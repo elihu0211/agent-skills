@@ -161,12 +161,14 @@ def test_title_comes_first_in_reading_order(template_pptx: Path) -> None:
         assert first.placeholder_format.type in (PP_PLACEHOLDER.TITLE, PP_PLACEHOLDER.CENTER_TITLE)
 
 
-def test_layout_by_page_type(template_pptx: Path) -> None:
+def test_layout_by_page_type(template_pptx: Path, build_spec: Build) -> None:
     names = [s.slide_layout.name for s in _slides(template_pptx)]
     assert names[0] == "Split Cover"  # 範例宣告了 cover-figure
-    assert names.count("Closing") == 1  # 範例的附錄接在結語頁之後
-    assert "Section Header" in names
-    assert set(names[1:]) <= {"Title Only", "Section Header", "Closing"}
+    assert set(names[1:]) == {"Title Only"}  # 範例不放分隔頁與結語頁：段落用 ref 標示
+    spec = one_slide([("note", {"lines": ["x"]})])
+    spec["slides"] += [{"type": "divider", "title": "章", "sub": "說明"}, {"type": "closing", "title": "結語"}]
+    names = [s.slide_layout.name for s in _slides(build_spec(spec))]
+    assert names == ["Title Slide", "Title Only", "Section Header", "Closing"]
 
 
 def test_no_empty_placeholder_is_left_on_a_slide(template_pptx: Path) -> None:
@@ -192,10 +194,11 @@ def test_footer_and_slide_number_are_real_placeholders(template_pptx: Path) -> N
     assert fld.xpath("a:t")[0].text == "3"
 
 
-def test_cover_and_closing_have_no_footer(template_pptx: Path) -> None:
-    slides = _slides(template_pptx)
-    closing = next(s for s in slides if s.slide_layout.name == "Closing")
-    for slide in (slides[0], closing):
+def test_cover_and_closing_have_no_footer(build_spec: Build) -> None:
+    spec = one_slide([("note", {"lines": ["x"]})])
+    spec["slides"].append({"type": "closing", "title": "結語"})
+    slides = _slides(build_spec(spec))
+    for slide in (slides[0], slides[-1]):
         assert PP_PLACEHOLDER.SLIDE_NUMBER not in {p.placeholder_format.type for p in slide.placeholders}
 
 

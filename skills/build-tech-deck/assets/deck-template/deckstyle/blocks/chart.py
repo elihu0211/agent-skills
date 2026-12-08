@@ -364,4 +364,5 @@ BLOCK = Block(
     data=True,
     side=lambda t, kw: side_width(t, kw["side"]) if kw.get("side") else 0.0,
     label=lambda t, kw: bar_label_need(kw["categories"], t.size("chart", "text")) if kw.get("type") == "bar" else 0.0,
+    exhibit=True,
 )

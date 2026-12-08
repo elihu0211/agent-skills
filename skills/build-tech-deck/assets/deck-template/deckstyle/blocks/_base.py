@@ -56,6 +56,9 @@ class Block:
     placement: Literal["flow", "fixed", "bottom"] = "flow"
     #: 畫的是量測或統計數據（圖表、大數字）：所在的頁該寫 `source`，故事線（`outline --titles`）缺了會標出
     data: bool = False
+    #: 能當一頁主圖的圖、表或圖解；文字區塊（卡片、欄位、步驟、大數字、橫幅、註記）只當輔助，
+    #: 一頁只有文字區塊時故事線（`outline --titles`）會標出
+    exhibit: bool = False
 
 
 #: 帶標題的卡片（右側論證欄、泳道圖下方的論證卡片）

@@ -130,4 +130,5 @@ BLOCK = Block(
     types={"label": STR, "ratio": NUM, "value": STR},
     draw=draw,
     outline=_outline,
+    exhibit=True,
 )

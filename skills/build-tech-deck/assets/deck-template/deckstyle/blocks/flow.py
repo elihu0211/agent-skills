@@ -151,4 +151,5 @@ BLOCK = Block(
     draw=draw,
     outline=_outline,
     height=_height,
+    exhibit=True,
 )

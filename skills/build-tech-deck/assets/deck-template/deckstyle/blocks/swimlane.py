@@ -204,4 +204,5 @@ BLOCK = Block(
     types={"name": STR, "lane": INT},
     draw=draw,
     outline=_outline,
+    exhibit=True,
 )

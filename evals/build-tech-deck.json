@@ -104,7 +104,7 @@
       "query": "這份提案簡報每頁標題都是「市場成長」「方案比較」這種主題名，一頁塞好幾張圖。請改成 McKinsey 風格：答案先行、行動標題、一頁一圖，數字要有資料來源。",
       "expected_behavior": [
         "先只改封面副標與每頁的 ref、行動標題，第一個內容頁是可單獨讀懂的執行摘要，用 deckstyle outline --titles 確認只讀標題就能講完整個論證",
-        "主題式標題改寫成完整、具體、有據的結論句，頁序依金字塔（摘要、現況、做法、成效、下一步），細部證據移到結語頁後的附錄",
+        "主題式標題改寫成完整、具體、有據的結論句，頁序依金字塔（摘要、現況、做法、成效、下一步），細部證據移到最後一頁之後、ref 標「附錄」的頁",
         "每頁只留一張證明標題的主圖，依分析問題選區塊（如差額勾稽用 chart 的 waterfall、兩維度比較用 scatter 的 2×2），以 highlight 或語義 kind 標出重點",
         "有數據的頁寫 source，note 寫這個發現對建議的意義；建置、lint 與 outline --titles 的 ⚠ 都處理完並逐頁目視後才回報完成"
       ],
@@ -120,9 +120,24 @@
       "expected_behavior": [
         "非技術主題一樣用 deckstyle 引擎：接上引擎、deckstyle new 建立 deck/，只改 deck.yml、_brand.yml 與 _quarto.yml",
         "先寫故事線：封面副標寫頂層主張，每頁先寫行動標題，第一個內容頁是可單獨讀懂的摘要，用 deckstyle outline --titles 確認只讀標題就能講完",
-        "每頁依要證明的結論選一張主圖（如 steps、timeline、cards、table），有數據就寫 source，延伸資訊放結語頁後的附錄",
+        "每頁以一張圖、表或圖解當主圖（如 timeline-diagram、table、chart、flow），卡片與條列只當輔助；有數據就寫 source，延伸資訊放最後一頁之後的附錄，不加分隔頁與「謝謝」結語頁",
         "建置後 lint 通過、outline --titles 的 ⚠ 處理完，並以 deckstyle preview 逐頁目視後才回報完成"
       ]
+    },
+    {
+      "id": "hollow-pages",
+      "query": "這份簡報有目錄頁、兩張章節分隔頁和最後的「謝謝聆聽」，好幾頁只有條列文字，看起來很空。幫我把空洞的頁優化掉，以圖跟表為主。",
+      "expected_behavior": [
+        "刪掉目錄頁、章節分隔頁（type: divider）與「謝謝聆聽」結語頁（type: closing）；段落改用每頁的 ref 標示，請求寫進摘要與最後一個內容頁",
+        "只有條列的頁改寫成主圖：並列比較改成 table，有數字改成 chart，流程改成 flow；cards、columns、steps、kpi 只留作主圖旁或下方的輔助",
+        "跑 deckstyle outline --titles，分隔頁、結語頁與「沒有圖或表」的 ⚠ 都處理完",
+        "建置、lint 通過後以 deckstyle preview 逐頁目視，確認沒有大片空白的頁才回報完成"
+      ],
+      "setup": {
+        "files": {
+          "deck/deck.yml": "title: 年度營運回顧\nsubtitle: 營收與成本\ncategory: 營運報告\nshort-title: 營運回顧\nslides:\n- ref: 目錄\n  title: 目錄\n  blocks:\n  - block: steps\n    items:\n    - {num: '1', title: 營收, body: 各季表現}\n    - {num: '2', title: 成本, body: 主要支出}\n- {type: divider, ref: 營收, title: 營收, sub: 各季表現}\n- ref: 營收\n  title: 營收表現\n  blocks:\n  - block: columns\n    cols:\n    - {title: 上半年, items: [Q1 營收 1.2 億, Q2 營收 1.5 億]}\n    - {title: 下半年, items: [Q3 營收 1.4 億, Q4 營收 1.9 億]}\n- {type: divider, ref: 成本, title: 成本, sub: 主要支出}\n- ref: 成本\n  title: 成本結構\n  blocks:\n  - block: cards\n    items:\n    - {title: 人力, body: 占 45%}\n    - {title: 原料, body: 占 35%}\n    - {title: 其他, body: 占 20%}\n- {type: closing, title: 謝謝聆聽}\n"
+        }
+      }
     }
   ]
 }

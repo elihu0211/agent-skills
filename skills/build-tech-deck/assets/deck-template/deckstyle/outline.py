@@ -53,9 +53,10 @@ def topic_like(title: str) -> bool:
 def storyline(spec: Mapping[str, Any]) -> str:
     """故事線：封面的主張、章節與每頁的行動標題，依頁序一頁一行（先驗證規格）。
 
-    只讀這份就要講得完整個論證（橫向邏輯）；每行尾的〔…〕是該頁的主圖區塊（`banner`、`note` 這類固定位置的
-    輔助區塊不列）。兩種情況在行尾標 ⚠ 提醒複查（縱向邏輯），不擋建置：一頁超過一張主圖（同答一個問題的小圖可以留），
-    以及畫數據的區塊（`Block.data`）所在的頁沒寫 `source`。頁碼與建置訊息相同，封面是第 1 頁。
+    只讀這份就要講得完整個論證（橫向邏輯）；每行尾的〔…〕是該頁依序疊放的區塊（`banner`、`note` 這類固定位置的
+    輔助區塊不列）。這些情況在行尾標 ⚠ 提醒複查，不擋建置：分隔頁與結語頁（鋪陳，不帶資訊）、沒有圖或表的頁
+    （只有卡片、條列這類文字區塊）、超過一張主圖（`Block.exhibit`；同答一個問題的小圖可以留）、畫數據的區塊
+    （`Block.data`）所在的頁沒寫 `source`，以及像主題的標題。頁碼與建置訊息相同，封面是第 1 頁。
     """
     from .blocks import REGISTRY  # 延後匯入，理由同 export
 
@@ -65,15 +66,19 @@ def storyline(spec: Mapping[str, Any]) -> str:
     for n, page in enumerate(slides_of(spec), 2):
         title = page["title"].replace("\n", "")
         if page["type"] == "divider":
-            out += ["", f"## {title}" + (f"　{page['sub']}" if page["sub"] else ""), ""]
+            sub = f"　{page['sub']}" if page["sub"] else ""
+            out += ["", f"## {title}{sub}　⚠ 分隔頁不帶資訊：段落用 ref 標示，刪掉這頁", ""]
             continue
         if page["type"] == "closing":
-            out.append(f"{n}. （結語）{title}")
+            out.append(f"{n}. （結語）{title}　⚠ 結語頁不帶資訊：請求寫進摘要與最後一頁，刪掉這頁")
             continue
-        main = [name for name, _ in page["blocks"] if REGISTRY[name].placement == "flow"]
-        tag = f"〔{'、'.join(kebab(m) for m in main)}〕" if main else ""
+        flow = [name for name, _ in page["blocks"] if REGISTRY[name].placement == "flow"]
+        main = [name for name in flow if REGISTRY[name].exhibit]
+        tag = f"〔{'、'.join(kebab(m) for m in flow)}〕" if flow else ""
         warn = [f"{len(main)} 張主圖：同答一個問題才留，否則拆頁"] if len(main) > 1 else []
-        if not page["source"] and any(REGISTRY[m].data for m in main):
+        if not main:
+            warn.append("沒有圖或表：主圖改成圖表、表格或圖解，文字移到備註或輔助區塊")
+        if not page["source"] and any(REGISTRY[m].data for m in flow):
             warn.append("有數據沒寫資料來源（source）")
         if topic_like(title):
             warn.append("像主題標題：寫成這頁的結論句")

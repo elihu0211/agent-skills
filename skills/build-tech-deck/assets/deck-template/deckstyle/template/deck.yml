@@ -4,7 +4,8 @@
 #
 # 鍵用 kebab-case。作者（author）、日期（date）、語言（lang）與 lint 名單在 Quarto 的 `_quarto.yml`／`_metadata.yml`
 # 分層設定，這裡不必寫；寫了會與上層合併（陣列串接，同 Quarto），不是取代。顏色與字型來自專案的 `_brand.yml`。
-# 每頁是一個 mapping：內容頁有 ref、title、blocks、notes；章節分隔頁與結語頁用 `type: divider`、`type: closing`。
+# 每頁是一個 mapping：ref、title、blocks、source、notes。每頁以一張圖、表或圖解當主圖，卡片、條列、大數字與橫幅只當輔助。
+# 段落用 ref 標示，不放分隔頁、議程與「謝謝」結語頁（引擎仍支援 `type: divider`、`type: closing`，故事線會標 ⚠）。
 # 每個區塊是 `{block: 名稱, ...欄位}`，欄位見 tools/deckstyle/README.md；顏色只用 kind 名稱，不寫色碼。
 # 投影片不寫倉庫名稱與代碼名稱（服務代號、路徑、設定鍵、檔名）；畫面用實際截圖，路徑相對本檔所在目錄。
 # 範例內容為虛構的「現場雙碼掃描系統」，數字皆為示例。
@@ -38,42 +39,43 @@ lint:
   allow: []
 notes: 封面不放日期與機密字樣；講稿：一句話講完這份簡報要解決什麼。
 slides:
-# 頁序就是故事線：執行摘要先給答案，再依「現況 → 做法 → 成效 → 下一步」各展開一點，細部證據放結語後的附錄。
+# 頁序就是故事線：執行摘要先給答案，再依「現況 → 做法 → 成效 → 下一步」各展開一點，最後一頁寫請求；細部證據放在後面的附錄。
 # 只讀標題檢查講不講得通：`uv run deckstyle outline --titles .`。ref 是章節標籤，寫這頁屬於故事線的哪一段。
 - ref: 摘要 · Summary
   title: 建議導入雙碼掃描：試點兩週，三項指標都達標
   blocks:
-  - block: steps
+  - block: kpi
     items:
-    - num: 現況
-      title: 資料靠事後補登
-      body: [工時失真、無法防錯, 異常無從追溯]
-    - num: 做法
-      title: 雙碼掃描進站
-      body: [規則集中雲端判定, 撞單跳站當場攔截]
-    - num: 成效
-      title: 試點三項達標
-      body: [回報延遲 < 1 分, 漏刷率 0.8%]
-  - {block: banner, kind: green, title: 請求：核准試點預算，兩週內開始單線驗證, body: 其餘產線分三波推廣，五個月內完成全廠上線。}
-  notes: 講稿：執行摘要要能單獨讀：現況、做法、成效與請求都在這頁，後面每一節只展開其中一點。先講一個真實事故，再帶出三點。
+    - {value: < 1 分, label: 工時回報延遲, sub: 改善前約 480 分鐘, kind: green}
+    - {value: 0.8%, label: 漏刷率, sub: 改善前 6.0%, kind: green}
+    - {value: 100%, label: 撞單攔截率, sub: 試點期間共 37 次, kind: blue}
+  - block: table
+    col-w: [2, 5, 4]
+    rows:
+    - [段落, 結論, 依據]
+    - [現況, 資料靠事後補登，異常隔天才發現, 每月近 200 件異常]
+    - [做法, 雙碼掃描進站，規則在雲端即時判定, 三案中唯一能進站攔截]
+    - - 請求
+      - [核准試點預算，兩週內開始單線驗證, green]
+      - 五個月分三波全廠上線
+  source: 資料來源：試點產線兩週的掃碼事件與工時紀錄；示例數據
+  notes: 講稿：執行摘要要能單獨讀：上排是成效，表格是現況、做法與請求，後面每一段只展開其中一列。先講一個真實事故，再帶出三點。
 - ref: 現況 · Situation
-  title: 資料靠事後補登，工時、防錯、追溯同時失靈
+  title: 事後補登讓每月近 200 件異常隔天才發現
   blocks:
+  - block: chart
+    type: bar
+    title: 每月事後才發現的異常（件，示例數據）
+    categories: [工時誤報, 撞單, 跳站漏刷, 追溯中斷]
+    series:
+    - {name: 異常件數, values: [96, 52, 31, 18], kind: red}
   - block: cards
     items:
-    - kind: red
-      title: 工時失真
-      body: ['**起訖失真**：下班憑記憶補登', '**工時不純**：換模混入切削', '**標準失準**：缺數據無從排程']
-    - kind: red
-      title: 防錯真空
-      body: ['**撞單衝突**：前單未完即排單', '**跳站漏刷**：跨機台工序重疊', '**防呆失效**：隔天才發現錯']
-    - kind: red
-      title: 追溯斷鏈
-      body: ['**抹除軌跡**：塗改覆蓋歷程', '**時序中斷**：缺時間戳記', '**責任難明**：異常無法溯源']
-  - block: note
-    lines: [三者同源：事件不在發生當下記錄，判定只能事後補做]
-  notes: 講稿：三張卡片互不重疊、合起來涵蓋現場的全部損失；每張卡片配一個現場案例，鋪陳放這裡，投影片不放長句。
-- {type: divider, ref: 做法 · Approach, title: 把判定規則寫進系統, sub: 方案取捨、架構、流程與責任分界, notes: 章節分隔頁：只放章名與一句說明，讓聽眾換氣。}
+    - {kind: red, title: 工時失真, body: 下班憑記憶補登}
+    - {kind: red, title: 防錯真空, body: 前單未完就排單}
+    - {kind: red, title: 追溯斷鏈, body: 塗改覆蓋歷程}
+  source: 資料來源：產線近三個月的異常單與補登紀錄，取月平均；示例數據
+  notes: 講稿：圖證明規模，卡片說明成因；三類互不重疊、合起來涵蓋現場的全部損失，每類配一個現場案例口頭講。
 - ref: 做法 · Approach
   title: 三案比較：只有雙碼掃描能即時攔截並完整追溯
   blocks:
@@ -97,9 +99,15 @@ slides:
       - [最低, green]
       - 中
       - 中高
-  - block: note
-    lines: [取捨：防錯與追溯是核心價值，導入成本以分階段攤平]
-  notes: 講稿：逐列比較，強調綠色儲存格是選擇雙碼方案的理由。
+  - block: columns
+    cols:
+    - title: 選它的理由
+      kind: green
+      items: [唯一能在進站當下攔截, 事件流水可重播、可稽核]
+    - title: 要接受的代價
+      kind: amber
+      items: [導入成本中高，分三波攤平, 現場要改掃碼習慣]
+  notes: 講稿：逐列比較，強調綠色儲存格是選擇雙碼方案的理由；下方兩欄把取捨講白。
 - ref: 做法 · Approach
   title: 三層各司其職：現場只掃碼，判定與留存都在雲端
   blocks:
@@ -133,9 +141,15 @@ slides:
     - {kind: dark, title: 掃工單碼, body: 取得工序與前站}
     - {kind: green, title: 雲端判定, body: 撞單、跳站即攔截}
     - {kind: solid_dark, title: 開始計時, body: 寫入起始事件}
+  - block: kpi
+    items:
+    - {value: 0.3 秒, label: 判定耗時, sub: 掃碼到放行的中位數, kind: blue}
+    - {value: 37 次, label: 撞單攔下, sub: 試點兩週全數攔截, kind: green}
+    - {value: 2 次, label: 誤攔, sub: 規則校準後歸零, kind: amber}
   - block: note
     lines: [判定在雲端：同樣輸入恆得同樣結果，可重播、可稽核]
-  notes: 講稿：現場示範一次掃描；跨角色的細部時序在附錄。
+  source: 資料來源：試點產線兩週的判定紀錄；示例數據
+  notes: 講稿：流程講順序，下排數字證明攔得住、不拖慢現場；跨角色的細部時序在附錄。
 - ref: 做法 · Approach
   title: 異常工單在清單上標紅，主管在同一頁裁決
   blocks:
@@ -167,18 +181,6 @@ slides:
       title: 虛擬主機
       body: [機房與虛擬化由供應商管]
   notes: 講稿：責任分界決定誰負責什麼；客戶只碰最上層。
-- ref: 成效 · Results
-  title: 兩週試點，三項指標都達標
-  blocks:
-  - block: kpi
-    items:
-    - {value: < 1 分, label: 工時回報延遲, sub: 改善前約 480 分鐘, kind: green}
-    - {value: 0.8%, label: 漏刷率, sub: 改善前 6.0%, kind: green}
-    - {value: 100%, label: 撞單攔截率, sub: 試點期間共 37 次, kind: blue}
-  - block: note
-    lines: [三項都過驗收門檻，可進入分波推廣；全廠長期穩定度尚未驗證]
-  source: 資料來源：試點產線兩週的掃碼事件與工時紀錄；示例數據
-  notes: 講稿：大數字只放結論；note 寫這個發現對建議的意義，資料來源釘在頁底同一位置，實測明細在附錄。
 - ref: 成效 · Results
   title: 重工成本每月少 74 萬，撞單攔截貢獻過半
   blocks:
@@ -228,10 +230,31 @@ slides:
     - {label: D 線, x: 6, y: 14, kind: gray}
     - {label: E 線, x: 27, y: 9, kind: gray}
     - {label: F 線, x: 35, y: 22, kind: gray}
-  - block: note
-    lines: [其餘四線依所在象限排入第二、三波]
+    side:
+    - {kind: green, title: 第一波：A、C 線, body: 改造少、可攔的錯誤多}
+    - {kind: blue, title: 第二波：B、D 線, body: B 線規劃改造，D 線順手導入}
+    - {kind: gray, title: 第三波：E、F 線, body: 錯誤少又難改，最後評估}
   source: 資料來源：各產線近三個月的異常紀錄與設備盤點；示例數據
-  notes: 講稿：2×2 的兩軸都是量得到的數字，每條線的位置由數值決定；被問到為什麼某線在這格，就回到這兩個數字。
+  notes: 講稿：2×2 的兩軸都是量得到的數字，每條線的位置由數值決定，分波直接從象限讀出；被問到為什麼某線在這格，就回到這兩個數字。
+- ref: 下一步 · Next Steps
+  title: 兩大風險都有對策，驗收守住三個門檻
+  blocks:
+  - block: table
+    col-w: [3, 3, 5]
+    rows:
+    - [風險, 發生時的徵兆, 對策]
+    - - [現場掃碼習慣改變, red]
+      - 漏刷率回升
+      - 班長每班抽查，看板每日公告漏刷
+    - - [網路中斷時的離線補送, red]
+      - 事件延遲送達
+      - 終端暫存，恢復後補送並對帳
+  - block: steps
+    items:
+    - {num: < 1%, title: 漏刷率, body: 連續兩週}
+    - {num: < 1 分, title: 工時回報延遲, body: 每班平均}
+    - {num: '0', title: 未補送事件, body: 斷網恢復後對帳}
+  notes: 講稿：風險一定附對策與徵兆，讓聽眾知道出事時看哪個數字；下排三個門檻就是驗收標準。
 - ref: 下一步 · Next Steps
   title: 五個月分三波上線：試點、校準、全廠推廣
   blocks:
@@ -247,23 +270,8 @@ slides:
       - {time: 第 1 月, kind: gray, title: 掃碼訓練, body: 作業員與班長}
       - {time: 第 3 月, kind: green, title: 規則校準, body: 依誤攔案例調整}
       - {time: 第 5 月, kind: solid_dark, title: 流程定版, body: 寫入作業標準}
-  notes: 講稿：每階段的負責人與時程放在備註，投影片只放可驗收的結果。
-- ref: 下一步 · Next Steps
-  title: 驗收看兩項指標，主要風險在習慣改變與離線補送
-  blocks:
-  - block: columns
-    cols:
-    - title: 驗收指標
-      kind: green
-      items: [漏刷率降至 1% 以下, 工時回報延遲 < 1 分鐘]
-    - title: 主要風險
-      kind: red
-      items: [現場掃碼習慣改變, 網路中斷時的離線補送]
-  - block: note
-    lines: [下一步：核准試點預算，兩週內開始單線驗證]
-  notes: 講稿：結論頁停留給提問；風險要附對策。
-- {type: closing, title: 謝謝，歡迎提問, sub: 下一步：核准試點預算，兩週內開始單線驗證, meta: 歡迎來信討論, notes: 結語頁停留給提問；附錄接在後面，被問到細節再翻。}
-- {type: divider, ref: 附錄 · Appendix, title: 附錄, sub: 跨角色時序、實測明細與參考文獻, notes: 附錄放支撐正文的細部證據與備用分析，每頁仍寫行動標題。}
+  - {block: banner, kind: green, title: 請求：核准試點預算，兩週內開始單線驗證, body: 其餘產線分三波推廣，五個月內完成全廠上線。}
+  notes: 講稿：最後一頁就是請求，停在這頁接受提問；每階段的負責人放在備註，附錄接在後面，被問到細節再翻。
 - ref: 附錄 · Appendix
   title: 撞單在雲端判定當下攔截，主管只裁決例外
   blocks:

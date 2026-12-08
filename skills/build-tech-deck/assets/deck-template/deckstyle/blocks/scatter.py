@@ -244,4 +244,5 @@ BLOCK = Block(
     height=lambda t, kw, share: min(share, t.limits.chart_max_h),
     side=lambda t, kw: side_width(t, kw["side"]) if kw.get("side") else 0.0,
     data=True,
+    exhibit=True,
 )
