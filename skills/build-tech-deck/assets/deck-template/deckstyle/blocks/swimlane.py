@@ -1,4 +1,4 @@
-"""`swimlane`：跨角色時序；奇偶交錯的泳道、跨泳道折線箭頭、序號徽章與下方論證卡片。"""
+"""`swimlane`：跨角色時序；奇偶交錯的泳道、跨泳道折線箭頭、序號徽章與下方的論證註記。"""
 
 from __future__ import annotations
 
@@ -7,12 +7,14 @@ from typing import Any
 
 from pptx.enum.text import MSO_ANCHOR
 
-from ..draw import badge, badge_fill, card, edge_style, line, rect, seg, split, text_box
+from ..draw import badge, badge_fill, card, edge_style, line, note, note_height, rect, seg, split, text_box
 from ..outline import md_table, md_titled
 from ..schema import INT, STR
 from ..spec import SpecError, as_lines
 from ..theme import Theme
 from ._base import DOT_D, EDGE_INSET, TXT, Block, Context, pad_top_below_badge
+
+_THESIS_GAP = 0.32  # 論證註記之間（英吋）
 
 
 def draw(
@@ -26,15 +28,22 @@ def draw(
     steps: Sequence[dict[str, Any]],
     thesis: Sequence[dict[str, Any]] | None = None,
 ) -> float:
-    """跨泳道時序與控制流架構圖：奇偶交錯泳道 + 跨泳道折線箭頭 + 圓形序號徽章 + 下方論證卡片。"""
+    """跨泳道時序與控制流架構圖：奇偶交錯泳道 + 跨泳道折線箭頭 + 圓形序號徽章 + 下方論證註記（無框，同右側論證欄）。"""
     nl = len(lanes)
     for k, st in enumerate(steps):
         if not 0 <= st["lane"] < nl:
             raise SpecError(
                 f"步驟 {k + 1}「{st['title']}」的 lane={st['lane']} 超出泳道範圍 0–{nl - 1}（共 {nl} 條泳道）"
             )
-    thesis_h = 1.12 if thesis else 0.0
-    thesis_gap = 0.16 if thesis else 0.0
+    thesis_cols = split(t.layout.left, t.layout.width, len(thesis), _THESIS_GAP) if thesis else []
+    thesis_h = max(
+        (
+            note_height(t, w, tc["title"], tc.get("body"), t.type.panel_title, t.type.panel_body)
+            for (_, w), tc in zip(thesis_cols, thesis or (), strict=True)
+        ),
+        default=0.0,
+    )
+    thesis_gap = 0.26 if thesis else 0.0
     lane_area_h = height - thesis_h - thesis_gap
     lh = lane_area_h / nl
     lab_w = 1.75
@@ -150,26 +159,21 @@ def draw(
             fs=t.type.label,
         )
 
-    # 5. 下方論證卡片列
-    if thesis:
-        ty = y + lane_area_h + thesis_gap
-        for (tx, tcw), tc in zip(split(t.layout.left, t.layout.width, len(thesis), 0.20), thesis, strict=True):
-            card(
-                t,
-                slide,
-                tx,
-                ty,
-                tcw,
-                thesis_h,
-                tc.get("kind", "gray"),
-                tc["title"],
-                tc.get("body"),
-                tfs=t.size("swimlane", "thesis_title"),
-                bfs=t.size("swimlane", "thesis_body"),
-                valign=MSO_ANCHOR.MIDDLE,
-                pad_x=0.10,
-                pad_y=0.06,
-            )
+    # 5. 下方論證註記列
+    ty = y + lane_area_h + thesis_gap
+    for (tx, tcw), tc in zip(thesis_cols, thesis or (), strict=True):
+        note(
+            t,
+            slide,
+            tx,
+            ty,
+            tcw,
+            tc.get("kind", "gray"),
+            tc["title"],
+            tc.get("body"),
+            tfs=t.type.panel_title,
+            bfs=t.type.panel_body,
+        )
 
     return height
 

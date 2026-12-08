@@ -19,6 +19,7 @@ _ENGINE_READS = (
     "slate-lite",
     "slate-mute",
     "slate-rule",
+    "slate-dim",
     "slate-wash",
     *(f"{f}{s}" for f in ("blue", "indigo", "green", "amber", "rose") for s in ("", "-lite", "-text")),
 )

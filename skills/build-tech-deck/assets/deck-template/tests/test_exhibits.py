@@ -94,7 +94,7 @@ def test_highlight_keeps_the_series_color_and_mutes_the_rest(build_spec: Build, 
     kw = {"categories": ["甲", "乙", "丙"], "series": [{"name": "值", "values": [1, 2, 3], "kind": "blue"}]}
     path = build_spec(one_slide([("chart", {**kw, "highlight": ["丙"]})]))
     series = next(sh for sh in _slide(path).shapes if sh.has_chart).chart.plots[0].series[0]
-    assert series.points[0].format.fill.fore_color.rgb == theme.rule
+    assert series.points[0].format.fill.fore_color.rgb == theme.dim
     assert series.points[2].format.fill.type is None  # 重點類別不覆寫，沿用系列色
     assert series.format.fill.fore_color.rgb == theme.tones["blue"].line
 

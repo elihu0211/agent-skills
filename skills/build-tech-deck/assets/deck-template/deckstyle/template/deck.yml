@@ -168,12 +168,12 @@ slides:
     tiers:
     - name: 應用
       sub: 我們提供
-      kind: solid_dark
+      kind: blue_fill
       title: 掃碼與判定服務
       body: [終端、規則、報表]
     - name: 平台
       sub: 我們自建
-      kind: blue
+      kind: blue_fill
       title: 容器平台與資料庫
       body: [自動部署、備份]
     - name: 基礎設施
@@ -263,12 +263,12 @@ slides:
     tracks:
     - title: 軌道一：系統上線
       phases:
-      - {time: 第 1 月, kind: gray, title: 盤點與定義, body: 工序與資料欄位}
+      - {time: 第 1 月, title: 盤點與定義, body: 工序與資料欄位}
       - {time: 第 2 月, kind: green, title: 試點上線, body: 單條產線驗證}
-      - {time: 第 4 月, kind: solid_dark, title: 全廠推廣, body: 所有機台與稽核}
+      - {time: 第 4 月, title: 全廠推廣, body: 所有機台與稽核}
     - title: 軌道二：現場配合
       phases:
-      - {time: 第 1 月, kind: gray, title: 掃碼訓練, body: 作業員與班長}
+      - {time: 第 1 月, title: 掃碼訓練, body: 作業員與班長}
       - {time: 第 3 月, kind: green, title: 規則校準, body: 依誤攔案例調整}
       - {time: 第 5 月, kind: solid_dark, title: 流程定版, body: 寫入作業標準}
   - {block: banner, kind: green, title: 請求：核准試點預算，兩週內開始單線驗證, body: 其餘產線分三波推廣，五個月內完成全廠上線。}

@@ -6,8 +6,9 @@
 專案只在根目錄放一份時，兩者找到的是同一份。
 
 色票只有 `CORE_PALETTE` 七個必填，缺了載入時就擋；其餘由它們混色推導，寫了就用寫的（`_derive_missing_palette`）：
-`paper`、`slate-lite`、`slate-mute`、`slate-rule`、`slate-wash` 由 `slate` 與 `white` 混出，五個語義色族的 `-lite`
-是本色與 `white` 混色、`-text` 是在 `-lite` 上對比不足 4.5 時往 `ink` 加深的字色。沒寫 `amber` 時依序借用
+`paper`、`slate-lite`、`slate-mute`、`slate-rule`、`slate-wash` 由 `slate` 與 `white` 混出（`slate-mute` 在 `slate-lite`
+上對比不足 4.5 時再往 `ink` 加深），`slate-dim` 由 `slate-rule` 往 `slate` 加深到對 `paper` 有 `DIM_CONTRAST`；
+五個語義色族的 `-lite` 是本色與 `white` 混色、`-text` 是在 `-lite` 上對比不足 4.5 時往 `ink` 加深的字色。沒寫 `amber` 時依序借用
 `orange`、`yellow`。語義色（`foreground`、`primary`…）可寫色票名稱或 `#RRGGBB`，沒寫的取 `_COLOR_DEFAULTS`。
 
 字型分三個角色，都照 CSS 的 font-family 寫「英數字型, 中文字型」：`typography.headings` 是標題（佈景主題的
@@ -27,6 +28,11 @@ from . import _brand_common, yamlio
 
 # 必填的基準色；其餘色階由它們推導（見模組說明）
 CORE_PALETTE = ("ink", "white", "slate", "blue", "green", "amber", "rose")
+# 五個語義色族：各自推導 `-lite` 淡底與 `-text` 字色
+_FAMILIES = ("blue", "indigo", "green", "amber", "rose")
+# 淡化資料（slate-dim）對投影片底色的最低對比：投影時看得見，亮度又和強調色拉得開。不取 3:1：那樣的灰與綠、紅等
+# 強調色亮度相近（約 1.1–1.4:1），強調就不跳；淡化的長條都有數值標籤，資訊不只靠長條的顏色（WCAG 1.4.11）
+DIM_CONTRAST = 2.0
 REQUIRED_COLORS = (
     "foreground",
     "background",
@@ -144,15 +150,44 @@ def _derive_missing_palette(palette: dict[str, str]) -> dict[str, str]:
     white = f"#{out['white']}"
     ink = f"#{out['ink']}"
     slate = f"#{out['slate']}"
-    out.setdefault("paper", _brand_common.mix_srgb(white, slate, 0.97)[1:])
-    out.setdefault("slate-lite", _brand_common.mix_srgb(slate, white, 0.14)[1:])
-    out.setdefault("slate-mute", _brand_common.mix_srgb(slate, white, 0.72)[1:])
-    out.setdefault("slate-rule", _brand_common.mix_srgb(slate, white, 0.30)[1:])
+    paper = "#" + out.setdefault("paper", _brand_common.mix_srgb(white, slate, 0.97)[1:])
+    lite = "#" + out.setdefault("slate-lite", _brand_common.mix_srgb(slate, white, 0.14)[1:])
+    # 頁尾與輔助小字：72% 混出後，在最深的淺底（slate-lite）上對比不到 4.5 就往 ink 加深
+    mute = _brand_common.mix_srgb(slate, white, 0.72)
+    out.setdefault("slate-mute", _brand_common.derive_text_color(mute, lite, ink)[1:])
+    rule = "#" + out.setdefault("slate-rule", _brand_common.mix_srgb(slate, white, 0.30)[1:])
     out.setdefault("slate-wash", _brand_common.mix_srgb(slate, white, 0.06)[1:])
-    for fam in ("blue", "indigo", "green", "amber", "rose"):
+    # 圖表裡沒被強調的資料：從細線色往 slate 加深到在投影片底色上看得見（DIM_CONTRAST）
+    out.setdefault("slate-dim", _brand_common.derive_text_color(rule, paper, slate, min_contrast=DIM_CONTRAST)[1:])
+    for fam in _FAMILIES:
         base = f"#{out[fam]}"
         lite = out.setdefault(f"{fam}-lite", _brand_common.mix_srgb(base, white, 0.14)[1:])
         out.setdefault(f"{fam}-text", _brand_common.derive_text_color(base, f"#{lite}", ink)[1:])
+    return out
+
+
+def contrast_issues(brand: Brand) -> list[str]:
+    """引擎畫出的配色組合中對比不足的（WCAG 2.2 相對亮度）：文字 4.5:1，淡化資料 `DIM_CONTRAST`。
+
+    推導出的色階都達標；寫死在 `_brand.yml` 的值才可能低於門檻，`deckstyle theme` 列出來。
+    """
+    pairs = [
+        ("ink", "paper", 4.5, "內文"),
+        ("slate", "paper", 4.5, "資料來源"),
+        ("slate-mute", "paper", 4.5, "頁尾"),
+        ("slate-mute", "slate-lite", 4.5, "灰底上的輔助字"),
+        ("slate-dim", "paper", DIM_CONTRAST, "淡化的長條"),
+    ]
+    for fam in _FAMILIES:
+        pairs += [
+            (f"{fam}-text", f"{fam}-lite", 4.5, f"{fam} 淡底上的字"),
+            ("white", f"{fam}-text", 4.5, f"{fam} 徽章的白字"),
+        ]
+    out = []
+    for fg, bg, need, role in pairs:
+        ratio = _brand_common.contrast_ratio(f"#{brand.hex(fg)}", f"#{brand.hex(bg)}")
+        if ratio < need:
+            out.append(f"{fg} 在 {bg} 上只有 {ratio:.2f}:1（{role}需要 {need:g}:1）")
     return out
 
 

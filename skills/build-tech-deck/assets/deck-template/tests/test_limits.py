@@ -42,14 +42,14 @@ def _table(cols: int, n: int) -> tuple[list[tuple[str, dict[str, Any]]], str]:
 # (名稱, 產生器, 上限)：與 patterns.md 的字數上限速查表同一份
 LIMITS: list[tuple[str, Callable[[int], tuple[list[tuple[str, dict[str, Any]]], str]], int]] = [
     ("主標題", lambda n: ([("note", {"lines": ["x"]})], CH * n), 25),
-    ("note 單行", lambda n: ([("note", {"lines": [CH * n]})], "標題"), 46),
-    ("banner 標題", lambda n: ([("banner", {"kind": "gray", "title": CH * n})], "標題"), 38),
-    ("banner 內文", lambda n: ([("banner", {"kind": "gray", "title": "題", "body": CH * n})], "標題"), 48),
-    *[(f"cards {c} 欄", lambda n, c=c: _cards(c, n), lim) for c, lim in ((2, 20), (3, 12), (4, 10), (5, 7))],
-    *[(f"columns {c} 欄", lambda n, c=c: _columns(c, n), lim) for c, lim in ((2, 21), (3, 14))],
-    *[(f"flow {k} 節點標題", lambda n, k=k: _flow_title(k, n), lim) for k, lim in ((3, 12), (4, 8), (5, 7), (6, 6))],
-    *[(f"flow {k} 節點內文", lambda n, k=k: _flow_body(k, n), lim) for k, lim in ((3, 16), (4, 11), (5, 9), (6, 7))],
-    *[(f"table {c} 欄", lambda n, c=c: _table(c, n), lim) for c, lim in ((3, 15), (4, 11), (5, 9))],
+    ("note 單行", lambda n: ([("note", {"lines": [CH * n]})], "標題"), 48),
+    ("banner 標題", lambda n: ([("banner", {"kind": "gray", "title": CH * n})], "標題"), 39),
+    ("banner 內文", lambda n: ([("banner", {"kind": "gray", "title": "題", "body": CH * n})], "標題"), 47),
+    *[(f"cards {c} 欄", lambda n, c=c: _cards(c, n), lim) for c, lim in ((2, 22), (3, 14), (4, 11), (5, 9))],
+    *[(f"columns {c} 欄", lambda n, c=c: _columns(c, n), lim) for c, lim in ((2, 22), (3, 14))],
+    *[(f"flow {k} 節點標題", lambda n, k=k: _flow_title(k, n), lim) for k, lim in ((3, 12), (4, 8), (5, 7), (6, 5))],
+    *[(f"flow {k} 節點內文", lambda n, k=k: _flow_body(k, n), lim) for k, lim in ((3, 16), (4, 12), (5, 9), (6, 7))],
+    *[(f"table {c} 欄", lambda n, c=c: _table(c, n), lim) for c, lim in ((3, 15), (4, 11), (5, 8))],
 ]
 
 

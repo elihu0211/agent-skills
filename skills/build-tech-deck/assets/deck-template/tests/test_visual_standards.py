@@ -1,8 +1,9 @@
-"""主流圖表與表格規則（IBCS、Schwabish、英國政府 Analysis Function、Few、Knaflic）與生成式套路的檢查。"""
+"""主流圖表與表格規則（IBCS、Schwabish、英國政府 Analysis Function、Few、Knaflic）、字級表、WCAG 對比、無框註記與生成式套路的檢查。"""
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from dataclasses import fields
 from pathlib import Path
 from typing import Any
 
@@ -12,9 +13,10 @@ from pptx import Presentation
 from pptx.enum.shapes import MSO_SHAPE_TYPE
 from pptx.oxml.ns import qn
 
-from deckstyle import lint
+from deckstyle import brand, lint
 from deckstyle.blocks.table import numeric_column
-from deckstyle.spec import SpecError
+from deckstyle.spec import SEMANTIC, SpecError
+from deckstyle.theme import Theme
 
 Build = Callable[..., Path]
 
@@ -174,3 +176,119 @@ def test_bold_label_lists_are_flagged(build_spec: Build) -> None:
 
 def test_single_bold_lead_is_fine(build_spec: Build) -> None:
     assert lint.lint_names(build_spec(one_slide([("note", {"lines": ["**結論**：可以上線"]})]))) == []
+
+
+# ---- 字級表：整份簡報只用幾階，相差零點幾 pt 的字級不再出現 ----
+
+_MULTIPLIERS = {"title_line", "title_tracking", "subtitle_line", "line_em"}
+
+
+def _walk(shapes: Any) -> Iterator[Any]:
+    for sh in shapes:
+        yield sh
+        if sh.shape_type == MSO_SHAPE_TYPE.GROUP:
+            yield from _walk(sh.shapes)
+
+
+def test_every_design_size_is_a_scale_step(theme: Theme) -> None:
+    """design.yml 的字級都落在字級表上；封面的架構縮影是縮小的圖，例外。"""
+    steps = set(theme.design.scale.values())
+    sizes = {f.name: getattr(theme.type, f.name) for f in fields(theme.type) if f.name not in _MULTIPLIERS}
+    for block, table in theme.design.blocks.items():
+        if block == "cover-figure":
+            continue
+        for name, value in table.items():
+            for i, pt in enumerate(value if isinstance(value, tuple) else (value,)):
+                sizes[f"{block}.{name}[{i}]"] = pt
+    assert {k: v for k, v in sizes.items() if v not in steps} == {}
+
+
+def test_template_content_pages_use_only_scale_steps(template_pptx: Path, theme: Theme) -> None:
+    """範本內容頁實際寫進 PPTX 的字級（文字框與表格）都在字級表上。"""
+    found: set[float] = set()
+    for slide in list(Presentation(str(template_pptx)).slides)[1:]:  # 封面的架構縮影不跟字級表
+        for sh in _walk(slide.shapes):
+            frames = [c.text_frame for row in sh.table.rows for c in row.cells] if sh.has_table else []
+            frames += [sh.text_frame] if sh.has_text_frame else []
+            found |= {r.font.size.pt for tf in frames for p in tf.paragraphs for r in p.runs if r.font.size}
+    assert found <= set(theme.design.scale.values())
+
+
+# ---- WCAG 2.2 對比：小字 4.5:1；淡化資料看得見又不和強調色搶 ----
+
+_SEVEN = {
+    "ink": "#0F172A",
+    "white": "#FFFFFF",
+    "slate": "#475569",
+    "blue": "#1E3A5F",
+    "green": "#059669",
+    "amber": "#D97706",
+    "rose": "#E11D48",
+}
+
+
+def _brand(**extra: str) -> brand.Brand:
+    return brand.parse({"color": {"palette": {**_SEVEN, **extra}}, "typography": {"base": "Source Sans 3"}})
+
+
+def test_template_brand_meets_contrast(theme: Theme) -> None:
+    assert brand.contrast_issues(theme.brand) == []
+
+
+def test_derived_palette_meets_contrast() -> None:
+    """只寫七個基準色時推導出的頁尾灰、淡化灰與 -text 都達標（舊的 72% 混色只有 3.5:1）。"""
+    assert brand.contrast_issues(_brand()) == []
+
+
+def test_written_low_contrast_colors_are_reported() -> None:
+    issues = brand.contrast_issues(_brand(**{"slate-mute": "#64748B", "slate-dim": "#CBD5E1"}))
+    assert {i.split()[0] for i in issues} == {"slate-mute", "slate-dim"}
+
+
+def test_dim_stays_lighter_than_every_accent(theme: Theme) -> None:
+    """淡化的長條比每個語義色都淺，強調靠亮度就跳得出來，不只靠色相。"""
+    dim = f"#{theme.dim}"
+    for kind in SEMANTIC:
+        assert brand._brand_common.contrast_ratio(dim, f"#{theme.tones[kind].line}") > 1.0
+        assert _luminance(dim) > _luminance(f"#{theme.tones[kind].line}")
+
+
+def _luminance(color: str) -> float:
+    return brand._brand_common.contrast_ratio(color, "#000000")
+
+
+def test_badges_with_white_digits_reach_text_contrast(theme: Theme) -> None:
+    from deckstyle.draw import badge_fill
+
+    for kind in SEMANTIC:
+        fill = badge_fill(theme, kind)
+        assert brand._brand_common.contrast_ratio("#FFFFFF", f"#{fill}") >= 4.5, kind
+
+
+# ---- 文字卡片畫成無框註記；墨底只留給一頁唯一的終點 ----
+
+
+def _autoshapes(path: Path) -> list[Any]:
+    return [sh for sh in _walk(Presentation(str(path)).slides[1].shapes) if sh.shape_type == MSO_SHAPE_TYPE.AUTO_SHAPE]
+
+
+def test_cards_are_notes_without_boxes(build_spec: Build) -> None:
+    items = [{"kind": "red", "title": "甲", "body": "一行"}, {"kind": "gray", "title": "乙", "body": "一行"}]
+    assert _autoshapes(build_spec(one_slide([("cards", {"items": items})]))) == []
+
+
+def test_swimlane_thesis_has_no_boxes(build_spec: Build) -> None:
+    lanes = [{"name": "現場"}, {"name": "雲端"}]
+    steps = [{"lane": 0, "title": "掃碼"}, {"lane": 1, "title": "判定"}]
+    thesis = [{"kind": "green", "title": "系統判", "body": "同輸入同結果"}]
+    shapes = _autoshapes(build_spec(one_slide([("swimlane", {"lanes": lanes, "steps": steps, "thesis": thesis})])))
+    assert not [sh for sh in shapes if sh.has_text_frame and "系統判" in sh.text_frame.text]
+
+
+def test_timeline_keeps_ink_fill_for_the_named_endpoint_only(build_spec: Build, theme: Theme) -> None:
+    phases = [{"time": "第 1 月", "title": "盤點"}, {"time": "第 2 月", "title": "定版", "kind": "solid_dark"}]
+    shapes = _autoshapes(
+        build_spec(one_slide([("timeline_diagram", {"tracks": [{"title": "上線", "phases": phases}]})]))
+    )
+    inked = [sh.text_frame.text for sh in shapes if sh.fill.type == 1 and sh.fill.fore_color.rgb == theme.ink]
+    assert inked == ["定版"]

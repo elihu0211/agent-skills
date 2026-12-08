@@ -291,7 +291,7 @@ def plot(
             for i in [i for i, cat in enumerate(categories) if highlight and cat not in highlight]:
                 pt = s.points[i]
                 pt.format.fill.solid()
-                pt.format.fill.fore_color.rgb = t.rule
+                pt.format.fill.fore_color.rgb = t.dim
         if labels:
             dl = s.data_labels
             dl.show_value = True
@@ -329,7 +329,7 @@ def _draw_waterfall(
     color = _series_color(t, dict(it), 0)
     for i, ((_, h, role), cat) in enumerate(zip(steps, categories, strict=True)):
         pt = bars.points[i]
-        fill = t.ink if role == "total" else (t.rule if highlight and cat not in highlight else color)
+        fill = t.ink if role == "total" else (t.dim if highlight and cat not in highlight else color)
         pt.format.fill.solid()
         pt.format.fill.fore_color.rgb = fill
         if not labels:

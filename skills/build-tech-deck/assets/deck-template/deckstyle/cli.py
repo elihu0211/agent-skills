@@ -284,6 +284,8 @@ def _theme_summary(t: Theme) -> str:
 def cmd_theme(args: argparse.Namespace) -> int:
     t = Theme.load(args.start or Path.cwd())
     print(_theme_summary(t))
+    for issue in brand.contrast_issues(t.brand):
+        print(f"⚠ 對比不足：{issue}", file=sys.stderr)
     print("✓ _brand.yml 與 design.yml 驗證通過", file=sys.stderr)
     return 0
 

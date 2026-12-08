@@ -3,6 +3,9 @@
 版面、字級（頁面框架的與各區塊的）、區塊高度上限、頁框幾何、轉場、頁尾與 lint 門檻只在 `design.yml` 定義一次；
 本檔只負責讀進來並擋掉不合規格的值（缺鍵、未知鍵、型別、版面關係），錯誤訊息指出出錯的位置。顏色與字型不在這裡，
 見 `brand.py`。鍵名用 YAML 慣用的 kebab-case（`slide-w`），載入時換成 dataclass 欄位的 snake_case。
+
+字級寫成 `scale`（字級表）的階名（`sm`、`md`…），載入時換成 pt：整份簡報只用表上那幾階，相差零點幾 pt、
+肉眼分不出層級的字級不會再冒出來。`type` 與 `blocks` 也接受數字，留給不跟字級表走的縮圖（如封面的架構縮影）。
 """
 
 from __future__ import annotations
@@ -173,6 +176,7 @@ class Design:
     page: Page
     lint: Lint
     blocks: Mapping[str, Mapping[str, Size]]  # 區塊（kebab-case 名稱）→ 局部字級名稱（snake_case）→ pt
+    scale: Mapping[str, float] = MappingProxyType({})  # 字級表：階名 → pt
 
     def size(self, block: str, name: str, tier: int = 0) -> float:
         """區塊的局部字級（pt）；分階的取第 `tier` 階。"""
@@ -180,8 +184,20 @@ class Design:
         return value[tier] if isinstance(value, tuple) else value
 
 
-def _build(cls: type, table: Any, where: str) -> Any:
-    """把一張 YAML 表轉成 frozen dataclass：缺鍵、未知鍵與型別不符都報錯，並指出 where。"""
+def _pt(raw: Any, scale: Mapping[str, float]) -> float | None:
+    """一個字級：字級表的階名換成 pt，正數照用；其餘回傳 None。"""
+    if isinstance(raw, str):
+        return scale.get(raw)
+    if isinstance(raw, bool) or not isinstance(raw, (int, float)) or raw <= 0:
+        return None
+    return float(raw)
+
+
+def _build(cls: type, table: Any, where: str, scale: Mapping[str, float] | None = None) -> Any:
+    """把一張 YAML 表轉成 frozen dataclass：缺鍵、未知鍵與型別不符都報錯，並指出 where。
+
+    給了 `scale` 的表（`type`），數值欄也可寫字級表的階名。
+    """
     if not isinstance(table, Mapping):
         raise DesignError(f"缺少 {where} 表")
     table = {str(k).replace("-", "_"): v for k, v in table.items()}
@@ -196,9 +212,11 @@ def _build(cls: type, table: Any, where: str) -> Any:
     for name in names:
         raw, typ = table[name], wanted[name]
         if typ is float:
-            if isinstance(raw, bool) or not isinstance(raw, (int, float)) or raw <= 0:
-                raise DesignError(f"{where} {name} 須為正數：{raw!r}")
-            values[name] = float(raw)
+            value = _pt(raw, scale or {})
+            if value is None:
+                hint = f"或字級表的階名（{', '.join(scale)}）" if scale else ""
+                raise DesignError(f"{where} {name} 須為正數{hint}：{raw!r}")
+            values[name] = value
         elif typ is bool:
             if not isinstance(raw, bool):
                 raise DesignError(f"{where} {name} 須為 true 或 false：{raw!r}")
@@ -210,8 +228,22 @@ def _build(cls: type, table: Any, where: str) -> Any:
     return cls(**values)
 
 
-def _sizes(table: Any) -> Mapping[str, Mapping[str, Size]]:
-    """`blocks` 區段：每個區塊一張表，值是正數或非空的正數清單。"""
+def _scale(table: Any) -> Mapping[str, float]:
+    """`scale` 區段：階名 → pt，由小到大。"""
+    if not isinstance(table, Mapping) or not table:
+        raise DesignError("缺少 scale 表（字級表：階名 → pt）")
+    raw = {str(k): _pt(v, {}) for k, v in table.items()}
+    out = {k: v for k, v in raw.items() if v is not None}
+    if bad := raw.keys() - out.keys():
+        raise DesignError(f"scale {', '.join(sorted(bad))} 須為正數")
+    values = list(out.values())
+    if values != sorted(set(values)):
+        raise DesignError("scale：各階須由小到大、不重複")
+    return MappingProxyType(out)
+
+
+def _sizes(table: Any, scale: Mapping[str, float]) -> Mapping[str, Mapping[str, Size]]:
+    """`blocks` 區段：每個區塊一張表，值是字級（階名或正數）或非空的字級清單。"""
     if not isinstance(table, Mapping):
         raise DesignError("缺少 blocks 表")
     out: dict[str, Mapping[str, Size]] = {}
@@ -220,10 +252,13 @@ def _sizes(table: Any) -> Mapping[str, Mapping[str, Size]]:
             raise DesignError(f"blocks {block}：須為對應表（字級名稱 → pt）")
         entry: dict[str, Size] = {}
         for name, raw in sizes.items():
-            values = raw if isinstance(raw, list) else [raw]
-            if not values or any(isinstance(v, bool) or not isinstance(v, (int, float)) or v <= 0 for v in values):
-                raise DesignError(f"blocks {block}.{name} 須為正數或正數清單：{raw!r}")
-            entry[str(name).replace("-", "_")] = tuple(map(float, values)) if isinstance(raw, list) else float(raw)
+            values = [_pt(v, scale) for v in (raw if isinstance(raw, list) else [raw])]
+            if not values or None in values:
+                raise DesignError(
+                    f"blocks {block}.{name} 須為字級表的階名（{', '.join(scale)}）、正數或它們的清單：{raw!r}"
+                )
+            pts = [v for v in values if v is not None]
+            entry[str(name).replace("-", "_")] = tuple(pts) if isinstance(raw, list) else pts[0]
         out[str(block)] = MappingProxyType(entry)
     return MappingProxyType(out)
 
@@ -234,18 +269,20 @@ def parse(data: Any) -> Design:
         raise DesignError("最上層須為對應表")
     if data.get("schema") != SCHEMA:
         raise DesignError(f"schema 須為 {SCHEMA}：{data.get('schema')!r}")
-    sections = {"geometry", "layout", "frame", "type", "limits", "page", "lint", "blocks"}
+    sections = {"geometry", "layout", "frame", "scale", "type", "limits", "page", "lint", "blocks"}
     if unknown := set(data) - sections - {"schema"}:
         raise DesignError(f"未知的區段 {', '.join(sorted(map(str, unknown)))}")
+    scale = _scale(data.get("scale"))
     design = Design(
         geometry=_build(Geometry, data.get("geometry"), "geometry"),
         layout=_build(Layout, data.get("layout"), "layout"),
         frame=_build(Frame, data.get("frame"), "frame"),
-        type=_build(Type, data.get("type"), "type"),
+        type=_build(Type, data.get("type"), "type", scale),
         limits=_build(Limits, data.get("limits"), "limits"),
         page=_build(Page, data.get("page"), "page"),
         lint=_build(Lint, data.get("lint"), "lint"),
-        blocks=_sizes(data.get("blocks")),
+        blocks=_sizes(data.get("blocks"), scale),
+        scale=scale,
     )
     fr = design.frame
     if not (fr.ref_y < fr.title_y and fr.title_y + fr.title_h < design.layout.top):

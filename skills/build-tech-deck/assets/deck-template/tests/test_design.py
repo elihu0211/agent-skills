@@ -49,8 +49,8 @@ def test_kebab_keys_become_snake_fields() -> None:
         (lambda d: d["lint"].update(**{"single-line": 1.2}), "single-line"),
         (lambda d: d.pop("blocks"), "缺少 blocks"),
         (lambda d: d["blocks"].update(cards=[16]), r"blocks cards：須為對應表"),
-        (lambda d: d["blocks"]["cards"].update(title=[18.5, -1]), r"blocks cards\.title 須為正數"),
-        (lambda d: d["blocks"]["banner"].update(title="大"), r"blocks banner\.title 須為正數"),
+        (lambda d: d["blocks"]["cards"].update(title=["md", -1]), r"blocks cards\.title 須為字級表的階名"),
+        (lambda d: d["blocks"]["banner"].update(title="大"), r"blocks banner\.title 須為字級表的階名"),
     ],
 )
 def test_invalid_design_is_rejected(edit: Any, message: str) -> None:
@@ -75,5 +75,5 @@ def test_load_accepts_another_file(tmp_path: Path) -> None:
 def test_block_sizes_come_in_tiers() -> None:
     """區塊字級可分階：清單依項目多寡取第幾階，單一個數就不分階。"""
     d = design.load()
-    assert d.size("cards", "title", 0) > d.size("cards", "title", 1)
+    assert d.size("cards", "body", 0) > d.size("cards", "body", 1)
     assert d.size("banner", "title") == d.size("banner", "title", 1)

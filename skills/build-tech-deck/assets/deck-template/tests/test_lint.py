@@ -38,8 +38,8 @@ def test_long_card_line_wraps(build_spec: Build) -> None:
 
 
 def test_orphan_is_detected(build_spec: Build) -> None:
-    # 3 欄卡片可用寬約 250pt：17 字加條列符號約 261pt，折成兩行後末行只剩 1 字
-    assert "孤字" in _kinds(build_spec(_cards("一二三四五六七八九十一二三四五六七")))
+    # 3 欄註記寬約 266pt、內文 14pt：20 字加條列符號約 294pt，折成兩行後末行只剩 2 字
+    assert "孤字" in _kinds(build_spec(_cards("一二三四五六七八九十一二三四五六七八九十")))
 
 
 def test_long_title_is_flagged(build_spec: Build) -> None:
