@@ -88,3 +88,79 @@ def test_write_keeps_text_after_the_marker(repo: Path) -> None:
     assert text.startswith("開頭\n\n")
     assert text.endswith("\n結尾\n")
     assert "舊" not in text
+
+
+SUBPROJECT = """
+[project]
+name = "talks"
+version = "0"
+requires-python = ">=3.11"
+dependencies = ["deckstyle"]
+
+[tool.uv.sources]
+deckstyle = { path = "../vendor/deckstyle", editable = true }
+"""
+
+
+def test_render_runs_deckstyle_in_the_subproject_that_declares_it(repo: Path) -> None:
+    write(repo / "_quarto.yml", QUARTO)
+    write(repo / "slides/pyproject.toml", SUBPROJECT)
+    write(repo / "slides/talk/deck.yml", "output-file: talk\n")
+    text = readme.render(repo)
+    assert "uv run --project slides deckstyle build slides/talk --pdf" in text
+    assert "\nuv run deckstyle" not in text
+
+
+def test_render_uses_plain_uv_run_when_the_root_declares_deckstyle(repo: Path) -> None:
+    write(repo / "_quarto.yml", QUARTO)
+    write(repo / "pyproject.toml", '[project]\nname = "docs"\nversion = "0"\ndependencies = ["DeckStyle>=0.1"]\n')
+    write(repo / "slides/talk/deck.yml", "output-file: talk\n")
+    write(
+        repo / "other/pyproject.toml", '[project]\nname = "other"\nversion = "0"\ndependencies = ["deckstyle-extra"]\n'
+    )
+    text = readme.render(repo)
+    assert "\nuv run deckstyle build slides/talk --pdf\n" in text
+    assert "--project" not in text
+
+
+def test_each_deck_uses_its_nearest_deckstyle_project(repo: Path) -> None:
+    write(repo / "_quarto.yml", QUARTO)
+    write(repo / "pyproject.toml", '[project]\nname = "docs"\nversion = "0"\ndependencies = ["deckstyle"]\n')
+    write(repo / "courses/pyproject.toml", SUBPROJECT)
+    write(repo / "courses/intro/deck.yml", "output-file: intro\n")
+    write(repo / "slides/talk/deck.yml", "output-file: talk\n")
+    assert readme.commands(readme.collect(repo))[1:] == [
+        "uv run --project courses deckstyle build courses/intro --pdf",
+        "uv run deckstyle build slides/talk --pdf",
+    ]
+
+
+def test_render_without_a_deck_uses_the_only_deckstyle_project(repo: Path) -> None:
+    write(repo / "_quarto.yml", QUARTO)
+    write(repo / "slides/pyproject.toml", SUBPROJECT)
+    text = readme.render(repo)
+    assert "uv run --project slides deckstyle new slides/<名稱>" in text
+
+
+def test_render_command_declared_in_quarto_replaces_quarto_render(repo: Path) -> None:
+    write(repo / "_quarto.yml", QUARTO + "deckstyle:\n  render-command: ./scripts/build render\n")
+    write(repo / "slides/talk/deck.yml", "output-file: talk\n")
+    text = readme.render(repo)
+    assert "```bash\n./scripts/build render\nuv run deckstyle build slides/talk --pdf\n```" in text
+    assert "`./scripts/build render` 渲染 `docs/**/*.qmd`" in text
+    assert "quarto render" not in text
+
+
+def test_render_command_must_be_one_line(repo: Path, capsys) -> None:
+    write(repo / "_quarto.yml", QUARTO + "deckstyle:\n  render-command: [make, docs]\n")
+    assert cli.main(["readme", str(repo)]) == 2
+    assert "deckstyle.render-command" in capsys.readouterr().err
+
+
+def test_facts_are_mentioned_only_when_a_deck_declares_them(repo: Path) -> None:
+    _project(repo)
+    assert "facts" not in readme.render(repo)
+    write(repo / "docs/slides/plan/deck.yml", "facts: values.py:values\noutput-file: plan\ntitle: 共 {count} 筆\n")
+    text = readme.render(repo)
+    assert "`deck.yml` 的 `facts`" in text
+    assert "facts.py" not in text
