@@ -162,11 +162,23 @@ cover-figure:
 
 ## 根目錄說明
 
-每個專案根 `README.md` 的「簡報與專論」是同一份。文字由 `deckstyle readme` 產生：一個指令區塊，路徑取自 `project.render` 與每一份 `deck.yml`，產出位置只寫一次。
+每個專案根 `README.md` 的「簡報與專論」是同一份。文字由 `deckstyle readme` 產生：一個指令區塊，路徑取自 `project.render` 與每一份 `deck.yml`，產出位置只寫一次。指令依倉庫實況填：
+
+- **渲染文件的指令**：預設 `quarto render`。整個專案不能直接 `quarto render`（例如簡報目錄的 `.qmd` 會被編錯、要走自己的建置腳本）時，在專案層 `_quarto.yml` 最上層宣告一行指令；Quarto 把最上層的自訂鍵當成中繼資料，不影響渲染（1.11.9 於 2026-12-08 實測 `quarto inspect` 與 `render` 都照常）。
+
+  ```yaml
+  deckstyle:
+    render-command: ./scripts/build render
+  ```
+
+- **`deckstyle` 的前綴**：每份簡報往上（到專案根）最近一份宣告 deckstyle 依賴的 `pyproject.toml`（`project.dependencies`、`[tool.uv.sources]`，或它本身就是 deckstyle）決定。它在專案根就是 `uv run`；在子目錄（如 `slides/`）就是 `uv run --project slides`，仍在倉庫根執行，簡報路徑照樣相對倉庫根。還沒有簡報時，用根目錄或倉庫裡唯一的那份。
+- **佔位數字**：有 `deck.yml` 宣告 `facts` 才說明數字由它供應。
 
 ```bash
 uv run deckstyle readme --write    # 寫進 README.md 的 deckstyle:readme 標記，並在 .gitignore 補上 _output/
 uv run deckstyle readme --check    # 結束碼 0：說明與倉庫一致、project.output-dir 是 _output、.gitignore 有 _output/
 ```
 
-標記以外的 README 不動。標記以內只由 `--write` 更新；改了簡報目錄或 `project.render` 之後再跑一次。`--check` 結束碼 1 是說明過期或輸出目錄還不是 `_output`，結束碼 2 是標記不成對或找不到專案根。
+引擎掛在子專案時，這兩行同樣加 `--project <子目錄>`。`--json` 另列渲染指令（`render_command`）與說明裡的每一行指令（`commands`）。
+
+標記以外的 README 不動。標記以內只由 `--write` 更新；改了簡報目錄、`project.render`、`deckstyle.render-command`、建置環境或 `facts` 宣告之後再跑一次。`--check` 結束碼 1 是說明過期或輸出目錄還不是 `_output`，結束碼 2 是標記不成對、`deckstyle.render-command` 不是一行指令或找不到專案根。

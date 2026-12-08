@@ -1,8 +1,17 @@
-"""專案根 README 的「簡報與專論」：每個倉庫同一份說明，路徑由設定與 deck.yml 填入。"""
+"""專案根 README 的「簡報與專論」：每個倉庫同一份說明，指令與路徑依這個倉庫的實況填入。
+
+- 渲染文件的指令預設 `quarto render`；專案在 `_quarto.yml` 最上層宣告 `deckstyle.render-command` 就改用它
+  （例如整個專案不能直接 `quarto render`、要走自己的建置腳本時）。
+- `deckstyle` 指令前綴依宣告 deckstyle 依賴的 `pyproject.toml` 決定：簡報目錄往上最近的一份在倉庫根就是
+  `uv run`，在子目錄就是 `uv run --project <子目錄>`。
+- 有 deck.yml 宣告 `facts` 才提佔位數字從哪裡來。
+"""
 
 from __future__ import annotations
 
 import os
+import re
+import tomllib
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -12,7 +21,12 @@ from . import config, yamlio
 BEGIN = "<!-- deckstyle:readme -->"
 END = "<!-- /deckstyle:readme -->"
 OFFICIAL_OUTPUT = "_output"
+QUARTO_RENDER = "quarto render"
 _SKIP = {".git", "_output", "node_modules", ".venv", "dist", "__pycache__", ".quarto"}
+#: deck.yml 最上層的 `facts:`；規格在填值前可能不是合法 YAML（`{名稱}` 佔位），所以逐行找、不解析
+_FACTS = re.compile(r"^facts[ \t]*:", re.MULTILINE)
+#: PEP 508 需求字串開頭的套件名稱
+_REQUIREMENT_NAME = re.compile(r"^\s*([A-Za-z0-9][A-Za-z0-9._-]*)")
 
 
 class ReadmeError(Exception):
@@ -23,6 +37,10 @@ class ReadmeError(Exception):
 class Deck:
     directory: Path
     """相對專案根。"""
+    project: Path | None = None
+    """建置環境：往上最近一份宣告 deckstyle 依賴的 pyproject.toml 所在目錄（相對專案根）；沒有則為 None。"""
+    facts: bool = False
+    """規格最上層宣告了 `facts`。"""
 
 
 @dataclass(frozen=True)
@@ -31,6 +49,10 @@ class Facts:
     output_dir: str | None
     render: tuple[str, ...]
     decks: tuple[Deck, ...]
+    render_command: str = QUARTO_RENDER
+    """渲染文件的指令：`_quarto.yml` 的 `deckstyle.render-command`，沒宣告就是 `quarto render`。"""
+    projects: tuple[Path, ...] = ()
+    """宣告 deckstyle 依賴的 pyproject.toml 所在目錄（相對專案根，排序）。"""
 
 
 def collect(root: Path) -> Facts:
@@ -38,6 +60,7 @@ def collect(root: Path) -> Facts:
     quarto = _quarto_path(root)
     output_dir: str | None = None
     render: tuple[str, ...] = ()
+    render_command = QUARTO_RENDER
     if quarto is not None:
         data = yamlio.load(quarto)
         if data is None:
@@ -50,7 +73,36 @@ def collect(root: Path) -> Facts:
             raise ReadmeError(f"{quarto.name}：project.output-dir 須為字串")
         output_dir = raw_dir
         render = tuple(_render_globs(data))
-    return Facts(quarto is not None, output_dir, render, tuple(_decks(root)))
+        render_command = _render_command(quarto.name, data)
+    decks, projects = _scan(root)
+    return Facts(quarto is not None, output_dir, render, tuple(decks), render_command, tuple(projects))
+
+
+def runner(project: Path | None) -> str:
+    """在倉庫根跑 deckstyle 的前綴：建置環境在根目錄（或沒有宣告）是 `uv run`，在子目錄加 `--project`。"""
+    if project is None or project == Path():
+        return "uv run"
+    return f"uv run --project {project.as_posix()}"
+
+
+def default_project(facts: Facts) -> Path | None:
+    """還沒有簡報時用的建置環境：根目錄有宣告就用根目錄，否則倉庫裡只有一份宣告就用它。"""
+    if Path() in facts.projects:
+        return Path()
+    return facts.projects[0] if len(facts.projects) == 1 else None
+
+
+def commands(facts: Facts) -> list[str]:
+    """說明裡的指令區塊：先渲染文件，再逐份建簡報；沒有簡報時教怎麼開第一份。"""
+    lines = [facts.render_command]
+    if facts.decks:
+        lines.extend(
+            f"{runner(deck.project)} deckstyle build {deck.directory.as_posix()} --pdf" for deck in facts.decks
+        )
+    else:
+        prefix = runner(default_project(facts))
+        lines.extend([f"{prefix} deckstyle new slides/<名稱>", f"{prefix} deckstyle build slides/<名稱> --pdf"])
+    return lines
 
 
 def render(root: Path) -> str:
@@ -58,21 +110,19 @@ def render(root: Path) -> str:
     facts = collect(root)
     setup = "先在 `_quarto.yml` 設 `output-dir: _output`。" if facts.output_dir != OFFICIAL_OUTPUT else ""
     shown = "、".join(f"`{item}`" for item in facts.render) if facts.render else "`project.render`"
-    commands = ["quarto render"]
-    if facts.decks:
-        commands.extend(f"uv run deckstyle build {deck.directory.as_posix()} --pdf" for deck in facts.decks)
-    else:
-        commands.extend(["uv run deckstyle new slides/<名稱>", "uv run deckstyle build slides/<名稱> --pdf"])
+    numbers = (
+        "，`{名稱}` 佔位的數字由 `deck.yml` 的 `facts` 宣告的函式供應" if any(d.facts for d in facts.decks) else ""
+    )
     lines = [
         "## 簡報與專論",
         "",
         f"在倉庫根執行。字型色票在 `_brand.yml`，需要 [Quarto](https://quarto.org) 1.7+ 與 XeLaTeX。{setup}產出在 `_output/`，不進版控。",
         "",
         "```bash",
-        *commands,
+        *commands(facts),
         "```",
         "",
-        f"`quarto render` 渲染 {shown}。`deckstyle build` 建簡報，數字在同目錄 `facts.py`。`--pdf` 要 PowerPoint 或 LibreOffice。",
+        f"`{facts.render_command}` 渲染 {shown}。`deckstyle build` 建簡報{numbers}。`--pdf` 要 PowerPoint 或 LibreOffice。",
     ]
     return "\n".join(lines) + "\n"
 
@@ -163,13 +213,72 @@ def _render_globs(data: dict[str, Any]) -> list[str]:
     return []
 
 
-def _decks(root: Path) -> list[Deck]:
-    found: list[Deck] = []
+def _render_command(name: str, data: dict[str, Any]) -> str:
+    """`_quarto.yml` 最上層 `deckstyle.render-command`；沒宣告就是 `quarto render`。"""
+    declared = data.get("deckstyle")
+    if declared is None:
+        return QUARTO_RENDER
+    if not isinstance(declared, dict):
+        raise ReadmeError(f"{name}：deckstyle 須為對應表")
+    command = declared.get("render-command")
+    if command is None:
+        return QUARTO_RENDER
+    if not isinstance(command, str) or not command.strip() or "\n" in command.strip():
+        raise ReadmeError(f"{name}：deckstyle.render-command 須為一行指令")
+    return command.strip()
+
+
+def _declares_deckstyle(pyproject: Path) -> bool:
+    """這份 pyproject.toml 就是 deckstyle，或把它列為依賴（含 `tool.uv.sources` 的 path 依賴）。"""
+    try:
+        data = tomllib.loads(pyproject.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError):
+        return False
+    project = _table(data, "project")
+    if _normalized(project.get("name")) == "deckstyle":
+        return True
+    deps = project.get("dependencies")
+    if isinstance(deps, list) and any(_requirement(dep) == "deckstyle" for dep in deps):
+        return True
+    sources = _table(data, "tool", "uv", "sources")
+    return any(_normalized(name) == "deckstyle" for name in sources)
+
+
+def _table(data: dict[str, Any], *keys: str) -> dict[str, Any]:
+    for key in keys:
+        value = data.get(key)
+        data = value if isinstance(value, dict) else {}
+    return data
+
+
+def _requirement(dep: object) -> str | None:
+    match = _REQUIREMENT_NAME.match(dep) if isinstance(dep, str) else None
+    return _normalized(match.group(1)) if match else None
+
+
+def _normalized(name: object) -> str | None:
+    return re.sub(r"[-_.]+", "-", name).lower() if isinstance(name, str) else None
+
+
+def _scan(root: Path) -> tuple[list[Deck], list[Path]]:
+    """走過倉庫（略過點開頭的目錄與產物目錄，不跟隨連結）：每份簡報目錄，與宣告 deckstyle 依賴的專案目錄。"""
+    found: list[tuple[Path, bool]] = []
+    projects: list[Path] = []
     for dirpath, dirnames, filenames in os.walk(root):
         dirnames[:] = sorted(name for name in dirnames if name not in _SKIP and not name.startswith("."))
+        directory = Path(dirpath).relative_to(root)
+        if "pyproject.toml" in filenames and _declares_deckstyle(Path(dirpath) / "pyproject.toml"):
+            projects.append(directory)
         spec_name = next((name for name in ("deck.yml", "deck.yaml") if name in filenames), None)
         if spec_name is None:
             continue
-        directory = Path(dirpath)
-        found.append(Deck(directory.relative_to(root)))
-    return found
+        text = (Path(dirpath) / spec_name).read_text(encoding="utf-8")
+        found.append((directory, bool(_FACTS.search(text))))
+    decks = [Deck(directory, _nearest(directory, projects), has_facts) for directory, has_facts in found]
+    return decks, sorted(projects)
+
+
+def _nearest(directory: Path, projects: list[Path]) -> Path | None:
+    """簡報目錄往上（含自己）最近的建置環境。"""
+    owners = [p for p in projects if p == directory or p in directory.parents]
+    return max(owners, key=lambda p: len(p.parts), default=None)
