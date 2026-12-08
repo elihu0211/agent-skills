@@ -1,16 +1,21 @@
-"""`table`：細線表格；首列墨底白字，內容列白與淺灰交錯，儲存格可寫 `[文字, kind]` 做語義高亮。
+"""`table`：細線表格；表頭粗體墨字加下緣線，內容列只以細橫線分隔，數字欄靠右，儲存格可寫 `[文字, kind]` 做語義高亮。
+
+寫法依 Schwabish〈Ten Guidelines for Better Tables〉（2020）、英國政府 Analysis Function 表格指引與 IBCS SI 3.2：
+不畫直線、不填底色與斑馬紋，數字與它的表頭靠右、文字靠左。
 
 列高依內容估算（見 `table_rows`），總高照實際列高加總，頁面的置中與溢出檢查都算得準。"""
 
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from pptx.enum.text import MSO_ANCHOR, PP_ALIGN
-from pptx.util import Inches
+from pptx.enum.text import MSO_ANCHOR
+from pptx.oxml.ns import qn
+from pptx.util import Inches, Pt
 
-from ..draw import alt_text, cell_border, kind_head, runs
+from ..draw import alt_text, kind_head, runs
 from ..measure import line_height, wrap_count
 from ..outline import md_table
 from ..schema import INT, NUM, STR
@@ -92,10 +97,11 @@ def draw(
     highlight: set[int] | None = None,
     aligns: Sequence[str] | None = None,
 ) -> float:
-    """現代專業細線表格：首列墨底白字，奇偶行白／淺灰交錯，細框線。
+    """細線表格：表頭粗體墨字、下緣墨線，內容列透明底、只畫細橫線，最後一列下緣收一條墨線。
 
-    儲存格可寫字串，或 `(字串, kind)` 做語義高亮（kind：green、red、blue、indigo、amber，字色隨語義、粗體）。
-    `aligns` 每欄一個 left／center／right；高度上限是頁面配給它的高度。列高見 `table_rows`：
+    儲存格可寫字串，或 `(字串, kind)` 做語義高亮（kind：green、red、blue、indigo、amber，字色隨語義、粗體）；
+    `highlight` 的列加淡灰底與粗體。`aligns` 每欄一個 left／center／right；省略時數字欄（內容列全是數字）
+    連同表頭靠右，其餘靠左。高度上限是頁面配給它的高度。列高見 `table_rows`：
     首列緊湊；內容列單行的等高，有兩三行的撐高到放得下，總高照實際列高加總，所以置中與結論列的位置都算得準。
     每列只留一行字的高度還放不進配到的高度時照所需高度畫，頁面放不下才由溢出檢查報錯。
     """
@@ -112,6 +118,11 @@ def draw(
     tbl_pr.set("firstRow", "0")
     for j, w in enumerate(col_w):
         tbl.columns[j].width = Inches(w * scale)
+    aligns = list(aligns) if aligns else ["right" if numeric_column(rows, j) else "left" for j in range(nc)]
+
+    def line_of(i: int) -> tuple[Any, float]:  # 第 i 列下緣的線：表頭與最後一列用墨線，其餘細灰線
+        return (t.ink, _RULE_STRONG) if i in (0, nr - 1) else (t.rule, t.design.geometry.cell_pt)
+
     for i in range(nr):
         tbl.rows[i].height = Inches(heights[i])
         for j in range(nc):
@@ -122,12 +133,12 @@ def draw(
             tf = c.text_frame
             tf.word_wrap = True
             p = tf.paragraphs[0]
-            p.alignment = ALIGN[aligns[j]] if aligns else PP_ALIGN.LEFT
+            p.alignment = ALIGN[aligns[j]]
             p.line_spacing = _CELL_SPACING
             head = i == 0
             hl = bool(highlight and i in highlight)
             text, tone = rows[i][j] if isinstance(rows[i][j], list) else (rows[i][j], None)
-            text_color = t.white if head else kind_head(t, tone)
+            text_color = t.ink if head else kind_head(t, tone)
             runs(
                 t,
                 p,
@@ -137,17 +148,43 @@ def draw(
                 bold=head or hl or tone is not None,
                 keep=tone is not None,
             )
-            c.fill.solid()
-            if head:
-                c.fill.fore_color.rgb = t.ink
-            elif hl:
+            if hl:
+                c.fill.solid()
                 c.fill.fore_color.rgb = t.gray_fill
-            elif i % 2 == 1:
-                c.fill.fore_color.rgb = t.row_alt
             else:
-                c.fill.fore_color.rgb = t.white
-            cell_border(t, c, color=t.ink if head else t.rule)
+                c.fill.background()
+            _rules(c, top=line_of(i - 1) if i else None, bottom=line_of(i))
     return h
+
+
+_RULE_STRONG = 1.0  # 表頭下緣與表格最下緣的線寬（pt）
+
+#: 數字儲存格：可帶「<」「約」等前綴、正負號、千分位、小數、百分比與短單位（「分」「次」「萬」「ms」）
+_NUMERIC = re.compile(r"^(?:[<>≤≥≈~約]\s*)?[+\-−]?\d[\d,]*(?:\.\d+)?\s*(?:%|[^\d\s]{1,2})?$")
+
+
+def numeric_column(rows: Sequence[Sequence[Any]], j: int) -> bool:
+    """第 j 欄的內容列（表頭以外）全是數字：這欄連同表頭靠右對齊。"""
+    body = [_cell_text(r[j]).strip() for r in rows[1:]]
+    return bool(body) and all(_NUMERIC.match(v) for v in body)
+
+
+def _rules(cell: Any, top: tuple[Any, float] | None, bottom: tuple[Any, float]) -> None:
+    """儲存格的橫線：上緣與上一列的下緣寫成同一條（相鄰儲存格共用邊框，兩邊不一致時 PowerPoint 擇一），
+    左右不畫。框線元素須排在 tcPr 的最前面（填色之前）。"""
+    tc_pr = cell._tc.get_or_add_tcPr()
+    for tag in ("a:lnL", "a:lnR", "a:lnT", "a:lnB"):
+        for old in tc_pr.findall(qn(tag)):
+            tc_pr.remove(old)
+    for i, (tag, spec) in enumerate((("a:lnL", None), ("a:lnR", None), ("a:lnT", top), ("a:lnB", bottom))):
+        ln = tc_pr.makeelement(qn(tag), {"w": str(Pt(spec[1]) if spec else 0)})
+        if spec:
+            solid = ln.makeelement(qn("a:solidFill"), {})
+            solid.append(solid.makeelement(qn("a:srgbClr"), {"val": str(spec[0])}))
+            ln.append(solid)
+        else:
+            ln.append(ln.makeelement(qn("a:noFill"), {}))
+        tc_pr.insert(i, ln)
 
 
 #: 儲存格的水平對齊

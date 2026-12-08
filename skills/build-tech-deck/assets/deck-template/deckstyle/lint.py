@@ -205,9 +205,32 @@ _RULES: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("識別字（snake_case）", re.compile(r"(?<![A-Za-z0-9_])[a-z][a-z0-9]*(?:_[a-z0-9]+)+(?![A-Za-z0-9_])")),
     ("檔案名", re.compile(r"(?<![A-Za-z0-9_-])[\w-]+\.(?:py|toml|ya?ml|sql|env|sh|json|md|ipynb)(?![A-Za-z0-9_])")),
     ("路徑或端點", re.compile(r"(?<![A-Za-z0-9_)）/])/[a-z][a-z0-9_-]*(?:/[A-Za-z0-9_{}.-]+)*")),
-    # 生成式文案的口號用語：改寫成具體的工程與架構陳述（style.md〈文案〉）
-    ("口號用語", re.compile(r"賦能|全面升級|一站式|無縫接軌|降本增效")),
+    # 口號與職場黑話：改寫成具體的工程與架構陳述（style.md〈去除生成感〉）
+    ("口號用語", re.compile(r"賦能|全面升級|一站式|無縫接軌|降本增效|閉環|抓手|底層邏輯|顆粒度|組合拳")),
+    # 表情符號：U+1F000 以後的圖形符號，加上 BMP 裡預設以彩色顯示的幾個（✅❌✨❗⭐⚡⏰）；表格常用的 ✓ ✗ 不算
+    (
+        "表情符號",
+        re.compile("[\U0001f000-\U0001faff\ufe0f\u2705\u274c\u274e\u2728\u2753\u2757\u2b50\u26a1\u23f0-\u23f3]"),
+    ),
+    # 以下兩種只查投影片（`SLIDE_ONLY`）：講稿是口語，「總而言之」「不是…而是…」在口頭說明裡是正常用法
+    ("總結套語", re.compile(r"綜上所述|總而言之|總的來說|值得注意的是|不難看出")),
+    ("否定對比", re.compile(r"(?:不是|並非|不只是?|不僅(?:僅)?是?)[^。！？\n]{1,40}?[，,；]\s*(?:而是|更是)")),
 )
+
+#: 只查投影片、不查講稿備註的規則
+SLIDE_ONLY = frozenset({"總結套語", "否定對比"})
+
+#: 每種違規的改法
+ADVICE = {
+    "口號用語": "改寫成具體陳述：做了什麼、在哪一層、量到什麼",
+    "表情符號": "刪掉；語義用 kind 的顏色與文字表達",
+    "總結套語": "刪掉；投影片直接寫結論",
+    "否定對比": "直接寫肯定句的結論，不先立一個說法再推翻",
+    "粗體標頭條列": "同頁多段「粗體標籤：說明」改成表格（標籤一欄、說明一欄），或卡片的 title 與 body",
+}
+
+#: 「粗體標籤：說明」的段落在同一頁出現幾段以上就標出（一段開頭的粗體導語不算）
+BOLD_LEAD_MAX = 1
 
 
 def scan_names(text: str, deny: Iterable[str] = (), allow: Iterable[str] = ()) -> list[tuple[str, str]]:
@@ -235,20 +258,47 @@ def _texts(prs: Any, notes: bool) -> Iterator[tuple[int, str, str]]:
             yield no, "講稿備註", slide.notes_slide.notes_text_frame.text
 
 
+def _bold_lead(par: Any) -> str | None:
+    """段落是「粗體標籤：說明」就回傳標籤：開頭的粗體 run 以冒號收尾，後面接著非粗體的說明。"""
+    runs = [r for r in par.runs if r.text]
+    if runs and runs[0].text.strip() in ("", "・", "•", "‧", "-"):  # 條列符號自成一段 run
+        runs = runs[1:]
+    if len(runs) < 2 or not runs[0].font.bold or runs[1].font.bold:
+        return None
+    head, rest = runs[0].text.strip(), runs[1].text.lstrip()
+    colon = ("：", ":")
+    return head if (head.endswith(colon) or rest.startswith(colon)) and len(head) <= 16 else None
+
+
+def _bold_leads(prs: Any) -> Iterator[tuple[int, list[str]]]:
+    """每頁「粗體標籤：說明」段落的標籤。"""
+    for no, slide in enumerate(prs.slides, 1):
+        frames = []
+        for shape in _leaves(slide.shapes):
+            if shape.has_text_frame:
+                frames.append(shape.text_frame)
+            elif shape.has_table:
+                frames += [cell.text_frame for row in shape.table.rows for cell in row.cells]
+        yield no, [h for tf in frames for par in tf.paragraphs if (h := _bold_lead(par))]
+
+
 def lint_names(
     path: str | Path, deny: Iterable[str] = (), allow: Iterable[str] = (), notes: bool = True
 ) -> list[dict[str, Any]]:
-    """投影片與講稿備註裡的代碼名稱。"""
+    """投影片與講稿備註裡的代碼名稱與生成式套路（口號、表情符號、總結套語、否定對比、粗體標頭條列）。"""
     prs = Presentation(str(path))
     out: list[dict[str, Any]] = []
     seen: set[tuple[int, str, str]] = set()
     deny, allow = list(deny), list(allow)
     for no, where, text in _texts(prs, notes):
         for label, hit in scan_names(text, deny, allow):
-            if (no, label, hit) in seen:
+            if (no, label, hit) in seen or (label in SLIDE_ONLY and where == "講稿備註"):
                 continue
             seen.add((no, label, hit))
             out.append({"slide": no, "where": where, "type": label, "text": hit})
+    for no, heads in _bold_leads(prs):
+        if len(heads) > BOLD_LEAD_MAX:
+            out.append({"slide": no, "where": "投影片", "type": "粗體標頭條列", "text": "、".join(heads)})
     return out
 
 
@@ -260,7 +310,8 @@ def format_wrap(issue: dict[str, Any]) -> str:
 
 
 def format_names(issue: dict[str, Any]) -> str:
-    return f"第 {issue['slide']} 頁 {issue['where']}：{issue['type']}「{issue['text']}」，改成白話的功能名稱"
+    advice = ADVICE.get(issue["type"], "改成白話的功能名稱")
+    return f"第 {issue['slide']} 頁 {issue['where']}：{issue['type']}「{issue['text']}」，{advice}"
 
 
 def issue_lines(wrap: Iterable[dict[str, Any]], names: Iterable[dict[str, Any]]) -> list[str]:
@@ -272,5 +323,5 @@ def summary_lines(wrap: Sequence[dict[str, Any]], names: Sequence[dict[str, Any]
     """兩項檢查各一行總結。"""
     return [
         "折行檢查：" + (f"違規 {len(wrap)} 處" if wrap else "未發現折行風險"),
-        "白話命名：" + (f"違規 {len(names)} 處" if names else "未發現倉庫或代碼名稱"),
+        "白話與文風：" + (f"違規 {len(names)} 處" if names else "未發現代碼名稱與生成式套路"),
     ]

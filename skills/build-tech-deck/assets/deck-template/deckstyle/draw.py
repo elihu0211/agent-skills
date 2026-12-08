@@ -361,6 +361,10 @@ def split(start: float, total: float, n: int, gap: float) -> list[tuple[float, f
     return [(start + i * (size + gap), size) for i in range(n)]
 
 
+_NOTE_RULE = 0.12  # 註記上緣色線到標題的距離（英吋）
+_NOTE_GAP = 0.34  # 註記之間的距離上限（英吋）
+
+
 def card_stack(
     t: Theme,
     slide: Any,
@@ -372,26 +376,35 @@ def card_stack(
     bullet: bool,
     gap: float | None = None,
 ) -> None:
-    """在 (x, y, w, h) 內垂直等分疊放語義卡片（右側論證欄）；item 的 kind、title、body 與規格同名。"""
-    gap = t.layout.stack_gap if gap is None else gap
-    for (ty, th), it in zip(split(y, h, len(items), gap), items, strict=True):
-        card(
-            t,
-            slide,
-            x,
-            ty,
-            w,
-            th,
-            it.get("kind", "gray"),
-            it["title"],
-            it.get("body"),
-            tfs=t.type.panel_title,
-            bfs=t.type.panel_body,
-            bullet=bullet,
-            valign=MSO_ANCHOR.MIDDLE,
-            pad_x=SIDE_PAD,
-            pad_y=0.06,
-        )
+    """在 (x, y, w, h) 內由上往下疊放論證註記（右側論證欄）；item 的 kind、title、body 與規格同名。
+
+    每則註記是語義色的上緣細線、標題（語義字色）與說明，不畫外框、不撐滿高度：方框只會把空白框起來，
+    註記貼著圖表上緣排，讀者的視線從圖直接走到解讀。放不下 `gap` 的間距時，間距縮到剛好放得下。
+    """
+    tfs, bfs = t.type.panel_title, t.type.panel_body
+    heights = [card_text_height(t, w, it["title"], it.get("body"), tfs, bfs, bullet, pad_x=0) for it in items]
+    room = h - sum(heights) - _NOTE_RULE * len(items)
+    want = _NOTE_GAP if gap is None else gap
+    step = min(want, room / (len(items) - 1)) if len(items) > 1 else 0.0
+    cy = y
+    for it, th in zip(items, heights, strict=True):
+        kind = it.get("kind", "gray")
+        line(t, slide, x, cy, w, color=t.muted if kind in ("gray", "white") else kind_line(t, kind), weight=1.5)
+        tb = slide.shapes.add_textbox(Inches(x), Inches(cy + _NOTE_RULE), Inches(w), Inches(th))
+        tf = tb.text_frame
+        tf.word_wrap = True
+        tf.margin_left = tf.margin_right = tf.margin_top = tf.margin_bottom = 0
+        body = as_lines(it.get("body"))
+        p0 = tf.paragraphs[0]
+        p0.space_after = Pt(_PARA_GAP if body else 0)
+        p0.line_spacing = _TITLE_SPACING
+        runs(t, p0, it["title"], tfs, kind_head(t, kind), bold=True)
+        for i, item in enumerate(body):
+            p = tf.add_paragraph()
+            p.space_after = Pt(_PARA_GAP if i < len(body) - 1 else 0)
+            p.line_spacing = _BODY_SPACING
+            runs(t, p, ("・" + item) if bullet else item, bfs, t.ink, bold=False)
+        cy += _NOTE_RULE + th + step
 
 
 # ---- 依 kind 取色 ----
@@ -428,21 +441,3 @@ def pill_kind(kind: str | None) -> str:
     """徽章與時序膠囊的樣式：語義色用淡底，其餘用墨底。"""
     base = (kind or "").removesuffix("_fill")
     return f"{base}_fill" if base in SEMANTIC else "solid_dark"
-
-
-# ---- 表格儲存格框線 ----
-
-
-def cell_border(t: Theme, cell: Any, color: RGBColor | None = None) -> None:
-    """儲存格四邊細框線（`design.yml` 的 `geometry.cell-pt`）；框線元素須排在 tcPr 的最前面（填色之前）。"""
-    color = color or t.rule
-    width = Pt(t.design.geometry.cell_pt)
-    tc_pr = cell._tc.get_or_add_tcPr()
-    for i, tag in enumerate(("a:lnL", "a:lnR", "a:lnT", "a:lnB")):
-        for old in tc_pr.findall(qn(tag)):
-            tc_pr.remove(old)
-        ln = tc_pr.makeelement(qn(tag), {"w": str(width)})
-        solid = ln.makeelement(qn("a:solidFill"), {})
-        solid.append(solid.makeelement(qn("a:srgbClr"), {"val": str(color)}))
-        ln.append(solid)
-        tc_pr.insert(i, ln)

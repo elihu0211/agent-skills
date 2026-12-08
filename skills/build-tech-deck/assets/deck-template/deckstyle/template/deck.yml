@@ -41,7 +41,7 @@ notes: 封面不放日期與機密字樣；講稿：一句話講完這份簡報�
 slides:
 # 頁序就是故事線：執行摘要先給答案，再依「現況 → 做法 → 成效 → 下一步」各展開一點，最後一頁寫請求；細部證據放在後面的附錄。
 # 只讀標題檢查講不講得通：`uv run deckstyle outline --titles .`。ref 是章節標籤，寫這頁屬於故事線的哪一段。
-- ref: 摘要 · Summary
+- ref: 摘要
   title: 建議導入雙碼掃描：試點兩週，三項指標都達標
   blocks:
   - block: kpi
@@ -60,7 +60,7 @@ slides:
       - 五個月分三波全廠上線
   source: 資料來源：試點產線兩週的掃碼事件與工時紀錄；示例數據
   notes: 講稿：執行摘要要能單獨讀：上排是成效，表格是現況、做法與請求，後面每一段只展開其中一列。先講一個真實事故，再帶出三點。
-- ref: 現況 · Situation
+- ref: 現況
   title: 事後補登讓每月近 200 件異常隔天才發現
   blocks:
   - block: chart
@@ -69,14 +69,15 @@ slides:
     categories: [工時誤報, 撞單, 跳站漏刷, 追溯中斷]
     series:
     - {name: 異常件數, values: [96, 52, 31, 18], kind: red}
+    highlight: [工時誤報]
   - block: cards
     items:
-    - {kind: red, title: 工時失真, body: 下班憑記憶補登}
-    - {kind: red, title: 防錯真空, body: 前單未完就排單}
-    - {kind: red, title: 追溯斷鏈, body: 塗改覆蓋歷程}
+    - {kind: red, title: 工時誤報 96 件, body: 下班才憑記憶補登}
+    - {kind: gray, title: 撞單與跳站 83 件, body: 前單未完就排下一單}
+    - {kind: gray, title: 追溯中斷 18 件, body: 塗改覆蓋了原始歷程}
   source: 資料來源：產線近三個月的異常單與補登紀錄，取月平均；示例數據
   notes: 講稿：圖證明規模，卡片說明成因；三類互不重疊、合起來涵蓋現場的全部損失，每類配一個現場案例口頭講。
-- ref: 做法 · Approach
+- ref: 做法
   title: 三案比較：只有雙碼掃描能即時攔截並完整追溯
   blocks:
   - block: table
@@ -108,7 +109,7 @@ slides:
       kind: amber
       items: [導入成本中高，分三波攤平, 現場要改掃碼習慣]
   notes: 講稿：逐列比較，強調綠色儲存格是選擇雙碼方案的理由；下方兩欄把取捨講白。
-- ref: 做法 · Approach
+- ref: 做法
   title: 三層各司其職：現場只掃碼，判定與留存都在雲端
   blocks:
   - block: arch-graph
@@ -130,7 +131,7 @@ slides:
   - block: note
     lines: [規則只在雲端一份；終端離線時暫存，恢復後補送]
   notes: 講稿：先講資料流向，再講哪些節點是系統確定、哪些要人判斷。
-- ref: 做法 · Approach
+- ref: 做法
   title: 掃碼後先判定再計時，錯的工單開不了工
   blocks:
   - block: flow
@@ -150,7 +151,7 @@ slides:
     lines: [判定在雲端：同樣輸入恆得同樣結果，可重播、可稽核]
   source: 資料來源：試點產線兩週的判定紀錄；示例數據
   notes: 講稿：流程講順序，下排數字證明攔得住、不拖慢現場；跨角色的細部時序在附錄。
-- ref: 做法 · Approach
+- ref: 做法
   title: 異常工單在清單上標紅，主管在同一頁裁決
   blocks:
   - block: shots
@@ -160,7 +161,7 @@ slides:
     - {kind: blue, title: 怎麼看, body: 每列一張工單，狀態一目了然。}
     - {kind: amber, title: 怎麼處理, body: 異常列由主管在同一頁裁決。}
   notes: 講稿：畫面一律用實際截圖（示範資料），不用手繪示意；圖說用白話描述畫面，不寫路徑與代號。
-- ref: 做法 · Approach
+- ref: 做法
   title: 我們負責應用與平台兩層，主機與機房由供應商管
   blocks:
   - block: layers
@@ -181,7 +182,7 @@ slides:
       title: 虛擬主機
       body: [機房與虛擬化由供應商管]
   notes: 講稿：責任分界決定誰負責什麼；客戶只碰最上層。
-- ref: 成效 · Results
+- ref: 成效
   title: 重工成本每月少 74 萬，撞單攔截貢獻過半
   blocks:
   - block: chart
@@ -197,7 +198,7 @@ slides:
     - {kind: amber, title: 未計入, body: 設備與訓練的一次性成本。}
   source: 資料來源：試點產線財務月報，導入前後各一個月；示例數據
   notes: 講稿：瀑布圖用來勾稽差額：導入前減去各項節省要等於導入後，引擎建置時會驗算；只把最大的一項標色。
-- ref: 成效 · Results
+- ref: 成效
   title: 漏刷率逐週下降，第三週起穩定在 1% 以下
   blocks:
   - block: chart
@@ -215,7 +216,7 @@ slides:
     - {kind: amber, title: 要留意, body: 第 1 週含學習期，不代表常態。}
   source: 資料來源：試點產線掃碼事件，第 1–4 週的每週平均；示例數據
   notes: 講稿：原生圖表可在 PowerPoint 裡直接編輯資料；折線（line）、橫條（bar）、圓餅（pie）用法相同。
-- ref: 下一步 · Next Steps
+- ref: 下一步
   title: 先推 A、C 兩線：要改的機台少，可攔的錯誤多
   blocks:
   - block: scatter
@@ -236,7 +237,7 @@ slides:
     - {kind: gray, title: 第三波：E、F 線, body: 錯誤少又難改，最後評估}
   source: 資料來源：各產線近三個月的異常紀錄與設備盤點；示例數據
   notes: 講稿：2×2 的兩軸都是量得到的數字，每條線的位置由數值決定，分波直接從象限讀出；被問到為什麼某線在這格，就回到這兩個數字。
-- ref: 下一步 · Next Steps
+- ref: 下一步
   title: 兩大風險都有對策，驗收守住三個門檻
   blocks:
   - block: table
@@ -255,7 +256,7 @@ slides:
     - {num: < 1 分, title: 工時回報延遲, body: 每班平均}
     - {num: '0', title: 未補送事件, body: 斷網恢復後對帳}
   notes: 講稿：風險一定附對策與徵兆，讓聽眾知道出事時看哪個數字；下排三個門檻就是驗收標準。
-- ref: 下一步 · Next Steps
+- ref: 下一步
   title: 五個月分三波上線：試點、校準、全廠推廣
   blocks:
   - block: timeline-diagram
@@ -272,7 +273,7 @@ slides:
       - {time: 第 5 月, kind: solid_dark, title: 流程定版, body: 寫入作業標準}
   - {block: banner, kind: green, title: 請求：核准試點預算，兩週內開始單線驗證, body: 其餘產線分三波推廣，五個月內完成全廠上線。}
   notes: 講稿：最後一頁就是請求，停在這頁接受提問；每階段的負責人放在備註，附錄接在後面，被問到細節再翻。
-- ref: 附錄 · Appendix
+- ref: 附錄
   title: 撞單在雲端判定當下攔截，主管只裁決例外
   blocks:
   - block: swimlane
@@ -291,19 +292,23 @@ slides:
     - {kind: green, title: 確定的由系統判, body: 同樣輸入恆得同樣結果}
     - {kind: red, title: 例外交給人, body: 系統只攔截，不代替裁決}
   notes: 講稿：沿著編號走一遍；紅色步驟是系統攔下、交給人的地方。
-- ref: 附錄 · Appendix
+- ref: 附錄
   title: 實測明細：兩項指標達標，全廠長期穩定度未驗證
   blocks:
   - block: bench-chart
     groups:
-    - title: 實測一：工時回報延遲（分鐘，越低越好，示例數據）
-      bars:
-      - {label: 改善前, ratio: 1.0, value: 約 480, kind: red}
-      - {label: 改善後, ratio: 0.04, value: < 1（降幅 99%）, kind: green}
-    - title: 實測二：漏刷率（%，越低越好，示例數據）
-      bars:
-      - {label: 改善前, ratio: 0.6, value: 6.0%, kind: red}
-      - {label: 改善後, ratio: 0.08, value: 0.8%, kind: green}
+    - title: 工時回報延遲（分鐘，越低越好）
+      categories: [改善前, 改善後]
+      values: [480, 0.8]
+      fmt: '#,##0.0'
+      kind: green
+      highlight: [改善後]
+    - title: 漏刷率（越低越好）
+      categories: [改善前, 改善後]
+      values: [0.06, 0.008]
+      fmt: '0.0%'
+      kind: green
+      highlight: [改善後]
     thesis:
     - kind: green
       title: 已驗證
@@ -313,7 +318,7 @@ slides:
       body: [全廠長期穩定度, 離線補送的實際比例]
   source: 資料來源：試點產線兩週的掃碼事件與工時紀錄；示例數據
   notes: 講稿：數字一律標示是示例或實測，並寫明未驗證的部分，不把形成性結果說成總結性結論。
-- ref: 附錄 · Appendix
+- ref: 附錄
   title: 分層與術語依循 ISA-95 製造營運管理標準
   blocks:
   - block: references

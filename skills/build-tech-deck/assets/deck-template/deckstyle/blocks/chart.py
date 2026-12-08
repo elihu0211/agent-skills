@@ -45,6 +45,15 @@ _CHART_NAMES = {"column": "直條圖", "bar": "橫條圖", "line": "折線圖", 
 #: 可用 `highlight` 標出重點類別的圖表種類：其餘類別的長條淡化
 _HIGHLIGHTABLE = ("column", "bar", "waterfall")
 
+#: 長條長度代表數值、數值軸須從 0 起算的圖表種類（折線圖可以不從 0 起算）
+_ZERO_BASED = ("column", "bar", "waterfall")
+
+#: 圓餅圖最多幾類：再多就比不出扇形大小（英國政府 Analysis Function 的上限）
+_PIE_MAX = 5
+
+#: 印資料標籤時不畫數值軸與格線的圖表種類：每根長條的值已直接標在旁邊
+_LABELED_BARS = ("column", "bar", "waterfall")
+
 
 def _series_color(t: Theme, it: dict[str, Any], k: int) -> Any:
     """系列色：指定語義 kind 取該色，否則依 SERIES_CYCLE 輪替。"""
@@ -129,19 +138,75 @@ def draw(
         raise SpecError(f"{_CHART_NAMES[type]}只收一個系列，拿到 {len(series)} 個")
     if vmin is not None and vmax is not None and vmin >= vmax:
         raise SpecError(f"vmin（{vmin}）須小於 vmax（{vmax}）")
+    if vmin is not None and vmin > 0 and type in _ZERO_BASED:
+        raise SpecError(
+            f"{_CHART_NAMES[type]}的長度就是數值，軸要從 0 起算（vmin 拿到 {vmin}）；"
+            "差異太小看不出來時改用折線圖（type: line），或把差額畫成瀑布圖"
+        )
+    if type == "pie" and len(categories) > _PIE_MAX:
+        raise SpecError(
+            f"圓餅圖有 {len(categories)} 類，超過 {_PIE_MAX} 類就比不出大小；改用依數值排序的橫條圖（type: bar）"
+        )
     if highlight and type not in _HIGHLIGHTABLE:
         raise SpecError(f"highlight 只用在 {', '.join(_HIGHLIGHTABLE)}；折線圖要突顯一條線，其餘系列寫 kind: gray")
     if unknown := [c for c in highlight or () if c not in categories]:
         raise SpecError(f"highlight 有不在 categories 的類別：{'、'.join(unknown)}")
     if (type == "waterfall") != bool(totals):
         raise SpecError("totals 只用在瀑布圖，而瀑布圖一定要寫 totals（起點、終點與小計的類別）")
-    steps = waterfall_steps(categories, series[0]["values"], totals or ()) if type == "waterfall" else []
     box_h = min(height, t.limits.chart_max_h)
     side_w = max(side_width(t, side), ctx.side_min) if side else 0.0  # 卡片欄取文字所需與同頁最寬者，圖表拿走其餘
     area_w = t.layout.width - ((side_w + t.layout.side_gap) if side else 0.0)
+    plot(
+        t,
+        slide,
+        t.layout.left,
+        y,
+        area_w,
+        box_h,
+        ctx,
+        categories=categories,
+        series=series,
+        type=type,
+        title=title,
+        fmt=fmt,
+        legend=legend,
+        labels=labels,
+        vmin=vmin,
+        vmax=vmax,
+        highlight=highlight,
+        totals=totals,
+    )
+    if side:
+        card_stack(t, slide, t.layout.left + area_w + t.layout.side_gap, y, side_w, box_h, side, bullet=False)
+    return box_h
+
+
+def plot(
+    t: Theme,
+    slide: Any,
+    x: float,
+    y: float,
+    area_w: float,
+    box_h: float,
+    ctx: Context,
+    *,
+    categories: Sequence[str],
+    series: Sequence[dict[str, Any]],
+    type: str = "column",
+    title: str = "",
+    fmt: str = "General",
+    legend: bool | None = None,
+    labels: bool = True,
+    vmin: float | None = None,
+    vmax: float | None = None,
+    highlight: Sequence[str] | None = None,
+    totals: Sequence[str] | None = None,
+) -> None:
+    """在 (x, y) 起、寬 area_w、高 box_h 的框裡畫一張原生圖表（含選填的圖表標題）；`draw` 與 `bench-chart` 共用。"""
+    steps = waterfall_steps(categories, series[0]["values"], totals or ()) if type == "waterfall" else []
     top = y
     if title:
-        text_box(t, slide, t.layout.left, y, area_w, 0.28, title, size=t.size("chart", "title"), color=t.ink, bold=True)
+        text_box(t, slide, x, y, area_w, 0.28, title, size=t.size("chart", "title"), color=t.ink, bold=True)
         top += 0.34
     data = StableChartData()
     data.categories = list(categories)
@@ -152,7 +217,7 @@ def draw(
         for it in series:
             data.add_series(it["name"], [stable(float(v)) for v in it["values"]])
     gf = slide.shapes.add_chart(
-        _CHART_TYPES[type], Inches(t.layout.left), Inches(top), Inches(area_w), Inches(box_h - (top - y)), data
+        _CHART_TYPES[type], Inches(x), Inches(top), Inches(area_w), Inches(box_h - (top - y)), data
     )
     alt_text(
         gf,
@@ -172,9 +237,13 @@ def draw(
     plot = ch.plots[0]
     if type != "pie":
         va, ca = ch.value_axis, ch.category_axis
-        va.has_major_gridlines = True
-        va.major_gridlines.format.line.color.rgb = t.rule
-        va.major_gridlines.format.line.width = Pt(t.line_hair)
+        bare = labels and type in _LABELED_BARS  # 每根長條都印了數值：數值軸與格線只是重複，拿掉
+        va.has_major_gridlines = not bare
+        if bare:
+            va.tick_label_position = XL_TICK_LABEL_POSITION.NONE
+        else:
+            va.major_gridlines.format.line.color.rgb = t.rule
+            va.major_gridlines.format.line.width = Pt(t.line_hair)
         va.format.line.fill.background()
         va.tick_labels.font.size = Pt(t.size("chart", "value"))
         va.tick_labels.number_format, va.tick_labels.number_format_is_linked = fmt, False
@@ -188,6 +257,10 @@ def draw(
         ca.tick_label_position = XL_TICK_LABEL_POSITION.LOW
         if type == "bar":
             ca.reverse_order = True
+            ca.tick_labels.font.size = Pt(t.size("chart", "text"))  # 確保有 txPr 可寫
+            ca._element.find(qn("c:txPr")).find(qn("a:bodyPr")).set(
+                "wrap", "none"
+            )  # 類別標籤欄已算好寬度，不讓 PowerPoint 折行
     if type in ("column", "bar", "waterfall"):
         plot.gap_width = 60
         if len(series) > 1:
@@ -235,10 +308,7 @@ def draw(
         value_w = value_w * t.size("chart", "value") / 72 + _CHART_PAD if labels else _CHART_PAD
         frame_h = box_h - (top - y)
         bottom = _CHART_LEGEND_H if ch.has_legend else _CHART_PAD
-        _plot_layout(gf, area_w, frame_h, label_w, _CHART_AXIS_H, value_w, bottom)
-    if side:
-        card_stack(t, slide, t.layout.left + area_w + t.layout.side_gap, y, side_w, box_h, side, bullet=False)
-    return box_h
+        _plot_layout(gf, area_w, frame_h, label_w, _CHART_PAD if labels else _CHART_AXIS_H, value_w, bottom)
 
 
 def _draw_waterfall(
@@ -278,6 +348,8 @@ _CHART_PAD = 0.12  # 標籤與繪圖區之間、繪圖區與圖框邊緣的留�
 
 _CHART_AXIS_H = 0.3  # 橫條圖上緣的數值軸標籤列高（英吋）
 
+_LABEL_PAD = 0.22  # 橫條圖類別標籤與長條之間（英吋）：PowerPoint 的字寬略大於估寬，加上它的標籤偏移
+
 _CHART_LEGEND_H = 0.4  # 圖例列高（英吋）
 
 
@@ -287,7 +359,7 @@ def bar_label_need(categories: Sequence[str], size: float | None = None) -> floa
     `size` 是類別標籤的字級（pt），省略時取套件 `design.yml` 的 `blocks.chart.text`。
     """
     size = design.load().size("chart", "text") if size is None else size
-    return max((text_em(str(c)) for c in categories), default=0.0) * size / 72 + _CHART_PAD
+    return max((text_em(str(c)) for c in categories), default=0.0) * size / 72 + _LABEL_PAD
 
 
 def _value_text(v: float, fmt: str) -> str:
