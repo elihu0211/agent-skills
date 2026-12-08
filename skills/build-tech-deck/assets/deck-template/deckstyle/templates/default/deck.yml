@@ -24,7 +24,8 @@ output-file: scan-proposal-demo
 #   meta: "{{< meta author-names >}}\n指導教授　{{< meta advisor >}}"
 # 分割封面（cover-figure）：文字留在左側，右側淡底面板畫由上而下的架構縮影；刪掉這段就是全寬封面。
 # 有 note 或 sub 的層分上下兩排，只有 tag 與 title 的層壓成一列；style: focus 是焦點層（可帶 items），
-# style: boundary 是虛線斜紋的邊界（只放 title）。tag 寫層級代號，note 與 sub 補標題沒說的事，不寫英文翻譯。
+# style: boundary 是虛線斜紋的邊界（只放 title 與 tag）。tag 寫層級代號，note 與 sub 補標題沒說的事，不寫英文翻譯。
+# 層間箭頭預設雙向，link: down／up／none 改方向或不畫；要畫兩欄的欄位對照改寫 layout: mapping 與 rows。
 cover-figure:
   layers:
   - {tag: L4, note: 雲端, title: 判定規則與主檔, sub: 全廠只有一份}

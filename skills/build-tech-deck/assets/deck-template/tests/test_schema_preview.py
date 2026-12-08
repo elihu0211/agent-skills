@@ -110,6 +110,17 @@ def test_cover_figure_schema_follows_the_validator() -> None:
     assert list(jsonschema.Draft202012Validator(cover).iter_errors(good)) == []
     for bad in ({**good, "theme": "x"}, {"layers": [{"title": "a"}, {"title": "b", "style": "glow"}]}):
         assert list(jsonschema.Draft202012Validator(cover).iter_errors(bad))
+    row = {"left": "甲", "right": "乙", "left-sub": "丙", "link": "both"}
+    mapping = {"layout": "mapping", "headers": ["左", "右"], "rows": [row, row]}
+    assert list(jsonschema.Draft202012Validator(cover).iter_errors(mapping)) == []
+    for bad in (
+        {**mapping, "headers": ["左"]},
+        {**mapping, "rows": [row]},
+        {**mapping, "link": "down"},
+        {**good, "link": "right"},
+        {**mapping, "layers": good["layers"]},
+    ):
+        assert list(jsonschema.Draft202012Validator(cover).iter_errors(bad)), bad
 
 
 def test_metadata_schema_accepts_the_template_quarto_file() -> None:

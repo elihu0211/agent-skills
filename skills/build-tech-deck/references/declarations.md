@@ -117,7 +117,7 @@ category: "{{< meta course-name >}}｜期末報告"
 
 ### 分割封面：`cover-figure`
 
-宣告 `cover-figure` 時封面改用 `Split Cover` 版面：眉標、標題、副標與署名留在左側 `frame.cover-split`（預設 60%），右側淡底面板（品牌的 `slate-lite`）畫一張由上而下的架構縮影；不宣告就是全寬封面。
+宣告 `cover-figure` 時封面改用 `Split Cover` 版面：眉標、標題、副標與署名留在左側 `frame.cover-split`（預設 60%），右側淡底面板（品牌的 `slate-lite`）畫一張架構縮影；不宣告就是全寬封面。版型由 `layout` 選：`layers`（預設，由上而下分層）或 `mapping`（左右兩欄的欄位對照）。右側面板窄，放不下由左到右的流程：流程用分層加 `link: down` 由上而下表達，橫向流程放內容頁的 `flow`、`flowchart`。
 
 ```yaml
 cover-figure:
@@ -135,8 +135,30 @@ cover-figure:
 - `tag` 寫層級代號；`note`、`sub` 與 `caption`（右下的等寬圖說，選填）補標題沒說的事，不寫標題的英文翻譯與圖號。
 
 - 層的長相由內容決定，沒有尺寸參數：有 `note` 或 `sub` 的層分兩排（上排等寬小字左 `tag` 右 `note`，下排標題與靠右的 `sub`，放不下同一行就換到標題下一行）；只有 `tag` 與 `title` 的層壓成一列。
-- `style: focus` 是焦點層：上排墨色實底反白，可帶 `items` 子方塊（`{title, sub}`），往下一層的箭頭對齊各子方塊；`style: boundary` 是虛線框加斜線底紋的邊界，只放 `title`。
-- 相鄰兩層之間自動畫雙向細箭頭；顏色只用品牌的墨色與中性灰，不用語義色。
+- `style: focus` 是焦點層：上排墨色實底反白，可帶 `items` 子方塊（`{title, sub}`）。子方塊預設並排、往下一層的箭頭對齊各子方塊；任一格放不下（照零折行檢查的估寬，三格約只放五個中文字）就整組改成一個一列直排，往下只有一支箭頭。
+- `style: boundary` 是虛線框加斜線底紋的邊界，放置中的 `title`，左側可帶 `tag`（和其他層一起編號時用，不讓層號看起來跳號）；兩者會重疊就停下。
+- 相鄰兩層之間預設畫雙向細箭頭。`link: both｜down｜up｜none` 改方向或不畫：寫在 `cover-figure` 是整張圖的預設，寫在某一層只改它與下一層之間（最後一層不寫）。有先後順序的流程寫 `down`，不用雙向箭頭。
+
+欄位對照（`layout: mapping`）每列左右各一格、中間一支箭頭，至少兩列：
+
+```yaml
+cover-figure:
+  layout: mapping
+  headers: [現場資料, 判定項目]                 # 兩欄的欄名，選填
+  rows:
+    - {left: 機台碼, right: 站別核對}
+    - {left: 工單碼, left-sub: 一單一碼, right: 撞單攔截, style: focus}
+    - {left: 完工時間, right: 工時結算, link: both}
+```
+
+- 每列 `left`、`right` 必填，`left-sub`、`right-sub` 是第二行小字；`style: focus` 的列墨色實底反白。
+- 箭頭預設向右；`link: right｜left｜both｜none` 寫在 `cover-figure` 或單列。
+- 每欄寬約 1.6 in，格內標題約放七個中文字，超過由零折行檢查回報。
+
+兩種版型共通：
+
+- 整張圖在頁高內垂直置中。放不下時引擎先縮層距或列距，再往上移讓出圖說；仍放不下就停下，改成減少層數、子方塊或列數。
+- 顏色只用品牌的墨色與中性灰，不用語義色。`deckstyle outline` 一併列出圖上的文字與非預設的連線方向。
 - 代號、說明與圖說用品牌 `typography.monospace`（沒寫就用內文的英數字型），中文與其餘文字用主題字型。
 - 左側欄寬只有 60%：標題與副標更容易超過一行，照零折行 lint 改寫或用明確換行斷句。
 
