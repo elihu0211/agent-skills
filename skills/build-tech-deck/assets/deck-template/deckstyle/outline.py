@@ -56,13 +56,14 @@ def storyline(spec: Mapping[str, Any]) -> str:
     只讀這份就要講得完整個論證（橫向邏輯）；每行尾的〔…〕是該頁依序疊放的區塊（`banner`、`note` 這類固定位置的
     輔助區塊不列）。這些情況在行尾標 ⚠ 提醒複查，不擋建置：分隔頁與結語頁（鋪陳，不帶資訊）、沒有圖或表的頁
     （只有卡片、條列這類文字區塊）、超過一張主圖（`Block.exhibit`；同答一個問題的小圖可以留）、畫數據的區塊
-    （`Block.data`）所在的頁沒寫 `source`，以及像主題的標題。頁碼與建置訊息相同，封面是第 1 頁。
+    （`Block.data`）所在的頁沒寫 `source`，以及像主題的標題（含封面標題）。頁碼與建置訊息相同，封面是第 1 頁。
     """
     from .blocks import REGISTRY  # 延後匯入，理由同 export
 
     validate(spec)
     flat = str(spec["title"]).replace("\n", "")
-    out = [f"# {flat}", "", f"{spec['subtitle']}", ""]
+    head = f"# {flat}　⚠ 封面標題像主題：寫成整份簡報的主張" if topic_like(flat) else f"# {flat}"
+    out = [head, "", f"{spec['subtitle']}", ""]
     for n, page in enumerate(slides_of(spec), 2):
         title = page["title"].replace("\n", "")
         if page["type"] == "divider":

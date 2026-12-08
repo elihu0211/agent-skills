@@ -341,7 +341,7 @@ def test_storyline_flags_a_page_with_two_exhibits() -> None:
 
 
 def test_outline_cli_writes_file(project: Path) -> None:
-    spec = one_slide([("note", {"lines": ["結論"]})], title="測試頁")
+    spec = one_slide([("note", {"lines": ["試點全數達標"]})], title="測試頁")
     path = _deck(project / "d", spec)
     out = project / "o.md"
     assert cli.main(["outline", str(path), "-o", str(out)]) == 0

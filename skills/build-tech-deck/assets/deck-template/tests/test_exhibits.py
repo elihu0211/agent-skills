@@ -200,11 +200,20 @@ def test_topic_like_titles(title: str, topic: bool) -> None:
     assert outline.topic_like(title) is topic
 
 
+def test_storyline_flags_topic_cover_title() -> None:
+    spec = one_slide([("table", {"rows": [["甲", "乙"], ["1", "2"]], "col_w": [1, 1]})], title="乙是甲的兩倍")
+    spec["title"] = "雙碼掃描導入提案"
+    assert "封面標題像主題" in outline.storyline(spec)
+    spec["title"] = "工時、防錯與追溯\n都由雙碼掃描把關"
+    assert "封面標題像主題" not in outline.storyline(spec)
+
+
 def test_storyline_flags_data_without_source() -> None:
     kw = {"categories": ["甲", "乙"], "series": [{"name": "值", "values": [1, 2]}]}
     spec = one_slide([("chart", kw)], title="乙是甲的兩倍")
     assert "沒寫資料來源" in outline.storyline(spec)
     spec["slides"][0]["source"] = "資料來源：甲"
+    spec["title"] = "乙比甲多一倍"
     assert "⚠" not in outline.storyline(spec)
 
 

@@ -212,13 +212,38 @@ _RULES: tuple[tuple[str, re.Pattern[str]], ...] = (
         "表情符號",
         re.compile("[\U0001f000-\U0001faff\ufe0f\u2705\u274c\u274e\u2728\u2753\u2757\u2b50\u26a1\u23f0-\u23f3]"),
     ),
-    # 以下兩種只查投影片（`SLIDE_ONLY`）：講稿是口語，「總而言之」「不是…而是…」在口頭說明裡是正常用法
+    # 範本或草稿留下的佔位與指示：投影片與講稿都不該有
+    ("佔位文字", re.compile(r"換成實際|替換成|請填入|待補|(?i:\bTODO\b|\bTBD\b|lorem ipsum|placeholder)")),
+    # 以下只查投影片（`SLIDE_ONLY`）：講稿是口語，「總而言之」「不是…而是…」「下一頁」在口頭說明裡是正常用法
     ("總結套語", re.compile(r"綜上所述|總而言之|總的來說|值得注意的是|不難看出")),
     ("否定對比", re.compile(r"(?:不是|並非|不只是?|不僅(?:僅)?是?)[^。！？\n]{1,40}?[，,；]\s*(?:而是|更是)")),
+    # 投影片只寫答案：讀者的問題留在心裡，不寫成問句再自己回答
+    # 全形問號，或接在中文後的半形問號（英文書目與網址裡的 ? 不算）
+    ("問句", re.compile(r"？|(?<=[\u4e00-\u9fff])\?")),
+    (
+        "自問自答",
+        re.compile(
+            r"(?m)^[\s・•]*(?:怎麼看|怎麼辦|怎麼處理|怎麼做|為什麼|為何|如何|答案是|關鍵在於|重點是|原因很簡單|問題來了|你可能會問)"
+        ),
+    ),
+    # 指著頁面本身說話：頁面的內容就是論述，不描述自己
+    ("後設描述", re.compile(r"本頁|這一頁|此頁|下圖|上圖|如圖所示|如下所示|以下將|接下來將|本簡報|這份簡報")),
 )
 
 #: 只查投影片、不查講稿備註的規則
-SLIDE_ONLY = frozenset({"總結套語", "否定對比"})
+SLIDE_ONLY = frozenset({"總結套語", "否定對比", "問句", "自問自答", "後設描述"})
+
+#: 標籤式標題：註記、卡片與欄位的標題只是一個代替論點的分類詞（整行就是它），或標題以分類詞加冒號開頭
+#: （「請求：」「三案比較：」）。表格儲存格與版面的佔位符（章節標籤、頁尾）不查；圖解的欄名、泳道與分層名稱
+#: 本來就是分類詞，所以整行比對只收「已驗證」「選它的理由」這類只會出現在論述位置的詞。
+_LABEL = re.compile(
+    r"(?:已驗證|未驗證|最大來源|未計入|要留意|注意|重點|結論|說明|小結|總結|備註|優點|缺點"
+    r"|選它的理由|要接受的代價|理由|代價)"
+)
+_LABEL_LINE = re.compile(rf"^{_LABEL.pattern}$")
+_LABEL_PREFIX = re.compile(
+    r"^(?:請求|結論|重點|說明|注意|小結|總結|背景|目的|目標|問題|方法|做法|現況|成效|比較|摘要|提醒|備註|建議|實測明細|三案比較)[：:]"
+)
 
 #: 每種違規的改法
 ADVICE = {
@@ -227,6 +252,11 @@ ADVICE = {
     "總結套語": "刪掉；投影片直接寫結論",
     "否定對比": "直接寫肯定句的結論，不先立一個說法再推翻",
     "粗體標頭條列": "同頁多段「粗體標籤：說明」改成表格（標籤一欄、說明一欄），或卡片的 title 與 body",
+    "佔位文字": "換成實際內容；還沒有資料就先問，不留指示也不編造",
+    "問句": "改寫成問題的答案：投影片只寫結論與證據，問句留給講稿",
+    "自問自答": "刪掉問句式的標籤，直接寫答案（「怎麼看」→ 寫出讀圖得到的結論）",
+    "後設描述": "刪掉描述頁面自己的話，直接寫內容的結論",
+    "標籤式標題": "標題寫一句帶數字的短結論，不用分類詞當標題或加「X：」前綴",
 }
 
 #: 「粗體標籤：說明」的段落在同一頁出現幾段以上就標出（一段開頭的粗體導語不算）
@@ -270,6 +300,24 @@ def _bold_lead(par: Any) -> str | None:
     return head if (head.endswith(colon) or rest.startswith(colon)) and len(head) <= 16 else None
 
 
+def _label_titles(prs: Any) -> Iterator[tuple[int, str]]:
+    """標籤式標題：文字框裡整行只是分類詞的段落（佔位符不查），以及以「分類詞：」開頭的段落（含頁標題）。"""
+    for no, slide in enumerate(prs.slides, 1):
+        for shape in _leaves(slide.shapes):
+            if not shape.has_text_frame:
+                continue
+            title = shape.is_placeholder and shape.placeholder_format.type in (
+                PP_PLACEHOLDER.TITLE,
+                PP_PLACEHOLDER.CENTER_TITLE,
+            )
+            if shape.is_placeholder and not title:
+                continue
+            for par in shape.text_frame.paragraphs:
+                line = par.text.strip().lstrip("・•‧-").strip()
+                if _LABEL_PREFIX.match(line) or (not title and _LABEL_LINE.match(line)):
+                    yield no, line
+
+
 def _bold_leads(prs: Any) -> Iterator[tuple[int, list[str]]]:
     """每頁「粗體標籤：說明」段落的標籤。"""
     for no, slide in enumerate(prs.slides, 1):
@@ -285,7 +333,8 @@ def _bold_leads(prs: Any) -> Iterator[tuple[int, list[str]]]:
 def lint_names(
     path: str | Path, deny: Iterable[str] = (), allow: Iterable[str] = (), notes: bool = True
 ) -> list[dict[str, Any]]:
-    """投影片與講稿備註裡的代碼名稱與生成式套路（口號、表情符號、總結套語、否定對比、粗體標頭條列）。"""
+    """投影片與講稿備註裡的代碼名稱與生成式套路（口號、表情符號、佔位文字、總結套語、否定對比、問句、自問自答、
+    後設描述、粗體標頭條列、標籤式標題）。"""
     prs = Presentation(str(path))
     out: list[dict[str, Any]] = []
     seen: set[tuple[int, str, str]] = set()
@@ -299,6 +348,8 @@ def lint_names(
     for no, heads in _bold_leads(prs):
         if len(heads) > BOLD_LEAD_MAX:
             out.append({"slide": no, "where": "投影片", "type": "粗體標頭條列", "text": "、".join(heads)})
+    for no, line in _label_titles(prs):
+        out.append({"slide": no, "where": "投影片", "type": "標籤式標題", "text": line})
     return out
 
 

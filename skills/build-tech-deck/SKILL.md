@@ -24,11 +24,11 @@ metadata:
 2. **根目錄說明**：在專案根執行 `uv run deckstyle readme --write`。它把同一份「簡報與專論」寫進 `README.md` 的 `deckstyle:readme` 標記，路徑取自 `project.render` 與倉庫裡的 `deck.yml`，並在 `.gitignore` 補上 `_output/`。標記裡的文字只由這個指令改。收尾跑 `uv run deckstyle readme --check`，結束碼 0 才算說明仍與倉庫一致、輸出目錄是 `_output`、產物目錄有被忽略。細節見 [references/declarations.md](references/declarations.md)〈根目錄說明〉。
 3. **檢查環境**（換一台機器第一次建置前）：`uv run deckstyle doctor`（從目前目錄往上找品牌，同建置）逐一確認品牌（`_brand.yml`）用到的字型都已安裝，並回報這台會用哪個程式匯出 PDF（PowerPoint 優先，其次 LibreOffice）。缺字型時結束碼 1 並列出要裝什麼：先裝好再建置，PPTX 不內嵌字型，沒裝的字型會被換掉、字寬一變版面就走樣。
 4. **建簡報**：`uv run deckstyle new deck/` 複製範例（`deck.yml` 與 `screens/`），只改 `deck.yml`：封面欄位加每頁一筆 `{ref, title, blocks, source, notes}`。範例照「摘要、現況、做法、成效、下一步、附錄」排序、涵蓋全部區塊，每頁都以圖或表為主；替換內容、刪掉不用的頁。要改顏色與字型改 `_brand.yml`，要改作者改 `_quarto.yml`，不在 `deck.yml` 重複寫。
-5. **先寫故事線**：封面副標寫頂層主張；每頁先只寫 `ref`（屬於哪一段）與行動標題，第一個內容頁是執行摘要。跑 `uv run deckstyle outline --titles deck/`，只讀這份清單就能講完整個論證，才往下填區塊。
+5. **先寫故事線**：封面標題寫頂層主張、副標寫最有力的證據或請求；每頁先只寫 `ref`（屬於哪一段）與行動標題，第一個內容頁是執行摘要。跑 `uv run deckstyle outline --titles deck/`，只讀這份清單就能講完整個論證，才往下填區塊。
 6. **填展圖**：每頁依要證明的結論選一張圖、表或圖解當主圖（[storyline.md](references/storyline.md)〈依分析問題選展圖〉），`highlight` 或語義 `kind` 標出重點，右側卡片放解讀所需的證據，`note` 寫這個發現對建議的意義，有數據就寫 `source`。卡片、條列、大數字只當輔助，疊在主圖旁或下方；條列文字改寫成表格或圖表。請求寫進摘要與最後一頁，細部證據與備用分析移到最後一頁之後的附錄（`ref` 標「附錄」）。
-7. **建置**：`uv run deckstyle build deck/`（`--pdf` 另匯出向量 PDF：有 PowerPoint 用它，沒有才用 LibreOffice）。建置先驗證整份規格，欄位寫錯會指出頁碼與區塊，再自動跑零折行、白話命名與生成式套路（否定對比、總結套語、粗體標頭條列、口號、表情符號）檢查。
+7. **建置**：`uv run deckstyle build deck/`（`--pdf` 另匯出向量 PDF：有 PowerPoint 用它，沒有才用 LibreOffice）。建置先驗證整份規格，欄位寫錯會指出頁碼與區塊，再自動跑零折行、白話命名與生成式套路（否定對比、總結套語、粗體標頭條列、口號、表情符號、問句與自問自答、標籤式標題、後設描述、佔位文字）檢查。
 8. **lint**：有違規就改寫該行文字，不是調字級，重跑到通過。檢查既有的 .pptx（不限引擎建的）：`uv run <技能路徑>/scripts/lint.py x.pptx --deny 倉庫名,服務代號`。
-9. **複查**：再跑一次 `outline --titles`，行尾的 ⚠（分隔頁或結語頁、沒有圖或表、一頁多張主圖、有數據沒寫來源、像主題的標題）逐一處理或寫下留著的理由。`uv run deckstyle preview deck/`（`--watch` 邊改邊看）轉成逐頁 PNG 與接觸表，逐頁看：視線是否先落在證明標題的那一處、有沒有大片空白（空白代表證據不夠，補數字或併頁，不放大字級）。PowerPoint 與 LibreOffice 都沒有就自己轉 PDF 或圖片。lint 以字寬估算，字型與應用程式不同會有差異。
+9. **複查**：再跑一次 `outline --titles`，行尾的 ⚠（分隔頁或結語頁、沒有圖或表、一頁多張主圖、有數據沒寫來源、像主題的標題或封面標題）逐一處理或寫下留著的理由。`uv run deckstyle preview deck/`（`--watch` 邊改邊看）轉成逐頁 PNG 與接觸表，逐頁看：視線是否先落在證明標題的那一處、有沒有大片空白（空白代表證據不夠，補數字或併頁，不放大字級）。PowerPoint 與 LibreOffice 都沒有就自己轉 PDF 或圖片。lint 以字寬估算，字型與應用程式不同會有差異。
 
 規格是單一真值源；不在 PowerPoint 裡手動拖曳。要用程式算的數字寫成 `{名稱}` 佔位，在 `deck.yml` 宣告 `facts: 模組:函式`，引擎建置時呼叫它填值，多一個、少一個都停（見 [references/declarations.md](references/declarations.md)）；不另寫腳本產生或改寫 `deck.yml`。
 
@@ -40,8 +40,9 @@ metadata:
 - **單行不折行**：標題、卡片、表格每行都要放得進一行；孤字（折行後末行只剩 ≤4 字，見 `design.yml` 的 `lint.orphan-chars`）一律改寫。各版面的字數上限與區塊欄位見 [references/patterns.md](references/patterns.md)。
 - **答案先行**：頁序照金字塔排，執行摘要能單獨讀懂；同一組並列的段落與卡片互斥且窮盡（MECE）。細節見 [references/storyline.md](references/storyline.md)。
 - **一頁一個結論**：主標題寫行動標題（完整、具體、有據的結論句），頁面只放一張證明它的主圖；會削弱結論的元素刪掉。
+- **標題都是論點**：封面、投影片、卡片、欄位與旁註的標題都寫成帶主詞與結果的斷言；不寫問句、自問自答、標籤式標題（「已驗證」「請求：」）、描述頁面自己的話與佔位文字。數字都要能從資料算出，缺資料就問使用者，不編造（[storyline.md](references/storyline.md)〈行動標題〉）。
 - **圖表為主，不放鋪陳頁**：每頁的主圖是圖、表或圖解；分隔頁、議程、「謝謝／Q&A」結語與只有條列的頁都不放，段落靠 `ref` 眉標，致謝與聯絡方式寫進講稿（[storyline.md](references/storyline.md)〈不放鋪陳頁〉）。
-- **內容結構**：卡片與註記的標題寫一句帶數字的短結論，內文一兩行寫成因或對策；並列的「標籤：說明」改成表格。剔除口語贅字，只留作業現象、數據與管理後果。
+- **內容結構**：卡片與註記的內文一兩行寫成因或對策；並列的「標籤：說明」改成表格。剔除口語贅字，只留作業現象、數據與管理後果。
 - **用現成的圖表語法**：圖表是 PowerPoint 原生圖表，長條從 0 起算、數值直接標在長條上（不畫數值軸與格線）、只高亮一處；表格只畫橫線、數字靠右。規則與出處（IBCS、Schwabish、英國政府 Analysis Function）見 [style.md](references/style.md)〈讓視線落在論點上〉。
 - **數據可追溯**：直接標註數值、只高亮一處；單位、小數位與期間全份一致；資料來源寫在 `source`，釘在每頁同一位置（[style.md](references/style.md)〈讓視線落在論點上〉）。
 - **畫面用實際截圖**：用 `shots` 放示範資料的實際截圖，不手繪、不用生成的假畫面；做不到的狀態在頁面寫明，不補假圖。
