@@ -24,6 +24,7 @@ from . import (
     layers,
     note,
     references,
+    scatter,
     shots,
     steps,
     swimlane,
@@ -53,6 +54,7 @@ REGISTRY: dict[str, Block] = {
         layers,
         kpi,
         chart,
+        scatter,
         references,
         note,
     )

@@ -25,7 +25,7 @@
     },
     {
       "name": "build-tech-deck",
-      "description": "以 deckstyle 引擎把宣告式 YAML 規格（deck.yml）建成 16:9 高密度技術簡報（PPTX）：讀 _brand.yml 色票與字型，畫圖表、泳道、流程圖並放系統截圖，建置時檢查規格、折行與白話命名。用於製作或重排技術提案、架構與客戶說明投影片，放入系統操作畫面截圖，換簡報品牌色或作者與封面署名；修正換行雜亂、字詞被腰斬、lint.py 回報孤字、流程圖標籤白底遮擋或內容口語不聚焦；把路徑、識別字與倉庫名稱改成白話；排查 deckstyle build 回報某頁區塊（如 arch-graph、swimlane）的規格錯誤；或在專案根 README 寫入簡報與專論產生說明時。",
+      "description": "以 deckstyle 引擎把宣告式 YAML 規格（deck.yml）建成 16:9 高密度技術簡報（PPTX）：依金字塔原理先寫行動標題的故事線，讀 _brand.yml 色票與字型，畫圖表、瀑布圖、2×2 矩陣、泳道、流程圖並放系統截圖，建置時檢查規格、折行與白話命名。用於製作或重排技術提案、架構與客戶說明投影片，改成顧問式（McKinsey）的答案先行與一頁一圖，放入系統操作畫面截圖，換簡報品牌色或作者與封面署名；修正換行雜亂、字詞被腰斬、lint.py 回報孤字、流程圖標籤白底遮擋或內容口語不聚焦；把路徑、識別字與倉庫名稱改成白話；排查 deckstyle build 回報某頁區塊（如 arch-graph、swimlane）的規格錯誤；或在專案根 README 寫入簡報與專論產生說明時。",
       "source": "./",
       "skills": [
         "./skills/build-tech-deck"

@@ -7,7 +7,7 @@ snake_case，之後引擎、匯出器與驗證都吃同一份形狀。只有一�
   `output-dir` 可來自 Quarto 的 `_quarto.yml`／`_metadata.yml` 分層（見 `config.py`）；`output-file`、`meta`、
   `notes`、`facts`（佔位符的供值函式，見 `facts.py`）、`cover-figure`（分割封面，見 `cover.py`）選填。
 - 每頁是一個 mapping：`type`（`content` 預設、`divider`、`closing`）、`ref`、`title`、`sub`、`meta`、`notes`，
-  內容頁另有 `blocks`；每個區塊是 `{block: 名稱, ...欄位}`。
+  內容頁另有 `blocks` 與 `source`（資料來源，釘在內容區最下緣）；每個區塊是 `{block: 名稱, ...欄位}`。
 
 規格寫錯就在繪圖前停下，訊息帶頁碼、區塊與欄位，不讓 `KeyError` 或 `TypeError` 漏到使用者眼前。
 
@@ -33,7 +33,7 @@ KINDS = (
     *(f"{k}_fill" for k in SEMANTIC),
 )
 PAGE_TYPES = {
-    "content": {"req": ("title", "blocks"), "opt": ("type", "ref", "notes")},
+    "content": {"req": ("title", "blocks"), "opt": ("type", "ref", "source", "notes")},
     "divider": {"req": ("type", "title"), "opt": ("ref", "sub", "notes")},
     "closing": {"req": ("type", "title"), "opt": ("sub", "meta", "notes")},
 }
@@ -45,7 +45,7 @@ class SpecError(ValueError):
 
 # 會畫成文字的欄位：值須是字串，不然畫到一半才 TypeError。TEXT_MANY 另收字串清單（多行或條列）。
 TEXT_ONE = ("title", "subtitle", "category", "short_title", "ref", "meta", "caption", "label", "time", "name", "alt")
-TEXT_ONE += ("value", "en", "output_dir")
+TEXT_ONE += ("value", "en", "output_dir", "source")
 TEXT_MANY = ("sub", "body", "items", "lines", "edge_labels", "col_headers", "notes")
 _YAML_HINT = (
     "：YAML 會把沒加引號的 2026、3.5、true 讀成數字或布林；方括號清單 [a, b] 以半形逗號分項，"
@@ -180,7 +180,7 @@ def split_block(where: str, block: Any) -> tuple[str, dict[str, Any]]:
 
 
 def slides_of(spec: Mapping[str, Any]) -> list[dict[str, Any]]:
-    """把規格的頁面補齊成固定形狀：`type`、`ref`、`title`、`blocks`（已拆成 (名稱, 欄位)）、`sub`、`meta`、`notes`。"""
+    """把規格的頁面補齊成固定形狀：`type`、`ref`、`title`、`blocks`（已拆成 (名稱, 欄位)）、`sub`、`meta`、`source`、`notes`。"""
     out: list[dict[str, Any]] = []
     for i, entry in enumerate(spec["slides"], 2):  # 封面是第 1 頁
         where = f"第 {i} 頁"
@@ -201,6 +201,7 @@ def slides_of(spec: Mapping[str, Any]) -> list[dict[str, Any]]:
                 "title": "",
                 "sub": "",
                 "meta": "",
+                "source": "",
                 "notes": "",
                 **entry,
                 "blocks": [split_block(f"{where}「{entry.get('title', '')}」", b) for b in blocks],
@@ -243,7 +244,7 @@ def validate(spec: Mapping[str, Any]) -> None:
         where = f"第 {n} 頁「{page['title']}」"
         if not isinstance(page["title"], str) or not page["title"].strip():
             raise SpecError(f"第 {n} 頁：主標題不可空白，須為字串：{page['title']!r}")
-        for field in ("ref", "sub", "meta", "notes"):
+        for field in ("ref", "sub", "meta", "source", "notes"):
             check_text(where, field, page[field])
         if page["type"] != "content":
             continue

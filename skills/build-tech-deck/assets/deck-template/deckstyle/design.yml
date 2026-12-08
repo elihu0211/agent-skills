@@ -21,6 +21,7 @@ layout:
   bottom: 6.85        # 內容區下緣，頁尾文字之上
   footer-text: 7.08   # 頁尾文字（簡報短名、頁碼）的 y
   note-h: 0.56        # 底部結論列的高度
+  source-h: 0.30      # 資料來源列的高度：寫了 source 的頁面，來源釘在內容區最下緣，內容區縮短這麼多
   gap: 0.18           # 區塊與區塊之間
   side-w: 3.85        # 右側論證卡片欄的寬
   side-gap: 0.28      # 主圖與右側欄之間
@@ -65,6 +66,7 @@ type:
   slide-title: 25.5
   footer: 10.5
   note: 14.5
+  source: 10.5        # 資料來源列（輔助灰）
   panel-title: 14.0   # 右側論證卡片（arch_graph、bench_chart、shots、chart 共用）
   panel-body: 11.8
   label: 10.0         # 連線標籤與序號徽章的小字
@@ -88,10 +90,11 @@ limits:
   flow-max-h: 2.20
   caption-h: 0.30     # flow 的圖說列
 
-# 頁面行為。transition：fade 或 none；footer：每頁下方是否印簡報短名與頁碼。
+# 頁面行為。transition：none 或 fade；footer：每頁下方是否印簡報短名與頁碼。
+# 預設不轉場：換頁的動態不傳達內容，只把注意力從論點拉走（style.md〈視覺〉）。
 # 頁面沒有裝飾線：標題、內容與頁尾只靠留白分區，線條只出現在圖表與區塊自己的語義上。
 page:
-  transition: fade
+  transition: none
   footer: true
 
 # lint 門檻。safety 是可用寬度的安全係數（全形 1.0 em、半形 0.55 em 估寬，再乘它）；
@@ -129,5 +132,6 @@ blocks:
   layers: {name: 20.0, sub: 12.5, title: 16.0, body: 12.5}
   kpi: {label: 16.0, sub: 12.5}
   chart: {title: 13.5, text: 12.0, value: 11.0}   # text：圖例與類別標籤；value：數值軸與資料標籤
+  scatter: {axis: 12.5, tick: 11.0, label: 12.0, quadrant: 12.5}   # 軸名、起訖值、點的名稱、象限名稱
   references: {size: 14.0}
   cover-figure: {tag: 7.5, boundary: 8.5, title: 12.5, sub: 9.0, one-row-title: 10.5, item: 10.0, item-sub: 7.0, caption: 7.0}

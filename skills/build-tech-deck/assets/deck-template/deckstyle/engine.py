@@ -21,6 +21,7 @@ from pptx.util import Inches
 from . import config, template
 from . import cover as cover_figure
 from .blocks import REGISTRY, Context, planned_height
+from .draw import text_box
 from .spec import SpecError, slides_of, validate
 from .theme import Theme
 
@@ -202,7 +203,11 @@ class Deck:
         _fill(self.t, s, template.IDX_SUB, sub)
         _fill_meta(self.t, s, meta)
 
-    def slide(self, ref: str, title: str, blocks: Sequence[tuple[str, dict[str, Any]]], notes: str = "") -> None:
+    def slide(
+        self, ref: str, title: str, blocks: Sequence[tuple[str, dict[str, Any]]], notes: str = "", source: str = ""
+    ) -> None:
+        """內容頁：區塊依序疊放、整組垂直置中，`note` 釘在內容區底部；有 `source` 時資料來源釘在內容區最下緣，
+        每頁同一位置，內容區與 `note` 一起上移 `layout.source-h`。"""
         t, lay = self.t, self.t.layout
         s = self._new("Title Only", title, notes)
         _fill(t, s, template.IDX_REF, ref)
@@ -210,7 +215,8 @@ class Deck:
         main = [b for b in blocks if REGISTRY[b[0]].placement != "bottom"]
         tail = [b for b in blocks if REGISTRY[b[0]].placement == "bottom"]  # 驗證保證最多一個
         tail_h = (lay.note_h + lay.gap) if tail else 0.0
-        avail = lay.bottom - lay.top - tail_h
+        bottom = lay.bottom - (lay.source_h if source else 0.0)
+        avail = bottom - lay.top - tail_h
 
         shares = _shares(t, main, avail, lay.gap)
         ctx = _context(t, main, self.assets)
@@ -229,7 +235,22 @@ class Deck:
         _shift(list(s.shapes)[first:], (avail - used) / 2)  # 內容比可用高度矮時整組垂直置中
 
         for kind, kw in tail:
-            REGISTRY[kind].draw(t, s, lay.bottom - lay.note_h, lay.note_h, ctx, **kw)
+            REGISTRY[kind].draw(t, s, bottom - lay.note_h, lay.note_h, ctx, **kw)
+        if source:
+            pad = lay.source_h - t.type.source / 72 * t.type.line_em
+            box = text_box(
+                t,
+                s,
+                lay.left,
+                lay.bottom - lay.source_h + pad,
+                lay.width,
+                lay.source_h - pad,
+                source,
+                size=t.type.source,
+                color=t.gray,
+                space=0,
+            )
+            box.name = "資料來源"
         self._footer(s)
 
     def save(self, path: str | Path) -> None:
@@ -262,7 +283,7 @@ def render(spec: Mapping[str, Any], base_dir: Path | None = None, theme: Theme |
             case "closing":
                 d.closing(page["title"], page["sub"], page["meta"], page["notes"])
             case _:
-                d.slide(page["ref"], page["title"], page["blocks"], page["notes"])
+                d.slide(page["ref"], page["title"], page["blocks"], page["notes"], page["source"])
     props = d.prs.core_properties
     props.title = str(spec["title"]).replace("\n", "")
     props.author = config.author_names(authors)

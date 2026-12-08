@@ -98,6 +98,21 @@
           "deck/deck.yml": "title: 系統導入提案\nsubtitle: 架構與時程\ncategory: 技術提案\nshort-title: 系統導入\nslides:\n- title: 背景：現場資料分散在三套系統\n  blocks:\n  - block: note\n    lines: [現場、品質、維護各自記錄]\n- title: 需求：同一台設備要對得上\n  blocks:\n  - block: note\n    lines: [跨系統查詢要能串起同一台設備]\n- title: 系統架構\n  blocks:\n  - block: arch-graph\n    cols: 3\n    rows: 2\n    node:\n    - {id: a, title: 現場系統}\n    - {id: b, title: 整合服務}\n    edges:\n    - {from: a, to: b}\n"
         }
       }
+    },
+    {
+      "id": "mckinsey-storyline",
+      "query": "這份提案簡報每頁標題都是「市場成長」「方案比較」這種主題名，一頁塞好幾張圖。請改成 McKinsey 風格：答案先行、行動標題、一頁一圖，數字要有資料來源。",
+      "expected_behavior": [
+        "先只改封面副標與每頁的 ref、行動標題，第一個內容頁是可單獨讀懂的執行摘要，用 deckstyle outline --titles 確認只讀標題就能講完整個論證",
+        "主題式標題改寫成完整、具體、有據的結論句，頁序依金字塔（摘要、現況、做法、成效、下一步），細部證據移到結語頁後的附錄",
+        "每頁只留一張證明標題的主圖，依分析問題選區塊（如差額勾稽用 chart 的 waterfall、兩維度比較用 scatter 的 2×2），以 highlight 或語義 kind 標出重點",
+        "有數據的頁寫 source，note 寫這個發現對建議的意義；建置、lint 與 outline --titles 的 ⚠ 都處理完並逐頁目視後才回報完成"
+      ],
+      "setup": {
+        "files": {
+          "deck/deck.yml": "title: 新通路提案\nsubtitle: 市場與方案\ncategory: 業務提案\nshort-title: 新通路\nslides:\n- title: 市場成長\n  blocks:\n  - block: chart\n    categories: ['2024', '2025', '2026']\n    series:\n    - {name: 營收, values: [120, 150, 190]}\n  - block: chart\n    type: pie\n    categories: [高階, 中階, 入門]\n    series:\n    - {name: 占比, values: [50, 30, 20]}\n- title: 方案比較\n  blocks:\n  - block: table\n    col-w: [2, 3, 3]\n    rows:\n    - [面向, 直營, 經銷]\n    - [上線時間, 九個月, 三個月]\n"
+        }
+      }
     }
   ]
 }

@@ -115,6 +115,7 @@ def _outline(kw: Mapping[str, Any]) -> str:
 
 
 BLOCK = Block(
+    data=True,
     name="bench_chart",
     fields={
         "req": ("groups", "thesis"),
