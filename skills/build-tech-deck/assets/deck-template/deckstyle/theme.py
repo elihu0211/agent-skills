@@ -58,7 +58,7 @@ class Theme:
     muted: RGBColor  # 頁尾、一般連線
     rule: RGBColor  # 細分隔線
     white: RGBColor
-    row_alt: RGBColor  # 表格與泳道的交錯列底
+    row_alt: RGBColor  # 泳道與時程軌道的交錯列底
     gray_fill: RGBColor  # 中性卡片底
     tones: Mapping[str, Tone]
     cards: Mapping[str, Card]

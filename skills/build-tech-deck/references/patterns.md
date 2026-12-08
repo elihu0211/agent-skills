@@ -48,8 +48,8 @@
 | `swimlane` | 跨角色時序 | `lanes[{name,sub}]`、`steps[{lane,title,sub,kind,edge}]`、`thesis` |
 | `arch-graph` | 系統拓撲、狀態圖 | `nodes[{id,col,row,col-span,row-span,kind,title,en,sub,badge,badges,tfs,bfs}]`、`edges[{from,to,kind,label,arrow}]`、`cols`、`rows`、`col-headers`、`zones[{col,row,col-span,row-span,kind,title,sub,dash}]`、`side-thesis`、`align` |
 | `timeline-diagram` | 多軌時間軸 | `tracks[{title,phases[{time,kind,title,body}]}]`、`align` |
-| `bench-chart` | 量化長條圖加論證面板 | `groups[{title,bars[{label,ratio,value,kind}]}]`、`thesis` |
-| `table` | 比較與對照 | `rows`、`col-w`、`aligns`、`highlight`；儲存格可寫 `[文字, green]` |
+| `bench-chart` | 幾組實測的原生橫條圖疊放，右側論證欄 | `groups[{title,categories,values,fmt,kind,highlight}]`（欄位同 `chart`）、`thesis` |
+| `table` | 比較與對照 | `rows`、`col-w`、`aligns`（省略時數字欄靠右）、`highlight`；儲存格可寫 `[文字, green]` |
 | `layers` | 分層金字塔（責任分界） | `tiers[{name,sub,kind,title,body}]`、`left-w` |
 | `shots` | 實際畫面截圖列；`figure: true` 放單張大圖 | `items[{image,title,body,alt,crop,trim}]`、`side`、`cap-h`、`figure` |
 | `references` | 參考文獻（書目自動折行、懸掛縮排） | `items`（每筆一個字串）、`title`、`size` |
@@ -112,7 +112,7 @@ slides:
 
 最後一頁就是請求（時程加一條請求橫幅），不另加「謝謝」結語頁；段落靠 `ref`，不加分隔頁。引擎仍支援 `{type: divider, ...}` 與 `{type: closing, ...}`，故事線會標 ⚠。
 
-- 卡片內文三行為宜，每行「**標籤**：說明」；標籤四字。
+- 卡片與右側註記：標題寫一句短結論，帶數字更好（「工時誤報 96 件」），內文一兩行寫成因或對策。同頁多段「**標籤**：說明」是生成式條列的套路，改成表格（標籤一欄、說明一欄），lint 會標出。
 - 表格首列是欄名；儲存格只寫短詞，需要高亮才用 `[文字, kind]`。
 - 一頁一個結論：主標題寫行動標題（結論句），不寫主題名；一頁一張主圖（[storyline.md](storyline.md)〈一頁的結構〉）。
 - `note` 寫延伸影響，一行結束；多的話進講稿備註。有數據就寫 `source`。
