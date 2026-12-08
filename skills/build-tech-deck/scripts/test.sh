@@ -86,6 +86,27 @@ cd "$skill"
   || { echo "FAIL: 多份規格應逐份檢查、只點名沒過的那份（$rc）：$(cat "$tmp/hook.out" "$tmp/hook.err")" >&2; exit 1; }
 rm -r "$hp/other"
 
+# 不是專案的簡報不檢查：技能更新會改到技能自己的範例規格，點開頭的目錄（如 .agents/skills/）裡的也略過；
+# 用一份一建置就會失敗的規格證明它沒被建置（略過時 plain 不印任何東西）
+mkdir -p "$hp/.agents/skills/demo"
+printf 'slides:\n- title: 範例\n  blocks:\n  - block: no-such-block\n' > "$hp/.agents/skills/demo/deck.yml"
+hook "--adapter plain --files $hp/.agents/skills/demo/deck.yml $skill/$TEMPLATE/deckstyle/template/deck.yml" <<<""
+[ "$rc" -eq 0 ] && [ ! -s "$tmp/hook.out" ] && [ ! -s "$tmp/hook.err" ] \
+  || { echo "FAIL: 技能目錄與 .agents/ 裡的規格不該檢查（$rc）：$(cat "$tmp/hook.out" "$tmp/hook.err")" >&2; exit 1; }
+hook --stop <<<"{}"
+[ "$rc" -eq 0 ] || { echo "FAIL: Stop 不該檢查 .agents/ 裡的規格（$rc）：$(cat "$tmp/hook.err")" >&2; exit 1; }
+rm -r "$hp/.agents"
+
+# 依賴 deckstyle 的專案沒有 uv.lock：--frozen 會讓 uv 以結束碼 1 報錯，hook 要先擋下、回報環境問題（結束碼 2）
+mkdir -p "$hp/talks"
+printf '[project]\nname = "talks"\nversion = "0"\nrequires-python = ">=3.11"\ndependencies = ["deckstyle"]\n\n[tool.uv.sources]\ndeckstyle = { path = "%s" }\n' \
+  "$skill/$TEMPLATE" > "$hp/talks/pyproject.toml"
+cp "$tmp/good-deck.yml" "$hp/talks/deck.yml"
+hook "--adapter plain --files $hp/talks/deck.yml" <<<""
+[ "$rc" -eq 2 ] && grep -q "uv.lock" "$tmp/hook.err" \
+  || { echo "FAIL: 專案沒有 uv.lock 應回報環境問題（$rc）：$(cat "$tmp/hook.out" "$tmp/hook.err")" >&2; exit 1; }
+rm -r "$hp/talks"
+
 # 宣告 facts 的規格不快取：供值函式在簡報目錄之外改了，Stop 也要重建
 mkdir -p "$hp/scripts"
 printf 'def values():\n    return {}\n' > "$hp/scripts/values.py"

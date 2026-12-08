@@ -12,8 +12,10 @@
 - plain（`--adapter plain --files 規格…`）：pre-commit 與命令列用，一次收多份規格，逐份檢查後一起回報。
 - `--install`：把上述接線寫進專案，已有的同一條不重複、不問人。
 
-規格看內容判定：最上層有 `slides:` 的 YAML。建置優先在規格所屬、有依賴 `deckstyle` 的專案環境跑
-（`uv run --frozen`：不改寫專案的 uv.lock；規格宣告的 `facts` 供值函式是專案自己的程式，會被執行），
+規格看內容判定：最上層有 `slides:` 的 YAML。本技能目錄裡的範例與測試規格、點開頭的目錄
+（如 `.agents/skills/`）與 `node_modules`、`_output` 裡的 YAML 不是專案的簡報，不檢查。
+建置優先在規格所屬、有依賴 `deckstyle` 的專案環境跑（`uv run --frozen`：照專案的 uv.lock、不改寫它，
+沒有 uv.lock 回報環境問題；規格宣告的 `facts` 供值函式是專案自己的程式，會被執行），
 找不到時以 `--isolated` 使用本技能附的引擎（不在技能目錄留下環境或鎖定檔）。
 """
 
@@ -37,7 +39,9 @@ import _hook_runtime as hr
 SPEC = re.compile(r"(?m)^slides\s*:")
 FACTS = re.compile(r"(?m)^facts\s*:")
 IMAGE = re.compile(r"""\bimage\s*:\s*["']?([^"',}\n]+)""")  # 規格引用的圖片（區塊或流式寫法）
-ENGINE = Path(__file__).resolve().parent.parent / "assets" / "deck-template"
+SKILL_DIR = Path(__file__).resolve().parent.parent
+ENGINE = SKILL_DIR / "assets" / "deck-template"
+SKIP_DIRS = {"node_modules", "_output"}
 LIMIT = 40
 CACHE_MAX = 200
 BRAND_NAMES = ("_brand.yml", "_brand.yaml")
@@ -51,6 +55,20 @@ def is_deck(path: Path) -> bool:
         return bool(SPEC.search(path.read_text(encoding="utf-8")))
     except (OSError, UnicodeDecodeError):
         return False
+
+
+def is_project_spec(path: Path, root: Path) -> bool:
+    """專案自己的簡報規格。技能更新會改到本技能目錄裡的範例規格，它不屬於專案、也沒有鎖定檔可照著建置。"""
+    try:
+        resolved = path.resolve()
+        if resolved.is_relative_to(SKILL_DIR):
+            return False
+        parts = resolved.relative_to(root.resolve()).parts if resolved.is_relative_to(root.resolve()) else ()
+    except OSError:
+        return False
+    if any(part.startswith(".") or part in SKIP_DIRS for part in parts):
+        return False
+    return is_deck(path)
 
 
 def _pyproject(path: Path) -> dict:
@@ -141,6 +159,9 @@ def _dependency_stamp(spec: Path, proj: Path, root: Path) -> str | None:
 def check(spec: Path, root: Path, timeout: float) -> tuple[str, str]:
     """建置並驗證一份規格。回傳 (狀態, 訊息)：ok／fail／env。"""
     proj, is_builtin = project_of(spec, root)
+    if not is_builtin and not (proj / "uv.lock").is_file():
+        # --frozen 沒有鎖定檔時 uv 以結束碼 1 報錯，會被誤當成規格沒過
+        return "env", f"{proj} 沒有 uv.lock，簡報 hook 沒有檢查 {spec.name}：在該目錄執行 uv lock 後再試"
     with tempfile.TemporaryDirectory(prefix="deck-hook-") as tmp:
         out = Path(tmp) / "hook.pptx"
         # 內建引擎：--isolated 不在技能目錄建環境；專案環境：--frozen 照鎖定檔跑，不改寫專案的 uv.lock
@@ -238,18 +259,14 @@ def _save_cache(cache_file: Path, entries: list[str]) -> None:
 def _find_specs_under(root: Path) -> list[Path]:
     out: list[Path] = []
     for ext in ("*.yml", "*.yaml"):
-        for p in sorted(root.rglob(ext)):
-            if any(part.startswith(".") or part in {"node_modules", "_output"} for part in p.relative_to(root).parts):
-                continue
-            if is_deck(p):
-                out.append(p)
+        out += [p for p in sorted(root.rglob(ext)) if is_project_spec(p, root)]
     return out
 
 
 def post_tool_use(ctx: hr.HookContext, timeout: float) -> int:
     if ctx.stdin_error:
         return hr.emit_env(ctx, ctx.stdin_error)
-    specs = [p for p in ctx.files if is_deck(p)]
+    specs = [p for p in ctx.files if is_project_spec(p, ctx.project_root)]
     if not specs:
         return hr.emit_pass(ctx)
 
@@ -287,7 +304,11 @@ def stop(ctx: hr.HookContext, timeout: float) -> int:
         return hr.emit_env(ctx, "簡報 hook 無法執行 git status，略過收尾檢查")
 
     brand_or_layer_changed = any(p.name in (*BRAND_NAMES, *LAYER_NAMES) for p in changed)
-    specs = _find_specs_under(ctx.project_root) if brand_or_layer_changed else [p for p in changed if is_deck(p)]
+    specs = (
+        _find_specs_under(ctx.project_root)
+        if brand_or_layer_changed
+        else [p for p in changed if is_project_spec(p, ctx.project_root)]
+    )
     if not specs:
         return hr.emit_pass(ctx)
 
