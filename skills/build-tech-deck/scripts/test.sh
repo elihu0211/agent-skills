@@ -14,6 +14,14 @@ uvx ruff check --isolated scripts  # 只用 ruff 預設規則，不受本機設�
 
 (cd "$TEMPLATE" && uv run --isolated --with pytest --with jsonschema pytest -q)
 
+# 裝進別的專案：宿主專案根的 _quarto.yml 沒有作者、語言也不同，範本的測試只讀範本自帶的設定，照樣要過
+installed="$tmp/host/.agents/skills/build-tech-deck/assets"
+mkdir -p "$tmp/host/.git" "$installed"
+printf 'project:\n  type: book\n  output-dir: _site\nlang: en\n' > "$tmp/host/_quarto.yml"
+tar -C assets --exclude=.venv --exclude=__pycache__ --exclude=.pytest_cache --exclude=_output -cf - deck-template \
+  | tar -C "$installed" -xf -
+(cd "$installed/deck-template" && uv run --isolated --with pytest --with jsonschema pytest -q)
+
 # 假專案：.git 標出專案根，帶範本附的品牌與作者設定
 mkdir -p "$tmp/.git" "$tmp/deck"
 cp "$TEMPLATE/_brand.yml" "$TEMPLATE/_quarto.yml" "$tmp/"
