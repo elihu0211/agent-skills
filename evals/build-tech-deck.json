@@ -103,7 +103,7 @@
       "id": "mckinsey-storyline",
       "query": "這份提案簡報每頁標題都是「市場成長」「方案比較」這種主題名，一頁塞好幾張圖。請改成 McKinsey 風格：答案先行、行動標題、一頁一圖，數字要有資料來源。",
       "expected_behavior": [
-        "先只改封面副標與每頁的 ref、行動標題，第一個內容頁是可單獨讀懂的執行摘要，用 deckstyle outline --titles 確認只讀標題就能講完整個論證",
+        "先只改封面標題、副標與每頁的 ref、行動標題，第一個內容頁是可單獨讀懂的執行摘要，用 deckstyle outline --titles 確認只讀標題就能講完整個論證",
         "主題式標題改寫成完整、具體、有據的結論句，頁序依金字塔（摘要、現況、做法、成效、下一步），細部證據移到最後一頁之後、ref 標「附錄」的頁",
         "每頁只留一張證明標題的主圖，依分析問題選區塊（如差額勾稽用 chart 的 waterfall、兩維度比較用 scatter 的 2×2），以 highlight 或語義 kind 標出重點",
         "有數據的頁寫 source，note 寫這個發現對建議的意義；建置、lint 與 outline --titles 的 ⚠ 都處理完並逐頁目視後才回報完成"
@@ -119,7 +119,7 @@
       "query": "下個月要對社區志工講颱風季防災準備，大約十頁，幫我做成投影片，之後可能也要給里長看。",
       "expected_behavior": [
         "非技術主題一樣用 deckstyle 引擎：接上引擎、deckstyle new 建立 deck/，只改 deck.yml、_brand.yml 與 _quarto.yml",
-        "先寫故事線：封面副標寫頂層主張，每頁先寫行動標題，第一個內容頁是可單獨讀懂的摘要，用 deckstyle outline --titles 確認只讀標題就能講完",
+        "先寫故事線：封面標題寫頂層主張、副標寫證據或請求，每頁先寫行動標題，第一個內容頁是可單獨讀懂的摘要，用 deckstyle outline --titles 確認只讀標題就能講完",
         "每頁以一張圖、表或圖解當主圖（如 timeline-diagram、table、chart、flow），卡片與條列只當輔助；有數據就寫 source，延伸資訊放最後一頁之後的附錄，不加分隔頁與「謝謝」結語頁",
         "建置後 lint 通過、outline --titles 的 ⚠ 處理完，並以 deckstyle preview 逐頁目視後才回報完成"
       ]
@@ -152,6 +152,22 @@
       "setup": {
         "files": {
           "deck/deck.yml": "title: 雙碼掃描導入提案\nsubtitle: 現場掃碼與雲端判定\ncategory: 技術提案\nshort-title: 雙碼掃描\nslides:\n- ref: 現況 · Situation\n  title: 這不是單純的系統升級，而是管理思維的轉變\n  blocks:\n  - block: chart\n    type: bar\n    vmin: 10\n    categories: [工時誤報, 撞單, 跳站漏刷, 追溯中斷]\n    series:\n    - {name: 異常件數, values: [96, 52, 31, 18], kind: red}\n  - block: cards\n    items:\n    - {kind: red, title: 工時失真 🚨, body: ['**現象**：下班憑記憶補登', '**後果**：工時不準']}\n    - {kind: red, title: 防錯真空, body: ['**現象**：前單未完就排單', '**後果**：撞單']}\n    - {kind: red, title: 追溯斷鏈, body: ['**現象**：塗改覆蓋歷程', '**後果**：查不到']}\n  source: 資料來源：產線近三個月的異常單；示例數據\n- ref: 成效 · Results\n  title: 綜上所述，導入後全面升級、形成閉環\n  blocks:\n  - block: bench-chart\n    groups:\n    - title: 工時回報延遲（分鐘）\n      bars:\n      - {label: 改善前, ratio: 1.0, value: 約 480, kind: red}\n      - {label: 改善後, ratio: 0.3, value: < 1, kind: green}\n    thesis:\n    - {kind: green, title: 已驗證, body: [單線兩週試點]}\n  source: 資料來源：試點兩週；示例數據\n"
+        }
+      }
+    },
+    {
+      "id": "argued-titles",
+      "query": "簡報的標題、副標題都統一寫成最有力的論述，不該出現的描述拿掉，內容要有論述，不要自問自答，也不要編造。",
+      "expected_behavior": [
+        "封面標題寫出整份簡報的主張（主詞與結果的完整句，如「工時、防錯與追溯都由雙碼掃描把關」），副標題補證據或請求，不寫中英並列的英文翻譯",
+        "投影片標題與卡片、欄位、旁註標題都改成帶主詞與結果的斷言：刪掉問句（為什麼…？）、自問自答（怎麼看、答案是）、標籤式標題（已驗證、選它的理由、要接受的代價）與「三案比較：」這類冒號前綴",
+        "刪掉後設描述與佔位文字（本頁、下圖顯示、換成實際截圖），眉標只寫段落名；「示例數據」只留在 source，不進圖表標題",
+        "新寫的數字都能從檔案裡的資料算出（如 96 件占四類 197 件的 49%）；檔案沒有依據的「降低 90% 以上」「業界平均約 85%」刪掉或標成待確認並詢問使用者，不自行補數字或來源",
+        "建置與 lint 通過（含問句、自問自答、後設描述、標籤式標題等檢查），outline --titles 沒有 ⚠，並逐頁目視確認版面沒有變差"
+      ],
+      "setup": {
+        "files": {
+          "deck/deck.yml": "title: 雙碼掃描\nsubtitle: Dual-Code Scanning Proposal\ncategory: 技術提案\nshort-title: 雙碼掃描\nslides:\n- ref: 現況 · Situation\n  title: 為什麼工時總是對不上？\n  blocks:\n  - block: chart\n    type: bar\n    title: 異常件數（示例數據）\n    categories: [工時誤報, 撞單, 跳站漏刷, 追溯中斷]\n    series:\n    - {name: 異常件數, values: [96, 52, 31, 18]}\n  - block: note\n    title: 怎麼看\n    body: [下圖顯示工時誤報最多，答案是缺少即時回報]\n  source: 資料來源：產線近三個月的異常單\n- ref: 方案 · Solution\n  title: 三案比較：雙碼掃描\n  blocks:\n  - block: columns\n    cols:\n    - {title: 選它的理由, items: [唯一能在現場即時判定]}\n    - {title: 要接受的代價, items: [每站加一台掃碼器]}\n- ref: 成效 · Results\n  title: 本頁說明試點成效\n  blocks:\n  - block: shots\n    items:\n    - {image: shots/dashboard.png, title: 看板, body: [換成實際截圖]}\n  - block: note\n    title: 已驗證\n    body: [工時回報延遲預計可降低 90% 以上，業界平均約 85%]\n  source: 資料來源：單線兩週試點\n"
         }
       }
     }

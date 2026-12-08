@@ -121,17 +121,18 @@ category: "{{< meta course-name >}}｜期末報告"
 
 ```yaml
 cover-figure:
-  caption: FIG. 01 — ISA-95 TOPOLOGY          # 右下的等寬圖說，選填
   layers:                                      # 由上而下，至少兩層
-    - {tag: L4 · CLOUD, note: ERP / Global KPI, title: 雲端集中管理, sub: 跨廠派工與主檔同步}
-    - {title: IDMZ · 工業安全隔離區, style: boundary}
-    - tag: L3 / L2 · EDGE
-      note: CORE AUTONOMY
-      title: 邊緣自治執行層
+    - {tag: L4, note: 雲端, title: 跨廠派工與主檔, sub: 全廠只有一份}
+    - {title: 工業安全隔離區, style: boundary}
+    - tag: L3 / L2
+      note: 廠內邊緣
+      title: 斷網也能過站
       style: focus
-      items: [{title: 斷網過站引擎, sub: Store & Forward}, {title: .NET + ABP 外掛層, sub: Modular Plugins}]
-    - {tag: L1 / L0, title: PLC / OPC UA / 產線設備}
+      items: [{title: 過站判定, sub: 恢復後補送}, {title: 外掛模組, sub: 依產線擴充}]
+    - {tag: L1 / L0, title: PLC 與產線設備}
 ```
+
+- `tag` 寫層級代號；`note`、`sub` 與 `caption`（右下的等寬圖說，選填）補標題沒說的事，不寫標題的英文翻譯與圖號。
 
 - 層的長相由內容決定，沒有尺寸參數：有 `note` 或 `sub` 的層分兩排（上排等寬小字左 `tag` 右 `note`，下排標題與靠右的 `sub`，放不下同一行就換到標題下一行）；只有 `tag` 與 `title` 的層壓成一列。
 - `style: focus` 是焦點層：上排墨色實底反白，可帶 `items` 子方塊（`{title, sub}`），往下一層的箭頭對齊各子方塊；`style: boundary` 是虛線框加斜線底紋的邊界，只放 `title`。

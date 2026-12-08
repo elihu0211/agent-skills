@@ -175,7 +175,67 @@ def test_bold_label_lists_are_flagged(build_spec: Build) -> None:
 
 
 def test_single_bold_lead_is_fine(build_spec: Build) -> None:
-    assert lint.lint_names(build_spec(one_slide([("note", {"lines": ["**結論**：可以上線"]})]))) == []
+    assert lint.lint_names(build_spec(one_slide([("note", {"lines": ["**撞單**：試點四週攔下 37 次"]})]))) == []
+
+
+# ---- 標題寫成論點：問句、自問自答、後設描述、佔位文字與標籤式標題 ----
+
+
+@pytest.mark.parametrize(
+    ("text", "label"),
+    [
+        ("為什麼工時總是對不上？", "問句"),
+        ("工時對不上?", "問句"),
+        ("怎麼看：每列一張工單", "自問自答"),
+        ("答案是缺少即時回報", "自問自答"),
+        ("本頁說明試點成效", "後設描述"),
+        ("下圖顯示工時誤報最多", "後設描述"),
+        ("換成實際程式的截圖", "佔位文字"),
+        ("TODO 補數字", "佔位文字"),
+    ],
+)
+def test_scan_flags_unargued_text(text: str, label: str) -> None:
+    assert any(found == label for found, _ in lint.scan_names(text))
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["Do slides hurt learning? A review", "https://example.com/?q=1", "分波如何決定由兩軸的數值算出"],
+)
+def test_scan_leaves_english_questions_and_mid_sentence_words(text: str) -> None:
+    """英文書目與網址裡的問號不算問句；「如何」只在行首才算自問自答。"""
+    assert lint.scan_names(text) == []
+
+
+def test_placeholder_is_flagged_in_notes(build_spec: Build) -> None:
+    path = build_spec(one_slide([("note", {"lines": ["x"]})], notes="待補：試點數字"))
+    assert [i["type"] for i in lint.lint_names(path)] == ["佔位文字"]
+
+
+def test_questions_are_fine_in_notes(build_spec: Build) -> None:
+    path = build_spec(one_slide([("note", {"lines": ["x"]})], notes="為什麼要先推 A 線？因為改造最少。"))
+    assert lint.lint_names(path) == []
+
+
+@pytest.mark.parametrize(
+    ("blocks", "title", "found"),
+    [
+        ([("note", {"lines": ["已驗證"]})], "標題", "已驗證"),
+        ([("cards", {"items": [{"title": "選它的理由", "body": "唯一能進站攔截"}]})], "標題", "選它的理由"),
+        ([("banner", {"kind": "green", "title": "請求：核准試點預算"})], "標題", "請求：核准試點預算"),
+        ([("note", {"lines": ["x"]})], "三案比較：只有雙碼能攔截", "三案比較：只有雙碼能攔截"),
+    ],
+)
+def test_label_titles_are_flagged(build_spec: Build, blocks: Any, title: str, found: str) -> None:
+    issues = lint.lint_names(build_spec(one_slide(blocks, title=title)))
+    assert [(i["type"], i["text"]) for i in issues] == [("標籤式標題", found)]
+    assert "短結論" in lint.format_names(issues[0])
+
+
+def test_table_headers_are_not_label_titles(build_spec: Build) -> None:
+    """表頭本來就是分類詞：「結論」「理由」寫在表格裡不算標籤式標題。"""
+    rows = [["段落", "結論", "理由"], ["做法", "雙碼掃描", "唯一能進站攔截"]]
+    assert lint.lint_names(build_spec(one_slide([("table", {"rows": rows, "col_w": [1, 2, 2]})]))) == []
 
 
 # ---- 字級表：整份簡報只用幾階，相差零點幾 pt 的字級不再出現 ----
