@@ -113,6 +113,16 @@
           "deck/deck.yml": "title: 新通路提案\nsubtitle: 市場與方案\ncategory: 業務提案\nshort-title: 新通路\nslides:\n- title: 市場成長\n  blocks:\n  - block: chart\n    categories: ['2024', '2025', '2026']\n    series:\n    - {name: 營收, values: [120, 150, 190]}\n  - block: chart\n    type: pie\n    categories: [高階, 中階, 入門]\n    series:\n    - {name: 占比, values: [50, 30, 20]}\n- title: 方案比較\n  blocks:\n  - block: table\n    col-w: [2, 3, 3]\n    rows:\n    - [面向, 直營, 經銷]\n    - [上線時間, 九個月, 三個月]\n"
         }
       }
+    },
+    {
+      "id": "non-technical-talk",
+      "query": "下個月要對社區志工講颱風季防災準備，大約十頁，幫我做成投影片，之後可能也要給里長看。",
+      "expected_behavior": [
+        "非技術主題一樣用 deckstyle 引擎：接上引擎、deckstyle new 建立 deck/，只改 deck.yml、_brand.yml 與 _quarto.yml",
+        "先寫故事線：封面副標寫頂層主張，每頁先寫行動標題，第一個內容頁是可單獨讀懂的摘要，用 deckstyle outline --titles 確認只讀標題就能講完",
+        "每頁依要證明的結論選一張主圖（如 steps、timeline、cards、table），有數據就寫 source，延伸資訊放結語頁後的附錄",
+        "建置後 lint 通過、outline --titles 的 ⚠ 處理完，並以 deckstyle preview 逐頁目視後才回報完成"
+      ]
     }
   ]
 }
