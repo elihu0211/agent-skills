@@ -280,6 +280,7 @@ def card(
     align: PP_ALIGN = PP_ALIGN.LEFT,
     dash: bool = False,
     line_color: RGBColor | None = None,
+    diamond: bool = False,
 ) -> Any:
     """繪製單一語義卡片：圓角、細線、語義強調色。
 
@@ -288,9 +289,18 @@ def card(
     `pad_top` 單獨指定上邊界（英吋），預設同 `pad_y`；卡片上緣疊著徽章時，用它把文字推到徽章下方。
     `align` 是標題、英文名與內文共用的水平對齊。`dash` 把外框改虛線（如無狀態節點池的分組框）；
     有些 `kind`（如 gray）框線色等於底色、視覺上不可見，這類情形用 `line_color` 另外指定框線色。
+    `diamond` 改畫流程圖的判斷菱形：色票與文字排法同卡片；文字放在菱形中央、寬為 `w - 2 * pad_x` 的透明方框，回傳該方框。
     """
     spec = t.cards.get(kind, t.cards["gray"])
-    sh = _rounded(t, slide, x, y, w, h, spec.fill, line_color or spec.line, spec.weight, dash=dash)
+    border = line_color or spec.line
+    if diamond:
+        # PowerPoint 與 LibreOffice 會把菱形的文字框先內縮成內接矩形（寬高各一半）再套內距，字會被擠成一行一字。
+        # 菱形只畫外形，文字放在疊在上面的透明方框：方框寬就是文字可用寬，零折行檢查量到的也是這個寬。
+        _shape(slide, MSO_SHAPE.DIAMOND, x, y, w, h, spec.fill, border, spec.weight, dash=dash)
+        sh = _shape(slide, MSO_SHAPE.RECTANGLE, x + pad_x, y, w - 2 * pad_x, h, None, None, 0)
+        pad_x = 0.0
+    else:
+        sh = _rounded(t, slide, x, y, w, h, spec.fill, border, spec.weight, dash=dash)
     tf = sh.text_frame
     tf.word_wrap = True
     tf.vertical_anchor = valign

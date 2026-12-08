@@ -1,11 +1,17 @@
-"""`arch-graph`：系統拓撲與狀態圖；網格節點、區域容器、有向與阻斷邊、邊標籤、徽章與右側論證欄。
+"""`arch-graph`：系統拓撲、狀態圖與流程圖；網格節點、區域容器、有向與阻斷邊、邊標籤、徽章與右側論證欄。
 
 欄距與列距由要放的東西決定（邊標籤、直向阻斷邊的「✕」），節點列高不超過字最多的節點所需；邊的標籤壓到節點、
-連線穿過節點都在建置時停下。"""
+連線穿過節點都在建置時停下。
+
+流程圖比照 Mermaid flowchart 與 Graphviz：節點寫 `shape: decision` 畫成判斷菱形（Mermaid 的 `{ }`），邊寫
+`from-side`／`to-side` 指定從哪一邊出、從哪一邊進（Graphviz 的連接埠 `:n :e :s :w`）。直線或 L 型會穿過其他節點
+時，改走欄距與列距的通道繞過去（正交繞線，同 draw.io 的 orthogonal edge 與 ELK 的 ORTHOGONAL），取長度加轉角
+最少的一條；都走不通才停在建置時。"""
 
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
+from itertools import pairwise
 from typing import Any
 
 from pptx.dml.color import RGBColor
@@ -52,6 +58,7 @@ _ARROW_ROOM = 0.1  # 「✕」徽章兩側各留給連線與箭頭的長度
 _LABEL_MARGIN = 0.05  # 橫向邊標籤兩側與節點邊框的留白
 
 _MIN_COL_GAP = 0.50  # 回收鬆散欄距時的最小保留寬度（英吋）
+_FLOW_COL_GAP = 0.46  # 流程圖（有判斷節點）的基本欄距：比照 Graphviz 的 nodesep，菱形吃寬度，連線標籤多是一兩個字
 
 _ZONE_PAD = 0.10  # 區域容器外擴邊距（英吋）
 
@@ -82,6 +89,24 @@ _BLOCKED_ROW_GAP = _BLOCK_MARK_D + 2 * (_ARROW_ROOM + EDGE_INSET)
 _OVERLAP_TOL = 0.01  # 邊界相貼不算重疊（英吋）
 
 Rect = tuple[float, float, float, float]  # x, y, 寬, 高
+Point = tuple[float, float]
+Segment = tuple[Point, Point]
+
+#: 節點形狀：方框（預設）與流程圖的判斷菱形
+SHAPES = ("box", "decision")
+#: 邊從節點哪一邊出、從哪一邊進（Graphviz 連接埠 n、e、s、w）
+SIDES = ("top", "right", "bottom", "left")
+_DIRECTION = {"top": (0.0, -1.0), "right": (1.0, 0.0), "bottom": (0.0, 1.0), "left": (-1.0, 0.0)}
+
+#: 菱形裡文字可用的寬占菱形寬的比例；內接矩形的寬高比例相加為 1，文字高因此只能用到菱形高的 1 − 此值
+_DIAMOND_TEXT_W = 0.6
+_DIAMOND_AIR = 0.08  # 菱形文字上下另留的空白（英吋）
+
+_STUB = 0.14  # 繞線離開與進入節點前直走的長度（英吋）：轉角不貼著方框，箭頭看得出方向
+_BEND_COST = 0.6  # 每個轉角折算的長度（英吋）：路線長度相近時選轉角少的
+_CROSS_COST = 2.0  # 與已畫好的連線交叉一次折算的長度（英吋）：寧可繞遠一點，也少一個交叉（同 Graphviz 的取捨）
+_ROUTE_LABEL_GAP = 0.06  # 繞線標籤與出口的距離（英吋）
+_ROUTE_LABEL_H = 0.22
 
 
 def _intersects(a: Rect, b: Rect) -> bool:
@@ -91,6 +116,98 @@ def _intersects(a: Rect, b: Rect) -> bool:
         and a[1] < b[1] + b[3] - _OVERLAP_TOL
         and b[1] < a[1] + a[3] - _OVERLAP_TOL
     )
+
+
+def _segment_rect(segment: Segment) -> Rect:
+    """線段當成細長方形：水平或垂直線至少有 2 倍容差的厚度，才量得出它和方框是否相交。"""
+    (x1, y1), (x2, y2) = segment
+    return (min(x1, x2), min(y1, y2), max(abs(x2 - x1), 2 * _OVERLAP_TOL), max(abs(y2 - y1), 2 * _OVERLAP_TOL))
+
+
+def _port(box: Rect, side: str) -> Point:
+    """節點某一邊的中點往外推 `EDGE_INSET`：方框是邊的中點，菱形正好是頂點。"""
+    x, y, w, h = box
+    dx, dy = _DIRECTION[side]
+    cx, cy = x + w / 2 + dx * w / 2, y + h / 2 + dy * h / 2
+    return cx + dx * EDGE_INSET, cy + dy * EDGE_INSET
+
+
+def _simplify(points: Sequence[Point]) -> list[Point]:
+    """去掉重複點與同一直線上的中間點（含折返：折返後再檢查相交，會被擋下）。"""
+    out: list[Point] = []
+    for p in points:
+        if out and abs(out[-1][0] - p[0]) < 1e-6 and abs(out[-1][1] - p[1]) < 1e-6:
+            continue
+        if len(out) >= 2:
+            (ax, ay), (bx, by) = out[-2], out[-1]
+            if (abs(ax - bx) < 1e-6 and abs(bx - p[0]) < 1e-6) or (abs(ay - by) < 1e-6 and abs(by - p[1]) < 1e-6):
+                out[-1] = p
+                continue
+        out.append(p)
+    return out
+
+
+def _crosses(s: Segment, other: Segment) -> bool:
+    """一橫一直的兩段在彼此內部相交（十字交叉）；端點相接、平行重疊不算。"""
+    (sx1, sy1), (sx2, sy2) = s
+    (ox1, oy1), (ox2, oy2) = other
+    tol = 2 * _OVERLAP_TOL
+    s_flat, o_flat = abs(sy1 - sy2) < 1e-6, abs(oy1 - oy2) < 1e-6
+    if s_flat == o_flat:
+        return False
+    (hx1, hx2, hy), (vy1, vy2, vx) = (
+        ((sx1, sx2, sy1), (oy1, oy2, ox1)) if s_flat else ((ox1, ox2, oy1), (sy1, sy2, sx1))
+    )
+    return min(hx1, hx2) + tol < vx < max(hx1, hx2) - tol and min(vy1, vy2) + tol < hy < max(vy1, vy2) - tol
+
+
+def _route(
+    a: Rect,
+    b: Rect,
+    from_sides: Sequence[str],
+    to_sides: Sequence[str],
+    obstacles: Sequence[Rect],
+    channels_x: Sequence[float],
+    channels_y: Sequence[float],
+    bounds: Rect,
+    avoid: Sequence[Segment] = (),
+) -> list[Point] | None:
+    """正交繞線：從 a 的出口到 b 的入口，只走水平與垂直線，不碰任何節點（含兩端自己）。
+
+    候選路線是出口與入口各直走 `_STUB` 後，以一個轉角（先橫後直、先直後橫）或兩個轉角接上；兩個轉角的中段
+    走欄距（`channels_x`）或列距（`channels_y`）的中線。取長度、轉角與穿過 `avoid`（已畫好的連線）次數加總成本
+    最小的一條；全部被擋回傳 None。
+    """
+    blocked = [*obstacles, a, b]
+    left, top, width, height = bounds
+
+    def inside(point: Point) -> bool:  # 繞線不出圖面：不跑到欄標題、頁面標題或右側論證欄
+        x, y = point
+        return left - _OVERLAP_TOL <= x <= left + width + _OVERLAP_TOL and top - _OVERLAP_TOL <= y <= top + height
+
+    best: tuple[float, list[Point]] | None = None
+    for side_a in from_sides:
+        for side_b in to_sides:
+            p, q = _port(a, side_a), _port(b, side_b)
+            (pdx, pdy), (qdx, qdy) = _DIRECTION[side_a], _DIRECTION[side_b]
+            p1 = (p[0] + pdx * _STUB, p[1] + pdy * _STUB)
+            q1 = (q[0] + qdx * _STUB, q[1] + qdy * _STUB)
+            middles: list[list[Point]] = [[(q1[0], p1[1])], [(p1[0], q1[1])]]
+            middles += [[(x, p1[1]), (x, q1[1])] for x in channels_x]
+            middles += [[(p1[0], y), (q1[0], y)] for y in channels_y]
+            for middle in middles:
+                points = _simplify([p, p1, *middle, q1, q])
+                if not all(inside(pt) for pt in points):
+                    continue
+                segments = list(pairwise(points))
+                if any(_intersects(_segment_rect(s), box) for s in segments for box in blocked):
+                    continue
+                cost = sum(abs(x2 - x1) + abs(y2 - y1) for (x1, y1), (x2, y2) in segments)
+                cost += _BEND_COST * (len(segments) - 1)
+                cost += _CROSS_COST * sum(_crosses(s, other) for s in segments for other in avoid)
+                if best is None or cost < best[0] - 1e-9:
+                    best = (cost, points)
+    return None if best is None else best[1]
 
 
 def _label_rect(t: Theme, label: str, box: Rect, *, centered: bool, middle: bool) -> Rect:
@@ -193,26 +310,36 @@ def _check_edge_clear(
                     raise SpecError(f"{name} 的標籤「{ed['label']}」會壓到區域邊框：縮短標籤或調整區域位置")
 
 
+def _node_text(t: Theme, nd: Mapping[str, Any], has_side: bool) -> dict[str, Any]:
+    """節點的文字參數（`card` 與 `card_text_height` 共用）。"""
+    return {
+        "title": nd["title"],
+        "body": nd.get("sub"),
+        "tfs": nd.get("tfs", t.size("arch-graph", "title", has_side)),
+        "bfs": nd.get("bfs", t.size("arch-graph", "body", has_side)),
+        "en": nd.get("en"),
+    }
+
+
+def _diamond_pad_x(w: float) -> float:
+    return w * (1 - _DIAMOND_TEXT_W) / 2
+
+
+def _node_need_h(t: Theme, nd: Mapping[str, Any], w: float, has_side: bool) -> float:
+    """節點放得下文字的最小高度：方框是文字高加上下留白；菱形的文字只能用到高的 1 − `_DIAMOND_TEXT_W`。"""
+    text = _node_text(t, nd, has_side)
+    if nd.get("shape") == "decision":
+        need = card_text_height(t, w, pad_x=_diamond_pad_x(w), **text)
+        return need / (1 - _DIAMOND_TEXT_W) + 2 * _DIAMOND_AIR
+    return card_text_height(t, w, pad_x=0.10, **text) + 2 * BOX_AIR
+
+
 def _node_row_h(t: Theme, nodes: Sequence[dict[str, Any]], cw: float, has_side: bool) -> float:
-    """架構圖一列該有的高度：字最多的單列節點的文字高加上下留白（跨列節點不算，它本來就有多列的高度）。"""
-    need = 0.0
-    for nd in nodes:
-        if nd.get("row_span", 1) > 1:
-            continue
-        need = max(
-            need,
-            card_text_height(
-                t,
-                cw * nd.get("col_span", 1),
-                title=nd["title"],
-                body=nd.get("sub"),
-                tfs=nd.get("tfs", t.size("arch-graph", "title", has_side)),
-                bfs=nd.get("bfs", t.size("arch-graph", "body", has_side)),
-                pad_x=0.10,
-                en=nd.get("en"),
-            ),
-        )
-    return need + 2 * BOX_AIR
+    """架構圖一列該有的高度：字最多的單列節點所需的高度（跨列節點不算，它本來就有多列的高度）。"""
+    return max(
+        (_node_need_h(t, nd, cw * nd.get("col_span", 1), has_side) for nd in nodes if nd.get("row_span", 1) == 1),
+        default=2 * BOX_AIR,
+    )
 
 
 def _column_gaps(
@@ -226,6 +353,8 @@ def _column_gaps(
     """各欄間隙：依實際經過該間隙的邊標籤與區域邊框決定，再從較鬆的間隙回收餘裕，免得單一長標籤擠窄全圖的卡片。"""
     ends = [(ed, placed.get(ed["from"]), placed.get(ed["to"])) for ed in edges]
     base_gap = 0.78 if (not has_side and cols == 3) else 0.68
+    if any(nd.get("shape") == "decision" for nd in placed.values()):
+        base_gap = _FLOW_COL_GAP
     need = [0.0] * max(cols - 1, 0)
     for ed, a, b in ends:
         if ed.get("label") and a is not None and b is not None and _is_adjacent_horizontal(a, b):
@@ -254,13 +383,10 @@ def _draw_node(t: Theme, slide: Any, nd: Mapping[str, Any], box: Rect, has_side:
     b_str = str(nd["badge"]) if nd.get("badge") else ""
     b_kind = nd.get("kind", "dark")
     dots = badge_items(nd)
-    text = {
-        "title": nd["title"],
-        "body": nd.get("sub"),
-        "tfs": nd.get("tfs", t.size("arch-graph", "title", has_side)),
-        "bfs": nd.get("bfs", t.size("arch-graph", "body", has_side)),
-        "en": nd.get("en"),
-    }
+    text = _node_text(t, nd, has_side)
+    if nd.get("shape") == "decision":
+        _draw_decision(t, slide, nd, box, text, b_str, b_kind, dots)
+        return
     pad_top = None
     if dots:
         pad_top = pad_top_below_badge(t, f"節點「{nd['title']}」", nw, nh, 0.02 + DOT_D / 2, 0.10, 0.06, **text)
@@ -327,6 +453,147 @@ def _draw_node(t: Theme, slide: Any, nd: Mapping[str, Any], box: Rect, has_side:
             )
 
 
+def _draw_decision(
+    t: Theme,
+    slide: Any,
+    nd: Mapping[str, Any],
+    box: Rect,
+    text: Mapping[str, Any],
+    b_str: str,
+    b_kind: str,
+    dots: Sequence[tuple[str, str | None]],
+) -> None:
+    """判斷菱形：文字置中在內接矩形裡；徽章放在外框左上角的空白處，不擋上方頂點進出的連線與標籤。"""
+    nx, ny, nw, nh = box
+    pad_x = _diamond_pad_x(nw)
+    need = card_text_height(t, nw, pad_x=pad_x, **text)
+    room = nh * (1 - _DIAMOND_TEXT_W)
+    if need > room + _OVERLAP_TOL:
+        raise SpecError(
+            f"判斷節點「{nd['title']}」放不下文字：約 {need:.2f} 吋，菱形只容得下 {room:.2f} 吋。縮短文字或減少列數"
+        )
+    card(
+        t,
+        slide,
+        nx,
+        ny,
+        nw,
+        nh,
+        nd.get("kind", "gray"),
+        valign=MSO_ANCHOR.MIDDLE,
+        pad_x=pad_x,
+        pad_y=0.0,
+        align=PP_ALIGN.CENTER,
+        diamond=True,
+        **text,
+    )
+    if dots:
+        for i, (text_i, kind_i) in enumerate(dots):
+            k = kind_i or b_kind
+            cx = nx + DOT_D / 2 + i * (DOT_D + _BADGE_ROW_GAP)
+            dot = badge(t, slide, cx, ny, text_i, fill=badge_fill(t, k), ink=t.white, d=DOT_D, fs=t.type.label)
+            dot.line.color.rgb = t.white
+            dot.line.width = Pt(t.line_strong)
+    elif len(b_str) <= 2 and b_str:
+        badge(t, slide, nx + DOT_D / 2, ny, b_str, fill=badge_fill(t, b_kind), ink=t.white, d=DOT_D, fs=t.type.label)
+    elif b_str:
+        pw = max(0.62, min(nw / 2 - 0.08, 0.16 + 0.11 * sum(1.35 if ord(c) > 127 else 0.72 for c in b_str)))
+        pill(
+            t,
+            slide,
+            nx,
+            ny - _PILL_H / 2,
+            pw,
+            _PILL_H,
+            b_str,
+            kind=pill_kind(b_kind),
+            fs=t.size("arch-graph", "pill"),
+        )
+
+
+def _legacy_segments(
+    ed: Mapping[str, Any], placed: Mapping[str, dict[str, Any]], node_boxes: Mapping[str, Rect]
+) -> list[Segment]:
+    """不指定出入邊時的預設路線（水平、垂直或 L 型），與 `_draw_edge` 的畫法一致，用來先判斷會不會穿過節點。"""
+    ax, ay, aw, ah = node_boxes[ed["from"]]
+    bx, by, bw, bh = node_boxes[ed["to"]]
+    level_y = _span_level(placed[ed["from"]], node_boxes[ed["from"]], placed[ed["to"]], node_boxes[ed["to"]])
+    if level_y is not None or abs((ay + ah / 2) - (by + bh / 2)) < 0.25:
+        my = (ay + ah / 2 + by + bh / 2) / 2 if level_y is None else level_y
+        x1, x2 = (ax + aw + EDGE_INSET, bx - EDGE_INSET) if bx > ax else (ax - EDGE_INSET, bx + bw + EDGE_INSET)
+        return [((x1, my), (x2, my))]
+    if abs((ax + aw / 2) - (bx + bw / 2)) < _SAME_COLUMN:
+        mx = (ax + aw / 2 + bx + bw / 2) / 2
+        y1, y2 = (ay + ah + EDGE_INSET, by - EDGE_INSET) if by > ay else (ay - EDGE_INSET, by + bh + EDGE_INSET)
+        return [((mx, y1), (mx, y2))]
+    ay_m, bx_m = ay + ah / 2, bx + bw / 2
+    x_start = (ax + aw + 0.02) if bx_m > ax + aw / 2 else (ax - 0.02)
+    y_end = (by - EDGE_INSET) if by > ay else (by + bh + EDGE_INSET)
+    return [((x_start, ay_m), (bx_m, ay_m)), ((bx_m, ay_m), (bx_m, y_end))]
+
+
+def _through_other_node(ed: Mapping[str, Any], node_boxes: Mapping[str, Rect], segments: Sequence[Segment]) -> bool:
+    return any(
+        _intersects(_segment_rect(s), box)
+        for node_id, box in node_boxes.items()
+        if node_id not in (ed["from"], ed["to"])
+        for s in segments
+    )
+
+
+def _route_label_rect(t: Theme, label: str, first: Segment) -> Rect:
+    """繞線的標籤放在出口第一段旁：橫段寫在線上方、直段寫在線右側，從出口算起。寬度照 lint 估寬留足。"""
+    w = text_em(label) * t.type.label * (1 + t.lint.bold_extra) / 72 / t.lint.safety + 0.02
+    (x1, y1), (x2, y2) = first
+    if abs(y1 - y2) < 1e-6:
+        x = x1 + _ROUTE_LABEL_GAP if x2 > x1 else x1 - _ROUTE_LABEL_GAP - w
+        return x, y1 - _ROUTE_LABEL_H - 0.03, w, _ROUTE_LABEL_H
+    y = y1 + _ROUTE_LABEL_GAP if y2 > y1 else y1 - _ROUTE_LABEL_GAP - _ROUTE_LABEL_H
+    return x1 + _ROUTE_LABEL_GAP, y, w, _ROUTE_LABEL_H
+
+
+def _draw_routed(
+    t: Theme,
+    slide: Any,
+    ed: Mapping[str, Any],
+    points: Sequence[Point],
+    node_boxes: Mapping[str, Rect],
+    titles: Mapping[str, str],
+    zone_boxes: Sequence[Rect],
+) -> None:
+    """畫繞線：每段一條直線，終點箭頭只在最後一段、雙向時起點箭頭只在第一段；阻斷「✕」在最長一段的中點。"""
+    segments = list(pairwise(points))
+    color, dash = edge_style(t, ed.get("kind"))
+    for i, ((x1, y1), (x2, y2)) in enumerate(segments):
+        seg(
+            t,
+            slide,
+            x1,
+            y1,
+            x2,
+            y2,
+            color=color,
+            dash=dash,
+            arrow=i == len(segments) - 1,
+            start_arrow=ed.get("arrow") == "both" and i == 0,
+        )
+    label = ed.get("label")
+    box = _route_label_rect(t, label, segments[0]) if label else None
+    (mx1, my1), (mx2, my2) = max(segments, key=lambda s: abs(s[1][0] - s[0][0]) + abs(s[1][1] - s[0][1]))
+    leftward = box is not None and segments[0][1][0] < segments[0][0][0] - 1e-6
+    _edge_overlay(
+        t,
+        slide,
+        ed.get("kind") == "blocked",
+        color,
+        ((mx1 + mx2) / 2, (my1 + my2) / 2),
+        label,
+        box or (0.0, 0.0, 0.0, 0.0),
+        align=PP_ALIGN.RIGHT if leftward else PP_ALIGN.LEFT,
+    )
+    _check_edge_clear(ed, node_boxes, titles, segments, box, zone_boxes)
+
+
 def _draw_edge(
     t: Theme,
     slide: Any,
@@ -336,8 +603,35 @@ def _draw_edge(
     titles: Mapping[str, str],
     zones: Sequence[dict[str, Any]] | None,
     zone_boxes: Sequence[Rect],
-) -> None:
-    """一條邊：水平、垂直或 L 型直角連線，加阻斷的「✕」與邊標籤；字被擋住就停在建置時（`_check_edge_clear`）。"""
+    channels: tuple[Sequence[float], Sequence[float]] = ((), ()),
+    bounds: Rect = (0.0, 0.0, 0.0, 0.0),
+    avoid: Sequence[Segment] = (),
+) -> list[Segment]:
+    """一條邊：水平、垂直或 L 型直角連線，加阻斷的「✕」與邊標籤；字被擋住就停在建置時（`_check_edge_clear`）。
+
+    指定了 `from_side`／`to_side`，或預設路線會穿過其他節點時，改走正交繞線（`_route`）。"""
+    from_side, to_side = ed.get("from_side"), ed.get("to_side")
+    if from_side or to_side or _through_other_node(ed, node_boxes, _legacy_segments(ed, placed, node_boxes)):
+        others = [box for node_id, box in node_boxes.items() if node_id not in (ed["from"], ed["to"])]
+        points = _route(
+            node_boxes[ed["from"]],
+            node_boxes[ed["to"]],
+            [from_side] if from_side else SIDES,
+            [to_side] if to_side else SIDES,
+            others,
+            *channels,
+            bounds,
+            avoid,
+        )
+        if points is not None:
+            _draw_routed(t, slide, ed, points, node_boxes, titles, zone_boxes)
+            return list(pairwise(points))
+        if from_side or to_side:
+            raise SpecError(
+                f"邊 {ed['from']}→{ed['to']} 從 {from_side or '任一邊'} 出、從 {to_side or '任一邊'} 進，"
+                "找不到不穿過節點的路線：調整節點位置或改指定出入的邊"
+            )
+        # 沒有繞道：照預設路線畫，由 _check_edge_clear 指出穿過哪個節點
     ax, ay, aw, ah = node_boxes[ed["from"]]
     bx, by, bw, bh = node_boxes[ed["to"]]
     blocked = ed.get("kind") == "blocked"
@@ -404,6 +698,7 @@ def _draw_edge(
         segments = [((x_start, ay_m), (bx_m, ay_m)), ((bx_m, ay_m), (bx_m, y_end))]
         text_rect = _label_rect(t, label, text_at, centered=True, middle=False) if label else None
     _check_edge_clear(ed, node_boxes, titles, segments, text_rect, zone_boxes)
+    return []
 
 
 def draw(
@@ -502,15 +797,28 @@ def draw(
         node_boxes[nd["id"]] = (nx, ny, nw, nh)
         _draw_node(t, slide, nd, node_boxes[nd["id"]], has_side, align)
 
-    # 3. 繪製有向邊與邊標籤
+    # 3. 繪製有向邊與邊標籤；繞線走欄距與列距的中線
     titles = {nd["id"]: str(nd["title"]) for nd in nodes}
+    channels = (
+        [col_x[c] + cw + c_gaps[c] / 2 for c in range(cols - 1)],
+        [gy + r * (rh + r_gap) + rh + r_gap / 2 for r in range(rows - 1)],
+    )
+    grid = (t.layout.left, gy, graph_w, rows * rh + r_gap * (rows - 1))
     for ed in edges or []:
         for end in ("from", "to"):
             if ed[end] not in node_boxes:
                 raise SpecError(
                     f"邊 {ed['from']}→{ed['to']} 的 {end} 不是節點 id：{ed[end]}（節點：{', '.join(node_boxes)}）"
                 )
-        _draw_edge(t, slide, ed, placed, node_boxes, titles, zones, zone_boxes)
+    # 先收走預設路線的邊（直線、L 型），繞線據以少交叉；繞好的邊也加進來，後面的繞線一併避開
+    drawn: list[Segment] = []
+    for ed in edges or []:
+        if not (ed.get("from_side") or ed.get("to_side")):
+            legacy = _legacy_segments(ed, placed, node_boxes)
+            if not _through_other_node(ed, node_boxes, legacy):
+                drawn += legacy
+    for ed in edges or []:
+        drawn += _draw_edge(t, slide, ed, placed, node_boxes, titles, zones, zone_boxes, channels, grid, drawn)
 
     # 4. 右側結構化論證面板（side_thesis）
     if side_thesis:
@@ -529,11 +837,13 @@ def badge_items(node: Mapping[str, Any]) -> list[tuple[str, str | None]]:
 
 
 def _check(where: str, kw: Mapping[str, Any]) -> None:
-    """`badge` 與 `badges` 擇一；`badges` 每項是一兩個字的文字或 [文字, kind]。"""
+    """`badge` 與 `badges` 擇一；`badges` 每項是一兩個字的文字或 [文字, kind]；判斷菱形不跨列。"""
     for i, nd in enumerate(kw["nodes"]):
+        at = f"{where}的 nodes[{i + 1}]"
+        if nd.get("shape") == "decision" and nd.get("row_span", 1) > 1:
+            raise SpecError(f"{at}：判斷節點不跨列，連線才會接在菱形的頂點上；改成一列、用 col-span 加寬")
         if "badges" not in nd:
             continue
-        at = f"{where}的 nodes[{i + 1}]"
         seq = nd["badges"]
         if "badge" in nd:
             raise SpecError(f"{at}：badge 與 badges 擇一，一個徽章寫 badge、多個寫 badges")
@@ -586,13 +896,14 @@ BLOCK = Block(
         "lists": {
             "nodes": {
                 "req": ("id", "col", "row", "title"),
-                "opt": ("kind", "sub", "en", "col_span", "row_span", "badge", "badges", "tfs", "bfs"),
+                "opt": ("kind", "sub", "en", "col_span", "row_span", "badge", "badges", "tfs", "bfs", "shape"),
                 "kinds": ("kind",),
+                "enums": {"shape": SHAPES},
             },
             "edges": {
                 "req": ("from", "to"),
-                "opt": ("kind", "label", "arrow"),
-                "enums": {"kind": EDGE_KINDS, "arrow": EDGE_ARROWS},
+                "opt": ("kind", "label", "arrow", "from_side", "to_side"),
+                "enums": {"kind": EDGE_KINDS, "arrow": EDGE_ARROWS, "from_side": SIDES, "to_side": SIDES},
             },
             "zones": {
                 "req": ("col", "row"),
