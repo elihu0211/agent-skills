@@ -112,5 +112,69 @@ grep -q '"permission": "allow"' <<<"$OUT" && ok "cursor preToolUse：放行時�
 OUT_JUNK=$(printf 'not json' | hook --adapter claude)
 grep -q systemMessage <<<"$OUT_JUNK" && ok "hook：壞 stdin JSON 改成提醒" || bad "hook 應提醒壞 JSON" "$OUT_JUNK"
 
+printf '\n逐技能軟連結（規則 4）\n'
+# codes <guard.py 參數…>：印出 --json 的違規代碼（以空白分隔）
+codes() { guard --json "$@" 2>/dev/null | python3 -c 'import json,sys; print(" ".join(i["code"] for i in json.load(sys.stdin)["issues"]))'; }
+# expect_codes <預期代碼> <說明> <guard.py 參數…>
+expect_codes() {
+  local want="$1" name="$2" got; shift 2
+  got=$(codes "$@")
+  [ "$got" = "$want" ] && ok "$name" || bad "$name" "代碼「$got」，預期「$want」：guard.py $*"
+}
+L="$TMP/links"; mkdir -p "$L/.agents/skills/alpha" "$L/.agents/skills/notes"
+git -C "$L" init -q
+# 不受執行者全域 ignore（如 ~/.config/git/ignore 的 .claude/）影響
+: > "$TMP/no-global-ignore"; git -C "$L" config core.excludesFile "$TMP/no-global-ignore"
+printf -- '---\nname: alpha\n---\n' > "$L/.agents/skills/alpha/SKILL.md"
+printf '沒有 SKILL.md 的目錄不算技能\n' > "$L/.agents/skills/notes/README.md"
+
+expect_codes "" "沒有 .agents/skills/ 時不檢查" --root "$Q"
+expect_codes "missing-skill-link" "缺 .claude/skills/<name> 擋下（不給檔案也檢查）" --root "$L"
+expect_codes "missing-skill-link" "列檔案時也一併檢查連結" --root "$L" AGENTS.md
+mkdir -p "$L/.claude/skills"
+ln -s ../../.agents/skills/alpha "$L/.claude/skills/alpha"
+expect_codes "" "正確的逐技能相對連結放行" --root "$L"
+ln -s ../../.agents/skills/gone "$L/.claude/skills/gone"
+expect_codes "dangling-skill-link" "懸空連結擋下" --root "$L"
+rm "$L/.claude/skills/gone"
+rm "$L/.claude/skills/alpha"; ln -s "$L/.agents/skills/alpha" "$L/.claude/skills/alpha"
+expect_codes "wrong-skill-link" "絕對路徑連結擋下" --root "$L"
+rm "$L/.claude/skills/alpha"; cp -R "$L/.agents/skills/alpha" "$L/.claude/skills/alpha"
+expect_codes "wrong-skill-link" ".claude/skills/<name> 是實體副本擋下" --root "$L"
+rm -rf "$L/.claude/skills"; ln -s ../.agents/skills "$L/.claude/skills"
+expect_codes "whole-skills-dir-link" "整體連結 .claude/skills 擋下" --root "$L"
+rm "$L/.claude/skills"; mkdir -p "$L/.claude/skills"; ln -s ../../.agents/skills/alpha "$L/.claude/skills/alpha"
+printf '.claude/\n' > "$L/.git/info/exclude"
+expect_codes "ignored-skill-link" "被 git 忽略、沒進版控的連結擋下" --root "$L"
+git -C "$L" add -f .claude/skills/alpha
+expect_codes "" "git add -f 追蹤後放行" --root "$L"
+: > "$L/.git/info/exclude"
+ln -s ../../.agents/skills/gone "$L/.claude/skills/gone"
+printf '{"claude_skill_links": false}\n' > "$L/.agents/maintain-agent-context.json"
+expect_codes "" "claude_skill_links: false 關閉檢查" --root "$L"
+rm "$L/.agents/maintain-agent-context.json" "$L/.claude/skills/gone"
+
+printf '\nhook.py --stop\n'
+stop_hook() { python3 -c 'import json,sys; print(json.dumps({"cwd":sys.argv[1],"hook_event_name":"Stop","stop_hook_active":sys.argv[2]=="1"}))' "$L" "${2:-0}" | hook_stop --adapter "$1"; }
+hook_stop() { uv run --quiet --no-project "$SCRIPTS/hook.py" --stop "$@"; }
+OUT=$(stop_hook claude 2>&1); rc=$?
+[ "$rc" -eq 0 ] && [ -z "$OUT" ] && ok "claude Stop：連結齊全時放行" || bad "Stop 應放行" "rc=$rc $OUT"
+mkdir -p "$L/.agents/skills/beta" && printf -- '---\nname: beta\n---\n' > "$L/.agents/skills/beta/SKILL.md"
+OUT=$(stop_hook claude 2>&1); rc=$?
+[ "$rc" -eq 2 ] && grep -q '\.claude/skills/beta' <<<"$OUT" && ok "claude Stop：新技能缺連結時要求補上（exit 2）" || bad "Stop 應擋下" "rc=$rc $OUT"
+OUT=$(stop_hook claude 1 2>/dev/null); rc=$?
+[ "$rc" -eq 0 ] && grep -q systemMessage <<<"$OUT" && ok "claude Stop：已續跑過一次改成提醒" || bad "重入應提醒" "rc=$rc $OUT"
+OUT=$(stop_hook cursor 2>/dev/null)
+grep -q followup_message <<<"$OUT" && ok "cursor stop：以 followup_message 要求補上" || bad "cursor stop" "$OUT"
+OUT=$(stop_hook gemini 2>/dev/null)
+grep -q '"decision": "deny"' <<<"$OUT" && ok "gemini AfterAgent：deny 要求補上" || bad "gemini stop" "$OUT"
+P_SAVE="$P"; P="$L"
+OUT=$(write_json Write "$L/.agents/skills/gamma/SKILL.md" $'---\nname: gamma\n---\n' | hook --adapter claude)
+[ -z "$OUT" ] && ok "PreToolUse：寫新技能的 SKILL.md 不因缺連結被擋" || bad "寫新技能應放行" "$OUT"
+P="$P_SAVE"
+ln -s ../../.agents/skills/beta "$L/.claude/skills/beta"
+OUT=$(stop_hook claude 2>&1); rc=$?
+[ "$rc" -eq 0 ] && [ -z "$OUT" ] && ok "claude Stop：補上連結後放行" || bad "補連結後應放行" "rc=$rc $OUT"
+
 printf '\n合計：%s passed, %s failed\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]
