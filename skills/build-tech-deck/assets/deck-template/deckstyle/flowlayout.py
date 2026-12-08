@@ -581,12 +581,17 @@ class _Router:
     def run(self) -> Layout:
         p, sp = self.p, self.sp
         exits = self._exits()
-        # 每一層出口標籤沿 u 要多佔的長度：標籤貼在出口第一段旁，出口到通道中線本來就有半個層距，只補不夠的部分
+        # 每一層出口標籤沿 u 要多佔的長度：標籤貼在出口第一段旁，出口到通道中線本來就有半個層距，只補不夠的部分。
+        # 直走的邊（下一格就在正前方、起點只有這一個出口）不在通道轉彎，整個層距都能放標籤
+        downs = Counter(p.edges[k].src for k, side in exits.items() if side == "down")
         label_ext = [0.0] * self.nranks
         for k, side in exits.items():
-            if side == "down" and p.edges[k].label:
-                r = p.rank[p.edges[k].src]
-                label_ext[r] = max(label_ext[r], p.label_u(k) + 2 * sp.label_gap - sp.rank / 2)
+            e = p.edges[k]
+            if side == "down" and e.label:
+                r = p.rank[e.src]
+                straight = downs[e.src] == 1 and abs(p.pos[self._first_target(k)] - p.pos[e.src]) < _TOL
+                room = sp.rank if straight else sp.rank / 2
+                label_ext[r] = max(label_ext[r], p.label_u(k) + 2 * sp.label_gap - room)
         length = [max((p.length(k) for k in layer if not p.items[k].virtual), default=0.0) for layer in p.layers]
         # 分組在 u 方向的額外間距：組頭在組的第一層之前、組尾在最後一層之後（標籤區與通道之前，出組的標籤落在組外）。
         # 直向流程的標題列在組頭（BT 時在組尾，因為畫面上方是 u 的尾端）
