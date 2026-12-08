@@ -112,7 +112,7 @@ def test_cover_figure_schema_follows_the_validator() -> None:
         assert list(jsonschema.Draft202012Validator(cover).iter_errors(bad))
 
 
-def test_metadata_schema_accepts_the_repo_quarto_file() -> None:
+def test_metadata_schema_accepts_the_template_quarto_file() -> None:
     jsonschema = pytest.importorskip("jsonschema")
     from conftest import QUARTO_FILE
 

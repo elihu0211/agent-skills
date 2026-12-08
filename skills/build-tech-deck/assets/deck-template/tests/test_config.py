@@ -175,8 +175,8 @@ def test_resolve_without_layers_normalizes_author() -> None:
     assert final["author"] == [{"name": "甲", "affiliations": []}]
 
 
-def test_project_quarto_yml_declares_the_author() -> None:
-    """專案根的 _quarto.yml 是作者的唯一來源：結構合規，封面印得出「單位 姓名」。"""
+def test_template_quarto_yml_declares_the_author() -> None:
+    """範本附的 _quarto.yml（使用者複製到專案根的那份）宣告了作者：結構合規，封面印得出「單位 姓名」。"""
     layer = config.load_layer(QUARTO_FILE)
     assert config.format_author(layer["author"])
 

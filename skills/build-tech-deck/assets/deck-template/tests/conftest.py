@@ -1,6 +1,7 @@
-"""測試共用：真實專案的品牌與範本、單頁規格產生器與建置輔助。
+"""測試共用：範本自帶的品牌與作者設定、單頁規格產生器與建置輔助。
 
-測試讀專案根的 `_brand.yml`（品牌的唯一真值）；需要隔離的情形（分層設定、找不到品牌…）用 `repo` 夾具建假專案。
+測試只讀範本自帶的 `_brand.yml`、`_quarto.yml`，不往上層找：技能裝進別的專案時，上層是宿主專案的設定，
+內容與範本無關。需要分層或找不到品牌的情形，用 `repo` 夾具建假專案。
 """
 
 from __future__ import annotations
@@ -15,16 +16,15 @@ from deckstyle import brand, cli, config, engine
 from deckstyle.theme import Theme
 
 TEMPLATE = Path(engine.__file__).parent / "template"
-# 品牌與作者設定檔：從範本目錄往上找（範本自帶一份示例，專案把它們放到專案根後也找得到）
-BRAND_FILE = brand.find(TEMPLATE)
-QUARTO_FILE = next(p for p in config.layer_files(TEMPLATE) if p.name == "_quarto.yml")
-assert BRAND_FILE is not None
+# 範本自帶的品牌與作者設定（使用者複製到自己專案根再改的那兩份），與 pyproject.toml 同一層
+BRAND_FILE = Path(__file__).resolve().parents[1] / "_brand.yml"
+QUARTO_FILE = BRAND_FILE.with_name("_quarto.yml")
 
 
 @pytest.fixture(scope="session")
 def theme() -> Theme:
-    """真實品牌（專案根的 _brand.yml）加套件的 design.yml。"""
-    return Theme.load(TEMPLATE)
+    """範本自帶的品牌（_brand.yml）加套件的 design.yml。"""
+    return Theme.build(brand.load(BRAND_FILE))
 
 
 @pytest.fixture(scope="session")
