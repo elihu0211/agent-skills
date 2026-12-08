@@ -90,6 +90,7 @@ def _outline(kw: Mapping[str, Any]) -> str:
 
 
 BLOCK = Block(
+    data=True,
     name="kpi",
     fields={
         "req": ("items",),

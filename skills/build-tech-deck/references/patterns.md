@@ -33,14 +33,15 @@
 
 ## 區塊欄位速查
 
-鍵用 kebab-case（`col-w`、`arch-graph`）。每頁的區塊是 `{block: 名稱, ...欄位}`。`kind` 只用語義名稱（`gray`、`white`、`blue`、`indigo`、`green`、`amber`、`red`、`dark`、`solid_dark`，語義色另有 `_fill` 淡底版），不寫色碼。高度由引擎依內容決定，規格不寫 `h`（寫了建置就停下）：`flow`、`cards` 的方框依字最多的那格取高度（上限 `flow-max-h`、`card-max-h`），`kpi` 依大數字、標題與最多行的副說明取高度，表格一行字的列最高 `row-max-h`、多行的列撐到放得下，`steps`、`columns`、`chart` 到各自的上限；這些區塊拿走需要的量後，剩下的高度給 `arch-graph`、`timeline-diagram`、`swimlane`、`shots`，其中 `arch-graph` 的列高也不超過字最多的節點所需（節點少、字少的圖不撐成大方塊）。`banner` 一行主張固定一行高、帶內文就加高到放得下。整頁內容畫完比可用高度矮時，整組垂直置中；`note` 釘在底部。放不下時減少區塊或內容，不靠手調高度。
+鍵用 kebab-case（`col-w`、`arch-graph`）。每頁的區塊是 `{block: 名稱, ...欄位}`。`kind` 只用語義名稱（`gray`、`white`、`blue`、`indigo`、`green`、`amber`、`red`、`dark`、`solid_dark`，語義色另有 `_fill` 淡底版），不寫色碼。高度由引擎依內容決定，規格不寫 `h`（寫了建置就停下）：`flow`、`cards` 的方框依字最多的那格取高度（上限 `flow-max-h`、`card-max-h`），`kpi` 依大數字、標題與最多行的副說明取高度，表格一行字的列最高 `row-max-h`、多行的列撐到放得下，`steps`、`columns`、`chart`、`scatter` 到各自的上限；這些區塊拿走需要的量後，剩下的高度給 `arch-graph`、`timeline-diagram`、`swimlane`、`shots`，其中 `arch-graph` 的列高也不超過字最多的節點所需（節點少、字少的圖不撐成大方塊）。`banner` 一行主張固定一行高、帶內文就加高到放得下。整頁內容畫完比可用高度矮時，整組垂直置中；`note` 釘在底部。放不下時減少區塊或內容，不靠手調高度。
 
 | 區塊 | 用在 | 主要欄位 |
 | :--- | :--- | :--- |
 | `banner` | 全寬主張或核心問題 | `kind`、`title`、`body`、`tfs`、`bfs` |
 | `cards` | 並列的語義卡片 | `items[{kind,title,body}]`、`bullet` |
 | `kpi` | 大數字列 | `items[{value,label,sub,kind}]` |
-| `chart` | 原生圖表（可在 PowerPoint 編輯資料） | `type`（`column`、`bar`、`line`、`pie`）、`categories`、`series[{name,values,kind}]`、`title`、`fmt`、`legend`、`labels`、`vmin`、`vmax`、`side` |
+| `chart` | 原生圖表（可在 PowerPoint 編輯資料） | `type`（`column`、`bar`、`line`、`pie`、`waterfall`）、`categories`、`series[{name,values,kind}]`、`title`、`fmt`、`legend`、`labels`、`vmin`、`vmax`、`highlight`、`totals`、`side` |
+| `scatter` | 散佈圖；寫 `split` 成為 2×2 矩陣 | `x-axis{title,range}`、`y-axis{title,range}`、`items[{label,x,y,kind}]`、`split`、`quadrants`、`fmt`、`side` |
 | `steps` | 大號序號的步驟或摘要數字 | `items[{num,title,body}]` |
 | `columns` | 頂線標題加短條列（對比、結論） | `cols[{title,kind,items}]` |
 | `flow` | 水平流程與管線 | `items[{kind,title,body}]`、`caption`、`numbered`、`edge-labels`、`align` |
@@ -52,7 +53,7 @@
 | `layers` | 分層金字塔（責任分界） | `tiers[{name,sub,kind,title,body}]`、`left-w` |
 | `shots` | 實際畫面截圖列；`figure: true` 放單張大圖 | `items[{image,title,body,alt,crop,trim}]`、`side`、`cap-h`、`figure` |
 | `references` | 參考文獻（書目自動折行、懸掛縮排） | `items`（每筆一個字串）、`title`、`size` |
-| `note` | 底部一行總結（對策、取捨）；一頁最多一個 | `lines`（只放一項）、`bold`、`size` |
+| `note` | 底部一行：延伸影響（這個發現對建議的意義、對策或取捨）；一頁最多一個 | `lines`（只放一項）、`bold`、`size` |
 
 邊的 `kind`：`forward`（一般，預設）、`green`（確定）、`dashed`（候選）、`blocked`（攔截，帶 ✕）。同一對節點之間有來回兩個方向時寫一條邊加 `arrow: both`（雙向箭頭），不要疊兩條。節點可用 `row-span` 跨列（如代表整台主機的高方框）：它和左右鄰居的邊畫在鄰居的中心高度，每個鄰居一條水平線。`arch-graph` 的欄距與列距由版面上要放的東西決定：橫向邊的標籤比欄距寬時欄距加大，有直向的 `blocked` 邊時列距加大到放得下「✕」與箭頭，節點尺寸隨之略減。`arch-graph` 的節點兩行副標在 `rows: 4` 時會頂到框外，列數多就寫單行；`zones` 的標題會壓到第一列節點，自己留一列。節點的 `en` 是標題下一行小字英文（中英並列的專有名詞），整張圖要嘛每個節點都寫、要嘛都不寫；有 `en` 的節點副標寫一行。節點的 `badge` 壓在卡片上緣：文字離上緣太近時引擎會把整塊文字往下推到徽章下方，推了仍放不下（常見於三列圖的四行卡片：標題、`en`、兩行副標）就在建置時報錯，少放一行或少放一列。一個節點要標好幾種屬性（如部署位置：雲端、邊緣、兩端都有）時改寫 `badges: [[雲, blue], [邊, green]]`：每項一個圓形徽章，由左往右排在左上角，`[文字, kind]` 取該 kind 的線色、只寫文字的沿用節點顏色，每個徽章帶白色外圈，深色徽章壓在深底卡片上也分得開；每項最多兩個字，與 `badge` 擇一，代號的意思寫在備註或圖例。流程圖 `numbered` 與泳道圖的序號圓點同樣處理。
 
@@ -63,6 +64,21 @@
 - `zones` 的 `dash: true`：外框改虛線，用於無狀態節點池這類分組框；`kind: gray` 的框線色等於底色本來不可見，寫了 `dash` 會改用備用框線色讓虛線畫得出來。
 - `note` 的 `bold: true`：結論改成墨色粗體，與一般的輔助灰總結區分。
 - 字級覆寫：`banner` 與 `arch-graph` 節點的 `tfs`／`bfs`（標題／內文 pt）、`note` 與 `references` 的 `size`（pt）。預設字級由引擎依區塊與欄數決定；放不下時的規則仍是先縮短文字或拆頁，不調字級。覆寫只留給內容本身就密、改寫也省不掉的頁：一頁十幾個節點的完整架構圖、整頁書目、一句拆不開的結論。零折行檢查照實際字級量，覆寫了仍要通過；橫幅、節點與書目的高度照覆寫後的字級估，`note` 固定一行高。
+
+頁面層級的 `source`（內容頁選填）是資料來源：一行輔助灰小字，釘在內容區最下緣，每頁同一位置；寫了它，內容區與 `note` 一起上移 `layout.source-h`。有 `chart`、`scatter`、`kpi`、`bench-chart` 這類數據區塊的頁都寫，格式見 [style.md](style.md)〈讓視線落在論點上〉。
+
+`chart` 的三個選填欄位：
+
+- `highlight`：列出要強調的類別（`column`、`bar`、`waterfall`），其餘長條轉淡灰。
+- `type: waterfall`：只收一個系列，值是起點、各項增減與總計；`totals` 列出總計的類別，第一個與最後一個必列。建置時驗算每個總計等於前面累加，不合就停下並寫出差額；累計值須保持 ≥ 0。總計長條用墨色，增減用系列色，資料標籤印總計值與帶正負號的增減。
+- 折線圖不收 `highlight`：要突顯的系列寫語義 `kind`，其餘寫 `kind: gray`。
+
+`scatter` 的位置全由數值算出：
+
+- 軸名寫出單位；`range` 省略時從 0 到不小於最大值 1.1 倍的好讀上限（1、2、2.5、5 乘 10 的次方）。
+- 點旁直接寫名稱，`kind: gray` 的點淡化。
+- `split: [橫軸分界, 縱軸分界]` 畫虛線十字，`quadrants` 依左上、右上、左下、右下標四格名稱。
+- 建置時擋下：兩軸同名、點超出範圍、名稱重複、分界落在範圍外、只有一個點。
 
 `flow`、`arch-graph`、`timeline-diagram` 的方框文字預設靠左；`align: center` 讓整個區塊的節點改為置中（`arch-graph` 的 `zones` 與 `side-thesis` 不受影響）。等寬方框、每行字少時置中，不然方框右半留白；長句的圖維持靠左。
 
@@ -80,14 +96,19 @@ slides:
       - {block: arch-graph, cols: 3, rows: 2, nodes: [...], edges: [...]}
       - {block: note, lines: [規則只在雲端一份]}
     notes: 講稿
+  - ref: 成效
+    title: 漏刷率逐週下降，第三週起穩定在 1% 以下
+    blocks:
+      - {block: chart, type: column, categories: [...], series: [...], highlight: [第 3 週, 第 4 週]}
+    source: 資料來源：試點產線掃碼事件，第 1–4 週的每週平均；示例數據
   - {type: divider, title: 系統怎麼運作, sub: 架構、流程與跨角色時序}
   - {type: closing, title: 謝謝，歡迎提問, meta: 聯絡方式}
 ```
 
 - 卡片內文三行為宜，每行「**標籤**：說明」；標籤四字。
 - 表格首列是欄名；儲存格只寫短詞，需要高亮才用 `[文字, kind]`。
-- 一頁一個結論：主標題寫結論句，不寫主題名。
-- `note` 放對策或取捨，一行結束；多的話進講稿備註。
+- 一頁一個結論：主標題寫行動標題（結論句），不寫主題名；一頁一張主圖（[storyline.md](storyline.md)〈一頁的結構〉）。
+- `note` 寫延伸影響，一行結束；多的話進講稿備註。有數據就寫 `source`。
 - 圖說用白話描述畫面，不寫路徑與代號；數字標明是實測、示例或估算，未驗證的部分也要寫出來。
 
 ## 引擎分層
@@ -106,7 +127,7 @@ slides:
 | `pipeline.py` | 建置＋零折行與白話命名檢查＋與交付檔比對，回傳 `Result`；`deckstyle build` 與專案自己的建置腳本共用 | 檢查流程變動 |
 | `spec.py`、`schema.py` | 頁面與最上層的欄位、依區塊的欄位表驗證、由同一份欄位表產生 JSON Schema | 頁面或最上層欄位變動 |
 | `config.py`、`yamlio.py` | 讀 `_quarto.yml`／`_metadata.yml` 的分層合併；布林與數字照 YAML 1.2 核心結構載入 | 分層規則變動 |
-| `lint.py`、`outline.py`、`preview.py`、`export.py`、`pdffonts.py`、`cli.py` | 零折行與白話命名、規格轉 Markdown 大綱、逐頁預覽與監看、PDF 匯出、PDF 內嵌字型瘦身、命令列 | 工具變動 |
+| `lint.py`、`outline.py`、`preview.py`、`export.py`、`pdffonts.py`、`cli.py` | 零折行與白話命名、規格轉 Markdown 大綱與只列標題的故事線（`outline --titles`）、逐頁預覽與監看、PDF 匯出、PDF 內嵌字型瘦身、命令列 | 工具變動 |
 
 `spec.py`、`design.py`、`config.py`、`yamlio.py`、`facts.py`、`outline.py`、`schema.py` 匯入時不載入 python-pptx（測試會檢查）：只讀設定與作者的工具不必帶簡報套件。驗證區塊、輸出大綱與 schema 要讀區塊登記表，登記表和繪圖程式在一起，真正呼叫時才載入 python-pptx。
 
@@ -137,7 +158,7 @@ slides:
 1. `fields`：欄位表（`req` 必填、`opt` 選填、`lists` 元素的欄位表、`kinds` 值須為 kind、`enums` 列舉），建置的驗證與 JSON Schema 都讀它；`types` 補本區塊欄位的 JSON 型別（沒補只是編輯器不檢查該欄型別）。
 2. `draw`：簽章 `(t, slide, y, height, ctx, *, 欄位…) -> 實際佔用的高度`；`height` 是頁面配給它的高度上限，`ctx`（`Context`）帶簡報目錄 `assets` 與同頁共用的卡片欄寬 `side_min`、類別標籤欄寬 `label_min`，規格不寫。
 3. `outline`：這個區塊在 Markdown 大綱裡的一段。
-4. 需要時：`check`（欄位表以外的驗證，如表格形狀）、`height`（配到某個高度時實際畫多高；不給就撐滿配額）、`side`（右側卡片欄要多寬）、`label`（橫條圖類別標籤欄寬）、`placement`（`fixed` 先拿自己的高度，`bottom` 釘在頁底）。
+4. 需要時：`check`（欄位表以外的驗證，如表格形狀）、`height`（配到某個高度時實際畫多高；不給就撐滿配額）、`side`（右側卡片欄要多寬）、`label`（橫條圖類別標籤欄寬）、`placement`（`fixed` 先拿自己的高度，`bottom` 釘在頁底）、`data`（畫的是量測或統計數據：故事線會標出沒寫 `source` 的頁）。
 5. `deckstyle/template/deck.yml`：加一頁示範。
 
 其餘規則：

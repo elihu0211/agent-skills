@@ -7,11 +7,12 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping, Sequence
 from typing import Any
 
 from .config import format_author, normalize_authors
-from .spec import as_lines, slides_of, validate
+from .spec import as_lines, kebab, slides_of, validate
 
 
 def _cell(value: Any) -> str:
@@ -36,6 +37,51 @@ def md_titled(items: Sequence[Mapping[str, Any]], body_key: str = "body") -> str
     return "\n".join(out)
 
 
+#: 主題式標題的開頭：只說要談什麼，沒說結論（本技能的經驗規則，不是出自某份標準）
+_VAGUE = re.compile(r"^(探討|審視|考量|概述|簡介|介紹|關於|淺談|分析)")
+
+
+#: 短標題裡出現這些字，多半已是斷言（「乙是甲的兩倍」「成本降三成」）
+_CLAIM = re.compile(r"[，：；、,:;\d是會能可讓把比達降升增減多少高低]")
+
+
+def topic_like(title: str) -> bool:
+    """標題像主題而不是結論：以空泛動詞開頭，或是八個字以內、看不出斷言的名詞片語（如「市場成長」「參考文獻」）。"""
+    return bool(_VAGUE.match(title)) or (len(title) <= 8 and not _CLAIM.search(title))
+
+
+def storyline(spec: Mapping[str, Any]) -> str:
+    """故事線：封面的主張、章節與每頁的行動標題，依頁序一頁一行（先驗證規格）。
+
+    只讀這份就要講得完整個論證（橫向邏輯）；每行尾的〔…〕是該頁的主圖區塊（`banner`、`note` 這類固定位置的
+    輔助區塊不列）。兩種情況在行尾標 ⚠ 提醒複查（縱向邏輯），不擋建置：一頁超過一張主圖（同答一個問題的小圖可以留），
+    以及畫數據的區塊（`Block.data`）所在的頁沒寫 `source`。頁碼與建置訊息相同，封面是第 1 頁。
+    """
+    from .blocks import REGISTRY  # 延後匯入，理由同 export
+
+    validate(spec)
+    flat = str(spec["title"]).replace("\n", "")
+    out = [f"# {flat}", "", f"{spec['subtitle']}", ""]
+    for n, page in enumerate(slides_of(spec), 2):
+        title = page["title"].replace("\n", "")
+        if page["type"] == "divider":
+            out += ["", f"## {title}" + (f"　{page['sub']}" if page["sub"] else ""), ""]
+            continue
+        if page["type"] == "closing":
+            out.append(f"{n}. （結語）{title}")
+            continue
+        main = [name for name, _ in page["blocks"] if REGISTRY[name].placement == "flow"]
+        tag = f"〔{'、'.join(kebab(m) for m in main)}〕" if main else ""
+        warn = [f"{len(main)} 張主圖：同答一個問題才留，否則拆頁"] if len(main) > 1 else []
+        if not page["source"] and any(REGISTRY[m].data for m in main):
+            warn.append("有數據沒寫資料來源（source）")
+        if topic_like(title):
+            warn.append("像主題標題：寫成這頁的結論句")
+        ref = f"【{page['ref']}】" if page["ref"] else ""
+        out.append(f"{n}. {ref}{title}{tag}" + "".join(f"　⚠ {w}" for w in warn))
+    return "\n".join(out).rstrip() + "\n"
+
+
 def export(spec: Mapping[str, Any]) -> str:
     """回傳完整的 Markdown 大綱（先驗證規格）。"""
     from .blocks import REGISTRY  # 延後匯入：區塊模組匯入本檔的輔助函式
@@ -56,6 +102,8 @@ def export(spec: Mapping[str, Any]) -> str:
             out += [x for x in (page["sub"], page["meta"]) if x] + [""]
         for kind, kw in page["blocks"]:
             out += [REGISTRY[kind].outline(kw), ""]
+        if page["source"]:
+            out += [f"<small>{page['source']}</small>", ""]
         if page["notes"]:
             out += [f"> 講稿：{page['notes']}".replace("\n", "\n> "), ""]
     return "\n".join(out).rstrip() + "\n"

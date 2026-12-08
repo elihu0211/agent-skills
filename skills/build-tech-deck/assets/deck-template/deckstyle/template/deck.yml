@@ -38,26 +38,27 @@ lint:
   allow: []
 notes: 封面不放日期與機密字樣；講稿：一句話講完這份簡報要解決什麼。
 slides:
-- ref: 00 摘要 · Summary
-  title: 三個結論：工時準、錯誤擋在進站、歷程可追溯
+# 頁序就是故事線：執行摘要先給答案，再依「現況 → 做法 → 成效 → 下一步」各展開一點，細部證據放結語後的附錄。
+# 只讀標題檢查講不講得通：`uv run deckstyle outline --titles .`。ref 是章節標籤，寫這頁屬於故事線的哪一段。
+- ref: 摘要 · Summary
+  title: 建議導入雙碼掃描：試點兩週，三項指標都達標
   blocks:
   - block: steps
     items:
-    - num: 秒級
-      title: 工時自動計算
-      body: [雙碼掃描即起訖, 不再事後補登]
-    - num: 進站
-      title: 錯誤當場攔截
-      body: [撞單與跳站, 掃描當下判定]
-    - num: 全程
-      title: 歷程事件流水
-      body: [只增不改, 異常可溯源]
-  - {block: banner, kind: green, title: 核心主張：把規則寫進系統，現場只管掃碼, body: 規則集中在雲端判定，終端不留判斷邏輯。}
-  notes: 講稿：先講一個真實事故，再帶出三個結論；頁面只留骨架與數據。
-- ref: 01 現況 · Problem
-  title: 現場三大結構性問題：工時失真、防錯真空、追溯斷鏈
+    - num: 現況
+      title: 資料靠事後補登
+      body: [工時失真、無法防錯, 異常無從追溯]
+    - num: 做法
+      title: 雙碼掃描進站
+      body: [規則集中雲端判定, 撞單跳站當場攔截]
+    - num: 成效
+      title: 試點三項達標
+      body: [回報延遲 < 1 分, 漏刷率 0.8%]
+  - {block: banner, kind: green, title: 請求：核准試點預算，兩週內開始單線驗證, body: 其餘產線分三波推廣，五個月內完成全廠上線。}
+  notes: 講稿：執行摘要要能單獨讀：現況、做法、成效與請求都在這頁，後面每一節只展開其中一點。先講一個真實事故，再帶出三點。
+- ref: 現況 · Situation
+  title: 資料靠事後補登，工時、防錯、追溯同時失靈
   blocks:
-  - {block: banner, kind: red, title: 核心問題：資料靠事後補登，無法即時防錯與追溯}
   - block: cards
     items:
     - kind: red
@@ -70,66 +71,11 @@ slides:
       title: 追溯斷鏈
       body: ['**抹除軌跡**：塗改覆蓋歷程', '**時序中斷**：缺時間戳記', '**責任難明**：異常無法溯源']
   - block: note
-    lines: [對策：掃機台與工單雙碼，由雲端重播判定進出站並秒算工時]
-  notes: 講稿：每張卡片一個現場案例；鋪陳放這裡，投影片不放長句。
-- {type: divider, ref: 第二部分, title: 系統怎麼運作, sub: 架構、流程與跨角色時序, notes: 章節分隔頁：只放章名與一句說明，讓聽眾換氣。}
-- ref: 02 架構 · Architecture
-  title: 三層架構：現場掃碼、雲端判定、資料留存
-  blocks:
-  - block: arch-graph
-    cols: 3
-    rows: 2
-    col-headers: [現場, 雲端服務, 資料留存]
-    nodes:
-    - {id: tm, col: 0, row: 0, kind: dark, title: 掃碼終端, en: Scan Terminal, sub: 機台碼＋工單碼}
-    - {id: ev, col: 1, row: 0, kind: green, title: 事件接收, en: Event Intake, sub: 驗簽並寫入流水}
-    - {id: st, col: 2, row: 0, kind: blue, title: 事件流水, en: Event Log, sub: 只增不改}
-    - {id: op, col: 0, row: 1, kind: amber, title: 人工補掃, en: Manual Rescan, sub: 網路中斷時暫存}
-    - {id: rl, col: 1, row: 1, kind: green, title: 規則判定, en: Rule Check, sub: 撞單、跳站即時攔截}
-    - {id: rp, col: 2, row: 1, kind: red, title: 異常待審, en: Exception Review, sub: 須主管判斷}
-    edges:
-    - {from: tm, to: ev, kind: forward, label: 掃碼}
-    - {from: ev, to: st, kind: green, label: 寫入}
-    - {from: op, to: rl, kind: dashed, label: 補送}
-    - {from: rl, to: rp, kind: blocked, label: 攔截}
-  - block: note
-    lines: [規則只在雲端一份；終端離線時暫存，恢復後補送]
-  notes: 講稿：先講資料流向，再講哪些節點是系統確定、哪些要人判斷。
-- ref: 03 流程 · Flow
-  title: 一次掃描的四個步驟，每步都有明確的判定結果
-  blocks:
-  - block: flow
-    caption: 進站流程
-    numbered: true
-    items:
-    - {kind: dark, title: 掃機台碼, body: 確認機台與班別}
-    - {kind: dark, title: 掃工單碼, body: 取得工序與前站}
-    - {kind: green, title: 雲端判定, body: 撞單、跳站即攔截}
-    - {kind: solid_dark, title: 開始計時, body: 寫入起始事件}
-  - block: note
-    lines: [判定在雲端：同樣輸入恆得同樣結果，可重播、可稽核]
-  notes: 講稿：現場示範一次掃描；失敗時的畫面放備份投影片。
-- ref: 04 角色 · Swimlane
-  title: 跨角色時序：誰在何時做什麼，攔截發生在哪一步
-  blocks:
-  - block: swimlane
-    lanes:
-    - {name: 作業員, sub: 現場}
-    - {name: 掃碼終端, sub: 邊緣}
-    - {name: 雲端判定, sub: 規則}
-    - {name: 主管, sub: 審核}
-    steps:
-    - {lane: 0, kind: dark, title: 掃兩碼, sub: 機台與工單}
-    - {lane: 1, kind: dark, title: 送出事件, sub: 帶時間戳記}
-    - {lane: 2, kind: green, title: 規則判定, sub: 重播流水}
-    - {lane: 2, kind: red, title: 發現撞單, sub: 擋下並告警, edge: blocked}
-    - {lane: 3, kind: amber, title: 人工裁決, sub: 放行或退回}
-    thesis:
-    - {kind: green, title: 確定的由系統判, body: 同樣輸入恆得同樣結果}
-    - {kind: red, title: 例外交給人, body: 系統只攔截，不代替裁決}
-  notes: 講稿：沿著編號走一遍；紅色步驟是系統攔下、交給人的地方。
-- ref: 05 比較 · Comparison
-  title: 三種方案在時效、防錯與追溯上的取捨
+    lines: [三者同源：事件不在發生當下記錄，判定只能事後補做]
+  notes: 講稿：三張卡片互不重疊、合起來涵蓋現場的全部損失；每張卡片配一個現場案例，鋪陳放這裡，投影片不放長句。
+- {type: divider, ref: 做法 · Approach, title: 把判定規則寫進系統, sub: 方案取捨、架構、流程與責任分界, notes: 章節分隔頁：只放章名與一句說明，讓聽眾換氣。}
+- ref: 做法 · Approach
+  title: 三案比較：只有雙碼掃描能即時攔截並完整追溯
   blocks:
   - block: table
     col-w: [2, 3, 3, 3]
@@ -154,8 +100,44 @@ slides:
   - block: note
     lines: [取捨：防錯與追溯是核心價值，導入成本以分階段攤平]
   notes: 講稿：逐列比較，強調綠色儲存格是選擇雙碼方案的理由。
-- ref: 06 畫面 · Screens
-  title: 實際畫面：工單清單與異常告警
+- ref: 做法 · Approach
+  title: 三層各司其職：現場只掃碼，判定與留存都在雲端
+  blocks:
+  - block: arch-graph
+    cols: 3
+    rows: 2
+    col-headers: [現場, 雲端服務, 資料留存]
+    nodes:
+    - {id: tm, col: 0, row: 0, kind: dark, title: 掃碼終端, en: Scan Terminal, sub: 機台碼＋工單碼}
+    - {id: ev, col: 1, row: 0, kind: green, title: 事件接收, en: Event Intake, sub: 驗簽並寫入流水}
+    - {id: st, col: 2, row: 0, kind: blue, title: 事件流水, en: Event Log, sub: 只增不改}
+    - {id: op, col: 0, row: 1, kind: amber, title: 人工補掃, en: Manual Rescan, sub: 網路中斷時暫存}
+    - {id: rl, col: 1, row: 1, kind: green, title: 規則判定, en: Rule Check, sub: 撞單、跳站即時攔截}
+    - {id: rp, col: 2, row: 1, kind: red, title: 異常待審, en: Exception Review, sub: 須主管判斷}
+    edges:
+    - {from: tm, to: ev, kind: forward, label: 掃碼}
+    - {from: ev, to: st, kind: green, label: 寫入}
+    - {from: op, to: rl, kind: dashed, label: 補送}
+    - {from: rl, to: rp, kind: blocked, label: 攔截}
+  - block: note
+    lines: [規則只在雲端一份；終端離線時暫存，恢復後補送]
+  notes: 講稿：先講資料流向，再講哪些節點是系統確定、哪些要人判斷。
+- ref: 做法 · Approach
+  title: 掃碼後先判定再計時，錯的工單開不了工
+  blocks:
+  - block: flow
+    caption: 進站流程
+    numbered: true
+    items:
+    - {kind: dark, title: 掃機台碼, body: 確認機台與班別}
+    - {kind: dark, title: 掃工單碼, body: 取得工序與前站}
+    - {kind: green, title: 雲端判定, body: 撞單、跳站即攔截}
+    - {kind: solid_dark, title: 開始計時, body: 寫入起始事件}
+  - block: note
+    lines: [判定在雲端：同樣輸入恆得同樣結果，可重播、可稽核]
+  notes: 講稿：現場示範一次掃描；跨角色的細部時序在附錄。
+- ref: 做法 · Approach
+  title: 異常工單在清單上標紅，主管在同一頁裁決
   blocks:
   - block: shots
     items:
@@ -164,8 +146,8 @@ slides:
     - {kind: blue, title: 怎麼看, body: 每列一張工單，狀態一目了然。}
     - {kind: amber, title: 怎麼處理, body: 異常列由主管在同一頁裁決。}
   notes: 講稿：畫面一律用實際截圖（示範資料），不用手繪示意；圖說用白話描述畫面，不寫路徑與代號。
-- ref: 07 分層 · Layers
-  title: 我們提供什麼、不碰什麼：三層責任分界
+- ref: 做法 · Approach
+  title: 我們負責應用與平台兩層，主機與機房由供應商管
   blocks:
   - block: layers
     tiers:
@@ -185,8 +167,124 @@ slides:
       title: 虛擬主機
       body: [機房與虛擬化由供應商管]
   notes: 講稿：責任分界決定誰負責什麼；客戶只碰最上層。
-- ref: 08 實測 · Evidence
-  title: 試點實測：工時回報延遲與漏刷率都明顯下降
+- ref: 成效 · Results
+  title: 兩週試點，三項指標都達標
+  blocks:
+  - block: kpi
+    items:
+    - {value: < 1 分, label: 工時回報延遲, sub: 改善前約 480 分鐘, kind: green}
+    - {value: 0.8%, label: 漏刷率, sub: 改善前 6.0%, kind: green}
+    - {value: 100%, label: 撞單攔截率, sub: 試點期間共 37 次, kind: blue}
+  - block: note
+    lines: [三項都過驗收門檻，可進入分波推廣；全廠長期穩定度尚未驗證]
+  source: 資料來源：試點產線兩週的掃碼事件與工時紀錄；示例數據
+  notes: 講稿：大數字只放結論；note 寫這個發現對建議的意義，資料來源釘在頁底同一位置，實測明細在附錄。
+- ref: 成效 · Results
+  title: 重工成本每月少 74 萬，撞單攔截貢獻過半
+  blocks:
+  - block: chart
+    type: waterfall
+    title: 每月重工成本（萬元，示例數據）
+    categories: [導入前, 撞單攔截, 跳站攔截, 免補登, 導入後]
+    series:
+    - {name: 重工成本, values: [120, -40, -22, -12, 46], kind: green}
+    totals: [導入前, 導入後]
+    highlight: [撞單攔截]
+    side:
+    - {kind: green, title: 最大來源, body: 撞單攔截每月少 40 萬。}
+    - {kind: amber, title: 未計入, body: 設備與訓練的一次性成本。}
+  source: 資料來源：試點產線財務月報，導入前後各一個月；示例數據
+  notes: 講稿：瀑布圖用來勾稽差額：導入前減去各項節省要等於導入後，引擎建置時會驗算；只把最大的一項標色。
+- ref: 成效 · Results
+  title: 漏刷率逐週下降，第三週起穩定在 1% 以下
+  blocks:
+  - block: chart
+    type: column
+    title: 每週漏刷率（%，示例數據）
+    categories: [第 1 週, 第 2 週, 第 3 週, 第 4 週]
+    series:
+    - name: 漏刷率
+      values: [6.0, 2.4, 0.9, 0.8]
+      kind: blue
+    fmt: '0.0'
+    highlight: [第 3 週, 第 4 週]
+    side:
+    - {kind: green, title: 怎麼看, body: 每根長條是一週的平均值。}
+    - {kind: amber, title: 要留意, body: 第 1 週含學習期，不代表常態。}
+  source: 資料來源：試點產線掃碼事件，第 1–4 週的每週平均；示例數據
+  notes: 講稿：原生圖表可在 PowerPoint 裡直接編輯資料；折線（line）、橫條（bar）、圓餅（pie）用法相同。
+- ref: 下一步 · Next Steps
+  title: 先推 A、C 兩線：要改的機台少，可攔的錯誤多
+  blocks:
+  - block: scatter
+    x-axis: {title: 需改造的機台（台）, range: [0, 40]}
+    y-axis: {title: 每月撞單與跳站（次）, range: [0, 60]}
+    split: [20, 30]
+    quadrants: [優先導入, 規劃導入, 順手導入, 暫緩]
+    items:
+    - {label: A 線, x: 8, y: 48, kind: green}
+    - {label: C 線, x: 12, y: 41, kind: green}
+    - {label: B 線, x: 31, y: 52, kind: blue}
+    - {label: D 線, x: 6, y: 14, kind: gray}
+    - {label: E 線, x: 27, y: 9, kind: gray}
+    - {label: F 線, x: 35, y: 22, kind: gray}
+  - block: note
+    lines: [其餘四線依所在象限排入第二、三波]
+  source: 資料來源：各產線近三個月的異常紀錄與設備盤點；示例數據
+  notes: 講稿：2×2 的兩軸都是量得到的數字，每條線的位置由數值決定；被問到為什麼某線在這格，就回到這兩個數字。
+- ref: 下一步 · Next Steps
+  title: 五個月分三波上線：試點、校準、全廠推廣
+  blocks:
+  - block: timeline-diagram
+    tracks:
+    - title: 軌道一：系統上線
+      phases:
+      - {time: 第 1 月, kind: gray, title: 盤點與定義, body: 工序與資料欄位}
+      - {time: 第 2 月, kind: green, title: 試點上線, body: 單條產線驗證}
+      - {time: 第 4 月, kind: solid_dark, title: 全廠推廣, body: 所有機台與稽核}
+    - title: 軌道二：現場配合
+      phases:
+      - {time: 第 1 月, kind: gray, title: 掃碼訓練, body: 作業員與班長}
+      - {time: 第 3 月, kind: green, title: 規則校準, body: 依誤攔案例調整}
+      - {time: 第 5 月, kind: solid_dark, title: 流程定版, body: 寫入作業標準}
+  notes: 講稿：每階段的負責人與時程放在備註，投影片只放可驗收的結果。
+- ref: 下一步 · Next Steps
+  title: 驗收看兩項指標，主要風險在習慣改變與離線補送
+  blocks:
+  - block: columns
+    cols:
+    - title: 驗收指標
+      kind: green
+      items: [漏刷率降至 1% 以下, 工時回報延遲 < 1 分鐘]
+    - title: 主要風險
+      kind: red
+      items: [現場掃碼習慣改變, 網路中斷時的離線補送]
+  - block: note
+    lines: [下一步：核准試點預算，兩週內開始單線驗證]
+  notes: 講稿：結論頁停留給提問；風險要附對策。
+- {type: closing, title: 謝謝，歡迎提問, sub: 下一步：核准試點預算，兩週內開始單線驗證, meta: 歡迎來信討論, notes: 結語頁停留給提問；附錄接在後面，被問到細節再翻。}
+- {type: divider, ref: 附錄 · Appendix, title: 附錄, sub: 跨角色時序、實測明細與參考文獻, notes: 附錄放支撐正文的細部證據與備用分析，每頁仍寫行動標題。}
+- ref: 附錄 · Appendix
+  title: 撞單在雲端判定當下攔截，主管只裁決例外
+  blocks:
+  - block: swimlane
+    lanes:
+    - {name: 作業員, sub: 現場}
+    - {name: 掃碼終端, sub: 邊緣}
+    - {name: 雲端判定, sub: 規則}
+    - {name: 主管, sub: 審核}
+    steps:
+    - {lane: 0, kind: dark, title: 掃兩碼, sub: 機台與工單}
+    - {lane: 1, kind: dark, title: 送出事件, sub: 帶時間戳記}
+    - {lane: 2, kind: green, title: 規則判定, sub: 重播流水}
+    - {lane: 2, kind: red, title: 發現撞單, sub: 擋下並告警, edge: blocked}
+    - {lane: 3, kind: amber, title: 人工裁決, sub: 放行或退回}
+    thesis:
+    - {kind: green, title: 確定的由系統判, body: 同樣輸入恆得同樣結果}
+    - {kind: red, title: 例外交給人, body: 系統只攔截，不代替裁決}
+  notes: 講稿：沿著編號走一遍；紅色步驟是系統攔下、交給人的地方。
+- ref: 附錄 · Appendix
+  title: 實測明細：兩項指標達標，全廠長期穩定度未驗證
   blocks:
   - block: bench-chart
     groups:
@@ -205,66 +303,10 @@ slides:
     - kind: amber
       title: 未驗證
       body: [全廠長期穩定度, 離線補送的實際比例]
+  source: 資料來源：試點產線兩週的掃碼事件與工時紀錄；示例數據
   notes: 講稿：數字一律標示是示例或實測，並寫明未驗證的部分，不把形成性結果說成總結性結論。
-- ref: 09 時程 · Timeline
-  title: 分三波上線：先攔截，再留存，最後擴及全廠
-  blocks:
-  - block: timeline-diagram
-    tracks:
-    - title: 軌道一：系統上線
-      phases:
-      - {time: 第 1 月, kind: gray, title: 盤點與定義, body: 工序與資料欄位}
-      - {time: 第 2 月, kind: green, title: 試點上線, body: 單條產線驗證}
-      - {time: 第 4 月, kind: solid_dark, title: 全廠推廣, body: 所有機台與稽核}
-    - title: 軌道二：現場配合
-      phases:
-      - {time: 第 1 月, kind: gray, title: 掃碼訓練, body: 作業員與班長}
-      - {time: 第 3 月, kind: green, title: 規則校準, body: 依誤攔案例調整}
-      - {time: 第 5 月, kind: solid_dark, title: 流程定版, body: 寫入作業標準}
-  notes: 講稿：每階段的負責人與時程放在備註，投影片只放可驗收的結果。
-- ref: 09 成果 · Results
-  title: 試點成果一眼看：三個指標都達標
-  blocks:
-  - block: kpi
-    items:
-    - {value: < 1 分, label: 工時回報延遲, sub: 改善前約 480 分鐘, kind: green}
-    - {value: 0.8%, label: 漏刷率, sub: 改善前 6.0%, kind: green}
-    - {value: 100%, label: 撞單攔截率, sub: 試點期間共 37 次, kind: blue}
-  - block: note
-    lines: [以上為單條產線兩週試點的示例數據，全廠長期穩定度尚未驗證]
-  notes: 講稿：大數字只放結論；數據來源與期間寫在備註，未驗證的部分要講清楚。
-- ref: 10 趨勢 · Trend
-  title: 漏刷率逐週下降，第三週起穩定在 1% 以下
-  blocks:
-  - block: chart
-    type: column
-    title: 每週漏刷率（%，示例數據）
-    categories: [第 1 週, 第 2 週, 第 3 週, 第 4 週]
-    series:
-    - name: 漏刷率
-      values: [6.0, 2.4, 0.9, 0.8]
-      kind: blue
-    fmt: '0.0'
-    side:
-    - {kind: green, title: 怎麼看, body: 每根長條是一週的平均值。}
-    - {kind: amber, title: 要留意, body: 第 1 週含學習期，不代表常態。}
-  notes: 講稿：原生圖表可在 PowerPoint 裡直接編輯資料；折線（line）、橫條（bar）、圓餅（pie）用法相同。
-- ref: 11 結論 · Conclusion
-  title: 結論與下一步：驗收指標與主要風險
-  blocks:
-  - block: columns
-    cols:
-    - title: 驗收指標
-      kind: green
-      items: [漏刷率降至 1% 以下, 工時回報延遲 < 1 分鐘]
-    - title: 主要風險
-      kind: red
-      items: [現場掃碼習慣改變, 網路中斷時的離線補送]
-  - block: note
-    lines: [下一步：核准試點預算，兩週內開始單線驗證]
-  notes: 講稿：結論頁停留給提問；風險要附對策。
-- ref: 12 參考文獻 · References
-  title: 參考文獻
+- ref: 附錄 · Appendix
+  title: 分層與術語依循 ISA-95 製造營運管理標準
   blocks:
   - block: references
     title: APA 第 7 版，依第一作者字母排序
@@ -272,4 +314,3 @@ slides:
     - "International Society of Automation. (2010). Enterprise-control system integration — Part 1: Models and terminology (ANSI/ISA-95.00.01-2010). ISA."
     - "International Society of Automation. (2013). Enterprise-control system integration — Part 3: Activity models of manufacturing operations management (ANSI/ISA-95.00.03-2013). ISA."
   notes: 講稿：書目照原文寫成一整行，折行與懸掛縮排交給引擎。
-- {type: closing, title: 謝謝，歡迎提問, sub: 下一步：核准試點預算，兩週內開始單線驗證, meta: 歡迎來信討論, notes: 結語頁停留給提問。}

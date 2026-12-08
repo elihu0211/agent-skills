@@ -45,6 +45,7 @@ class Layout:
     bottom: float
     footer_text: float
     note_h: float
+    source_h: float
     gap: float
     side_w: float
     side_gap: float
@@ -108,6 +109,7 @@ class Type:
     slide_title: float
     footer: float
     note: float
+    source: float
     panel_title: float
     panel_body: float
     label: float

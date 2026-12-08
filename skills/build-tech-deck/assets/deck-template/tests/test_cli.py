@@ -317,6 +317,29 @@ def test_outline_handles_each_block(kind: str, template_spec: dict[str, Any]) ->
     assert REGISTRY[kind].outline(sample).strip()
 
 
+def test_storyline_lists_one_title_per_page(template_spec: dict[str, Any]) -> None:
+    """故事線：封面主張在前，每頁一行、頁碼同建置訊息，章節是小標；範例每頁至多一張主圖。"""
+    text = outline.storyline(template_spec)
+    assert text.startswith("# ") and template_spec["subtitle"] in text
+    pages = template_spec["slides"]
+    numbered = [line for line in text.splitlines() if line[:1].isdigit()]
+    assert len(numbered) == sum(p.get("type") != "divider" for p in pages)
+    assert numbered[0].startswith("2. ")
+    assert text.count("\n## ") == sum(p.get("type") == "divider" for p in pages)
+    assert "⚠" not in text and "> 講稿" not in text
+
+
+def test_storyline_flags_a_page_with_two_exhibits() -> None:
+    chart = {"type": "column", "categories": ["甲", "乙"], "series": [{"name": "值", "values": [1, 2]}]}
+    spec = one_slide(
+        [("banner", {"kind": "blue", "title": "主張"}), ("chart", chart), ("chart", chart), ("note", {"lines": ["x"]})],
+        title="乙是甲的兩倍",
+    )
+    spec["slides"][0]["source"] = "資料來源：測試"
+    line = outline.storyline(spec).splitlines()[-1]
+    assert line == "2. 【01 測試】乙是甲的兩倍〔chart、chart〕　⚠ 2 張主圖：同答一個問題才留，否則拆頁"
+
+
 def test_outline_cli_writes_file(project: Path) -> None:
     spec = one_slide([("note", {"lines": ["結論"]})], title="測試頁")
     path = _deck(project / "d", spec)

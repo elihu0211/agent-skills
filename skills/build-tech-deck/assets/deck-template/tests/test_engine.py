@@ -116,12 +116,12 @@ def test_footer_can_be_turned_off_without_global_state(theme: Theme, build_spec:
     assert "唯一的簡報短名" in _texts(build_spec(spec), 2)  # 原 theme 不受影響
 
 
-def test_transition_none_leaves_no_transition(theme: Theme, build_spec: Build) -> None:
+def test_default_has_no_transition_and_fade_is_opt_in(theme: Theme, build_spec: Build) -> None:
     spec = one_slide([("note", {"lines": ["x"]})])
-    with_fade = list(Presentation(str(build_spec(spec))).slides)[1]
-    assert "transition" in with_fade._element.xml
-    without = list(Presentation(str(build_spec(spec, _without(theme, transition="none")))).slides)[1]
-    assert "transition" not in without._element.xml
+    default = list(Presentation(str(build_spec(spec))).slides)[1]
+    assert "transition" not in default._element.xml
+    fade = list(Presentation(str(build_spec(spec, _without(theme, transition="fade")))).slides)[1]
+    assert "transition" in fade._element.xml
 
 
 # ---- 區塊與版面 ----

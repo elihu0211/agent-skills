@@ -54,6 +54,8 @@ class Block:
     label: Callable[[Theme, Mapping[str, Any]], float] | None = None
     #: flow 依序疊放、分高度；fixed 先拿自己的高度（banner）；bottom 釘在內容區底部、不參與分配（note）
     placement: Literal["flow", "fixed", "bottom"] = "flow"
+    #: 畫的是量測或統計數據（圖表、大數字）：所在的頁該寫 `source`，故事線（`outline --titles`）缺了會標出
+    data: bool = False
 
 
 #: 帶標題的卡片（右側論證欄、泳道圖下方的論證卡片）

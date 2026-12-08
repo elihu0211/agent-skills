@@ -162,11 +162,11 @@ def test_title_comes_first_in_reading_order(template_pptx: Path) -> None:
 
 
 def test_layout_by_page_type(template_pptx: Path) -> None:
-    slides = _slides(template_pptx)
-    assert slides[0].slide_layout.name == "Split Cover"  # 範例宣告了 cover-figure
-    assert slides[-1].slide_layout.name == "Closing"
-    assert "Section Header" in {s.slide_layout.name for s in slides}
-    assert {s.slide_layout.name for s in slides[1:-1]} <= {"Title Only", "Section Header"}
+    names = [s.slide_layout.name for s in _slides(template_pptx)]
+    assert names[0] == "Split Cover"  # 範例宣告了 cover-figure
+    assert names.count("Closing") == 1  # 範例的附錄接在結語頁之後
+    assert "Section Header" in names
+    assert set(names[1:]) <= {"Title Only", "Section Header", "Closing"}
 
 
 def test_no_empty_placeholder_is_left_on_a_slide(template_pptx: Path) -> None:
@@ -194,7 +194,8 @@ def test_footer_and_slide_number_are_real_placeholders(template_pptx: Path) -> N
 
 def test_cover_and_closing_have_no_footer(template_pptx: Path) -> None:
     slides = _slides(template_pptx)
-    for slide in (slides[0], slides[-1]):
+    closing = next(s for s in slides if s.slide_layout.name == "Closing")
+    for slide in (slides[0], closing):
         assert PP_PLACEHOLDER.SLIDE_NUMBER not in {p.placeholder_format.type for p in slide.placeholders}
 
 

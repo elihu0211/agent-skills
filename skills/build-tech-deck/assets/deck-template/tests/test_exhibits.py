@@ -1,0 +1,208 @@
+"""展圖的規則：瀑布圖勾稽、重點類別高亮、散佈圖與 2×2 的數值定位、資料來源固定位置、故事線的複查標記。"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+
+import pytest
+from conftest import one_slide
+from pptx import Presentation
+from pptx.util import Emu
+
+from deckstyle import outline
+from deckstyle.blocks.chart import waterfall_steps
+from deckstyle.blocks.scatter import nice_max
+from deckstyle.spec import SpecError, validate
+from deckstyle.theme import Theme
+
+Build = Callable[..., Path]
+
+WATERFALL = {
+    "type": "waterfall",
+    "categories": ["期初", "增加", "減少", "期末"],
+    "series": [{"name": "金額", "values": [100, 30, -50, 80]}],
+    "totals": ["期初", "期末"],
+}
+SCATTER = {
+    "x_axis": {"title": "難度（分）", "range": [0, 10]},
+    "y_axis": {"title": "效益（萬元）", "range": [0, 100]},
+    "items": [{"label": "甲", "x": 2, "y": 80}, {"label": "乙", "x": 8, "y": 20, "kind": "gray"}],
+}
+
+
+def _slide(path: Path, n: int = 2) -> Any:
+    return list(Presentation(str(path)).slides)[n - 1]
+
+
+# ---- 瀑布圖 ----
+
+
+def test_waterfall_floats_each_change_on_the_running_total() -> None:
+    steps = waterfall_steps(["期初", "增加", "減少", "期末"], [100, 30, -50, 80], ["期初", "期末"])
+    assert steps == [(0.0, 100.0, "total"), (100.0, 30.0, "up"), (80.0, 50.0, "down"), (0.0, 80.0, "total")]
+
+
+def test_waterfall_that_does_not_reconcile_names_the_gap() -> None:
+    with pytest.raises(SpecError, match=r"不勾稽：「期末」寫 90，前面累加是 80（差 \+10）"):
+        waterfall_steps(["期初", "增加", "減少", "期末"], [100, 30, -50, 90], ["期初", "期末"])
+
+
+@pytest.mark.parametrize(
+    ("totals", "message"),
+    [(["期初"], "第一個與最後一個"), (["期初", "期末", "其他"], "不在 categories")],
+)
+def test_waterfall_needs_start_and_end_totals(totals: list[str], message: str) -> None:
+    with pytest.raises(SpecError, match=message):
+        waterfall_steps(["期初", "增加", "減少", "期末"], [100, 30, -50, 80], totals)
+
+
+def test_waterfall_running_total_stays_above_zero() -> None:
+    with pytest.raises(SpecError, match="≥ 0"):
+        waterfall_steps(["期初", "減少", "期末"], [10, -20, -10], ["期初", "期末"])
+
+
+def test_waterfall_builds_with_signed_labels_and_no_legend(build_spec: Build) -> None:
+    chart = next(sh for sh in _slide(build_spec(one_slide([("chart", WATERFALL)]))).shapes if sh.has_chart).chart
+    assert not chart.has_legend
+    base, bars = chart.plots[0].series
+    assert list(base.values) == [0, 100, 80, 0]
+    labels = [bars.points[i].data_label.text_frame.text for i in range(4)]
+    assert labels == ["100", "+30", "−50", "80"]
+
+
+@pytest.mark.parametrize(
+    ("edit", "message"),
+    [
+        (lambda kw: kw.pop("totals"), "一定要寫 totals"),
+        (lambda kw: kw.update(type="column"), "totals 只用在瀑布圖"),
+        (lambda kw: kw["series"].append({"name": "又一個", "values": [1, 1, 1, 1]}), "只收一個系列"),
+    ],
+)
+def test_waterfall_spec_errors(edit: Callable[[dict[str, Any]], Any], message: str, build_spec: Build) -> None:
+    kw = {**WATERFALL, "series": list(WATERFALL["series"])}
+    edit(kw)
+    with pytest.raises(SpecError, match=message):
+        build_spec(one_slide([("chart", kw)]))
+
+
+# ---- 高亮 ----
+
+
+def test_highlight_keeps_the_series_color_and_mutes_the_rest(build_spec: Build, theme: Theme) -> None:
+    kw = {"categories": ["甲", "乙", "丙"], "series": [{"name": "值", "values": [1, 2, 3], "kind": "blue"}]}
+    path = build_spec(one_slide([("chart", {**kw, "highlight": ["丙"]})]))
+    series = next(sh for sh in _slide(path).shapes if sh.has_chart).chart.plots[0].series[0]
+    assert series.points[0].format.fill.fore_color.rgb == theme.rule
+    assert series.points[2].format.fill.type is None  # 重點類別不覆寫，沿用系列色
+    assert series.format.fill.fore_color.rgb == theme.tones["blue"].line
+
+
+@pytest.mark.parametrize(
+    ("kw", "message"),
+    [
+        ({"type": "line", "highlight": ["甲"]}, "折線圖要突顯一條線"),
+        ({"highlight": ["戊"]}, "不在 categories"),
+    ],
+)
+def test_highlight_errors(kw: dict[str, Any], message: str, build_spec: Build) -> None:
+    base = {"categories": ["甲", "乙"], "series": [{"name": "值", "values": [1, 2]}]}
+    with pytest.raises(SpecError, match=message):
+        build_spec(one_slide([("chart", {**base, **kw})]))
+
+
+# ---- 散佈圖與 2×2 ----
+
+
+@pytest.mark.parametrize(("v", "want"), [(0.0, 1.0), (7.0, 10.0), (11.0, 20.0), (230.0, 250.0), (0.42, 0.5)])
+def test_nice_max_rounds_up_to_a_readable_limit(v: float, want: float) -> None:
+    assert nice_max(v) == pytest.approx(want)
+
+
+def test_scatter_places_points_by_value(build_spec: Build, theme: Theme) -> None:
+    path = build_spec(one_slide([("scatter", SCATTER)]))
+    dots = [sh for sh in _slide(path).shapes if sh.shape_type == 1 and sh.auto_shape_type == 9]  # 9：橢圓
+    xs = sorted(Emu(sh.left + sh.width // 2).inches for sh in dots)
+    assert len(dots) == 2 and xs[1] - xs[0] > 3  # 甲（2）與乙（8）相距六成的軸寬
+
+
+def test_scatter_with_split_draws_a_two_by_two(build_spec: Build) -> None:
+    kw = {**SCATTER, "split": [5, 50], "quadrants": ["優先", "規劃", "順手", "暫緩"]}
+    text = "\n".join(
+        sh.text_frame.text for sh in _slide(build_spec(one_slide([("scatter", kw)]))).shapes if sh.has_text_frame
+    )
+    assert {"優先", "規劃", "順手", "暫緩", "甲", "乙"} <= set(text.split("\n"))
+
+
+@pytest.mark.parametrize(
+    ("edit", "message"),
+    [
+        (lambda kw: kw.update(y_axis={"title": "難度（分）"}), "兩軸的名稱相同"),
+        (
+            lambda kw: kw.update(items=[{"label": "甲", "x": 12, "y": 1}, {"label": "乙", "x": 1, "y": 1}]),
+            "超出軸的範圍",
+        ),
+        (lambda kw: kw.update(items=[{"label": "甲", "x": 1, "y": 1}, {"label": "甲", "x": 2, "y": 2}]), "名稱重複"),
+        (lambda kw: kw.update(quadrants=["一", "二", "三", "四"]), "要搭配 split"),
+        (lambda kw: kw.update(split=[20, 50]), "須在軸的範圍"),
+        (lambda kw: kw.update(items=[{"label": "甲", "x": 1, "y": 1}]), "至少兩個點"),
+        (lambda kw: kw.update(x_axis={"name": "錯的鍵"}), "x-axis 須寫成"),
+    ],
+)
+def test_scatter_spec_errors(edit: Callable[[dict[str, Any]], Any], message: str) -> None:
+    kw = dict(SCATTER)
+    edit(kw)
+    with pytest.raises(SpecError, match=message):
+        validate(one_slide([("scatter", kw)]))
+
+
+# ---- 資料來源 ----
+
+
+def test_source_sits_at_the_same_place_on_every_page(build_spec: Build, theme: Theme) -> None:
+    spec = one_slide([("note", {"lines": ["結論"]})])
+    spec["slides"][0]["source"] = "資料來源：甲"
+    spec["slides"].append(
+        {"title": "第二頁", "blocks": [{"block": "cards", "items": [{"title": "卡"}]}], "source": "資料來源：乙"}
+    )
+    path = build_spec(spec)
+    boxes = [next(sh for sh in _slide(path, n).shapes if sh.name == "資料來源") for n in (2, 3)]
+    assert [b.text_frame.text for b in boxes] == ["資料來源：甲", "資料來源：乙"]
+    assert boxes[0].top == boxes[1].top
+    lay = theme.layout
+    assert Emu(boxes[0].top + boxes[0].height).inches == pytest.approx(lay.bottom, abs=0.01)
+    note = next(sh for sh in _slide(path).shapes if sh.has_text_frame and sh.text_frame.text == "結論")
+    assert Emu(note.top).inches < lay.bottom - lay.source_h - lay.note_h + 0.1  # note 上移，讓出來源列
+
+
+def test_source_appears_in_the_outline() -> None:
+    spec = one_slide([("note", {"lines": ["結論"]})])
+    spec["slides"][0]["source"] = "資料來源：甲"
+    assert "<small>資料來源：甲</small>" in outline.export(spec)
+
+
+# ---- 故事線 ----
+
+
+@pytest.mark.parametrize(
+    ("title", "topic"),
+    [
+        ("市場成長", True),
+        ("參考文獻", True),
+        ("探討三種通路的優缺點與適用情境", True),
+        ("經銷商模式可保留接觸管道並縮短上線時間", False),
+        ("兩週試點，三項指標都達標", False),
+        ("營收成長 12%", False),
+    ],
+)
+def test_topic_like_titles(title: str, topic: bool) -> None:
+    assert outline.topic_like(title) is topic
+
+
+def test_storyline_flags_data_without_source() -> None:
+    kw = {"categories": ["甲", "乙"], "series": [{"name": "值", "values": [1, 2]}]}
+    spec = one_slide([("chart", kw)], title="乙是甲的兩倍")
+    assert "沒寫資料來源" in outline.storyline(spec)
+    spec["slides"][0]["source"] = "資料來源：甲"
+    assert "⚠" not in outline.storyline(spec)

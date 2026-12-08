@@ -172,10 +172,10 @@ def cmd_new(args: argparse.Namespace) -> int:
 
 
 def cmd_outline(args: argparse.Namespace) -> int:
-    from .outline import export
+    from .outline import export, storyline
 
     spec, _ = load_spec(args.spec)
-    _emit(export(spec), args.output)
+    _emit((storyline if args.titles else export)(spec), args.output)
     return 0
 
 
@@ -400,6 +400,7 @@ def parser() -> argparse.ArgumentParser:
     o = sub.add_parser("outline", help="規格 → Markdown 大綱")
     o.add_argument("spec", type=Path)
     o.add_argument("-o", "--output", type=Path, help="寫到檔案（省略則印到標準輸出）")
+    o.add_argument("--titles", action="store_true", help="只列故事線：封面主張、章節與每頁行動標題，附各頁主圖區塊")
     o.set_defaults(fn=cmd_outline)
 
     i = sub.add_parser("inspect", help="列出分層中繼資料（_quarto.yml、_metadata.yml）與合併結果")
