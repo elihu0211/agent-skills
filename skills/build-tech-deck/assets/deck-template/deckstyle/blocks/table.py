@@ -194,4 +194,5 @@ BLOCK = Block(
     outline=lambda kw: md_table(kw["rows"]),
     check=_check,
     height=_height,
+    exhibit=True,
 )

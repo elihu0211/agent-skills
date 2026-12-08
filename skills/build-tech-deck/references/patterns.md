@@ -37,13 +37,13 @@
 
 | 區塊 | 用在 | 主要欄位 |
 | :--- | :--- | :--- |
-| `banner` | 全寬主張或核心問題 | `kind`、`title`、`body`、`tfs`、`bfs` |
-| `cards` | 並列的語義卡片 | `items[{kind,title,body}]`、`bullet` |
-| `kpi` | 大數字列 | `items[{value,label,sub,kind}]` |
+| `banner` | 輔助：全寬的請求或核心問題 | `kind`、`title`、`body`、`tfs`、`bfs` |
+| `cards` | 輔助：並列的語義卡片 | `items[{kind,title,body}]`、`bullet` |
+| `kpi` | 輔助：大數字列 | `items[{value,label,sub,kind}]` |
 | `chart` | 原生圖表（可在 PowerPoint 編輯資料） | `type`（`column`、`bar`、`line`、`pie`、`waterfall`）、`categories`、`series[{name,values,kind}]`、`title`、`fmt`、`legend`、`labels`、`vmin`、`vmax`、`highlight`、`totals`、`side` |
 | `scatter` | 散佈圖；寫 `split` 成為 2×2 矩陣 | `x-axis{title,range}`、`y-axis{title,range}`、`items[{label,x,y,kind}]`、`split`、`quadrants`、`fmt`、`side` |
-| `steps` | 大號序號的步驟或摘要數字 | `items[{num,title,body}]` |
-| `columns` | 頂線標題加短條列（對比、結論） | `cols[{title,kind,items}]` |
+| `steps` | 輔助：大號序號的步驟或門檻數字 | `items[{num,title,body}]` |
+| `columns` | 輔助：頂線標題加短條列（取捨、對比） | `cols[{title,kind,items}]` |
 | `flow` | 水平流程與管線 | `items[{kind,title,body}]`、`caption`、`numbered`、`edge-labels`、`align` |
 | `swimlane` | 跨角色時序 | `lanes[{name,sub}]`、`steps[{lane,title,sub,kind,edge}]`、`thesis` |
 | `arch-graph` | 系統拓撲、狀態圖 | `nodes[{id,col,row,col-span,row-span,kind,title,en,sub,badge,badges,tfs,bfs}]`、`edges[{from,to,kind,label,arrow}]`、`cols`、`rows`、`col-headers`、`zones[{col,row,col-span,row-span,kind,title,sub,dash}]`、`side-thesis`、`align` |
@@ -53,7 +53,9 @@
 | `layers` | 分層金字塔（責任分界） | `tiers[{name,sub,kind,title,body}]`、`left-w` |
 | `shots` | 實際畫面截圖列；`figure: true` 放單張大圖 | `items[{image,title,body,alt,crop,trim}]`、`side`、`cap-h`、`figure` |
 | `references` | 參考文獻（書目自動折行、懸掛縮排） | `items`（每筆一個字串）、`title`、`size` |
-| `note` | 底部一行：延伸影響（這個發現對建議的意義、對策或取捨）；一頁最多一個 | `lines`（只放一項）、`bold`、`size` |
+| `note` | 輔助：底部一行延伸影響（這個發現對建議的意義、對策或取捨）；一頁最多一個 | `lines`（只放一項）、`bold`、`size` |
+
+標「輔助」的是文字區塊，疊在一個圖、表或圖解的主圖旁或下方，不單獨撐一頁；一頁只有它們時 `outline --titles` 會標 ⚠（[storyline.md](storyline.md)〈不放鋪陳頁〉）。
 
 邊的 `kind`：`forward`（一般，預設）、`green`（確定）、`dashed`（候選）、`blocked`（攔截，帶 ✕）。同一對節點之間有來回兩個方向時寫一條邊加 `arrow: both`（雙向箭頭），不要疊兩條。節點可用 `row-span` 跨列（如代表整台主機的高方框）：它和左右鄰居的邊畫在鄰居的中心高度，每個鄰居一條水平線。`arch-graph` 的欄距與列距由版面上要放的東西決定：橫向邊的標籤比欄距寬時欄距加大，有直向的 `blocked` 邊時列距加大到放得下「✕」與箭頭，節點尺寸隨之略減。`arch-graph` 的節點兩行副標在 `rows: 4` 時會頂到框外，列數多就寫單行；`zones` 的標題會壓到第一列節點，自己留一列。節點的 `en` 是標題下一行小字英文（中英並列的專有名詞），整張圖要嘛每個節點都寫、要嘛都不寫；有 `en` 的節點副標寫一行。節點的 `badge` 壓在卡片上緣：文字離上緣太近時引擎會把整塊文字往下推到徽章下方，推了仍放不下（常見於三列圖的四行卡片：標題、`en`、兩行副標）就在建置時報錯，少放一行或少放一列。一個節點要標好幾種屬性（如部署位置：雲端、邊緣、兩端都有）時改寫 `badges: [[雲, blue], [邊, green]]`：每項一個圓形徽章，由左往右排在左上角，`[文字, kind]` 取該 kind 的線色、只寫文字的沿用節點顏色，每個徽章帶白色外圈，深色徽章壓在深底卡片上也分得開；每項最多兩個字，與 `badge` 擇一，代號的意思寫在備註或圖例。流程圖 `numbered` 與泳道圖的序號圓點同樣處理。
 
@@ -101,9 +103,14 @@ slides:
     blocks:
       - {block: chart, type: column, categories: [...], series: [...], highlight: [第 3 週, 第 4 週]}
     source: 資料來源：試點產線掃碼事件，第 1–4 週的每週平均；示例數據
-  - {type: divider, title: 系統怎麼運作, sub: 架構、流程與跨角色時序}
-  - {type: closing, title: 謝謝，歡迎提問, meta: 聯絡方式}
+  - ref: 下一步
+    title: 五個月分三波上線：試點、校準、全廠推廣
+    blocks:
+      - {block: timeline-diagram, tracks: [...]}
+      - {block: banner, kind: green, title: 請求：核准試點預算，兩週內開始單線驗證}
 ```
+
+最後一頁就是請求（時程加一條請求橫幅），不另加「謝謝」結語頁；段落靠 `ref`，不加分隔頁。引擎仍支援 `{type: divider, ...}` 與 `{type: closing, ...}`，故事線會標 ⚠。
 
 - 卡片內文三行為宜，每行「**標籤**：說明」；標籤四字。
 - 表格首列是欄名；儲存格只寫短詞，需要高亮才用 `[文字, kind]`。
@@ -142,8 +149,8 @@ slides:
 | `Title Slide` | 標題 0、副標 1、類別 13、底部說明 14 | 封面，沒有頁尾；底部說明預設印作者 |
 | `Split Cover` | 同 `Title Slide` | 分割封面（`cover-figure`）：佔位符只佔左側，右側淡底面板是版面的一部分，架構縮影由 `cover.py` 畫 |
 | `Title Only` | 標題 0、章節標籤 13、頁尾 11、頁碼 12 | 內容頁；內容區是自由畫布，區塊畫在上面 |
-| `Section Header` | 標題 0、說明 1、章節標籤 13、頁尾與頁碼 | 章節分隔頁（`type: divider`） |
-| `Closing` | 標題 0、副標 1、底部說明 14 | 結語頁（`type: closing`） |
+| `Section Header` | 標題 0、說明 1、章節標籤 13、頁尾與頁碼 | 章節分隔頁（`type: divider`；相容舊規格，新簡報不用） |
+| `Closing` | 標題 0、副標 1、底部說明 14 | 結語頁（`type: closing`；相容舊規格，新簡報不用） |
 | `Title and Content`、`Blank` | Office 慣例 | 名稱與 Quarto、pandoc 查的相同，範本可直接當它們的 `reference-doc`，也供在 PowerPoint 手工加頁 |
 
 - 配色與字型進佈景主題的槽（見 [declarations.md](declarations.md)「品牌」），在 PowerPoint 新增形狀與圖表也用這組色；文字不在每個 run 寫字型名稱，由佈景主題決定；唯一例外是架構縮影的等寬小字（佈景主題沒有等寬字型的槽，值取自品牌）。
@@ -158,7 +165,7 @@ slides:
 1. `fields`：欄位表（`req` 必填、`opt` 選填、`lists` 元素的欄位表、`kinds` 值須為 kind、`enums` 列舉），建置的驗證與 JSON Schema 都讀它；`types` 補本區塊欄位的 JSON 型別（沒補只是編輯器不檢查該欄型別）。
 2. `draw`：簽章 `(t, slide, y, height, ctx, *, 欄位…) -> 實際佔用的高度`；`height` 是頁面配給它的高度上限，`ctx`（`Context`）帶簡報目錄 `assets` 與同頁共用的卡片欄寬 `side_min`、類別標籤欄寬 `label_min`，規格不寫。
 3. `outline`：這個區塊在 Markdown 大綱裡的一段。
-4. 需要時：`check`（欄位表以外的驗證，如表格形狀）、`height`（配到某個高度時實際畫多高；不給就撐滿配額）、`side`（右側卡片欄要多寬）、`label`（橫條圖類別標籤欄寬）、`placement`（`fixed` 先拿自己的高度，`bottom` 釘在頁底）、`data`（畫的是量測或統計數據：故事線會標出沒寫 `source` 的頁）。
+4. 需要時：`check`（欄位表以外的驗證，如表格形狀）、`height`（配到某個高度時實際畫多高；不給就撐滿配額）、`side`（右側卡片欄要多寬）、`label`（橫條圖類別標籤欄寬）、`placement`（`fixed` 先拿自己的高度，`bottom` 釘在頁底）、`data`（畫的是量測或統計數據：故事線會標出沒寫 `source` 的頁）、`exhibit`（圖、表或圖解，能當一頁的主圖；文字區塊不設，只有文字區塊的頁故事線會標出）。
 5. `deckstyle/template/deck.yml`：加一頁示範。
 
 其餘規則：

@@ -108,4 +108,5 @@ BLOCK = Block(
     types={"name": STR, "left_w": NUM},
     draw=draw,
     outline=_outline,
+    exhibit=True,
 )

@@ -128,4 +128,5 @@ BLOCK = Block(
     types={"time": STR},
     draw=draw,
     outline=_outline,
+    exhibit=True,
 )

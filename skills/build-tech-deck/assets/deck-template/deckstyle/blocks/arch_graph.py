@@ -614,4 +614,5 @@ BLOCK = Block(
     draw=draw,
     outline=_outline,
     check=_check,
+    exhibit=True,
 )
