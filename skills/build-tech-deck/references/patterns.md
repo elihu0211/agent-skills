@@ -46,7 +46,7 @@
 | `columns` | 輔助：頂線標題加短條列（取捨、對比） | `cols[{title,kind,items}]` |
 | `flow` | 水平流程與管線 | `items[{kind,title,body}]`、`caption`、`numbered`、`edge-labels`、`align` |
 | `swimlane` | 跨角色時序 | `lanes[{name,sub}]`、`steps[{lane,title,sub,kind,edge}]`、`thesis` |
-| `arch-graph` | 系統拓撲、狀態圖 | `nodes[{id,col,row,col-span,row-span,kind,title,en,sub,badge,badges,tfs,bfs}]`、`edges[{from,to,kind,label,arrow}]`、`cols`、`rows`、`col-headers`、`zones[{col,row,col-span,row-span,kind,title,sub,dash}]`、`side-thesis`、`align` |
+| `arch-graph` | 系統拓撲、狀態圖、流程圖 | `nodes[{id,col,row,col-span,row-span,kind,shape,title,en,sub,badge,badges,tfs,bfs}]`、`edges[{from,to,kind,label,arrow,from-side,to-side}]`、`cols`、`rows`、`col-headers`、`zones[{col,row,col-span,row-span,kind,title,sub,dash}]`、`side-thesis`、`align` |
 | `timeline-diagram` | 多軌時間軸 | `tracks[{title,phases[{time,kind,title,body}]}]`、`align` |
 | `bench-chart` | 幾組實測的原生橫條圖疊放，右側論證欄 | `groups[{title,categories,values,fmt,kind,highlight}]`（欄位同 `chart`）、`thesis` |
 | `table` | 比較與對照 | `rows`、`col-w`、`aligns`（省略時數字欄靠右）、`highlight`；儲存格可寫 `[文字, green]` |
@@ -58,6 +58,8 @@
 標「輔助」的是文字區塊，疊在一個圖、表或圖解的主圖旁或下方，不單獨撐一頁；一頁只有它們時 `outline --titles` 會標 ⚠（[storyline.md](storyline.md)〈不放鋪陳頁〉）。
 
 邊的 `kind`：`forward`（一般，預設）、`green`（確定）、`dashed`（候選）、`blocked`（攔截，帶 ✕）。同一對節點之間有來回兩個方向時寫一條邊加 `arrow: both`（雙向箭頭），不要疊兩條。節點可用 `row-span` 跨列（如代表整台主機的高方框）：它和左右鄰居的邊畫在鄰居的中心高度，每個鄰居一條水平線。`arch-graph` 的欄距與列距由版面上要放的東西決定：橫向邊的標籤比欄距寬時欄距加大，有直向的 `blocked` 邊時列距加大到放得下「✕」與箭頭，節點尺寸隨之略減。`arch-graph` 的節點兩行副標在 `rows: 4` 時會頂到框外，列數多就寫單行；`zones` 的標題會壓到第一列節點，自己留一列。節點的 `en` 是標題下一行小字英文（中英並列的專有名詞），整張圖要嘛每個節點都寫、要嘛都不寫；有 `en` 的節點副標寫一行。節點的 `badge` 壓在卡片上緣：文字離上緣太近時引擎會把整塊文字往下推到徽章下方，推了仍放不下（常見於三列圖的四行卡片：標題、`en`、兩行副標）就在建置時報錯，少放一行或少放一列。一個節點要標好幾種屬性（如部署位置：雲端、邊緣、兩端都有）時改寫 `badges: [[雲, blue], [邊, green]]`：每項一個圓形徽章，由左往右排在左上角，`[文字, kind]` 取該 kind 的線色、只寫文字的沿用節點顏色，每個徽章帶白色外圈，深色徽章壓在深底卡片上也分得開；每項最多兩個字，與 `badge` 擇一，代號的意思寫在備註或圖例。流程圖 `numbered` 與泳道圖的序號圓點同樣處理。
+
+流程圖也用 `arch-graph`，寫法比照 Mermaid flowchart 與 Graphviz：判斷節點寫 `shape: decision` 畫成菱形，文字只能用菱形寬的六成、高的四成，寫成條件短句（「面積達五百平方公尺」），不寫問句，是與否寫在連線標籤；菱形不跨列，徽章放在外框左上角，不擋頂點進出的連線。邊寫 `from-side`、`to-side`（`top`、`right`、`bottom`、`left`）指定從哪一邊出、從哪一邊進，例如「否」從菱形下方頂點往下；沒寫時照預設畫水平、垂直或 L 型。指定了出入邊，或預設路線會穿過其他節點時，引擎改走欄距與列距的中線繞過去（正交繞線），取長度加轉角最少的一條，標籤寫在出口第一段旁；繞線不出圖面，怎麼繞都會穿過節點就在建置時報錯，調整節點位置或出入邊。分支多的流程把主線排成一列、例外與結果排在下一列或右欄，繞線才有通道可走。
 
 少數欄位改的是預設外觀，用到才寫：
 
