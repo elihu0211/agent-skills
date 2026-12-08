@@ -96,8 +96,8 @@ skills-update:
 
 | # | 動作 |
 |:-:|------|
-| 1 | 複製 [`template/`](template) → `skills/<name>/`，改名為 `SKILL.md` |
-| 2 | 新增 `evals/<name>.json`（≥3 應觸發：`query`、`expected_behavior`） |
+| 1 | 先寫 `evals/<name>.json`（≥3 應觸發：`query`、`expected_behavior`），記下沒有技能時 agent 怎麼做 |
+| 2 | 複製 [`template/`](template) → `skills/<name>/`，改名為 `SKILL.md`，只寫補上那些落差所需的指示 |
 | 3 | `uv run scripts/sync.py`（有 hook／共用模組時） |
 | 4 | `uv run scripts/validate.py`；有腳本再 `bash skills/<name>/scripts/test.sh` |
 | 5 | `uv run scripts/check_descriptions.py --strict`；選做 `run_evals.py --runner claude --runs 3` |

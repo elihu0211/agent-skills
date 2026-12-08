@@ -43,6 +43,20 @@
           "docs/runbook.md": "# 維運手冊\n"
         }
       }
+    },
+    {
+      "id": "troubleshooting-entry",
+      "query": "部署時一直出現 `ECONNREFUSED 127.0.0.1:5432`，我查到是 Postgres 沒啟動或埠號設錯。幫我把這個寫進 docs/ 讓之後的人查得到。",
+      "expected_behavior": [
+        "寫成操作指南類型的故障排除，登記在 docs/README.md",
+        "以症狀（錯誤訊息原文與環境）開頭，再列原因與各自的解法",
+        "兩個原因各配一個解法，不混成一段"
+      ],
+      "setup": {
+        "files": {
+          "docs/README.md": "# docs\n"
+        }
+      }
     }
   ]
 }

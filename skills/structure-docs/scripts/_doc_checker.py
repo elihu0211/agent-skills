@@ -82,6 +82,10 @@ _KINDS: dict[str, tuple[str, Callable[[Any], bool]]] = {
     "int": ("整數", lambda v: isinstance(v, int) and not isinstance(v, bool)),
     "int|null": ("整數或 null", lambda v: v is None or (isinstance(v, int) and not isinstance(v, bool))),
     "list[str]": ("字串陣列", lambda v: isinstance(v, list) and all(isinstance(x, str) for x in v)),
+    "dict[str,list[str]]": (
+        "物件（值為字串陣列）",
+        lambda v: isinstance(v, dict) and all(isinstance(x, list) and all(isinstance(s, str) for s in x) for x in v.values()),
+    ),
 }
 
 
