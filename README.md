@@ -17,7 +17,7 @@
 | [`name-files`](skills/name-files) | 可攜 ASCII kebab-case 命名與文件庫結構檢查 |
 | [`open-pull-request`](skills/open-pull-request) | GitHub／GitLab PR 流程、squash auto-merge、狀態查驗 |
 | [`structure-docs`](skills/structure-docs) | Diátaxis 文件結構、索引、斷鏈與 ADR 唯增檢查 |
-| [`write-dsrm-technical-report`](skills/write-dsrm-technical-report) | DSRM 技術報告撰寫與審查（含臺灣學位檢核） |
+| [`write-dsrm-technical-report`](skills/write-dsrm-technical-report) | 專業報告（.qmd 等）撰寫與審查：圖表為主，不寫自問自答與流水帳；產物類依 DSRM（含臺灣學位檢核） |
 
 | 安裝層 | 適用 |
 |--------|------|

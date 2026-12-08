@@ -56,6 +56,8 @@ TEXT_SUFFIXES = {".md", ".py", ".sh", ".yml", ".yaml", ".json", ".toml", ".lua",
 README = ROOT / "README.md"
 CATALOG_ROW = re.compile(r"^\| \[`([^`]+)`\]\(([^)]+)\) \| (.*) \|$", re.MULTILINE)
 LINK = re.compile(r"\]\((?!https?://|mailto:|#)([^)\s]+)\)")
+# 圍欄程式碼區塊裡的 `](…)` 是範例語法，不是連結。
+FENCE = re.compile(r"^(`{3,}|~{3,}).*?^\1[ \t]*$", re.MULTILINE | re.DOTALL)
 HOOK_IMPORT = re.compile(r"^\s*(import _hook_runtime\b|from _hook_runtime import)", re.MULTILINE)
 
 errors: list[str] = []
@@ -136,7 +138,7 @@ def check_content(skill: Path) -> None:
         if FORBIDDEN_REPO_REF in text:
             errors.append(f"{rel(path)}: 技能內容不應出現來源 repo 名稱 {FORBIDDEN_REPO_REF!r}")
         if path.suffix == ".md":
-            for target in LINK.findall(text):
+            for target in LINK.findall(FENCE.sub("", text)):
                 target_path = target.split("#", 1)[0]
                 if target_path and not (path.parent / target_path).exists():
                     errors.append(f"{rel(path)}: 連結失效 {target}")
