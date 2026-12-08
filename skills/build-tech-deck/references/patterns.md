@@ -142,7 +142,7 @@ slides:
 | `draw.py` | 繪圖原語：文字、線、圓角卡片、徽章、表格框線 | 新的畫法 |
 | `blocks/` | 每種區塊一個模組，模組裡的 `BLOCK` 宣告欄位表、繪圖、大綱、額外驗證、高度估算與卡片欄寬；`REGISTRY` 收齊 | 新增或改區塊 |
 | `template.py` | 由 `Theme` 產生真正的 PPTX 範本：佈景主題、母片、七個具名版面 | 新增版面、換母片結構 |
-| `cover.py` | 分割封面右側的架構縮影（`cover-figure`）：驗證與依內容排版 | 縮影的層型變動 |
+| `cover.py` | 分割封面右側的架構縮影（`cover-figure`）：驗證、依內容排版與大綱 | 縮影的版型或層型變動 |
 | `engine.py` | 逐頁版面配置（`Deck`）與由規格產出整份簡報（`render`、`build`） | 版型變動 |
 | `pipeline.py` | 建置＋零折行與白話命名檢查＋與交付檔比對，回傳 `Result`；`deckstyle build` 與專案自己的建置腳本共用 | 檢查流程變動 |
 | `spec.py`、`schema.py` | 頁面與最上層的欄位、依區塊的欄位表驗證、由同一份欄位表產生 JSON Schema | 頁面或最上層欄位變動 |

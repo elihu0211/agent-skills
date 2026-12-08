@@ -50,9 +50,12 @@ def _object(schema: Mapping[str, Any], types: Mapping[str, Any], extra: dict[str
 def _cover() -> dict[str, Any]:
     from . import cover  # 延後匯入：cover 也是繪圖程式（需要 python-pptx）
 
-    obj = _object(cover.FIELDS, dict.fromkeys(cover.TEXT_FIELDS, STR))
-    obj["properties"]["layers"]["minItems"] = cover.MIN_LAYERS
-    return obj
+    types = {**dict.fromkeys(cover.TEXT_FIELDS, STR), "headers": {**STRS, "minItems": 2, "maxItems": 2}}
+    layers = _object(cover.FIELDS, types)
+    layers["properties"]["layers"]["minItems"] = cover.MIN_LAYERS
+    mapping = _object(cover.MAPPING_FIELDS, types)
+    mapping["properties"]["rows"]["minItems"] = cover.MIN_ROWS
+    return {"oneOf": [layers, mapping]}  # 版型各一份欄位表
 
 
 def _blocks() -> list[dict[str, Any]]:

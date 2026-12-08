@@ -97,6 +97,10 @@ def export(spec: Mapping[str, Any]) -> str:
     meta = [f"作者：{format_author(normalize_authors(spec['author']))}"]
     meta += [f"{k}：{spec[k]}" for k in ("date",) if spec.get(k)]
     out += ["　".join(meta), ""]
+    if "cover_figure" in spec:
+        from .cover import outline as cover_outline  # 延後匯入：cover 匯入本檔的輔助函式
+
+        out += [cover_outline(spec["cover_figure"]), ""]
     if spec.get("notes"):
         out += [f"> 講稿：{spec['notes']}", ""]
     for page in slides_of(spec):
