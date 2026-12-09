@@ -1,11 +1,14 @@
-"""簡報品質檢查：零折行與白話命名，讀建好的 `.pptx`。
+"""簡報品質檢查：零折行、白話命名與文字互壓，讀建好的 `.pptx`。
 
 - `lint_wrap`：以字級與字元寬度估算每段文字，找出會折行、孤字或單行過長的段落。字寬估法見 `measure.py`，
   粗體多估 `bold_extra`；門檻（安全係數、孤字字數）取自設計參數 `design.yml` 的 `lint`。估算不取代轉 PDF 後的逐頁目視。
 - `lint_names`：投影片與講稿備註不得出現讀者看不懂的代碼名稱（snake_case 識別字、檔名、路徑與端點，
   加上各簡報自己在規格 `lint.deny` 列出的倉庫與服務代號）。
 
-兩者都回傳違規的 dict 清單（空清單＝通過），由 CLI 與測試共用。
+- `lint_overlap`：同頁兩個形狀裡的字實際占的範圍（由字級、折行、對齊與錨點估出）互相重疊；不依賴任何區塊的宣告，
+  所以引擎或規格哪裡讓卡片與文字壓在一起，都會在這裡被抓到。
+
+三者都回傳違規的 dict 清單（空清單＝通過），由 CLI 與測試共用。
 """
 
 from __future__ import annotations
@@ -18,6 +21,7 @@ from typing import Any
 
 from pptx import Presentation
 from pptx.enum.shapes import MSO_SHAPE_TYPE, PP_PLACEHOLDER
+from pptx.enum.text import MSO_ANCHOR, PP_ALIGN
 from pptx.util import Emu
 
 from . import design
@@ -353,6 +357,111 @@ def lint_names(
     return out
 
 
+_OVERLAP_TOL = 0.02  # 英吋：兩段字的範圍互壓的寬與高都超過它才算（估算與四捨五入的誤差不報）
+_EMU = 914400
+_Box = tuple[float, float, float, float]  # (左, 上, 右, 下)，英吋
+
+
+def _ink_box(shape: Any, base: _Inherited, cfg: design.Lint, line_em: float) -> _Box | None:
+    """文字框裡的字實際占的範圍（英吋）：由段落的字級、折行數、對齊與垂直錨點估出，不是形狀的外框。
+
+    形狀大、字少的卡片只占中間一小塊，掛在卡片角上的徽章因此不算壓到卡片的字；真正的互壓是兩段字疊在一起。
+    對齊與錨點沒寫在 XML 裡時照 OOXML 預設（靠左、靠上）；placeholder 的對齊與錨點來自版面，沒有就取整個框。
+    """
+    frame = shape.text_frame
+    if not frame.text.strip() or None in (shape.left, shape.top, shape.width, shape.height):
+        return None
+    body = frame._bodyPr
+    inset = {a: int(v) if (v := body.get(a)) is not None else None for a in ("lIns", "tIns", "rIns", "bIns")}
+    left_in = (inset["lIns"] if inset["lIns"] is not None else base.left) / _EMU
+    right_in = (inset["rIns"] if inset["rIns"] is not None else base.right) / _EMU
+    top_in = (inset["tIns"] if inset["tIns"] is not None else 45720) / _EMU
+    bot_in = (inset["bIns"] if inset["bIns"] is not None else 45720) / _EMU
+    x0, y0 = shape.left / _EMU, shape.top / _EMU
+    w, h = shape.width / _EMU, shape.height / _EMU
+    avail_pt = max(1.0, (w - left_in - right_in) * 72)
+    wraps = frame.word_wrap is not False
+    heights: list[float] = []
+    spans: list[tuple[float, float]] = []  # 各段 (起, 止)，英吋，相對於形狀左緣
+    placeholder = getattr(shape, "is_placeholder", False)
+    for par in frame.paragraphs:
+        if not "".join(r.text for r in par.runs).strip():
+            continue
+        width_pt, size = _para_width_pt(par, cfg.bold_extra, base)
+        breaks = 1 + sum(1 for el in par._p if el.tag == f"{_A}br")
+        lines = max(breaks, int(width_pt // avail_pt) + 1 if wraps else breaks)
+        gap = ((par.space_before or 0) + (par.space_after or 0)) / _EMU
+        heights.append(lines * size * line_em / 72.0 + gap)
+        shown = min(width_pt / 72.0, w - left_in - right_in) if wraps else width_pt / 72.0
+        align = par.alignment
+        if align is None and placeholder:
+            spans.append((left_in, w - right_in))
+            continue
+        room = w - left_in - right_in
+        if align in (PP_ALIGN.CENTER,):
+            start = left_in + (room - shown) / 2
+        elif align in (PP_ALIGN.RIGHT,):
+            start = left_in + room - shown
+        else:
+            start = left_in
+        spans.append((start, start + shown))
+    if not heights:
+        return None
+    text_h = sum(heights)
+    anchor = frame.vertical_anchor
+    if anchor is None and placeholder:
+        top = top_in
+        text_h = h - top_in - bot_in
+    elif anchor == MSO_ANCHOR.MIDDLE:
+        top = top_in + (h - top_in - bot_in - text_h) / 2
+    elif anchor == MSO_ANCHOR.BOTTOM:
+        top = h - bot_in - text_h
+    else:
+        top = top_in
+    return (
+        x0 + min(a for a, _ in spans),
+        y0 + top,
+        x0 + max(b for _, b in spans),
+        y0 + top + text_h,
+    )
+
+
+def lint_overlap(path: str | Path) -> list[dict[str, Any]]:
+    """文字互壓：同頁兩個形狀裡的字，實際占的範圍有重疊，回傳互壓的頁、兩處文字與重疊的寬高（英吋）。
+
+    量的是字（由字級、折行、對齊與錨點估出），不是形狀外框：色塊上的字、掛在卡片角上的徽章都不算。
+    不依賴任何區塊的宣告，任何來源的 `.pptx` 都能查；表格與圖表在各自的元件內排版，不在此檢查。
+    """
+    cfg = design.load().lint
+    line_em = design.load().type.line_em
+    prs = Presentation(str(path))
+    out: list[dict[str, Any]] = []
+    for no, slide in enumerate(prs.slides, start=1):
+        inks: list[tuple[Any, _Box]] = []
+        for shape in _leaves(slide.shapes):
+            if shape.has_text_frame and (box := _ink_box(shape, _inherited(slide, shape), cfg, line_em)):
+                inks.append((shape, box))
+        for i, (a, ba) in enumerate(inks):
+            for b, bb in inks[i + 1 :]:
+                w = min(ba[2], bb[2]) - max(ba[0], bb[0])
+                h = min(ba[3], bb[3]) - max(ba[1], bb[1])
+                if w > _OVERLAP_TOL and h > _OVERLAP_TOL:
+                    out.append(
+                        {
+                            "slide": no,
+                            "where": f"「{_clip(a.text_frame.text)}」與「{_clip(b.text_frame.text)}」",
+                            "type": "文字互壓",
+                            "overlap_in": [round(w, 2), round(h, 2)],
+                        }
+                    )
+    return out
+
+
+def _clip(text: str, n: int = 12) -> str:
+    one = " ".join(text.split())
+    return one if len(one) <= n else one[:n] + "…"
+
+
 def format_wrap(issue: dict[str, Any]) -> str:
     return (
         f"第 {issue['slide']} 頁 {issue['where']}：{issue['type']}"
@@ -365,14 +474,26 @@ def format_names(issue: dict[str, Any]) -> str:
     return f"第 {issue['slide']} 頁 {issue['where']}：{issue['type']}「{issue['text']}」，{advice}"
 
 
-def issue_lines(wrap: Iterable[dict[str, Any]], names: Iterable[dict[str, Any]]) -> list[str]:
-    """兩項檢查的違規，每處一行。"""
-    return [*map(format_wrap, wrap), *map(format_names, names)]
+def format_overlap(issue: dict[str, Any]) -> str:
+    w, h = issue["overlap_in"]
+    return (
+        f"第 {issue['slide']} 頁 {issue['where']}：{issue['type']}（重疊 {w}×{h} 吋），拉開區塊、縮短文字或減少同頁區塊"
+    )
 
 
-def summary_lines(wrap: Sequence[dict[str, Any]], names: Sequence[dict[str, Any]]) -> list[str]:
-    """兩項檢查各一行總結。"""
+def issue_lines(
+    wrap: Iterable[dict[str, Any]], names: Iterable[dict[str, Any]], overlap: Iterable[dict[str, Any]] = ()
+) -> list[str]:
+    """三項檢查的違規，每處一行。"""
+    return [*map(format_wrap, wrap), *map(format_names, names), *map(format_overlap, overlap)]
+
+
+def summary_lines(
+    wrap: Sequence[dict[str, Any]], names: Sequence[dict[str, Any]], overlap: Sequence[dict[str, Any]] = ()
+) -> list[str]:
+    """三項檢查各一行總結。"""
     return [
         "折行檢查：" + (f"違規 {len(wrap)} 處" if wrap else "未發現折行風險"),
         "白話與文風：" + (f"違規 {len(names)} 處" if names else "未發現代碼名稱與生成式套路"),
+        "文字互壓：" + (f"違規 {len(overlap)} 處" if overlap else "未發現文字互壓"),
     ]

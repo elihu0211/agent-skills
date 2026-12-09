@@ -24,19 +24,20 @@ class Result:
     pages: int
     wrap: list[dict[str, Any]] = field(default_factory=list)  # 零折行的違規
     names: list[dict[str, Any]] = field(default_factory=list)  # 白話命名的違規
+    overlap: list[dict[str, Any]] = field(default_factory=list)  # 文字互壓的違規
     stale: str | None = None  # `check`：交付檔不是現在建得出來的那一份的原因
 
     @property
     def ok(self) -> bool:
-        return not self.wrap and not self.names and not self.stale
+        return not self.wrap and not self.names and not self.overlap and not self.stale
 
     def issues(self) -> list[str]:
         """每處違規一行（第幾頁、哪裡、什麼問題）。"""
-        return lint.issue_lines(self.wrap, self.names)
+        return lint.issue_lines(self.wrap, self.names, self.overlap)
 
     def summary(self) -> list[str]:
-        """兩項檢查各一行總結。"""
-        return lint.summary_lines(self.wrap, self.names)
+        """三項檢查各一行總結。"""
+        return lint.summary_lines(self.wrap, self.names, self.overlap)
 
     def as_dict(self) -> dict[str, Any]:
         return {
@@ -45,20 +46,27 @@ class Result:
             "pages": self.pages,
             "wrap": self.wrap,
             "names": self.names,
+            "overlap": self.overlap,
             "stale_reason": self.stale,
         }
 
 
-def _lint(spec: Mapping[str, Any], pptx: Path) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+def _lint(
+    spec: Mapping[str, Any], pptx: Path
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]]]:
     cfg = spec.get("lint", {})
-    return lint.lint_wrap(pptx), lint.lint_names(pptx, cfg.get("deny", ()), cfg.get("allow", ()), True)
+    return (
+        lint.lint_wrap(pptx),
+        lint.lint_names(pptx, cfg.get("deny", ()), cfg.get("allow", ()), True),
+        lint.lint_overlap(pptx),
+    )
 
 
 def build(spec: Mapping[str, Any], out: Path, base: Path, *, run_lint: bool = True) -> Result:
     """建出 `out` 並跑檢查（`run_lint=False` 只建置）。`base` 是簡報目錄：圖片路徑與品牌都從這裡找。"""
     pages = engine.build(spec, out, base, Theme.load(base, spec["lang"]))
-    wrap, names = _lint(spec, out) if run_lint else ([], [])
-    return Result(out, pages, wrap, names)
+    wrap, names, overlap = _lint(spec, out) if run_lint else ([], [], [])
+    return Result(out, pages, wrap, names, overlap)
 
 
 def check(spec: Mapping[str, Any], delivered: Path, base: Path, *, run_lint: bool = True) -> Result:
@@ -66,4 +74,4 @@ def check(spec: Mapping[str, Any], delivered: Path, base: Path, *, run_lint: boo
     with tempfile.TemporaryDirectory(prefix="deck-check-") as tmp:
         built = build(spec, Path(tmp) / "check.pptx", base, run_lint=run_lint)
         stale = verify.stale_reason(built.output, delivered)
-    return Result(delivered, built.pages, built.wrap, built.names, stale)
+    return Result(delivered, built.pages, built.wrap, built.names, built.overlap, stale)
