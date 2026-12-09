@@ -1,7 +1,7 @@
 # Hook 與自動化整合（選擇性啟用）
 
 `scripts/hook.py` 與 `scripts/lint_names.py` 採用 **opt-in（選擇性啟用）** 設計：
-- **僅擋新建檔案**：`PreToolUse --guard` 預設只檢查尚不存在的新檔路徑（除非加 `--strict-existing`），編輯既有的歷史遺留檔名不會被打斷。`--check`（編輯後）新舊檔案都查。
+- **僅擋新建檔案**：`PreToolUse --guard` 預設只檢查尚不存在的新檔路徑（除非加 `--strict-existing`），編輯既有的歷史遺留檔名不會被打斷。`--check`（編輯後）新舊檔案都查；`--files`（pre-commit、命令列）也一律連既有檔一起查。
 - **可設定例外**：專案 `.agents/name-files.json` 追加到技能內建的 `assets/naming-rules.json`：
   ```json
   {

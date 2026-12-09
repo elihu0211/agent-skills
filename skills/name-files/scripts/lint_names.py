@@ -35,6 +35,8 @@ CONFIG_SCHEMA = {"allow_names": "list[str]", "ignore_dirs": "list[str]", "ignore
 _WIN_RESERVED = {"CON", "PRN", "AUX", "NUL"} | {f"{p}{d}" for p in ("COM", "LPT") for d in "123456789¹²³"}
 _WIN_CHARS = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
 _KEBAB = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
+# 放原始碼的目錄可用：Python 套件的 my_package、Jest 的 __tests__（連字號不能 import，PEP 8 允許底線）
+_SNAKE_DIR = re.compile(r"^_{0,2}[a-z0-9]+(?:_[a-z0-9]+)*(?:__)?$")
 # 只看結尾的版本／複本字樣：copy-editing-guide、old-growth-forest、期末報告的 final/ 都不是版本
 _VERSION_MARK = re.compile(r"^(?:final|copy|old|bak|v\d+)$")
 
@@ -61,7 +63,7 @@ def load_rules(root: Path) -> Rules:
     )
 
 
-def segment_issues(seg: str, *, is_file: bool, rules: Rules) -> list[tuple[str, str]]:
+def segment_issues(seg: str, *, is_file: bool, rules: Rules, source_dir: bool = False) -> list[tuple[str, str]]:
     """單一路徑節點的問題：[(規則, 說明)]。`.` 開頭的名稱與工具規定名稱不檢查。"""
     if not seg or seg.startswith(".") or seg in rules.allow_names:
         return []
@@ -86,7 +88,7 @@ def segment_issues(seg: str, *, is_file: bool, rules: Rules) -> list[tuple[str, 
     if len(tokens) > 1 and _VERSION_MARK.match(tokens[-1]):
         out.append(("version-word", f"'{seg}' 結尾帶版本／複本字樣（版本交給 git）"))
     # 多段副檔名（archive.tar.gz、site.min.css）逐段檢查
-    if not out and not all(_KEBAB.match(p) for p in parts):
+    if not out and not all(_KEBAB.match(p) for p in parts) and not (source_dir and _SNAKE_DIR.match(seg)):
         kind = "檔名" if is_file else "目錄"
         out.append(("not-kebab-case", f"{kind} '{seg}' 應改用小寫 ASCII kebab-case（a-z、0-9、-，副檔名用 .）"))
     return out
@@ -100,6 +102,15 @@ def _relative(target: Path, root: Path) -> tuple[Path, Path]:
         except ValueError:
             continue
     return target.parent, Path(target.name)
+
+
+def _holds_source(directory: Path, rules: Rules) -> bool:
+    """目錄（含子目錄）裡有沒有依語言慣例命名的原始碼；找到第一個就停。"""
+    for _, dirs, files in os.walk(directory):
+        if any(Path(f).suffix.lower() in rules.language_exts for f in files):
+            return True
+        dirs[:] = [d for d in dirs if d not in rules.ignore_dirs and not d.startswith(".")]
+    return False
 
 
 def _case_twins(parent: Path, name: str, siblings: list[str]) -> list[str]:
@@ -135,8 +146,16 @@ def check_path(target: Path, root: Path, rules: Rules, listings: dict[Path, list
     for i, part in enumerate(parts):
         where = "/".join(parts[: i + 1])
         is_file = i == len(parts) - 1 and not target.is_dir()
-        findings.extend(dc.Finding(rule, where, None, msg) for rule, msg in segment_issues(part, is_file=is_file, rules=rules))
         parent = base.joinpath(*parts[:i])
+        # 新建檔案時目錄可能還不存在，所以也看 target 本身是不是原始碼
+        source_dir = (
+            not is_file
+            and _SNAKE_DIR.match(part) is not None
+            and not _KEBAB.match(part)
+            and ((i < len(parts) - 1 and target.suffix.lower() in rules.language_exts) or _holds_source(parent / part, rules))
+        )
+        issues = segment_issues(part, is_file=is_file, rules=rules, source_dir=source_dir)
+        findings.extend(dc.Finding(rule, where, None, msg) for rule, msg in issues)
         if parent not in listings:
             listings[parent] = os.listdir(parent) if parent.is_dir() else []
         twins = _case_twins(parent, part, listings[parent])

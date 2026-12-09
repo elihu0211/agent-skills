@@ -20,7 +20,7 @@ metadata:
 2. **順序重要時加零填補數字前綴。** `01-`、`02-` … `10-`，讓字典序等於閱讀順序。巢狀系列重複上層編號：`03-corpus/03-05-pending-source-integration.qmd`。順序不重要就不加數字。
 3. **用字描述內容。** 如 `03-05-pending-source-integration`（而非 `03-05-part-2`）。版本交給 git，檔名結尾不帶 `-final`、`-v3`、`-copy`、`-old`、`-bak`（`language_exts` 列出的程式原始碼免查此項）；日期只有在「日期就是身分」時才用 ISO 8601（`2026-10-23-incident.md`）。
 4. **標題放中繼資料。** front matter 的 `title:`（Markdown、Quarto、Pandoc）、`\title{}`（LaTeX），或第一個標題。讀者看到標題，工具看到路徑。輸出（PDF、HTML）顯示標題，所以 ASCII 路徑不損失資訊。
-5. **工具規定的名稱優先。** 保留工具要求的大小寫與形式：`README.md`、`AGENTS.md`、`SKILL.md`、`LICENSE`、`Dockerfile`、`Makefile`、`Gemfile.lock`、`CITATION.cff`、`.gitignore`。開頭的 `_` 保留工具含義（Quarto 的 include 片段與 `_quarto.yml`、`_extensions/`），其後的名稱照規則 1。原始碼依其語言慣例（Python 模組 `snake_case`、TypeScript 元件 `PascalCase`）；LaTeX、Markdown、Shell 腳本等不是程式模組，照規則 1 與 3。
+5. **工具規定的名稱優先。** 保留工具要求的大小寫與形式：`README.md`、`AGENTS.md`、`SKILL.md`、`LICENSE`、`Dockerfile`、`Makefile`、`Gemfile.lock`、`CITATION.cff`、`.gitignore`。開頭的 `_` 保留工具含義（Quarto 的 include 片段與 `_quarto.yml`、`_extensions/`），其後的名稱照規則 1。原始碼依其語言慣例（Python 模組 `snake_case`，TypeScript、Vue、Svelte 元件 `PascalCase`）；放原始碼的目錄也可用 `snake_case`（Python 套件、`__tests__/`）；LaTeX、Markdown、Shell 腳本等不是程式模組，照規則 1 與 3。
 6. **在 Windows 上也要能用。** 不用保留裝置名稱（`CON`、`PRN`、`AUX`、`NUL`、`COM1`–`COM9`、`LPT1`–`LPT9` 含上標數字，加副檔名也不行）；不以空白或句點結尾；不用保留字元或控制字元；同目錄不放只差大小寫的名稱；路徑長度低於 `max_path_length`（預設 200，替 clone 預留空間）。詳細依據見 [references/sources.md](references/sources.md)。
 7. **改名要保留歷史並驗證連結。** 照下方〈遷移檢核表〉在同一個 commit 用 `git mv`、重算相對連結與 include 並驗證；文件標題維持原樣。
 
@@ -48,7 +48,7 @@ python3 scripts/lint_names.py [路徑 ...] [--root 專案根] [--json] [--limit 
 - 規則代號：`whitespace`、`non-ascii`、`version-word`、`not-kebab-case`、`windows-reserved`、`windows-trailing`、`windows-char`、`case-collision`、`path-too-long`。目錄的問題報在目錄路徑上，只報一次。
 - 問題逐筆印到 stdout（`--limit` 只截斷文字，預設 50）；`--json` 印 `{"ok", "count", "findings": [{"rule", "file", "line", "message"}]}`，列出全部。結束碼：`0` 無問題、`1` 有問題、`2` 用法或環境錯誤（路徑不存在、設定檔格式錯誤或有不認得的鍵）。
 
-工具規定名稱、依語言慣例命名的副檔名、略過的目錄與路徑長度上限（程式 enforce 的是 `max_path_length`，預設 200；「替 clone 預留約 60」只是取捨說明，不是獨立常數）都在 `assets/naming-rules.json`；專案用 `.agents/name-files.json` 追加或調整，見 [references/integration.md](references/integration.md)。修改腳本後執行 `bash scripts/test.sh`。
+工具規定名稱、依語言慣例命名的副檔名、略過的目錄與路徑長度上限（`max_path_length`）都在 `assets/naming-rules.json`；專案用 `.agents/name-files.json` 追加或調整，見 [references/integration.md](references/integration.md)。修改腳本後執行 `bash scripts/test.sh`。
 
 ## 遷移檢核表
 

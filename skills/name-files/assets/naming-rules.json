@@ -18,6 +18,7 @@
     "GNUmakefile",
     "Gemfile",
     "Gemfile.lock",
+    "Jenkinsfile",
     "Justfile",
     "LICENSE",
     "LICENSE.md",
@@ -37,8 +38,8 @@
   ],
   "language_exts": [
     ".c", ".cc", ".cjs", ".cpp", ".cs", ".ex", ".exs", ".go", ".h", ".hpp", ".java", ".js", ".jsx",
-    ".kt", ".kts", ".lua", ".mjs", ".php", ".ps1", ".py", ".pyi", ".rb", ".rs", ".scala", ".swift",
-    ".ts", ".tsx"
+    ".kt", ".kts", ".lua", ".mjs", ".php", ".ps1", ".py", ".pyi", ".rb", ".rs", ".scala", ".svelte",
+    ".swift", ".ts", ".tsx", ".vue"
   ],
   "ignore_dirs": ["__pycache__", "_extensions", "_output", "_site", "build", "dist", "node_modules", "target", "venv"],
   "max_path_length": 200

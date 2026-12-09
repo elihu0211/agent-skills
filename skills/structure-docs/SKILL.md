@@ -35,16 +35,16 @@ metadata:
 ## 驗證腳本
 
 ```bash
-python3 scripts/check_docs.py [--root 專案根] [--docs-dir docs] [--index docs/README.md] [--limit N] [--json]
+python3 scripts/check_docs.py [--root 專案根] [--docs-dir docs] [--index docs/README.md] [--base REF] [--limit N] [--json]
 ```
 
 只檢查文件目錄下的 `.md`（略過 `.` 開頭子目錄；`.qmd`、`.mdx` 等不看）：
 
 - **索引登記**（`missing-index`、`unindexed-doc`）：索引裡要有一個相對連結指到該文件；只提到檔名的文字不算。
-- **相對連結**（`broken-link`）：連結目標要存在；支援 `<含 空白.md>`、`%20` 編碼、`#錨點` 與連結標題，略過程式碼區塊與外部網址。
-- **已採用 ADR 只增不改**（`accepted-adr-modified`、`accepted-adr-status-invalid`）：與 `HEAD` 比對，只允許改狀態行（維持 `Accepted` 或改為 `Superseded`／`Deprecated`）、加空行或指向取代者的行（`Superseded by …`、`已由 … 取代`）。ADR 指位於 `adr_dir`（設定檔）、`adr/`／`adrs/`／`decisions/` 目錄或其子目錄，或檔名有 `adr`／`decision`／`decisions`／`決策` 字詞的文件；其他文件即使有 `Status:` 行也不鎖。
+- **相對連結**（`broken-link`）：連結目標要存在；支援行內與參照式寫法（`[文字][標籤]`、`[標籤][]`、`[標籤]` 配 `[標籤]: 路徑`；沒被引用的定義不算連結）、`<含 空白.md>`、`%20` 編碼、`#錨點` 與連結標題，略過程式碼區塊與外部網址。
+- **已採用 ADR 只增不改**（`accepted-adr-modified`、`accepted-adr-status-invalid`）：與 `HEAD` 比對（`--base REF` 改比 REF 與 `HEAD` 的 merge-base，已提交的改寫才抓得到；改名或刪除的檔不比對），只允許改狀態行（`狀態：…` 單行，或 `## 狀態`／`## Status` 標題下第一行；維持 `Accepted` 或改為 `Superseded`／`Deprecated`）、加空行或指向取代者的行（`Superseded by …`、`已由 … 取代`）。ADR 指位於 `adr_dir`（設定檔）、`adr/`／`adrs/`／`decisions/` 目錄或其子目錄，或檔名有 `adr`／`decision`／`decisions`／`決策` 字詞的文件；其他文件即使有 `Status:` 行也不鎖。
 
-問題逐筆印到 stdout（`檔案:行: [規則] 說明`；`--limit` 預設 50，`0` 為全部，只截斷文字）；`--json` 印 `{"ok", "count", "findings": [{"rule", "file", "line", "message"}], "docs_dir", "index_file", "doc_count"}`，列出全部。結束碼：`0` 無問題、`1` 有問題、`2` 用法或環境錯誤（文件目錄不存在、設定檔格式錯誤或有不認得的鍵）。`--docs-dir`、`--index` 與設定檔都相對於 `--root`。修改腳本後執行 `bash scripts/test.sh`。
+問題逐筆印到 stdout（`檔案:行: [規則] 說明`；`--limit` 預設 50，`0` 為全部，只截斷文字）；`--json` 印 `{"ok", "count", "findings": [{"rule", "file", "line", "message"}], "docs_dir", "index_file", "doc_count"}`，列出全部。結束碼：`0` 無問題、`1` 有問題、`2` 用法或環境錯誤（文件目錄不存在、設定檔格式錯誤或有不認得的鍵、`--base` 解析不到）。`--docs-dir`、`--index` 與設定檔都相對於 `--root`。修改腳本後執行 `bash scripts/test.sh`。
 
 ## repo 慣例優先
 
