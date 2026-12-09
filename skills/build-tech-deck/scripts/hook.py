@@ -5,7 +5,7 @@
 # ///
 """跨宿主 Hook：簡報規格一改就建置到暫存檔，跑規格驗證、版面溢出、零折行與白話命名檢查。
 
-支援 Claude Code、Cursor、Gemini CLI 與純 CLI（`--adapter auto|claude|cursor|gemini|plain`）：
+支援 Claude Code、Cursor、Gemini CLI、Antigravity CLI 與純 CLI（`--adapter auto|claude|cursor|gemini|antigravity|plain`）：
 - PostToolUse（預設）：檢查被編輯的簡報規格。
 - Stop（`--stop`）：依 git 列出工作樹裡改過的規格、品牌（`_brand.*`）、設定（`_quarto.*`／`_metadata.*`）
   逐份檢查；依賴指紋（見 `_dependency_stamp`）和上次通過時相同就不重跑。

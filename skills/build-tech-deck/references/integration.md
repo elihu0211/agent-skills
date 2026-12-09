@@ -12,7 +12,7 @@ hook 做的事：被改到的檔案若是簡報規格（最上層有 `slides:` �
 宿主現況（2026-12-09 核對）：
 
 - **Cursor**：官網公告改名 Grok Build（[changelog](https://cursor.com/changelog) 頁首），`cursor.com/docs/agent/hooks` 轉到 [Grok Build 的 hooks 文件](https://docs.grok.com/build/agents-window/hooks)；設定檔仍是 `.cursor/hooks.json`。
-- **Gemini CLI**：免費與 Google AI Pro／Ultra 使用者自 2026-06-18 起改由 Antigravity CLI 提供服務，Gemini Code Assist Standard／Enterprise 授權與付費 API key 不受影響（[公告](https://developers.googleblog.com/an-important-update-transitioning-gemini-cli-to-antigravity-cli/)）。[Antigravity 的 hooks](https://antigravity.google/docs/hooks/) 用另外的設定檔（如 `.agents/hooks.json`）與事件名稱，本技能沒有它的接線。
+- **Gemini CLI**：免費與 Google AI Pro／Ultra 使用者自 2026-06-18 起改由 Antigravity CLI 提供服務，Gemini Code Assist Standard／Enterprise 授權與付費 API key 不受影響（[公告](https://developers.googleblog.com/an-important-update-transitioning-gemini-cli-to-antigravity-cli/)）。[Antigravity 的 hooks](https://antigravity.google/docs/hooks/) 用另外的設定檔（如 `.agents/hooks.json`）與事件名稱，接線見本頁的 Antigravity CLI 段落。
 
 本頁 Cursor、Gemini CLI 用到的事件名稱、設定檔位置與專案根環境變數同日核對過；Claude Code 的部分這次沒有重新核對。
 
@@ -33,6 +33,7 @@ uv run .agents/skills/build-tech-deck/scripts/hook.py --install
 - Claude Code（`PostToolUse` 與 `Stop`）
 - Cursor（`afterFileEdit` 與 `stop`）
 - Gemini CLI（`AfterTool` 與 `AfterAgent`）
+- Antigravity CLI（`PostToolUse` 與 `Stop`）
 
 ## 方式一：Git / CI（與 AI 工具無關）
 
@@ -144,6 +145,36 @@ pre-commit 把這次涉及的 YAML 檔名接在 `--files` 後面，一次可能�
             "command": "uv run --quiet \"$GEMINI_PROJECT_DIR\"/.agents/skills/build-tech-deck/scripts/hook.py --adapter gemini --stop"
           }
         ]
+      }
+    ]
+  }
+}
+```
+
+## 方式五：Antigravity CLI（`.agents/hooks.json`）
+
+指令的工作目錄是 `hooks.json` 所在的 `.agents/`，路徑從那裡起算；全域設定 `~/.gemini/config/hooks.json` 改寫 `"$HOME"/.agents/skills/build-tech-deck/scripts/hook.py`。最上層鍵是 hook 的名稱，多個技能可併在同一個檔案。`timeout` 以秒計、預設 30。hook 跑不起來（找不到指令、逾時、非零結束碼）時 Antigravity 一律放行。`PostToolUse` 沒有附加脈絡的欄位：檢查沒過時，回饋訊息會取代那次工具結果（開頭註明工具已執行）；通過時不回內容，執行環境問題只寫到 stderr。`Stop` 沒過時以 `decision: continue` 要 agent 續跑；已續跑過一次、使用者取消、出錯或超過上限時不阻擋。`hook.py --install` 不寫 `.agents/hooks.json`，這份要自己加。格式依 [Antigravity hooks](https://antigravity.google/docs/hooks/) 與 CLI 1.5.25 內附文件（2026-12-09 核對）；尚未在實際的 session 觸發驗證。
+
+```json
+{
+  "build-tech-deck": {
+    "PostToolUse": [
+      {
+        "matcher": "write_file|edit_file",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "uv run --quiet skills/build-tech-deck/scripts/hook.py --adapter antigravity",
+            "timeout": 300
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "type": "command",
+        "command": "uv run --quiet skills/build-tech-deck/scripts/hook.py --adapter antigravity --stop",
+        "timeout": 600
       }
     ]
   }

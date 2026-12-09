@@ -5,10 +5,12 @@
 
 from __future__ import annotations
 
+import argparse
 import io
 import json
 import subprocess
 import sys
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -209,3 +211,127 @@ def test_git_changed_files_handles_renames_and_subdirs(tmp_path: Path) -> None:
     changed = hr.git_changed_files(tmp_path / "proj", include_deleted=True)
     assert changed is not None
     assert sorted(p.name for p in changed) == ["added.md", "old.md"]
+
+
+# ---- Antigravity ------------------------------------------------------------
+
+
+def antigravity(workspace: Path, **extra) -> dict:
+    return {"conversationId": "c1", "workspacePaths": [str(workspace)], "cwd": str(workspace), **extra}
+
+
+def call(name: str, **args) -> dict:
+    return {"id": "t1", "name": name, "args": args}
+
+
+def test_antigravity_run_command_is_detected(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    # hook 行程的目錄是 hooks.json 所在的 .agents/；專案根要看輸入，也不吃別的宿主繼承下來的變數
+    (tmp_path / ".agents").mkdir()
+    monkeypatch.chdir(tmp_path / ".agents")
+    monkeypatch.setenv("CLAUDE_PROJECT_DIR", "/elsewhere")
+    feed(monkeypatch, antigravity(tmp_path, toolCall=call("run_command", CommandLine="git push")))
+    c = hr.read_context(event="pre_tool")
+    assert (c.adapter, c.tool_name, c.command, c.files) == ("antigravity", "run_command", "git push", ())
+    assert (c.project_root, c.work_dir, c.session_id) == (tmp_path.resolve(), tmp_path.resolve(), "c1")
+
+
+def test_antigravity_file_tools(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    feed(monkeypatch, antigravity(tmp_path, toolCall=call("write_file", Path="a.md", Content="x\n")))
+    c = hr.read_context(adapter="antigravity", event="pre_tool")
+    assert (c.files, c.content) == ((tmp_path.resolve() / "a.md",), "x\n")
+    for tool, args, files in (
+        ("write_file", {"Path": "a.md", "Content": "x", "Append": True}, 1),  # 附加的片段不是整檔內容
+        ("edit_file", {"Path": "a.md", "Target": "x", "Replacement": "y"}, 1),
+        ("read_file", {"Path": "a.md"}, 0),  # matcher 設太寬時，讀檔不該被擋
+    ):
+        feed(monkeypatch, antigravity(tmp_path, toolCall=call(tool, **args)))
+        c = hr.read_context(event="pre_tool")
+        assert (len(c.files), c.content) == (files, None), tool
+
+
+def test_antigravity_failed_tool_leaves_its_error_alone(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    feed(monkeypatch, antigravity(tmp_path, toolCall=call("write_file", Path="a.md"), error="denied"))
+    assert hr.read_context(event="post_tool").files == ()
+
+
+def test_antigravity_picks_the_workspace(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    one, two = tmp_path / "one", tmp_path / "two"
+    (one / ".agents").mkdir(parents=True)
+    (two / "sub").mkdir(parents=True)
+    payload = {"conversationId": "c1", "workspacePaths": [str(one), str(two)]}
+    monkeypatch.chdir(tmp_path)
+    feed(monkeypatch, {**payload, "cwd": str(two / "sub")})
+    assert hr.read_context(event="stop").project_root == two.resolve()
+    # hooks.json 屬於哪個工作區，就檢查哪個
+    monkeypatch.chdir(one / ".agents")
+    feed(monkeypatch, {**payload, "cwd": str(two)})
+    assert hr.read_context(event="stop").project_root == one.resolve()
+    # SessionStart 可能沒帶 cwd
+    feed(monkeypatch, payload)
+    c = hr.read_context(event="session_start")
+    assert (c.work_dir, c.project_root) == (one.resolve(), one.resolve())
+
+
+@pytest.mark.parametrize(
+    ("extra", "retry", "interrupted"),
+    [
+        ({"terminationReason": "NO_TOOL_CALL"}, False, False),
+        ({}, False, False),
+        ({"terminationReason": "NO_TOOL_CALL", "continuationActive": True}, True, False),
+        ({"terminationReason": "USER_CANCELED"}, False, True),
+        ({"terminationReason": "ERROR"}, False, True),
+        ({"terminationReason": "MAX_FORCED_INVOCATIONS"}, False, True),
+        ({"terminationReason": "TERMINAL_STEP_TYPE"}, False, False),
+    ],
+)
+def test_antigravity_stop_state(monkeypatch, tmp_path: Path, extra: dict, retry: bool, interrupted: bool) -> None:
+    feed(monkeypatch, antigravity(tmp_path, **extra))
+    c = hr.read_context(event="stop")
+    assert (c.stop_hook_active, c.interrupted) == (retry, interrupted)
+
+
+@pytest.mark.parametrize(
+    ("emit", "event", "expected"),
+    [
+        # 放行不能回 allow：那會替使用者核准工具、跳過權限詢問
+        ("pass", "pre_tool", {}),
+        ("pass", "post_tool", {}),
+        ("pass", "stop", {}),
+        ("pass", "session_start", {}),
+        ("env", "pre_tool", {}),
+        ("deny", "pre_tool", {"decision": "deny", "reason": "壞"}),
+        ("fail", "pre_tool", {"decision": "deny", "reason": "壞"}),
+        ("fail", "stop", {"decision": "continue", "reason": "壞"}),
+    ],
+)
+def test_antigravity_output(capsys, emit: str, event: str, expected: dict) -> None:
+    c = ctx("antigravity", event)
+    code = {
+        "pass": lambda: hr.emit_pass(c, "ok"),
+        "env": lambda: hr.emit_env(c, "壞"),
+        "deny": lambda: hr.emit_deny(c, "壞"),
+        "fail": lambda: hr.emit_fail(c, "壞"),
+    }[emit]()
+    # 非零結束碼在 Antigravity 等於放行，一律 0 加 JSON
+    assert code == 0
+    assert json.loads(capsys.readouterr().out) == expected
+
+
+def test_antigravity_post_tool_failure_replaces_the_result(capsys) -> None:
+    assert hr.emit_fail(ctx("antigravity", "post_tool"), "第 3 行壞了") == 0
+    out = json.loads(capsys.readouterr().out)
+    assert list(out) == ["overwriteResult"]
+    assert "第 3 行壞了" in out["overwriteResult"] and "已執行" in out["overwriteResult"]
+
+
+@pytest.mark.parametrize("state", [{"stop_hook_active": True}, {"interrupted": True}])
+def test_antigravity_stop_does_not_block_twice_or_after_cancel(capsys, state: dict) -> None:
+    assert hr.emit_fail(replace(ctx("antigravity", "stop"), **state), "壞") == 0
+    captured = capsys.readouterr()
+    assert json.loads(captured.out) == {} and "壞" in captured.err
+
+
+def test_antigravity_is_an_adapter_choice() -> None:
+    parser = argparse.ArgumentParser()
+    hr.add_host_args(parser)
+    assert parser.parse_args(["--adapter", "antigravity"]).adapter == "antigravity"

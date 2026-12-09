@@ -6,8 +6,8 @@
 """agent hook：依 session 登記 worktree 佔用租約，並攔截未經稽核的強刪分支、worktree 與遠端分支指令。
 
 租約以宿主給的 session 識別（`HookContext.session_id`：Claude Code、Gemini CLI 的 `session_id`，
-Cursor 的 `conversation_id`）為鍵，寫在 `<git-common-dir>/agent-leases/`：session 開始時寫入，
-每次經過守衛的 shell 指令前更新檔案時間（心跳），session 結束時刪除；超過 `LEASE_TTL_SECS`
+Cursor 的 `conversation_id`、Antigravity 的 `conversationId`）為鍵，寫在 `<git-common-dir>/agent-leases/`：session 開始時寫入，
+每次經過守衛的 shell 指令前更新檔案時間（心跳），session 結束時刪除（Antigravity 沒有結束事件）；超過 `LEASE_TTL_SECS`
 沒有心跳就算過期，`audit.py` 不再把它當成佔用。宿主沒給 session 識別時不寫租約。
 """
 

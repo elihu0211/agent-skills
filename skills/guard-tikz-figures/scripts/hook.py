@@ -2,7 +2,7 @@
 # requires-python = ">=3.11"
 # dependencies = []
 # ///
-"""跨宿主 Hook：檢查含 `tikzpicture` 的 `.qmd`／`.tex` 圖版面壓疊（支援 Claude Code、Cursor、Gemini CLI 與純 CLI）。
+"""跨宿主 Hook：檢查含 `tikzpicture` 的 `.qmd`／`.tex` 圖版面壓疊（支援 Claude Code、Cursor、Gemini CLI、Antigravity CLI 與純 CLI）。
 
 - PostToolUse（預設）：檢查被改動的檔案；加 `--static-on-edit` 時只跑讀原始碼的靜態規則（不啟動 TeX）。
 - Stop（`--stop`）：依 git 列出工作樹改過且含 `tikzpicture` 的 `.qmd`／`.tex` 執行完整量測檢查。

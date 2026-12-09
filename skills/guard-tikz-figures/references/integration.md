@@ -4,7 +4,7 @@
 
 - [check.py](#checkpy)：參數、結束碼、輸出
 - [編譯模式與快取](#編譯模式與快取)
-- [hook.py](#hookpy)：跨宿主整合（Claude Code、Cursor、Gemini CLI、Git）
+- [hook.py](#hookpy)：跨宿主整合（Claude Code、Cursor、Gemini CLI、Antigravity CLI、Git）
 - [接到建置、pre-push 與 CI](#接到建置pre-push-與-ci)
 - [測試與 fixture](#測試與-fixture)
 
@@ -59,15 +59,15 @@ uv run <技能目錄>/scripts/check.py FILE_OR_DIR... [--mode auto|quarto|latex]
 
 | 情況 | hook 的輸出 | 結束碼 |
 |------|-------------|--------|
-| 不是要檢查的檔、或圖都通過 | 有檢查時印通過摘要（Claude Code、Gemini CLI 以 `additionalContext` 交給 agent；`plain` 印到 stdout） | `0` |
-| 圖有壓疊 | 問題清單與 `references/rules.md` 的路徑，依宿主格式回饋給 agent：Claude Code 與 Cursor 編輯後寫到 stderr、Cursor 收尾用 `followup_message`、Gemini CLI 用 `decision: deny` | Claude Code `2`、Cursor 編輯後 `2`、其餘 `0`；`plain` 為 `1` |
-| 執行環境問題（找不到 uv、Quarto、TeX，逾時，stdin 不是 JSON） | 警告，不擋編輯：Claude Code、Gemini CLI 印 `{"systemMessage": "…"}`，Cursor 寫到 stderr | `0`（`plain` 為 `2`） |
+| 不是要檢查的檔、或圖都通過 | 有檢查時印通過摘要（Claude Code、Gemini CLI 以 `additionalContext` 交給 agent；Antigravity 回 `{}`；`plain` 印到 stdout） | `0` |
+| 圖有壓疊 | 問題清單與 `references/rules.md` 的路徑，依宿主格式回饋給 agent：Claude Code 與 Cursor 編輯後寫到 stderr、Cursor 收尾用 `followup_message`、Gemini CLI 用 `decision: deny`、Antigravity 編輯後用 `overwriteResult`、收尾用 `decision: continue` | Claude Code `2`、Cursor 編輯後 `2`、其餘 `0`；`plain` 為 `1` |
+| 執行環境問題（找不到 uv、Quarto、TeX，逾時，stdin 不是 JSON） | 警告，不擋編輯：Claude Code、Gemini CLI 印 `{"systemMessage": "…"}`，Cursor、Antigravity 寫到 stderr | `0`（`plain` 為 `2`） |
 
 收尾檢查已因這個 hook 續跑過一次仍沒過時，改成提醒、不再阻擋。
 
 | 參數 | 說明 |
 |------|------|
-| `--adapter` | `auto`（預設，依輸入判斷）、`claude`、`cursor`、`gemini`、`plain` |
+| `--adapter` | `auto`（預設，依輸入判斷）、`claude`、`cursor`、`gemini`、`antigravity`、`plain` |
 | `--files PATH...` | 不讀 stdin，直接檢查這些檔案或目錄（plain 模式，給 pre-commit 與命令列用） |
 | `--stop` | 收尾事件：依 git 檢查工作樹裡改過、新增或未追蹤且含 `tikzpicture` 的 `.qmd`／`.tex` |
 | `--static-on-edit` | 編輯後只跑靜態規則（不啟動 TeX），完整的量測留給 `--stop` |
@@ -80,7 +80,7 @@ uv run <技能目錄>/scripts/check.py FILE_OR_DIR... [--mode auto|quarto|latex]
 宿主現況（2026-12-09 核對）：
 
 - **Cursor**：官網公告改名 Grok Build（[changelog](https://cursor.com/changelog) 頁首），`cursor.com/docs/agent/hooks` 轉到 [Grok Build 的 hooks 文件](https://docs.grok.com/build/agents-window/hooks)；設定檔仍是 `.cursor/hooks.json`。
-- **Gemini CLI**：免費與 Google AI Pro／Ultra 使用者自 2026-06-18 起改由 Antigravity CLI 提供服務，Gemini Code Assist Standard／Enterprise 授權與付費 API key 不受影響（[公告](https://developers.googleblog.com/an-important-update-transitioning-gemini-cli-to-antigravity-cli/)）。[Antigravity 的 hooks](https://antigravity.google/docs/hooks/) 用另外的設定檔（如 `.agents/hooks.json`）與事件名稱，本技能沒有它的接線。
+- **Gemini CLI**：免費與 Google AI Pro／Ultra 使用者自 2026-06-18 起改由 Antigravity CLI 提供服務，Gemini Code Assist Standard／Enterprise 授權與付費 API key 不受影響（[公告](https://developers.googleblog.com/an-important-update-transitioning-gemini-cli-to-antigravity-cli/)）。[Antigravity 的 hooks](https://antigravity.google/docs/hooks/) 用另外的設定檔（如 `.agents/hooks.json`）與事件名稱，接線見本頁的 Antigravity CLI 段落。
 
 **Claude Code（`.claude/settings.json`）**：`timeout` 以秒計（command hook 預設 600）。PostToolUse 的結束碼 `2` 不會撤銷這次編輯，只把 stderr 交給 Claude 要它修；Stop 的結束碼 `2` 讓 Claude 繼續工作。`if` 只在工具事件（PostToolUse 等）生效，寫在 Stop 的 handler 上會讓它永遠不跑，所以 Stop 不寫 `if`。
 
@@ -148,6 +148,34 @@ uv run <技能目錄>/scripts/check.py FILE_OR_DIR... [--mode auto|quarto|latex]
         "hooks": [
           {"type": "command", "command": "uv run --quiet --no-project \"$GEMINI_PROJECT_DIR\"/.agents/skills/guard-tikz-figures/scripts/hook.py --adapter gemini --stop", "timeout": 600000}
         ]
+      }
+    ]
+  }
+}
+```
+
+**Antigravity CLI（`.agents/hooks.json`）**：指令的工作目錄是 `hooks.json` 所在的 `.agents/`，路徑從那裡起算；全域設定 `~/.gemini/config/hooks.json` 改寫 `"$HOME"/.agents/skills/guard-tikz-figures/scripts/hook.py`。最上層鍵是 hook 的名稱，多個技能可併在同一個檔案。`timeout` 以秒計、預設 30。hook 跑不起來（找不到指令、逾時、非零結束碼）時 Antigravity 一律放行。`PostToolUse` 沒有附加脈絡的欄位：檢查沒過時，回饋訊息會取代那次工具結果（開頭註明工具已執行）；通過時不回內容，執行環境問題只寫到 stderr。`Stop` 沒過時以 `decision: continue` 要 agent 續跑；已續跑過一次、使用者取消、出錯或超過上限時不阻擋。格式依 [Antigravity hooks](https://antigravity.google/docs/hooks/) 與 CLI 1.5.25 內附文件（2026-12-09 核對）；尚未在實際的 session 觸發驗證。
+
+```json
+{
+  "guard-tikz-figures": {
+    "PostToolUse": [
+      {
+        "matcher": "write_file|edit_file",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "uv run --quiet --no-project skills/guard-tikz-figures/scripts/hook.py --adapter antigravity",
+            "timeout": 600
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "type": "command",
+        "command": "uv run --quiet --no-project skills/guard-tikz-figures/scripts/hook.py --adapter antigravity --stop",
+        "timeout": 600
       }
     ]
   }
