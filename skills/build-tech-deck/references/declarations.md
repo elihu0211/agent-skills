@@ -186,7 +186,7 @@ cover-figure:
 
 每個專案根 `README.md` 的「簡報與專論」是同一份。文字由 `deckstyle readme` 產生：一個指令區塊，路徑取自 `project.render` 與每一份 `deck.yml`，產出位置只寫一次。指令依倉庫實況填：
 
-- **渲染文件的指令**：預設 `quarto render`。整個專案不能直接 `quarto render`（例如簡報目錄的 `.qmd` 會被編錯、要走自己的建置腳本）時，在專案層 `_quarto.yml` 最上層宣告一行指令；Quarto 把最上層的自訂鍵當成中繼資料，不影響渲染（1.11.9 於 2026-12-08 實測 `quarto inspect` 與 `render` 都照常）。
+- **渲染文件的指令**：倉庫根沒有 `_quarto.yml` 時只列簡報指令，說明裡不提 Quarto 與 XeLaTeX，產出位置寫成各簡報目錄的 `_output/`。有的話預設 `quarto render`。整個專案不能直接 `quarto render`（例如簡報目錄的 `.qmd` 會被編錯、要走自己的建置腳本）時，在專案層 `_quarto.yml` 最上層宣告一行指令；Quarto 把最上層的自訂鍵當成中繼資料，不影響渲染（1.11.9 於 2026-12-08 實測 `quarto inspect` 與 `render` 都照常）。
 
   ```yaml
   deckstyle:

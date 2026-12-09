@@ -150,7 +150,8 @@ set -e
 L="$TMP/lang"
 mkdir -p "$L/my_package/sub_pkg" "$L/__tests__" "$L/src"
 touch "$L/my_package/py.typed" "$L/my_package/sub_pkg/mod.py" "$L/__tests__/a.test.js" \
-  "$L/src/UserCard.vue" "$L/src/Widget.svelte" "$L/Jenkinsfile"
+  "$L/src/UserCard.vue" "$L/src/Widget.svelte" "$L/Jenkinsfile" "$L/Vagrantfile"
+mkdir -p "$L/lib/my_feature" && touch "$L/lib/my_feature/my_widget.dart"
 python3 lint_names.py --root "$L" >/dev/null
 python3 lint_names.py --root "$L" my_package/py.typed >/dev/null
 # 沒放原始碼的目錄、非 snake_case 的原始碼目錄照樣報

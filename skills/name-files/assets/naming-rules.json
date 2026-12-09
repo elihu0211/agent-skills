@@ -34,10 +34,11 @@
     "REFERENCE.md",
     "Rakefile",
     "SECURITY.md",
-    "SKILL.md"
+    "SKILL.md",
+    "Vagrantfile"
   ],
   "language_exts": [
-    ".c", ".cc", ".cjs", ".cpp", ".cs", ".ex", ".exs", ".go", ".h", ".hpp", ".java", ".js", ".jsx",
+    ".c", ".cc", ".cjs", ".cpp", ".cs", ".dart", ".ex", ".exs", ".go", ".h", ".hpp", ".java", ".js", ".jsx",
     ".kt", ".kts", ".lua", ".mjs", ".php", ".ps1", ".py", ".pyi", ".rb", ".rs", ".scala", ".svelte",
     ".swift", ".ts", ".tsx", ".vue"
   ],

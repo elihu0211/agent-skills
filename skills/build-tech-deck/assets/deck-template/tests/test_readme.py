@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 from conftest import write
@@ -164,3 +165,18 @@ def test_facts_are_mentioned_only_when_a_deck_declares_them(repo: Path) -> None:
     text = readme.render(repo)
     assert "`deck.yml` 的 `facts`" in text
     assert "facts.py" not in text
+
+
+def test_without_quarto_yml_the_section_asks_for_no_quarto(repo: Path, capsys) -> None:
+    write(repo / "slides/talk/deck.yml", "output-file: talk\n")
+    assert cli.main(["readme", str(repo), "--write"]) == 0
+    text = (repo / "README.md").read_text(encoding="utf-8")
+    for absent in ("quarto render", "Quarto", "XeLaTeX", "_quarto.yml", "project.render"):
+        assert absent not in text, absent
+    assert "```bash\nuv run deckstyle build slides/talk --pdf\n```" in text
+    assert "產出在各簡報目錄的 `_output/`" in text
+    assert "_output/" in (repo / ".gitignore").read_text(encoding="utf-8")
+    assert cli.main(["readme", str(repo), "--check"]) == 0
+    capsys.readouterr()
+    assert cli.main(["readme", str(repo), "--json"]) == 0
+    assert json.loads(capsys.readouterr().out)["render_command"] is None

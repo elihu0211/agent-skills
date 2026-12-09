@@ -1,5 +1,6 @@
 """專案根 README 的「簡報與專論」：每個倉庫同一份說明，指令與路徑依這個倉庫的實況填入。
 
+- 沒有 `_quarto.yml` 的倉庫只有簡報：不寫渲染指令，也不要求 Quarto 與 XeLaTeX。
 - 渲染文件的指令預設 `quarto render`；專案在 `_quarto.yml` 最上層宣告 `deckstyle.render-command` 就改用它
   （例如整個專案不能直接 `quarto render`、要走自己的建置腳本時）。
 - `deckstyle` 指令前綴依宣告 deckstyle 依賴的 `pyproject.toml` 決定：簡報目錄往上最近的一份在倉庫根就是
@@ -49,8 +50,8 @@ class Facts:
     output_dir: str | None
     render: tuple[str, ...]
     decks: tuple[Deck, ...]
-    render_command: str = QUARTO_RENDER
-    """渲染文件的指令：`_quarto.yml` 的 `deckstyle.render-command`，沒宣告就是 `quarto render`。"""
+    render_command: str | None = None
+    """渲染文件的指令：`_quarto.yml` 的 `deckstyle.render-command`，沒宣告就是 `quarto render`；沒有 `_quarto.yml` 為 None。"""
     projects: tuple[Path, ...] = ()
     """宣告 deckstyle 依賴的 pyproject.toml 所在目錄（相對專案根，排序）。"""
 
@@ -60,7 +61,7 @@ def collect(root: Path) -> Facts:
     quarto = _quarto_path(root)
     output_dir: str | None = None
     render: tuple[str, ...] = ()
-    render_command = QUARTO_RENDER
+    render_command: str | None = None
     if quarto is not None:
         data = yamlio.load(quarto)
         if data is None:
@@ -94,7 +95,7 @@ def default_project(facts: Facts) -> Path | None:
 
 def commands(facts: Facts) -> list[str]:
     """說明裡的指令區塊：先渲染文件，再逐份建簡報；沒有簡報時教怎麼開第一份。"""
-    lines = [facts.render_command]
+    lines = [facts.render_command] if facts.render_command else []
     if facts.decks:
         lines.extend(
             f"{runner(deck.project)} deckstyle build {deck.directory.as_posix()} --pdf" for deck in facts.decks
@@ -108,21 +109,28 @@ def commands(facts: Facts) -> list[str]:
 def render(root: Path) -> str:
     """這份倉庫此刻該放進 README 的說明，結尾有換行。"""
     facts = collect(root)
-    setup = "先在 `_quarto.yml` 設 `output-dir: _output`。" if facts.output_dir != OFFICIAL_OUTPUT else ""
-    shown = "、".join(f"`{item}`" for item in facts.render) if facts.render else "`project.render`"
     numbers = (
         "，`{名稱}` 佔位的數字由 `deck.yml` 的 `facts` 宣告的函式供應" if any(d.facts for d in facts.decks) else ""
     )
+    build = f"`deckstyle build` 建簡報{numbers}。`--pdf` 要 PowerPoint 或 LibreOffice。"
+    if facts.has_quarto:
+        setup = "先在 `_quarto.yml` 設 `output-dir: _output`。" if facts.output_dir != OFFICIAL_OUTPUT else ""
+        shown = "、".join(f"`{item}`" for item in facts.render) if facts.render else "`project.render`"
+        intro = f"字型色票在 `_brand.yml`，需要 [Quarto](https://quarto.org) 1.7+ 與 XeLaTeX。{setup}產出在 `_output/`，不進版控。"
+        outro = f"`{facts.render_command}` 渲染 {shown}。{build}"
+    else:
+        intro = "字型色票在 `_brand.yml`。產出在各簡報目錄的 `_output/`，不進版控。"
+        outro = build
     lines = [
         "## 簡報與專論",
         "",
-        f"在倉庫根執行。字型色票在 `_brand.yml`，需要 [Quarto](https://quarto.org) 1.7+ 與 XeLaTeX。{setup}產出在 `_output/`，不進版控。",
+        f"在倉庫根執行。{intro}",
         "",
         "```bash",
         *commands(facts),
         "```",
         "",
-        f"`{facts.render_command}` 渲染 {shown}。`deckstyle build` 建簡報{numbers}。`--pdf` 要 PowerPoint 或 LibreOffice。",
+        outro,
     ]
     return "\n".join(lines) + "\n"
 
