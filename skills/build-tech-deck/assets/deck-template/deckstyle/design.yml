@@ -147,6 +147,7 @@ blocks:
   shots: {caption: sm}
   layers: {name: xl, sub: sm, title: lg, body: sm}
   kpi: {label: lg, sub: sm}
+  formula: {title: md, expr: xl, plug: lg, sym: md, means: sm}   # 公式名稱、算式、代入數字、符號、符號的白話
   chart: {title: md, text: sm, value: sm}   # text：圖例與類別標籤；value：數值軸與資料標籤
   scatter: {axis: sm, tick: xs, label: sm, quadrant: sm}   # 軸名、起訖值、點的名稱、象限名稱
   references: {size: md}
