@@ -7,6 +7,7 @@
 - 遞迴展開 `bash -c '…'`、`sh -c`、`eval …`，以及不在單引號裡的 `$(…)` 與反引號。
 - heredoc 的內文是資料，不是指令；只有餵給 shell 直譯器（如 `bash <<EOF`）時才當指令解析。
   `$(…)` 裡的 heredoc 內文與註解同樣略過，其中的引號、括號不影響找結尾。
+- 算術 `((…))`、`$((…))` 裡的 `<<` 是位移，不是 heredoc；其中的 `$(…)` 仍展開。
 - git 的全域選項（`-C`、`-c`、`--git-dir` 等）略過，`Command.args` 從子指令開始；`-C` 的目錄另存 `cwd`。
 
 這不是完整的 shell 解析器：變數展開、別名、函式與 `cd` 之後的目錄都看不到。
@@ -241,6 +242,7 @@ def _lex(text: str) -> _Lexed:
     word_quoted = False
     skip_next_word = False  # 重導向的目標
     heredoc_next: tuple[bool, bool] | None = None  # 下一個詞是 heredoc 結束字
+    arithmetic_end = 0  # 這個位置之前在算術 `((…))` 裡，`<`、`>` 是運算子
     n = len(text)
     i = 0
 
@@ -365,7 +367,7 @@ def _lex(text: str) -> _Lexed:
             seg_idx += 1
             i = read_heredoc_bodies(i + 1)
             continue
-        if c in "<>":
+        if c in "<>" and i >= arithmetic_end:
             # 緊貼在前面的檔案描述子（`2>`）不是參數
             if in_word and "".join(word).isdigit():
                 word.clear()
@@ -395,6 +397,8 @@ def _lex(text: str) -> _Lexed:
             continue
         if c in ";&|()":
             end_word()
+            if text.startswith("((", i):
+                arithmetic_end = max(arithmetic_end, _arithmetic_end(text, i))
             if c == "&" and text.startswith("&>", i):
                 skip_next_word = True
                 i += 3 if text.startswith("&>>", i) else 2
@@ -448,8 +452,8 @@ def _match_paren(text: str, open_at: int) -> int:
             eol = text.find("\n", i)
             i = n if eol == -1 else eol
             continue
-        if i > open_at and text.startswith("((", i):
-            i = _skip_arithmetic(text, i)  # 裡面的 `<<` 是位移，不是 heredoc
+        if i > open_at and text.startswith("((", i) and (end := _arithmetic_end(text, i)) > i:
+            i = end  # 裡面的 `<<` 是位移，不是 heredoc
             continue
         if text.startswith("<<<", i):
             i += 3
@@ -471,13 +475,16 @@ def _match_paren(text: str, open_at: int) -> int:
     return n
 
 
-def _skip_arithmetic(text: str, i: int) -> int:
+def _arithmetic_end(text: str, i: int) -> int:
+    """`text[i:]` 以 `((` 開頭：是算術時回傳結尾 `))` 之後的位置，否則回傳 `i`。
+
+    內層括號收合後沒有緊接 `)`（如 `((a); b)`）是巢狀子 shell，裡面的 heredoc 照常解析。
+    """
     depth = 0
-    while i < len(text):
-        depth += {"(": 1, ")": -1}.get(text[i], 0)
-        i += 1
+    for j in range(i + 1, len(text)):
+        depth += {"(": 1, ")": -1}.get(text[j], 0)
         if depth == 0:
-            break
+            return j + 2 if text.startswith(")", j + 1) else i
     return i
 
 

@@ -66,6 +66,17 @@ def test_segments(line: str, expected: list[Command]) -> None:
         'x="$(ls # don\'t\n)"; git add .',
         'x="$(echo $((1<<2))\n)"; git add .',
         'x="$(wc -c <<<a\n)"; git add .',
+        # 算術 `((…))` 裡的 `<<` 是位移，之後各行仍是指令
+        "echo $((1<<2))\ngit add .",
+        "echo $(((1<<2)+1))\ngit add .",
+        "((x<<=1))\ngit add .",
+        "((x = 1 << 2)) && echo ok\ngit add .",
+        "for ((i=0; i<1<<3; i++)); do :; done\ngit add .",
+        "a=($((1<<2)))\ngit add .",
+        "echo $((\n1 << 2\n))\ngit add .",
+        "echo $(( $(git add .) << 1 ))",
+        # `((a); b)` 是巢狀子 shell，不是算術
+        "x=\"$( ((cat <<'EOF'\na) it's\nEOF\n); true) )\"; git add .",
     ],
 )
 def test_unwraps_to_git_add(line: str) -> None:
@@ -83,6 +94,8 @@ def test_unwraps_to_git_add(line: str) -> None:
         "cat <<-EOF\n\tgit add .\n\tEOF",
         'git commit -m "$(cat <<\'EOF\'\n不要 git add .\nEOF\n)"',
         "grep -r 'git add .' docs",
+        "((cat <<'EOF'\ngit add .\nEOF\n); true)",
+        "echo $((1<<2)); cat <<'EOF'\ngit add .\nEOF",
     ],
 )
 def test_data_is_not_a_command(line: str) -> None:
