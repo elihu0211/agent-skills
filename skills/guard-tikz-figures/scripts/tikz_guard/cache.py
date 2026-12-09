@@ -1,7 +1,7 @@
 """量測快取：每張圖量出的原始圖形與字，以及 Quarto 專案的前置，依會影響結果的輸入取雜湊存成 JSON。
 
 圖形分類與規則判斷每次重算，不進快取，所以快取鍵只要涵蓋會改變量測結果的輸入：前置、引擎、來源目錄、
-圖原始碼，以及讀 PDF 的 PyMuPDF 版本（換版可能讀出不同的字框）。
+圖原始碼、前置與圖以指令引用的本地檔，以及讀 PDF 的 PyMuPDF 版本（換版可能讀出不同的字框）。
 """
 
 from __future__ import annotations
@@ -49,8 +49,9 @@ def write(cache: Path | None, kind: str, key: str, value) -> None:
         pass
 
 
-def figure_key(context_key: str, engine: str, body_head: str, source_dir: Path, code: str) -> str:
-    """前置、引擎、PyMuPDF 與圖原始碼都沒變，量測結果就不會變；來源目錄影響圖裡 \\input 與圖檔的相對路徑。"""
+def figure_key(context_key: str, engine: str, body_head: str, source_dir: Path, code: str, refs: str = "") -> str:
+    """前置、引擎、PyMuPDF、圖原始碼與它讀進來的檔（refs 是它們的雜湊）都沒變，量測結果就不會變；
+    來源目錄影響圖裡 \\input 與圖檔的相對路徑。"""
     reader = metadata.version("pymupdf")
     return hashlib.sha256(
-        f"{context_key}|{engine}|pymupdf {reader}|{body_head}|{source_dir.resolve()}|{code}".encode()).hexdigest()
+        f"{context_key}|{engine}|pymupdf {reader}|{body_head}|{source_dir.resolve()}|{refs}|{code}".encode()).hexdigest()

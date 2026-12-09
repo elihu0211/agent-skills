@@ -18,6 +18,16 @@ BEGIN_FIG = re.compile(r"\\begin\{(figure|wrapfigure|subfigure|SCfigure|marginfi
 FENCE_ANY = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
 DIV = re.compile(r"^\s*(:{3,})\s*(.*)$")
 INLINE_CODE = re.compile(r"(`+).+?\1")
+# 內容照原樣印出或整段丟掉、不會執行的環境（tcblisting 會同時排版結果，不在此列）
+VERBATIM_ENVS = r"(?:verbatim|Verbatim|BVerbatim|LVerbatim|lstlisting|minted|comment|filecontents)\*?"
+# 一次掃過、先出現的先算：註解裡的 \begin{verbatim} 不開環境，verbatim 裡的 % 也不是註解
+INACTIVE = re.compile(
+    r"(?P<escape>\\[\\%])"
+    r"|%[^\n]*"
+    rf"|\\begin\{{(?P<env>{VERBATIM_ENVS})\}}(?s:.*?)\\end\{{(?P=env)\}}"
+    r"|\\(?:verb\*?|lstinline(?:\[[^\]\n]*\])?|mintinline(?:\[[^\]\n]*\])?\{\w+\})"
+    r"(?:\{(?:[^{}\n]|\{[^{}\n]*\})*\}|(?P<delim>[^A-Za-z*\s{\[])[^\n]*?(?P=delim))"
+)
 
 
 @dataclass(frozen=True)
@@ -61,9 +71,14 @@ def mask_comments(text: str) -> str:
     return re.sub(r"(?<!\\)((?:\\\\)*)%[^\n]*", lambda m: m.group(1) + " " * (len(m.group(0)) - len(m.group(1))), text)
 
 
+def mask_inactive(text: str) -> str:
+    """註解之外，連 verbatim 類環境與 \\verb 的示範程式碼也換成空白（保留位置與換行）。"""
+    return INACTIVE.sub(lambda m: m.group(0) if m.group("escape") else re.sub(r"[^\n]", " ", m.group(0)), text)
+
+
 def scan_latex(text: str, file: Path, line0: int, div_label: str | None, start_index: int) -> list[Figure]:
     """在一段 LaTeX 裡找最外層的 tikzpicture；line0 是 text 第一行在檔案裡的行號。"""
-    masked = mask_comments(text)
+    masked = mask_inactive(text)
     figures, depth, start = [], 0, 0
     for m in re.finditer(r"\\(begin|end)\{tikzpicture\}", masked):
         if m.group(1) == "begin":
@@ -77,7 +92,7 @@ def scan_latex(text: str, file: Path, line0: int, div_label: str | None, start_i
         if depth:
             continue
         code = text[start : m.end()]
-        if re.search(r"(?<!\\)#[1-9]", mask_comments(code)):
+        if re.search(r"(?<!\\)#[1-9]", mask_inactive(code)):
             continue  # 巨集定義裡的圖（含 #1 參數）無法單獨編譯
         above = re.search(r"(?:^[ \t]*%[^\n]*\n)*[ \t]*\Z", text[:start], re.MULTILINE)
         marks = ALLOW.findall(code) + ALLOW.findall(above.group(0) if above else "")

@@ -20,6 +20,29 @@ def write(path: Path, text: str) -> Path:
     return path
 
 
+def bbox_doc(*pages: str) -> str:
+    """`pdftotext -bbox` 真實的輸出格式：帶 XHTML namespace 的完整文件（照 poppler 26.12 的輸出抄）。"""
+    body = "".join(f"  {page}\n" for page in pages)
+    return (
+        '<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" '
+        '"http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">'
+        '<html xmlns="http://www.w3.org/1999/xhtml">\n<head>\n<title></title>\n'
+        '<meta name="Producer" content="xdvipdfmx (20260317)"/>\n</head>\n<body>\n<doc>\n'
+        f"{body}</doc>\n</body>\n</html>\n"
+    )
+
+
+def bbox_page(*words: tuple[float, float, str], width: float = 595.28, height: float = 841.89) -> str:
+    """一頁；每個字給 (xMax, yMax, 文字)。"""
+    inner = "".join(f'<word xMin="1.000000" yMin="1.000000" xMax="{x:f}" yMax="{y:f}">{t}</word>\n' for x, y, t in words)
+    return f'<page width="{width:f}" height="{height:f}">\n{inner}</page>'
+
+
+def fake_pdftotext(*args: str) -> str:
+    """沒有問題的產物：文字層是空的，位置層是一頁空白。"""
+    return bbox_doc(bbox_page()) if "-bbox" in args else ""
+
+
 @pytest.fixture(autouse=True)
 def _fresh_caches():
     """專案與庫的設定以 functools.cache 記住；每個測試用新的暫存專案，快取要清掉。"""

@@ -57,7 +57,7 @@ def _run_doclint(targets: list[Path], cwd: Path, timeout: float) -> tuple[int, l
 
 def _format_issues(results: list[dict]) -> str:
     lines: list[str] = []
-    for res in results:
+    for res in sorted(results, key=lambda r: bool(r.get("blocked"))):  # 違規在前，截斷時留下要修的
         if res.get("blocked"):
             lines.append(f"■ [{res.get('check')}] {res.get('blocked')}")
             continue
@@ -75,7 +75,8 @@ def _handle(ctx: hr.HookContext, targets: list[Path], timeout: float) -> int:
     code, results, stderr = _run_doclint(targets, ctx.project_root, timeout)
     if code == 0:
         return hr.emit_pass(ctx, f"doclint 來源層檢查通過（{len(targets)} 份目標）。")
-    if code == 1:
+    # doclint 的結束碼取最糟的：有一支跑不起來就是 2，別支查到的違規照樣要擋
+    if code == 1 or any(res.get("findings") for res in results):
         msg = _format_issues(results) or stderr or "doclint 回報違規"
         return hr.emit_fail(ctx, f"Quarto 文件來源層檢查未通過：\n{msg}")
     # exit 2（例如不在任何 Quarto 專案內、找不到 _quarto.yml）不擋一般編輯
