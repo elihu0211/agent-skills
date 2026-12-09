@@ -157,9 +157,13 @@ def _floor(t: Theme, kw: Mapping[str, Any], ctx: Context) -> float:
     if kw.get("figure"):
         it = kw["items"][0]
         return side_floor(
-            t, side, side_width(t, side, it), extra=_figure_cap_h(t, it, kw.get("cap_h")) + _figure_cap_gap(t)
+            t,
+            side,
+            side_width(t, side, it),
+            extra=_figure_cap_h(t, it, kw.get("cap_h")) + _figure_cap_gap(t),
+            avail=ctx.avail,
         )
-    return side_floor(t, side, side_col(t, side, ctx.side_min))
+    return side_floor(t, side, side_col(t, side, ctx.side_min), avail=ctx.avail)
 
 
 def _figure(

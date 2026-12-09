@@ -23,12 +23,13 @@ def _kpi_value_size(t: Theme, n: int) -> float:
     return t.type.kpi_value * (1.0 if n <= 3 else 0.85 if n == 4 else 0.70)
 
 
-def kpi_box_h(t: Theme, items: Sequence[dict[str, Any]]) -> float:
-    """大數字列依內容取高度：粗線、大數字、標題，加上最多行的副說明；文字畫多高就配多高，不設上限截斷。"""
+def kpi_box_h(t: Theme, items: Sequence[dict[str, Any]], air: bool = True) -> float:
+    """大數字列依內容取高度：粗線、大數字、標題，加上最多行的副說明；文字畫多高就配多高，不設上限截斷。
+    `air` 是副說明下方的留白；頁面擠的時候不留（下限）。"""
     head = _KPI_TOP + _kpi_value_size(t, len(items)) / 72 * 1.3 + 0.10 + _KPI_LABEL
     subs = max((len(as_lines(it.get("sub"))) for it in items), default=0)
     sub_h = subs * line_height(t.size("kpi", "sub"), t.type.line_em, 1.15) + max(0, subs - 1) * _KPI_SUB_GAP / 72
-    return head + sub_h + (BOX_AIR / 2 if subs else 0.0)
+    return head + sub_h + (BOX_AIR / 2 if subs and air else 0.0)
 
 
 def draw(
@@ -100,4 +101,5 @@ BLOCK = Block(
     draw=draw,
     outline=_outline,
     height=lambda t, kw, share: min(share, kpi_box_h(t, kw["items"])),
+    floor=lambda t, kw, ctx: kpi_box_h(t, kw["items"], air=False),
 )

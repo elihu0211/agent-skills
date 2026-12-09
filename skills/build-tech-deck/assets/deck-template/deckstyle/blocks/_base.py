@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import math
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -13,7 +14,7 @@ from typing import Any, Literal
 
 from pptx.enum.text import PP_ALIGN
 
-from ..draw import SIDE_PAD, card_text_height, stack_need
+from ..draw import SIDE_PAD, card_text_height, stack_need, stack_too_tall
 from ..measure import text_em
 from ..spec import SpecError, as_lines
 from ..theme import Theme
@@ -26,6 +27,7 @@ class Context:
     assets: Path  # 簡報目錄：規格裡的圖片路徑相對於它
     side_min: float = 0.0  # 同頁疊放的區塊共用的右側卡片欄寬：取最寬者，卡片左緣上下對齊
     label_min: float = 0.0  # 同頁橫條圖共用的類別標籤欄寬：取最寬者，長條起點上下對齊
+    avail: float = math.inf  # 這一頁內容區的可用高度：區塊的下限比它還高，是區塊自己放不下，由區塊說出具體的改法
 
 
 #: 繪圖函式：`(t, slide, y, height, ctx, **欄位) -> 實際佔用的高度`；height 是頁面配給它的高度上限
@@ -77,6 +79,7 @@ BADGE_GAP = 0.02  # 徽章與卡片文字之間至少留的空白（英吋）
 DOT_D = 0.25  # 圓形序號徽章直徑
 
 BOX_AIR = 0.36  # 英吋：流程與卡片方框裡文字上下各留的空白；方框依字數取高度，字少不撐到上限
+BOX_AIR_MIN = 0.08  # 英吋：頁面擠的時候方框壓到的最矮留白（字貼著框但不溢出）；下限用它算，要最大程度放得下內容
 
 EDGE_INSET = 0.03  # 直向連線兩端離節點邊緣的距離
 
@@ -100,14 +103,17 @@ def pad_top_below_badge(
     return None if gap >= clear else pad_y + 2 * (clear - gap)
 
 
-def content_box_h(t: Theme, items: Sequence[dict[str, Any]], w: float, tfs: float, bfs: float, **text: Any) -> float:
-    """一排等寬方框依字最多的那格取高度：文字高加上下留白。`text` 是 `card_text_height` 的其餘參數。"""
+def content_box_h(
+    t: Theme, items: Sequence[dict[str, Any]], w: float, tfs: float, bfs: float, air: float = BOX_AIR, **text: Any
+) -> float:
+    """一排等寬方框依字最多的那格取高度：文字高加上下各 `air` 的留白（預設 `BOX_AIR`，擠的時候用 `BOX_AIR_MIN`）。
+    `text` 是 `card_text_height` 的其餘參數。"""
     bullet = text.pop("bullet", False)
     need = max(
         card_text_height(t, w, title=it["title"], body=it.get("body"), tfs=tfs, bfs=bfs, bullet=bullet, **text)
         for it in items
     )
-    return need + 2 * BOX_AIR
+    return need + 2 * air
 
 
 SIDE_MIN = 2.0  # 卡片欄最窄（英吋）：字很少時也留得出卡片的樣子
@@ -122,11 +128,22 @@ def side_col(
 
 
 def side_floor(
-    t: Theme, side: Sequence[dict[str, Any]] | None, w: float, bullet: bool = False, extra: float = 0.0
+    t: Theme,
+    side: Sequence[dict[str, Any]] | None,
+    w: float,
+    bullet: bool = False,
+    extra: float = 0.0,
+    avail: float = math.inf,
 ) -> float:
     """寬 w 的右側卡片欄疊起來至少要多高（英吋），加上同一個區塊裡卡片欄之外占的高度 `extra`（如大圖的圖說列）；
-    沒有卡片回 0。給 `Block.floor` 用，與 `card_stack` 放不下就停的判斷同一個算法（`draw.stack_need`）。"""
-    return stack_need(t, w, side, bullet) + extra if side else 0.0
+    沒有卡片回 0。給 `Block.floor` 用，與 `card_stack` 放不下就停的判斷同一個算法（`draw.stack_need`）。
+    比整頁可用高度 `avail` 還高就是卡片自己放不下，與 `card_stack` 同一句錯誤說出改法。"""
+    if not side:
+        return 0.0
+    need = stack_need(t, w, side, bullet) + extra
+    if need > avail + 1e-6:
+        raise stack_too_tall(need, avail)
+    return need
 
 
 def side_width(

@@ -5,8 +5,8 @@
 - `lint_names`：投影片與講稿備註不得出現讀者看不懂的代碼名稱（snake_case 識別字、檔名、路徑與端點，
   加上各簡報自己在規格 `lint.deny` 列出的倉庫與服務代號）。
 
-- `lint_overlap`：同頁兩個形狀裡的字實際占的範圍（由字級、折行、對齊與錨點估出）互相重疊；不依賴任何區塊的宣告，
-  所以引擎或規格哪裡讓卡片與文字壓在一起，都會在這裡被抓到。
+- `lint_overlap`：同頁兩個形狀裡的字實際占的範圍（由字級、折行、對齊與錨點估出）互相重疊，或字比自己所在的形狀還高；
+  不依賴任何區塊的宣告，所以引擎或規格哪裡讓卡片與文字壓在一起、方框被壓到比字矮，都會在這裡被抓到。
 
 三者都回傳違規的 dict 清單（空清單＝通過），由 CLI 與測試共用。
 """
@@ -357,6 +357,7 @@ def lint_names(
     return out
 
 
+_OVERFLOW_TOL = 0.06  # 英吋：字高出自己的形狀超過它才算（行高估算的誤差不報）
 _OVERLAP_TOL = 0.02  # 英吋：兩段字的範圍互壓的寬與高都超過它才算（估算與四捨五入的誤差不報）
 _EMU = 914400
 _Box = tuple[float, float, float, float]  # (左, 上, 右, 下)，英吋
@@ -427,9 +428,12 @@ def _ink_box(shape: Any, base: _Inherited, cfg: design.Lint, line_em: float) -> 
 
 
 def lint_overlap(path: str | Path) -> list[dict[str, Any]]:
-    """文字互壓：同頁兩個形狀裡的字，實際占的範圍有重疊，回傳互壓的頁、兩處文字與重疊的寬高（英吋）。
+    """文字互壓與超出框：回傳違規的頁、文字與大小（英吋）。
 
-    量的是字（由字級、折行、對齊與錨點估出），不是形狀外框：色塊上的字、掛在卡片角上的徽章都不算。
+    - 互壓（`文字互壓`）：同頁兩個形狀裡的字，實際占的範圍有重疊。
+    - 超出框（`文字超出框`）：字的高度比自己所在的形狀還高，溢出上緣或下緣；方框被壓到比字矮就是這樣。
+
+    量的是字（由字級、折行、對齊與錨點估出），不是形狀外框：色塊上的字、掛在卡片角上的徽章都不算互壓。
     不依賴任何區塊的宣告，任何來源的 `.pptx` 都能查；表格與圖表在各自的元件內排版，不在此檢查。
     """
     cfg = design.load().lint
@@ -441,6 +445,18 @@ def lint_overlap(path: str | Path) -> list[dict[str, Any]]:
         for shape in _leaves(slide.shapes):
             if shape.has_text_frame and (box := _ink_box(shape, _inherited(slide, shape), cfg, line_em)):
                 inks.append((shape, box))
+                over = max(
+                    box[3] - (shape.top + shape.height) / _EMU, shape.top / _EMU - box[1]
+                )  # 字高出形狀下緣或上緣多少
+                if over > _OVERFLOW_TOL and not getattr(shape, "is_placeholder", False):
+                    out.append(
+                        {
+                            "slide": no,
+                            "where": f"「{_clip(shape.text_frame.text)}」",
+                            "type": "文字超出框",
+                            "overlap_in": [round(over, 2), 0.0],
+                        }
+                    )
         for i, (a, ba) in enumerate(inks):
             for b, bb in inks[i + 1 :]:
                 w = min(ba[2], bb[2]) - max(ba[0], bb[0])
@@ -476,9 +492,10 @@ def format_names(issue: dict[str, Any]) -> str:
 
 def format_overlap(issue: dict[str, Any]) -> str:
     w, h = issue["overlap_in"]
-    return (
-        f"第 {issue['slide']} 頁 {issue['where']}：{issue['type']}（重疊 {w}×{h} 吋），拉開區塊、縮短文字或減少同頁區塊"
-    )
+    head = f"第 {issue['slide']} 頁 {issue['where']}：{issue['type']}"
+    if issue["type"] == "文字超出框":
+        return f"{head}（字比框高 {w} 吋），加高方框、縮短文字或減少同頁區塊"
+    return f"{head}（重疊 {w}×{h} 吋），拉開區塊、縮短文字或減少同頁區塊"
 
 
 def issue_lines(
@@ -495,5 +512,5 @@ def summary_lines(
     return [
         "折行檢查：" + (f"違規 {len(wrap)} 處" if wrap else "未發現折行風險"),
         "白話與文風：" + (f"違規 {len(names)} 處" if names else "未發現代碼名稱與生成式套路"),
-        "文字互壓：" + (f"違規 {len(overlap)} 處" if overlap else "未發現文字互壓"),
+        "文字互壓與超出框：" + (f"違規 {len(overlap)} 處" if overlap else "未發現文字互壓與超出框"),
     ]

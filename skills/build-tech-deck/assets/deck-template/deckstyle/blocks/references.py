@@ -97,5 +97,8 @@ BLOCK = Block(
     height=lambda t, kw, share: _references_height(
         t, as_lines(kw["items"]), kw.get("title"), kw.get("size") or t.size("references", "size")
     ),
+    floor=lambda t, kw, ctx: _references_height(
+        t, as_lines(kw["items"]), kw.get("title"), kw.get("size") or t.size("references", "size")
+    ),
     exhibit=True,  # 出處清單本身就是附錄的證據，不算鋪陳
 )

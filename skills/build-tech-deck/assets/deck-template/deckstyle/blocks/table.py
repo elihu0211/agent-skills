@@ -218,6 +218,14 @@ def _height(t: Theme, kw: Mapping[str, Any], share: float) -> float:
 
 _CELL = {"oneOf": [STR, {"type": "array", "prefixItems": [STR, {"enum": list(KINDS)}], "items": False, "minItems": 2}]}
 
+
+def _floor(t: Theme, kw: Mapping[str, Any], ctx: Context) -> float:
+    """每列都只留內容所需（內文用第二階字級）的總高；再矮字就放不下。空表格交給 draw 報出來。"""
+    if not kw.get("rows") or not kw.get("col_w"):
+        return 0.0
+    return sum(table_rows(t, kw["rows"], kw["col_w"], 0.0, set(kw.get("highlight") or ()))[1])
+
+
 BLOCK = Block(
     name="table",
     fields={"req": ("rows", "col_w"), "opt": ("highlight", "aligns")},
@@ -231,5 +239,6 @@ BLOCK = Block(
     outline=lambda kw: md_table(kw["rows"]),
     check=_check,
     height=_height,
+    floor=_floor,
     exhibit=True,
 )
