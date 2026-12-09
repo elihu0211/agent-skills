@@ -18,7 +18,7 @@ from pptx.oxml.ns import qn
 from pptx.util import Inches, Pt
 
 from .measure import line_height, wrap_count
-from .spec import SEMANTIC, as_lines
+from .spec import SEMANTIC, SpecError, as_lines
 from .theme import Theme
 
 # ---- 文字 ----
@@ -384,6 +384,7 @@ def split(start: float, total: float, n: int, gap: float) -> list[tuple[float, f
 
 _NOTE_RULE = 0.12  # 註記上緣色線到標題的距離（英吋）
 _NOTE_GAP = 0.34  # 註記之間的距離上限（英吋）
+_NOTE_GAP_MIN = 0.12  # 註記之間的距離下限（英吋）：再擠，上一則的末行就貼到下一則的上緣線
 
 
 def note_colors(t: Theme, kind: str | None) -> tuple[RGBColor, RGBColor]:
@@ -452,6 +453,23 @@ def note(
     return top + th
 
 
+def stack_need(
+    t: Theme,
+    w: float,
+    items: Sequence[dict[str, Any]],
+    bullet: bool,
+    tfs: float | None = None,
+    bfs: float | None = None,
+) -> float:
+    """寬 w 的論證欄由上往下疊放這些註記，至少要多高（英吋）：各則的高度加上則與則之間的最小距離。
+
+    `card_stack` 放不下就停在建置、各區塊靠它向引擎宣告最矮能畫多高（`Block.floor`），兩處同一個算法。
+    """
+    tfs, bfs = tfs or t.type.panel_title, bfs or t.type.panel_body
+    heights = [note_height(t, w, it["title"], it.get("body"), tfs, bfs, bullet=bullet) for it in items]
+    return sum(heights) + _NOTE_GAP_MIN * max(0, len(items) - 1)
+
+
 def card_stack(
     t: Theme,
     slide: Any,
@@ -466,9 +484,15 @@ def card_stack(
     """在 (x, y, w, h) 內由上往下疊放論證註記（右側論證欄）；item 的 kind、title、body 與規格同名。
 
     每則註記是語義色的上緣細線、標題（語義字色）與說明，不畫外框、不撐滿高度：方框只會把空白框起來，
-    註記貼著圖表上緣排，讀者的視線從圖直接走到解讀。放不下 `gap` 的間距時，間距縮到剛好放得下。
+    註記貼著圖表上緣排，讀者的視線從圖直接走到解讀。放不下 `gap` 的間距時，間距縮到剛好放得下，最小 `_NOTE_GAP_MIN`；連最小距離都放不下就停在建置（`stack_need`）。
     """
     tfs, bfs = t.type.panel_title, t.type.panel_body
+    need = stack_need(t, w, items, bullet)
+    if h < need - 1e-6:
+        raise SpecError(
+            f"右側卡片疊起來至少要 {need:.2f} 吋，這裡只有 {h:.2f} 吋，放不下會壓到彼此：縮短卡片文字、拿掉一張卡片，"
+            "或減少同頁其他區塊"
+        )
     heights = [note_height(t, w, it["title"], it.get("body"), tfs, bfs, bullet=bullet) for it in items]
     room = h - sum(heights)
     want = _NOTE_GAP if gap is None else gap

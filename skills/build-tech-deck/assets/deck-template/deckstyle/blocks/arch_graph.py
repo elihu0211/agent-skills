@@ -28,6 +28,7 @@ from ..draw import (
     pill,
     pill_kind,
     seg,
+    stack_need,
     text_box,
 )
 from ..measure import line_height, text_em
@@ -45,7 +46,8 @@ from ._base import (
     Block,
     Context,
     pad_top_below_badge,
-    side_width,
+    side_col,
+    side_floor,
 )
 
 _PILL_H = 0.22  # 跨在卡片上緣的膠囊徽章高，一半壓進卡片
@@ -719,7 +721,7 @@ def draw(
 ) -> float:
     """分區容器與有向系統拓撲圖：支援背景區域容器、網格節點、有向／阻斷邊標籤與右側結構化論證面板。"""
     has_side = bool(side_thesis)
-    side_w = max(t.layout.side_w, side_width(t, side_thesis or (), bullet=True)) if has_side else 0.0  # 文字需要時加寬
+    side_w = side_col(t, side_thesis, bullet=True, min_w=t.layout.side_w)  # 預設欄寬，文字需要時加寬
     side_gap = t.layout.side_gap if has_side else 0.0
     graph_w = t.layout.width - side_w - side_gap
 
@@ -822,6 +824,7 @@ def draw(
 
     # 4. 右側結構化論證面板（side_thesis）
     if side_thesis:
+        used = max(used, stack_need(t, side_w, side_thesis, True))  # 圖比卡片矮時，區塊畫到卡片疊完
         card_stack(t, slide, t.layout.left + graph_w + side_gap, y, side_w, used, side_thesis, bullet=True)
 
     return used
@@ -925,5 +928,8 @@ BLOCK = Block(
     draw=draw,
     outline=_outline,
     check=_check,
+    floor=lambda t, kw, ctx: side_floor(
+        t, kw.get("side_thesis"), side_col(t, kw.get("side_thesis"), bullet=True, min_w=t.layout.side_w), bullet=True
+    ),
     exhibit=True,
 )

@@ -18,7 +18,7 @@ from ..outline import md_table, md_titled
 from ..schema import NUM, STR, STRS
 from ..spec import SpecError
 from ..theme import Theme
-from ._base import TXT, Block, Context, side_width
+from ._base import TXT, Block, Context, side_col, side_floor, side_width
 from .chart import _value_text
 
 _DOT = 0.16  # 點的直徑（英吋）
@@ -103,7 +103,7 @@ def draw(
     """散佈圖或 2×2 矩陣：白底繪圖區、起訖值與軸名、點加名稱；`split` 畫虛線十字，`quadrants` 標四格名稱。"""
     x, ya = x_axis, y_axis
     box_h = min(height, t.limits.chart_max_h)
-    side_w = max(side_width(t, side), ctx.side_min) if side else 0.0
+    side_w = side_col(t, side, ctx.side_min)
     area_w = t.layout.width - ((side_w + t.layout.side_gap) if side else 0.0)
     tick = t.size("scatter", "tick")
     xs, ys = [float(it["x"]) for it in items], [float(it["y"]) for it in items]
@@ -243,6 +243,7 @@ BLOCK = Block(
     check=_check,
     height=lambda t, kw, share: min(share, t.limits.chart_max_h),
     side=lambda t, kw: side_width(t, kw["side"]) if kw.get("side") else 0.0,
+    floor=lambda t, kw, ctx: side_floor(t, kw.get("side"), side_col(t, kw.get("side"), ctx.side_min)),
     data=True,
     exhibit=True,
 )

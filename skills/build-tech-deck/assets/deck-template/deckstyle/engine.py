@@ -20,7 +20,7 @@ from pptx.util import Inches
 
 from . import config, template
 from . import cover as cover_figure
-from .blocks import REGISTRY, Context, planned_height
+from .blocks import REGISTRY, Context, floor_height, planned_height
 from .draw import text_box
 from .spec import SpecError, slides_of, validate
 from .theme import Theme
@@ -46,20 +46,28 @@ def _context(t: Theme, main: Sequence[tuple[str, dict[str, Any]]], assets: Path)
     return Context(assets=assets, side_min=side, label_min=label)
 
 
-def _shares(t: Theme, main: Sequence[tuple[str, dict[str, Any]]], avail: float, gap: float) -> list[float]:
+def _shares(
+    t: Theme, main: Sequence[tuple[str, dict[str, Any]]], avail: float, gap: float, ctx: Context
+) -> list[float]:
     """各區塊配到的高度：`fixed` 的區塊（banner）照自己的內容高度；其餘先讓依內容取高度的區塊（流程、卡片、表格…）
-    拿走自己需要的量，用不完的再均分給會撐滿配額的區塊（架構圖、時間軸、截圖…）。"""
+    拿走自己需要的量，用不完的再均分給會撐滿配額的區塊（架構圖、時間軸、截圖…）。
+
+    每個區塊另有最矮的高度（`Block.floor`，如右側卡片欄疊起來的高度）：均分到的份額比它矮的區塊先拿下限，
+    剩下的再由其餘區塊均分，所以頁面上有讓得出來的區塊就讓，不會把卡片欄壓成重疊；全頁連下限都放不下，
+    由 `Deck.slide` 的超出範圍檢查停在建置。
+    """
     fixed = {i: planned_height(t, k, kw, avail) for i, (k, kw) in enumerate(main) if REGISTRY[k].placement == "fixed"}
     rem = max(0.5, avail - sum(fixed.values()) - gap * max(0, len(main) - 1))
     out = dict(fixed)
     pending = [i for i in range(len(main)) if i not in fixed]
+    floors = {i: floor_height(t, *main[i], ctx) for i in pending}
     while pending:
         each = rem / len(pending)
-        need = {i: planned_height(t, *main[i], each) for i in pending}
-        small = {i: v for i, v in need.items() if v < each - 1e-6}
-        if not small:
+        need = {i: max(planned_height(t, *main[i], each), floors[i]) for i in pending}
+        settled = {i: v for i, v in need.items() if abs(v - each) > 1e-6}  # 比均分矮（內容夠了）或比均分高（撐到下限）
+        if not settled:
             break
-        for i, v in small.items():
+        for i, v in settled.items():
             out[i] = v
             rem -= v
             pending.remove(i)
@@ -218,8 +226,8 @@ class Deck:
         bottom = lay.bottom - (lay.source_h if source else 0.0)
         avail = bottom - lay.top - tail_h
 
-        shares = _shares(t, main, avail, lay.gap)
         ctx = _context(t, main, self.assets)
+        shares = _shares(t, main, avail, lay.gap, ctx)
         first = len(s.shapes)
         y = lay.top
         for (kind, kw), share in zip(main, shares, strict=True):

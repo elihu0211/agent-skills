@@ -13,7 +13,7 @@ from typing import Any, Literal
 
 from pptx.enum.text import PP_ALIGN
 
-from ..draw import SIDE_PAD, card_text_height
+from ..draw import SIDE_PAD, card_text_height, stack_need
 from ..measure import text_em
 from ..spec import SpecError, as_lines
 from ..theme import Theme
@@ -50,6 +50,9 @@ class Block:
     height: Callable[[Theme, Mapping[str, Any], float], float] | None = None
     #: 右側卡片欄需要多寬（英吋）；None 表示沒有卡片欄，或卡片欄另有算法
     side: Callable[[Theme, Mapping[str, Any]], float] | None = None
+    #: 最矮能畫到多高（英吋）而不壓疊、不截字，例如右側卡片欄疊起來的高度；None 表示沒有下限。引擎分配高度時先保證它，
+    #: 同頁其他區塊再也讓不出來就停在建置，不畫出重疊的頁面（`engine._shares`）
+    floor: Callable[[Theme, Mapping[str, Any], Context], float] | None = None
     #: 橫條圖左側類別標籤欄需要多寬（英吋）
     label: Callable[[Theme, Mapping[str, Any]], float] | None = None
     #: flow 依序疊放、分高度；fixed 先拿自己的高度（banner）；bottom 釘在內容區底部、不參與分配（note）
@@ -108,6 +111,22 @@ def content_box_h(t: Theme, items: Sequence[dict[str, Any]], w: float, tfs: floa
 
 
 SIDE_MIN = 2.0  # 卡片欄最窄（英吋）：字很少時也留得出卡片的樣子
+
+
+def side_col(
+    t: Theme, side: Sequence[dict[str, Any]] | None, side_min: float = 0.0, bullet: bool = False, min_w: float = 0.0
+) -> float:
+    """右側卡片欄的寬（英吋）：卡片文字所需、同頁最寬的卡片欄 `side_min`（`Context.side_min`）與 `min_w` 取最寬者，
+    圖表拿走其餘；沒有卡片回 0。區塊畫卡片欄與向引擎宣告下限（`side_floor`）用同一個寬，估出來的高才與畫出來的一樣。"""
+    return max(side_width(t, side, bullet=bullet), side_min, min_w) if side else 0.0
+
+
+def side_floor(
+    t: Theme, side: Sequence[dict[str, Any]] | None, w: float, bullet: bool = False, extra: float = 0.0
+) -> float:
+    """寬 w 的右側卡片欄疊起來至少要多高（英吋），加上同一個區塊裡卡片欄之外占的高度 `extra`（如大圖的圖說列）；
+    沒有卡片回 0。給 `Block.floor` 用，與 `card_stack` 放不下就停的判斷同一個算法（`draw.stack_need`）。"""
+    return stack_need(t, w, side, bullet) + extra if side else 0.0
 
 
 def side_width(
