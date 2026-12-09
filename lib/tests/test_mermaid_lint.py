@@ -5,6 +5,8 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
+import pytest
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import mermaid_lint as ml  # noqa: E402
 
@@ -71,3 +73,56 @@ def test_unclosed_fence_keeps_last_line():
     blocks = ml.extract_blocks_from_text(text)
     assert blocks == [(1, "flowchart LR\n  style A fill:#fff")]
     assert [(i.rule, i.line) for i in ml.lint_block("a.md", 1, blocks[0][1])] == [("hardcoded-color", 3)]
+
+
+def test_quarto_option_lines_before_frontmatter_are_skipped():
+    head = "%%| label: fig-a\n%%| fig-cap: 圖\n"
+    themed = head + "---\nconfig:\n  look: neo\n  theme: base\n---\nflowchart LR\n  A\n"
+    assert rules(themed) == [("hardcoded-theme", 16)]
+    assert rules(head + NEO + "flowchart LR\n  A\n", require_frontmatter=True) == []
+    sequence = head + NEO + "sequenceDiagram\n  rect rgb(1, 2, 3)\n  end\n"
+    assert rules(sequence) == [("sequence-rect", 18)]
+
+
+@pytest.mark.parametrize(
+    ("before", "indent"),
+    [
+        ("1. 步驟\n\n", 4),
+        ("- 甲\n  - 乙\n\n", 4),
+        ("- 甲\n  - 乙\n    - 丙\n\n", 6),
+        ("10. 步驟\n延續行\n\n", 4),
+        ("- 項目\n\n  段落\n\n", 4),
+    ],
+)
+def test_fence_indented_inside_a_list_is_a_diagram(before, indent):
+    pad = " " * indent
+    body = ["```mermaid", "---", "config:", "  look: neo", "---", "flowchart LR", "  A", "```"]
+    text = before + "".join(f"{pad}{ln}\n" for ln in body)
+    start = before.count("\n") + 1
+    block = "---\nconfig:\n  look: neo\n---\nflowchart LR\n  A"
+    assert ml.extract_blocks_from_text(text) == [(start, block)]
+    assert ml.lint_block("a.md", start, block, require_frontmatter=True) == []
+
+
+def test_fence_on_the_list_marker_line_is_a_diagram():
+    assert ml.extract_blocks_from_text("- ```mermaid\n  flowchart LR\n  ```\n") == [(1, "flowchart LR")]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "段落\n\n    ```mermaid\n    flowchart LR\n    ```\n",
+        "- 項目\n\n段落\n\n    ```mermaid\n    flowchart LR\n    ```\n",
+        "- 項目\n## 標題\n\n    ```mermaid\n    flowchart LR\n    ```\n",
+        "- 項目\n\n      ```mermaid\n      flowchart LR\n      ```\n",
+        "- - -\n\n    ```mermaid\n    flowchart LR\n    ```\n",
+        "版本\n2. 不能打斷段落\n\n    ```mermaid\n    flowchart LR\n    ```\n",
+    ],
+)
+def test_indented_code_block_is_not_a_diagram(text):
+    assert ml.extract_blocks_from_text(text) == []
+
+
+def test_unclosed_fence_in_a_list_ends_with_the_list_item():
+    text = "- 項目\n\n  ```text\n  內容\n段落\n\n```mermaid\nflowchart LR\n```\n"
+    assert ml.fences(text.splitlines()) == [(2, 3, "text"), (6, 8, "mermaid")]

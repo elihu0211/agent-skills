@@ -7,7 +7,7 @@
 
 - PostToolUse（預設）：預設執行純 CPU 規格與溢字／版面檢查（`draw.py --check --json`），避免編輯中途頻繁開瀏覽器寫檔；
   加上 `--render-on-edit` 則立即重畫 PNG。
-- Stop（`--stop`）：依 git 列出工作樹改過的規格，以 `draw.py --check --verify-png --json` 驗版面與 PNG 是否最新；
+- Stop（`--stop`）：依 git 列出工作樹改過的規格，以及 PNG 被改或刪掉的同名規格，以 `draw.py --check --verify-png --json` 驗版面與 PNG 是否最新；
   品牌檔（`_brand.yml`／`_brand.yaml` 含新增、修改或刪除）一變就驗整個專案。
 """
 
@@ -84,6 +84,15 @@ def _issues(failed: list[dict], root: Path) -> str:
     return "\n".join(lines)
 
 
+def changed_specs(changed: list[Path]) -> list[Path]:
+    """改過的規格，加上 PNG 被改或刪掉、同名規格還在的那幾份。"""
+    paths = list(changed)
+    for png in changed:
+        if png.suffix.lower() == ".png":
+            paths += [png.with_suffix(suffix) for suffix in specs.SUFFIXES]
+    return [p for p in dict.fromkeys(paths) if specs.is_spec(p)]
+
+
 def post_tool_use(ctx: hr.HookContext, timeout: float, *, render_on_edit: bool) -> int:
     if ctx.stdin_error:
         return hr.emit_env(ctx, ctx.stdin_error)
@@ -117,7 +126,7 @@ def stop(ctx: hr.HookContext, timeout: float) -> int:
     targets = (
         [ctx.project_root]
         if any(p.name in BRAND_NAMES for p in changed)
-        else [p for p in changed if specs.is_spec(p)]
+        else changed_specs(changed)
     )
     if not targets:
         return hr.emit_pass(ctx)
@@ -138,7 +147,7 @@ def stop(ctx: hr.HookContext, timeout: float) -> int:
 def main(argv: list[str] | None = None) -> int:
     hr.utf8_stdio()
     ap = argparse.ArgumentParser(description="跨宿主分層圖 Hook（PostToolUse / Stop）")
-    ap.add_argument("--stop", action="store_true", help="Stop 事件：檢查工作樹裡改過、還沒提交的規格與 PNG 新鮮度")
+    ap.add_argument("--stop", action="store_true", help="Stop 事件：檢查工作樹裡改過、還沒提交的規格與 PNG（含只刪 PNG）")
     ap.add_argument(
         "--render-on-edit",
         action="store_true",

@@ -3,7 +3,7 @@
 `scripts/hook.py` 透過 `--adapter auto|claude|cursor|gemini|plain` 支援跨 AI 宿主與純 Git/CI 環境：
 
 - 編輯中（`PostToolUse`）預設只執行純 CPU 的 `--check`（不開瀏覽器、不中途覆寫工作樹 `.png`；若想每次改完就重畫可加 `--render-on-edit`）。被改的檔是不是規格，和 `draw.py` 找目錄時用同一個判斷（頂層有 `bands` 鍵的 `.yml`／`.yaml`）。
-- 收尾時（`Stop`）才檢查工作樹改動過的規格與 PNG 新鮮度；`_brand.yml`／`_brand.yaml` 有變更或刪除時驗整個專案。
+- 收尾時（`Stop`）才檢查工作樹改動過的規格與 PNG 新鮮度（只改或刪掉 PNG 時，查同名的 `.yml`／`.yaml` 規格）；`_brand.yml`／`_brand.yaml` 有變更或刪除時驗整個專案。
 - 規格沒過守門或 PNG 過期就交回 agent 修；找不到 uv、瀏覽器截圖失敗這類執行環境問題只警告，不擋編輯。
 - `--timeout SEC`（預設 240）是整次檢查的上限，要比宿主給 hook 的時限短，逾時才以警告收場而不是被宿主砍掉；`--files PATH...` 不讀 stdin、直接檢查這些檔（plain 模式）。
 
