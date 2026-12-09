@@ -3,11 +3,14 @@
 from __future__ import annotations
 
 import shutil
+import subprocess
 from pathlib import Path
 
 import pytest
-from conftest import run_check, write
+from conftest import bbox_doc, bbox_page, run_check, write
 from lint.checks import float_adjacency, layout
+from lint.files import Blocked
+from lint.tools import locate
 
 GOOD = "---\ntitle: 別篇\ntype: spec\n---\n\n## 1. 本篇界定的事\n\n本篇說明一件事，見 [別篇](02-b.qmd)。\n"
 #: 不需要任何宣告就會在每個庫上跑的來源層檢查。
@@ -255,15 +258,79 @@ def test_layout_detects_crushed_columns_and_off_page_text():
     assert layout._crushed(Path("x.pdf"), crushed)
     assert not layout._crushed(Path("x.pdf"), "一行很長的正常中文句子，不會被判成壓扁。\n" * 6)
 
-    bbox = (
-        '<page width="595.00" height="842.00">\n'
-        '<word xMin="1" yMin="1" xMax="600.0" yMax="20.0">跑出去</word>\n'
-        '<word xMin="1" yMin="1" xMax="100.0" yMax="900.0">掉下去</word>\n'
-        "</page>"
-    )
-    msgs = " ".join(f.message for f in layout._offpage(Path("x.pdf"), bbox))
+    bbox = bbox_doc(bbox_page((600.0, 20.0, "跑出去"), (100.0, 900.0, "掉下去")))
+    msgs = " ".join(f.message for f in layout._offpage(Path("x.pdf"), bbox, {}))
     assert "跑出去" in msgs
     assert "掉下去" in msgs
+
+
+def test_layout_measures_rotated_pages_by_their_turned_size():
+    """pdftotext 對旋轉頁（landscape）回報未旋轉的紙寬高，字的座標卻是轉過的。"""
+    bbox = bbox_doc(bbox_page((700.0, 20.0, "橫頁行尾")), bbox_page((700.0, 600.0, "橫頁掉下去")))
+    msgs = [f.message for f in layout._offpage(Path("x.pdf"), bbox, {1: False, 2: False})]
+    assert len(msgs) == 1 and "頁 2" in msgs[0] and "下緣 600 > 紙高 595" in msgs[0], msgs
+    turned = bbox_doc(bbox_page((700.0, 20.0, "橫頁行尾"), width=841.89, height=595.28))
+    assert not layout._offpage(Path("x.pdf"), turned, {1: False})  # 已經寫轉過的尺寸就不再對調
+
+
+@pytest.mark.parametrize("output", ["", "<html><body>沒收尾", "<html><body><doc></doc></body></html>"])
+def test_layout_unreadable_bbox_output_is_blocked_not_passed(output: str):
+    with pytest.raises(Blocked):
+        layout._offpage(Path("x.pdf"), output, {})
+
+
+def test_layout_tolerates_control_characters_in_the_text_layer():
+    bbox = bbox_doc(bbox_page((600.0, 20.0, "a\x01\x0cb")))
+    assert layout._offpage(Path("x.pdf"), bbox, {})
+
+
+def _tiny_pdf(path: Path, *pages: tuple[int, str]) -> None:
+    """手寫的最小 PDF（A4、Helvetica），每頁給 (旋轉角度, 內容串流)；不需要 TeX。"""
+    kids = " ".join(f"{4 + 2 * i} 0 R" for i in range(len(pages)))
+    objs = ["<< /Type /Catalog /Pages 2 0 R >>", f"<< /Type /Pages /Kids [{kids}] /Count {len(pages)} >>",
+            "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"]
+    for i, (rotate, stream) in enumerate(pages):
+        objs.append(f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Rotate {rotate} "
+                    f"/Resources << /Font << /F1 3 0 R >> >> /Contents {5 + 2 * i} 0 R >>")
+        objs.append(f"<< /Length {len(stream)} >>\nstream\n{stream}\nendstream")
+    out, offsets = b"%PDF-1.4\n", []
+    for n, body in enumerate(objs, 1):
+        offsets.append(len(out))
+        out += f"{n} 0 obj\n{body}\nendobj\n".encode("ascii")
+    xref = len(out)
+    out += f"xref\n0 {len(objs) + 1}\n0000000000 65535 f \n".encode("ascii")
+    out += "".join(f"{o:010d} 00000 n \n" for o in offsets).encode("ascii")
+    out += f"trailer\n<< /Size {len(objs) + 1} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n".encode("ascii")
+    path.write_bytes(out)
+
+
+def test_layout_reads_what_the_real_pdftotext_prints(tmp_path: Path):
+    exe = locate("pdftotext")
+    # xpdf 的 pdftotext（Git for Windows 附的那種）沒有 -bbox
+    if exe is None or shutil.which("pdfinfo") is None or "Poppler" not in subprocess.run(
+            [exe, "-v"], capture_output=True, encoding="utf-8", errors="replace", check=False).stderr:
+        pytest.skip("無 poppler")
+    doc = tmp_path / "t.pdf"
+    _tiny_pdf(
+        doc,
+        (0, "BT /F1 12 Tf 560 700 Td (OFFTHEPAPER) Tj ET"),
+        # 旋轉 90 度的頁：文字矩陣跟著轉，寫在橫向紙面 x=700 處，仍在紙內
+        (90, "BT /F1 12 Tf 0 1 -1 0 100 700 Tm (INSIDE) Tj ET"),
+    )
+    bbox = layout._pdftotext(exe, "-bbox", str(doc), "-")
+    findings = layout._offpage(doc, bbox, layout._rotated_pages(exe, doc))
+    assert len(findings) == 1 and "頁 1" in findings[0].message and "右緣" in findings[0].message, findings
+
+
+def test_shared_bibliography_is_a_settings_file(repo: Path, lib: Path):
+    """書目放在庫外讓幾個庫共用時，只改它也要驗到引用它的庫。"""
+    bib = write(repo / "bib" / "shared.bib", "@article{known,\n  title={x},\n}\n")
+    declare(lib, "bibliography: ../../bib/shared.bib\n")
+    write(lib / "01-a.qmd", "見 [@known]。\n")
+    assert lint(repo, "citations", bib).returncode == 0
+    write(bib, "@article{renamed,\n  title={x},\n}\n")
+    r = lint(repo, "citations", bib)
+    assert r.returncode == 1 and "known" in r.stderr, (r.stdout, r.stderr)
 
 
 def test_float_adjacency_fingerprints_ignore_latex_noise():

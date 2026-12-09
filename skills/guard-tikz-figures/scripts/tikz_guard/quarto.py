@@ -67,8 +67,9 @@ def _tree(d: Path) -> list[Path]:
     return sorted(p for p in d.rglob("*") if p.is_file()) if d.is_dir() else []
 
 
-def config_files(root: Path, src_dir: Path) -> list[Path]:
-    """影響前置的設定檔：_quarto*.yml、沿路的 _metadata.yml、提到的 .tex/.sty/.cls/.lua、品牌與 _extensions/。"""
+def config_files(root: Path, src_dir: Path, front: str = "") -> list[Path]:
+    """影響前置的設定檔：_quarto*.yml、沿路的 _metadata.yml、它們與來源 frontmatter 提到的 .tex/.sty/.cls/.lua、
+    品牌與 _extensions/。"""
     files = sorted(root.glob("_quarto*.y*ml"))
     d = src_dir
     chain, extensions = [], []
@@ -82,21 +83,20 @@ def config_files(root: Path, src_dir: Path) -> list[Path]:
         d = d.parent
     files += reversed(chain)
     extra: list[Path] = []
-    queue = list(files)
-    seen_q = set(queue)
+    queue = [(front, src_dir)] + [(f.read_text(encoding="utf-8", errors="ignore"), f.parent) for f in files]
+    seen_q = set(files)
     while queue:
-        f = queue.pop(0)
-        raw = f.read_text(encoding="utf-8", errors="ignore")
+        raw, here = queue.pop(0)
         tokens = re.findall(r"[\w./-]+\.(?:tex|sty|cls|ya?ml|lua|latex)", raw)
         tokens += re.findall(r"\\(?:input|include)\{([^}]+)\}", raw)
         for token in tokens:
             for cand_name in (token, f"{token}.tex"):
-                for base in (f.parent, root):
+                for base in (here, root):
                     cand = (base / cand_name).resolve()
                     if cand.is_file() and cand not in extra and cand not in seen_q:
                         extra.append(cand)
                         if cand.suffix in (".tex", ".sty", ".cls", ".yml", ".yaml"):
-                            queue.append(cand)
+                            queue.append((cand.read_text(encoding="utf-8", errors="ignore"), cand.parent))
                             seen_q.add(cand)
                         break
     brand = sorted(root.glob("_brand.y*ml")) + _tree(root / "_brand")

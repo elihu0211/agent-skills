@@ -116,6 +116,8 @@ repos:
 
 路徑以專案安裝（`.agents/skills/build-quarto-docs`）為例：`$CLAUDE_PROJECT_DIR`、`$CURSOR_PROJECT_DIR`、`$GEMINI_PROJECT_DIR` 由宿主帶入專案根目錄，agent 切到子目錄也找得到 hook；全域安裝改成 `$HOME/.agents/skills/build-quarto-docs`。
 
+hook 只要有檢查查到違規就擋下，即使另有檢查跑不起來；只有跑不起來而沒有違規時改為提醒。改到 `.bib` 時檢查整個專案的文件庫。
+
 ## Windows 與換電腦
 
 - 先跑 `uv run <技能目錄>/scripts/doctor.py`，缺什麼照它列的指令裝。Windows 的 Quarto、Poppler 可用 `winget` 裝，TeX 用 `quarto install tinytex`。字型建議「為所有使用者安裝」（裝進 `%WINDIR%\Fonts`）：TeX Live（含 TinyTeX）的 XeTeX 在 Windows 經 fontconfig 讀這個目錄（2026-12-02 核對 TinyTeX 附的 `tlpkg/tlpostcode/xetex.pl`）；只為目前使用者安裝的字型它讀不讀得到，未在 Windows 實測。
