@@ -6,8 +6,9 @@ snake_case，之後引擎、匯出器與驗證都吃同一份形狀。只有一�
 - 最上層：`title`、`subtitle`、`category`、`short-title`、`slides` 必填；`author`、`date`、`lang`、`lint`、
   `output-dir` 可來自 Quarto 的 `_quarto.yml`／`_metadata.yml` 分層（見 `config.py`）；`output-file`、`meta`、
   `notes`、`facts`（佔位符的供值函式，見 `facts.py`）、`cover-figure`（分割封面，見 `cover.py`）選填。
-- 每頁是一個 mapping：`type`（`content` 預設、`divider`、`closing`）、`ref`、`title`、`sub`、`meta`、`notes`，
-  內容頁另有 `blocks` 與 `source`（資料來源，釘在內容區最下緣）；每個區塊是 `{block: 名稱, ...欄位}`。
+- 每頁是一個 mapping，欄位依 `type`（`PAGE_TYPES`）：`content`（預設）收 `title`、`blocks`、`ref`、`source`（資料
+  來源，釘在內容區最下緣）、`notes`；`divider` 收 `title`、`ref`、`sub`、`notes`；`closing` 收 `title`、`sub`、
+  `meta`、`notes`。每個區塊是 `{block: 名稱, ...欄位}`。
 
 規格寫錯就在繪圖前停下，訊息帶頁碼、區塊與欄位，不讓 `KeyError` 或 `TypeError` 漏到使用者眼前。
 

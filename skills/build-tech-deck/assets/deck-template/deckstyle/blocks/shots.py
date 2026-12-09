@@ -32,7 +32,7 @@ def _image_aspect(path: Path) -> float:
 def _asset(assets: Path, rel: str) -> Path:
     p = (assets / rel).resolve()
     if not p.is_file():
-        raise FileNotFoundError(f"簡報圖片不存在：{rel}（相對於 {assets}）")
+        raise SpecError(f"簡報圖片不存在：{rel}（相對於 {assets}）")
     return p
 
 

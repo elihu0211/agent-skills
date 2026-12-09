@@ -126,7 +126,7 @@ hook --stop <<<"{}"
 [ "$rc" -eq 2 ] && grep -q "unused" "$tmp/hook.err" \
   || { echo "FAIL: facts 的供值函式改壞了，Stop 應重建並擋下（$rc）" >&2; exit 1; }
 uv run --no-project python - "$skill" "$tmp" <<'PY'
-import json, os, shutil, subprocess, sys
+import json, os, shlex, shutil, subprocess, sys
 from pathlib import Path
 
 skill, tmp = Path(sys.argv[1]), Path(sys.argv[2])
@@ -260,6 +260,50 @@ if globally.returncode != 0:
 home_cmd = json.loads((global_root / ".claude/settings.json").read_text())["hooks"]["PostToolUse"][0]["hooks"][0]["command"]
 if '"$HOME"/.agents/skills/build-tech-deck/scripts/hook.py' not in home_cmd or "CLAUDE_PROJECT_DIR" in home_cmd:
     fail(f"家目錄安裝應寫 $HOME：{home_cmd}")
+
+
+# pre-commit（language: system）以 shlex 拆 entry 後直接執行、不經過 shell，`$HOME` 不會展開：照它的方式實際跑一次
+def entry_of(config: Path) -> str:
+    line = next(x for x in config.read_text(encoding="utf-8").splitlines() if "build-tech-deck/scripts/hook.py" in x)
+    value = line.split("entry:", 1)[1].strip()
+    return value[1:-1].replace("''", "'") if value.startswith("'") else value
+
+
+uv_env = os.environ.copy()
+for key, sub in (("UV_CACHE_DIR", "cache"), ("UV_PYTHON_INSTALL_DIR", "python")):  # 換 HOME 後沿用本機的 uv 目錄
+    uv_env[key] = subprocess.run(["uv", sub, "dir"], capture_output=True, text=True, check=True).stdout.strip()
+uv_env["HOME"] = uv_env["USERPROFILE"] = str(home)
+
+
+def run_entry(config: Path):
+    argv = [*shlex.split(entry_of(config)), "--help"]
+    return subprocess.run(argv, cwd=config.parent, env=uv_env, capture_output=True, text=True)
+
+
+ran = run_entry(global_root / ".pre-commit-config.yaml")
+if ran.returncode != 0 or "--install" not in ran.stdout:
+    fail(f"家目錄安裝的 pre-commit 跑不起來：{ran.returncode} {ran.stderr!r}")
+if str(home) in (global_root / ".pre-commit-config.yaml").read_text(encoding="utf-8"):
+    fail("pre-commit 設定會進版控，不寫死家目錄路徑")
+
+# 舊版寫出的壞 entry，重跑 --install 換成能跑的；其他行不動
+stale = tmp / "install-stale"
+stale.mkdir()
+old_entry = 'uv run --quiet "$HOME"/.agents/skills/build-tech-deck/scripts/hook.py --adapter plain --files'
+(stale / ".pre-commit-config.yaml").write_text(
+    f"# 註解\nrepos:\n  - repo: local\n    hooks:\n      - id: deckstyle\n        entry: '{old_entry}'\n", encoding="utf-8"
+)
+repaired = run(stale, home=home)
+if repaired.returncode != 0 or ".pre-commit-config.yaml" not in repaired.stdout.split():
+    fail(f"舊的 pre-commit entry 應改寫：{repaired.returncode} {repaired.stdout!r} {repaired.stderr!r}")
+text = (stale / ".pre-commit-config.yaml").read_text(encoding="utf-8")
+if old_entry in text or not text.startswith("# 註解\n") or text.count("id: deckstyle") != 1:
+    fail(f"舊的 pre-commit entry 改寫結果不對：{text}")
+if run_entry(stale / ".pre-commit-config.yaml").returncode != 0:
+    fail("改寫後的 pre-commit entry 仍跑不起來")
+again = run(stale, home=home)
+if ".pre-commit-config.yaml" in again.stdout.split():
+    fail("改寫後再跑不該再改")
 print("ok   hook --install")
 PY
 

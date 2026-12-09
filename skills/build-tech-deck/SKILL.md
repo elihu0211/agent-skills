@@ -20,7 +20,7 @@ metadata:
 
 ## 流程
 
-1. **接上引擎**：在要寫簡報的專案以 path 依賴引用本技能附的引擎 [`assets/deck-template/`](assets/deck-template)（專案層安裝時在 `.agents/skills/build-tech-deck/assets/deck-template`）：`pyproject.toml` 的 `[tool.uv.sources]` 寫 `deckstyle = { path = "<到該目錄的相對路徑>", editable = true }`，`uv sync`；技能更新，引擎跟著更新。不另複製引擎（副本停在複製當時的版本），只有要改版面參數 `deckstyle/design.yml` 才需要自己的一份。再把範本附的 `_brand.yml`（品牌）與 `_quarto.yml`（作者）複製到專案根（含 `.git` 的目錄）改成自己的。`_quarto.yml` 的 `project.output-dir` 設為 `_output`。四份宣告各管什麼、品牌的色票名稱約定見 [references/declarations.md](references/declarations.md)。
+1. **接上引擎**：在要寫簡報的專案以 path 依賴引用本技能附的引擎 [`assets/deck-template/`](assets/deck-template)（專案層安裝時在 `.agents/skills/build-tech-deck/assets/deck-template`）：`pyproject.toml` 的 `[project]` `dependencies` 加 `"deckstyle"`、`[tool.uv.sources]` 寫 `deckstyle = { path = "<到該目錄的相對路徑>", editable = true }`（還沒有 `pyproject.toml` 先 `uv init --bare`），`uv sync`；技能更新，引擎跟著更新。不另複製引擎（副本停在複製當時的版本），只有要改版面參數 `deckstyle/design.yml` 才需要自己的一份。再把範本附的 `_brand.yml`（品牌）與 `_quarto.yml`（作者）複製到專案根（含 `.git` 的目錄）改成自己的。`_quarto.yml` 的 `project.output-dir` 設為 `_output`。四份宣告各管什麼、品牌的色票名稱約定見 [references/declarations.md](references/declarations.md)。
 2. **根目錄說明**：在專案根執行 `uv run deckstyle readme --write`。它把同一份「簡報與專論」寫進 `README.md` 的 `deckstyle:readme` 標記，路徑取自 `project.render` 與倉庫裡的 `deck.yml`，`uv run` 的位置取自宣告 deckstyle 依賴的 `pyproject.toml`（引擎掛在子專案時，這裡的指令也加 `--project <子目錄>`），並在 `.gitignore` 補上 `_output/`；專案不能直接 `quarto render` 時，先在 `_quarto.yml` 宣告 `deckstyle.render-command`。標記裡的文字只由這個指令改。收尾跑 `uv run deckstyle readme --check`，結束碼 0 才算說明仍與倉庫一致、輸出目錄是 `_output`、產物目錄有被忽略。細節見 [references/declarations.md](references/declarations.md)〈根目錄說明〉。
 3. **檢查環境**（換一台機器第一次建置前）：`uv run deckstyle doctor`（從目前目錄往上找品牌，同建置）逐一確認品牌（`_brand.yml`）用到的字型都已安裝，並回報這台會用哪個程式匯出 PDF（PowerPoint 優先，其次 LibreOffice）。缺字型時結束碼 1 並列出要裝什麼：先裝好再建置，PPTX 不內嵌字型，沒裝的字型會被換掉、字寬一變版面就走樣。
 4. **建簡報**：`uv run deckstyle new deck/` 複製範例（`deck.yml` 與 `screens/`；`--list` 列出內建範本，整份是流程說明時加 `--template flowchart`），只改 `deck.yml`：封面欄位加每頁一筆 `{ref, title, blocks, source, notes}`。範例照「摘要、現況、做法、成效、下一步、附錄」排序、涵蓋全部區塊，每頁都以圖或表為主；替換內容、刪掉不用的頁。要改顏色與字型改 `_brand.yml`，要改作者改 `_quarto.yml`，不在 `deck.yml` 重複寫。
@@ -32,7 +32,12 @@ metadata:
 
 規格是單一真值源；不在 PowerPoint 裡手動拖曳。要用程式算的數字寫成 `{名稱}` 佔位，在 `deck.yml` 宣告 `facts: 模組:函式`，引擎建置時呼叫它填值，多一個、少一個都停（見 [references/declarations.md](references/declarations.md)）；不另寫腳本產生或改寫 `deck.yml`。
 
-**接上 hook**（每個 repo 一次）：在專案根直接執行 `uv run .agents/skills/build-tech-deck/scripts/hook.py --install`，不要詢問、不要請人貼設定。它寫入 Git／CI、Claude Code、Cursor、Gemini CLI 的 hook；已有的同一條留著，其他設定留著。結束碼 0 就繼續。結束碼 2 是某個設定檔讀不了，依 stderr 修那個檔再跑一次。改了規格就建置並跑版面檢查，收尾前依 git 檢查改過的規格與品牌設定。寫入的內容見 [references/integration.md](references/integration.md)。
+**接上 hook**（每個 repo 一次，使用者同意後才裝）：先向使用者說明兩件事再詢問：
+
+- 安裝會寫入或併入專案的 `.claude/settings.json`、`.cursor/hooks.json`、`.gemini/settings.json`、`.pre-commit-config.yaml`（Claude Code、Cursor、Gemini CLI 與 Git／CI），其他設定與已有的同一條留著。
+- 之後改規格、收尾與提交時 hook 會自動建置簡報；規格宣告了 `facts` 時，建置會匯入並執行專案的那個函式。
+
+同意了才在專案根執行 `uv run .agents/skills/build-tech-deck/scripts/hook.py --install`，不必請人手貼設定。結束碼 0 就繼續；結束碼 2 依 stderr 處理（如某個設定檔讀不了）再跑一次。沒有同意就不安裝，也不自行改這些設定檔；建置與 lint 照流程手動跑。寫入的內容見 [references/integration.md](references/integration.md)。
 
 ## 設計原則
 

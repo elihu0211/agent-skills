@@ -256,7 +256,7 @@ def test_banner_font_overrides_get_the_height_they_need(build_spec: Build, theme
 
 def test_missing_screenshot_stops_the_build(build_spec: Build) -> None:
     shots = {"items": [{"image": "screens/not-there.png", "title": "缺圖"}]}
-    with pytest.raises(FileNotFoundError, match="not-there"):
+    with pytest.raises(SpecError, match="not-there"):
         build_spec(one_slide([("shots", shots)]))
 
 

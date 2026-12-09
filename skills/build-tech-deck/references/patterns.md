@@ -120,7 +120,7 @@ slides:
     title: 五個月分三波上線：試點、校準、全廠推廣
     blocks:
       - {block: timeline-diagram, tracks: [...]}
-      - {block: banner, kind: green, title: 請求：核准試點預算，兩週內開始單線驗證}
+      - {block: banner, kind: green, title: 核准試點預算，兩週內開始單線驗證}
 ```
 
 最後一頁就是請求（時程加一條請求橫幅），不另加「謝謝」結語頁；段落靠 `ref`，不加分隔頁。引擎仍支援 `{type: divider, ...}` 與 `{type: closing, ...}`，故事線會標 ⚠。
