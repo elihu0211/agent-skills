@@ -50,7 +50,7 @@
 
 | `-a` | 結果 |
 |------|------|
-| `universal` | `.agents/skills/`（Codex、Cursor、Gemini CLI、GitHub Copilot） |
+| `universal` | `.agents/skills/`（Codex、Grok Build（原 Cursor）、Gemini CLI、GitHub Copilot） |
 | `claude-code` | `.claude/skills/<name>` symlink；單用時無共用目錄 |
 
 | Claude Code plugin | 指令 |

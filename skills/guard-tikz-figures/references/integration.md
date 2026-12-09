@@ -4,7 +4,7 @@
 
 - [check.py](#checkpy)：參數、結束碼、輸出
 - [編譯模式與快取](#編譯模式與快取)
-- [hook.py](#hookpy)：跨宿主整合（Claude Code、Cursor、Gemini CLI、Antigravity CLI、Git）
+- [hook.py](#hookpy)：跨宿主整合（Claude Code、Grok Build（原 Cursor）、Gemini CLI、Antigravity CLI、Git）
 - [接到建置、pre-push 與 CI](#接到建置pre-push-與-ci)
 - [測試與 fixture](#測試與-fixture)
 
@@ -60,8 +60,8 @@ uv run <技能目錄>/scripts/check.py FILE_OR_DIR... [--mode auto|quarto|latex]
 | 情況 | hook 的輸出 | 結束碼 |
 |------|-------------|--------|
 | 不是要檢查的檔、或圖都通過 | 有檢查時印通過摘要（Claude Code、Gemini CLI 以 `additionalContext` 交給 agent；Antigravity 回 `{}`；`plain` 印到 stdout） | `0` |
-| 圖有壓疊 | 問題清單與 `references/rules.md` 的路徑，依宿主格式回饋給 agent：Claude Code 與 Cursor 編輯後寫到 stderr、Cursor 收尾用 `followup_message`、Gemini CLI 用 `decision: deny`、Antigravity 編輯後用 `overwriteResult`、收尾用 `decision: continue` | Claude Code `2`、Cursor 編輯後 `2`、其餘 `0`；`plain` 為 `1` |
-| 執行環境問題（找不到 uv、Quarto、TeX，逾時，stdin 不是 JSON） | 警告，不擋編輯：Claude Code、Gemini CLI 印 `{"systemMessage": "…"}`，Cursor、Antigravity 寫到 stderr | `0`（`plain` 為 `2`） |
+| 圖有壓疊 | 問題清單與 `references/rules.md` 的路徑，依宿主格式回饋給 agent：Claude Code 與 Grok Build 編輯後寫到 stderr、Grok Build 收尾用 `followup_message`、Gemini CLI 用 `decision: deny`、Antigravity 編輯後用 `overwriteResult`、收尾用 `decision: continue` | Claude Code `2`、Grok Build 編輯後 `2`、其餘 `0`；`plain` 為 `1` |
+| 執行環境問題（找不到 uv、Quarto、TeX，逾時，stdin 不是 JSON） | 警告，不擋編輯：Claude Code、Gemini CLI 印 `{"systemMessage": "…"}`，Grok Build、Antigravity 寫到 stderr | `0`（`plain` 為 `2`） |
 
 收尾檢查已因這個 hook 續跑過一次仍沒過時，改成提醒、不再阻擋。
 
@@ -75,11 +75,11 @@ uv run <技能目錄>/scripts/check.py FILE_OR_DIR... [--mode auto|quarto|latex]
 | `--timeout SEC` | 整次檢查的秒數上限，預設 540；要比宿主給 hook 的時限短，逾時才以警告收場而不是被宿主砍掉 |
 | `-- …` | 之後的參數原樣交給 `check.py`（例如 `-- --mode latex --preamble tex/preamble.tex --max-width 16cm`）。接宿主時相對路徑從專案根算，`plain` 模式從目前目錄算 |
 
-路徑以專案安裝（`.agents/skills/guard-tikz-figures`）為例：`$CLAUDE_PROJECT_DIR`、`$CURSOR_PROJECT_DIR`、`$GEMINI_PROJECT_DIR` 由宿主帶入專案根目錄，agent 切到子目錄也找得到 hook；全域安裝改成 `$HOME/.agents/skills/guard-tikz-figures`。下列宿主設定依各宿主文件核對：[Claude Code hooks](https://code.claude.com/docs/en/hooks)（2026-12-02）、[Cursor hooks](https://docs.grok.com/build/agents-window/hooks) 與 [Gemini CLI hooks](https://geminicli.com/docs/hooks/)（2026-12-09，含事件名稱、`timeout` 單位與預設）。
+路徑以專案安裝（`.agents/skills/guard-tikz-figures`）為例：`$CLAUDE_PROJECT_DIR`、`$CURSOR_PROJECT_DIR`、`$GEMINI_PROJECT_DIR` 由宿主帶入專案根目錄，agent 切到子目錄也找得到 hook；全域安裝改成 `$HOME/.agents/skills/guard-tikz-figures`。下列宿主設定依各宿主文件核對：[Claude Code hooks](https://code.claude.com/docs/en/hooks)（2026-12-02）、[Grok Build hooks](https://docs.grok.com/build/agents-window/hooks) 與 [Gemini CLI hooks](https://geminicli.com/docs/hooks/)（2026-12-09，含事件名稱、`timeout` 單位與預設）。
 
 宿主現況（2026-12-09 核對）：
 
-- **Cursor**：官網公告改名 Grok Build（[changelog](https://cursor.com/changelog) 頁首），`cursor.com/docs/agent/hooks` 轉到 [Grok Build 的 hooks 文件](https://docs.grok.com/build/agents-window/hooks)；設定檔仍是 `.cursor/hooks.json`。
+- **Grok Build**：改名公告見官網 [changelog](https://cursor.com/changelog) 頁首；`cursor.com/docs/agent/hooks` 轉到 [Grok Build 的 hooks 文件](https://docs.grok.com/build/agents-window/hooks)；設定檔仍是 `.cursor/hooks.json`。
 - **Gemini CLI**：免費與 Google AI Pro／Ultra 使用者自 2026-06-18 起改由 Antigravity CLI 提供服務，Gemini Code Assist Standard／Enterprise 授權與付費 API key 不受影響（[公告](https://developers.googleblog.com/an-important-update-transitioning-gemini-cli-to-antigravity-cli/)）。[Antigravity 的 hooks](https://antigravity.google/docs/hooks/) 用另外的設定檔（如 `.agents/hooks.json`）與事件名稱，接線見本頁的 Antigravity CLI 段落。
 
 **Claude Code（`.claude/settings.json`）**：`timeout` 以秒計（command hook 預設 600）。PostToolUse 的結束碼 `2` 不會撤銷這次編輯，只把 stderr 交給 Claude 要它修；Stop 的結束碼 `2` 讓 Claude 繼續工作。`if` 只在工具事件（PostToolUse 等）生效，寫在 Stop 的 handler 上會讓它永遠不跑，所以 Stop 不寫 `if`。
@@ -114,7 +114,7 @@ uv run <技能目錄>/scripts/check.py FILE_OR_DIR... [--mode auto|quarto|latex]
 }
 ```
 
-**Cursor（`.cursor/hooks.json`）**：`timeout` 以秒計，沒寫時用平台預設（文件沒給數字），所以明寫。
+**Grok Build（`.cursor/hooks.json`）**：`timeout` 以秒計，沒寫時用平台預設（文件沒給數字），所以明寫。
 
 ```json
 {

@@ -4,10 +4,10 @@
 
 宿主現況（2026-12-09 核對）：
 
-- **Cursor**：官網公告改名 Grok Build（[changelog](https://cursor.com/changelog) 頁首），`cursor.com/docs/agent/hooks` 轉到 [Grok Build 的 hooks 文件](https://docs.grok.com/build/agents-window/hooks)；設定檔仍是 `.cursor/hooks.json`。
+- **Grok Build（原 Cursor）**：改名公告見官網 [changelog](https://cursor.com/changelog) 頁首；`cursor.com/docs/agent/hooks` 轉到 [Grok Build 的 hooks 文件](https://docs.grok.com/build/agents-window/hooks)；設定檔仍是 `.cursor/hooks.json`。
 - **Gemini CLI**：免費與 Google AI Pro／Ultra 使用者自 2026-06-18 起改由 Antigravity CLI 提供服務，Gemini Code Assist Standard／Enterprise 授權與付費 API key 不受影響（[公告](https://developers.googleblog.com/an-important-update-transitioning-gemini-cli-to-antigravity-cli/)）。[Antigravity 的 hooks](https://antigravity.google/docs/hooks/) 用另外的設定檔（如 `.agents/hooks.json`）與事件名稱，接線見本頁的 Antigravity CLI 段落。
 
-本頁 Cursor、Gemini CLI 用到的事件名稱、設定檔位置與專案根環境變數同日核對過；Claude Code 的部分這次沒有重新核對。
+本頁 Grok Build、Gemini CLI 用到的事件名稱、設定檔位置與專案根環境變數同日核對過；Claude Code 的部分這次沒有重新核對。
 
 ## 方式一：Git `pre-commit`（與 AI 宿主無關）
 
@@ -31,10 +31,10 @@ repos:
 
 `.base` 檔只有 `graph` 模式會檢查；`template` 模式下它的變更只會讓稽核重跑一次。`audit.py` 結束碼 `1` 擋下提交，`2`（目錄不存在、設定檔格式錯誤）表示要先修環境或設定。
 
-## 方式二：AI 編輯器 Stop Hook（Claude Code / Cursor / Gemini CLI）
+## 方式二：AI 編輯器 Stop Hook（Claude Code / Grok Build / Gemini CLI）
 
 - **Claude Code（`.claude/settings.json`）**：`Stop` 呼叫 `uv run --quiet --no-project "$CLAUDE_PROJECT_DIR"/.agents/skills/audit-obsidian-vault/scripts/hook.py --adapter claude --stop --strict`
-- **Cursor（`.cursor/hooks.json`）**：`stop` 呼叫 `uv run --quiet --no-project "$CURSOR_PROJECT_DIR"/.agents/skills/audit-obsidian-vault/scripts/hook.py --adapter cursor --stop --strict`
+- **Grok Build（`.cursor/hooks.json`）**：`stop` 呼叫 `uv run --quiet --no-project "$CURSOR_PROJECT_DIR"/.agents/skills/audit-obsidian-vault/scripts/hook.py --adapter cursor --stop --strict`
 - **Gemini CLI（`.gemini/settings.json`）**：`AfterAgent` 呼叫 `uv run --quiet --no-project "$GEMINI_PROJECT_DIR"/.agents/skills/audit-obsidian-vault/scripts/hook.py --adapter gemini --stop --strict`
 
 **前提：專案根就是 vault 根。** hook 只在專案根有 `.obsidian/`、`.obsidian-audit.json` 或 `.agents/audit.json` 時檢查，其他情況直接放行、沒有任何訊息。vault 放在子目錄時改用方式一，把 `entry` 裡的 `.` 換成 vault 路徑。

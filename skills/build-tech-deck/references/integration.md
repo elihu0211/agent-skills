@@ -11,10 +11,10 @@ hook 做的事：被改到的檔案若是簡報規格（最上層有 `slides:` �
 
 宿主現況（2026-12-09 核對）：
 
-- **Cursor**：官網公告改名 Grok Build（[changelog](https://cursor.com/changelog) 頁首），`cursor.com/docs/agent/hooks` 轉到 [Grok Build 的 hooks 文件](https://docs.grok.com/build/agents-window/hooks)；設定檔仍是 `.cursor/hooks.json`。
+- **Grok Build（原 Cursor）**：改名公告見官網 [changelog](https://cursor.com/changelog) 頁首；`cursor.com/docs/agent/hooks` 轉到 [Grok Build 的 hooks 文件](https://docs.grok.com/build/agents-window/hooks)；設定檔仍是 `.cursor/hooks.json`。
 - **Gemini CLI**：免費與 Google AI Pro／Ultra 使用者自 2026-06-18 起改由 Antigravity CLI 提供服務，Gemini Code Assist Standard／Enterprise 授權與付費 API key 不受影響（[公告](https://developers.googleblog.com/an-important-update-transitioning-gemini-cli-to-antigravity-cli/)）。[Antigravity 的 hooks](https://antigravity.google/docs/hooks/) 用另外的設定檔（如 `.agents/hooks.json`）與事件名稱，接線見本頁的 Antigravity CLI 段落。
 
-本頁 Cursor、Gemini CLI 用到的事件名稱、設定檔位置與專案根環境變數同日核對過；Claude Code 的部分這次沒有重新核對。
+本頁 Grok Build、Gemini CLI 用到的事件名稱、設定檔位置與專案根環境變數同日核對過；Claude Code 的部分這次沒有重新核對。
 
 ## 自動接上
 
@@ -31,7 +31,7 @@ uv run .agents/skills/build-tech-deck/scripts/hook.py --install
 - 自動接上
 - Git / CI（pre-commit 與命令列）
 - Claude Code（`PostToolUse` 與 `Stop`）
-- Cursor（`afterFileEdit` 與 `stop`）
+- Grok Build（`afterFileEdit` 與 `stop`）
 - Gemini CLI（`AfterTool` 與 `AfterAgent`）
 - Antigravity CLI（`PostToolUse` 與 `Stop`）
 
@@ -97,7 +97,7 @@ pre-commit 把這次涉及的 YAML 檔名接在 `--files` 後面，一次可能�
 
 `if` 寫在每個 handler 上，一次只放一條權限規則（[hooks 文件](https://code.claude.com/docs/en/hooks)，2026-12-02 核對）；規格用 `.yaml` 副檔名時再加一個 `Edit(**/*.yaml)` 的 handler。hook 會再依內容（最上層有 `slides:`）判斷是不是規格。`$CLAUDE_PROJECT_DIR` 由 Claude Code 帶入專案根目錄，agent 切到子目錄也找得到 hook；全域安裝把路徑改成 `$HOME/.agents/skills/build-tech-deck`。
 
-## 方式三：Cursor
+## 方式三：Grok Build
 
 在專案的 `.cursor/hooks.json` 加入：
 
