@@ -7,7 +7,10 @@
 - 遞迴展開 `bash -c '…'`、`sh -c`、`eval …`，以及不在單引號裡的 `$(…)` 與反引號。
 - heredoc 的內文是資料，不是指令；只有餵給 shell 直譯器（如 `bash <<EOF`）時才當指令解析。
   `$(…)` 裡的 heredoc 內文與註解同樣略過，其中的引號、括號不影響找結尾。
-- 算術 `((…))`、`$((…))` 裡的 `<<` 是位移，不是 heredoc；其中的 `$(…)` 仍展開。
+  結束字未加引號時，內文裡的 `$(…)` 與反引號會執行，照樣展開。
+- 算術 `((…))`、`$((…))`、`$[…]`，以及 `${…}`、陣列下標 `a[…]=`、陣列字面值 `a=(…)` 裡的 `<<`
+  不是 heredoc；其中的 `$(…)` 仍展開。
+- `Command.plain`、`Command.after` 記下字面寫成的 git 指令與 `&&` 串接，供守衛判斷哪些步驟一定先成功。
 - git 的全域選項（`-C`、`-c`、`--git-dir` 等）略過，`Command.args` 從子指令開始；`-C` 的目錄另存 `cwd`。
 
 這不是完整的 shell 解析器：變數展開、別名、函式與 `cd` 之後的目錄都看不到。
@@ -22,12 +25,15 @@ import os
 import posixpath
 import re
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 
 SHELLS = frozenset({"sh", "bash", "zsh", "dash", "ksh"})
 _SEPARATORS = frozenset({";", ";;", "&", "&&", "|", "||", "|&", "(", ")", "\n"})
 _KEYWORDS = frozenset({"!", "{", "}", "if", "then", "else", "elif", "fi", "do", "done", "while", "until"})
-_ASSIGNMENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
+_ASSIGNMENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*(\[[^\]]*\])?\+?=")
+_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+_SUBSCRIPT = re.compile(r"(?<![\w$])[A-Za-z_][A-Za-z0-9_]*\[")  # `a[…]` 的開頭
+_COMPOUND = re.compile(r"[A-Za-z_][A-Za-z0-9_]*(\[.*\])?\+?=")  # 後面緊接 `(` 就是陣列字面值
 # git 全域選項裡，值可以寫成下一個參數的（git 2.54 的 git.c；`--super-prefix` 已移除，舊版仍接受）
 _GIT_GLOBAL_WITH_VALUE = frozenset(
     {"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--super-prefix", "--config-env", "--attr-source"}
@@ -43,6 +49,11 @@ class Command:
     args: tuple[str, ...]  # git 已去掉全域選項，從子指令開始
     cwd: str | None = None  # git `-C` 累積出的目錄（相對於下指令處）；沒有 `-C` 時為 None
     unquoted_heredoc: bool = False  # 這段指令是否含未加引號的 heredoc（例如 `<<EOF`）
+    # 最外層、字面寫成 `git [-C 目錄]… 子指令`：沒有前綴、保留字、其他全域選項，也不是展開出來的
+    plain: bool = field(default=False, compare=False)
+    # 以 `&&` 串在這段之前的最外層指令（由左到右）：它們全都執行成功，這段才會執行。
+    # 一段展開成多個指令時記 None。只保證寫得出來的部分，看不出的情形一律不列。
+    after: tuple[Command | None, ...] = field(default=(), compare=False)
 
 
 @dataclass
@@ -50,6 +61,7 @@ class _Lexed:
     words: list[str | None]  # None 是分段符號
     nested: list[str]  # 要另外解析的指令文字：$(…)、反引號、餵給 shell 的 heredoc
     unquoted_heredoc_segments: set[int]  # 含未加引號 heredoc 的分段索引（依 None 分段）
+    operators: list[str]  # 依序對應 words 裡每個 None 的分段符號
 
 
 def commands(line: str) -> list[Command]:
@@ -99,20 +111,50 @@ def split_options(
     return options, operands
 
 
+def has_option(options: list[tuple[str, str | None]], *wanted: str) -> bool:
+    """`split_options` 的結果裡有沒有其中任一個選項。
+
+    git 接受長選項的縮寫（`--no-verif`、`--forc`）；含糊的縮寫 git 自己會拒絕，守衛擋下也無妨。
+    """
+    return any(
+        name == full or (name.startswith("--") and full.startswith(name)) for name, _ in options for full in wanted
+    )
+
+
 def _commands(text: str, depth: int) -> Iterable[Command]:
     if depth > _MAX_DEPTH or not text.strip():
         return
     lexed = _lex(text)
     segment: list[str] = []
     seg_idx = 0
+    operators = iter(lexed.operators)
+    between: list[str] = []  # 上一段與這一段之間的分段符號
+    chain: list[Command | None] = []
+    previous: Command | None = None
+    unreliable = False  # 上一段在管線裡或 `||` 之後：後面的指令執行時，不代表它成功過
     for word in [*lexed.words, None]:
         if word is not None:
             segment.append(word)
             continue
         if segment:
-            yield from _unwrap(segment, depth, unquoted_heredoc=seg_idx in lexed.unquoted_heredoc_segments)
+            found = list(_unwrap(segment, depth, unquoted_heredoc=seg_idx in lexed.unquoted_heredoc_segments))
+            if between:
+                # `&&` 之後可以換行再寫下一段
+                if between[0] == "&&" and all(op == "\n" for op in between[1:]):
+                    if not unreliable:
+                        chain.append(previous)
+                else:
+                    chain = []
+            unreliable = between[:1] in (["|"], ["|&"], ["||"])
+            plain = depth == 0 and _is_plain_git(segment)
+            found = [replace(c, plain=plain, after=tuple(chain) if depth == 0 else ()) for c in found]
+            yield from found
+            previous = found[0] if len(found) == 1 else None
+            between = []
         segment = []
         seg_idx += 1
+        if (op := next(operators, None)) is not None:
+            between.append(op)
     for inner in lexed.nested:
         yield from _commands(inner, depth + 1)
 
@@ -155,6 +197,16 @@ def _unwrap(words: list[str], depth: int, *, unquoted_heredoc: bool = False) -> 
             return
         yield Command(name, tuple(rest), unquoted_heredoc=unquoted_heredoc)
         return
+
+
+def _is_plain_git(words: list[str]) -> bool:
+    """這段是不是字面的 `git`，且全域選項只有 `-C <目錄>`。"""
+    if words[:1] != ["git"]:
+        return False
+    i = 1
+    while words[i : i + 1] == ["-C"]:
+        i += 2
+    return i < len(words) and not words[i].startswith("-")
 
 
 def _leading_options(rest: list[str]) -> tuple[list[str], list[str]]:
@@ -235,14 +287,16 @@ def _lex(text: str) -> _Lexed:
     words: list[str | None] = []
     nested: list[str] = []
     unquoted_heredoc_segments: set[int] = set()
+    operators: list[str] = []
     seg_idx = 0
-    pending_heredocs: list[tuple[str, bool, bool]] = []  # (結束字, 去掉前導 tab, 餵給 shell)
+    pending_heredocs: list[tuple[str, bool, bool, bool]] = []  # (結束字, 去掉前導 tab, 餵給 shell, 加引號)
     word: list[str] = []
     in_word = False
     word_quoted = False
     skip_next_word = False  # 重導向的目標
     heredoc_next: tuple[bool, bool] | None = None  # 下一個詞是 heredoc 結束字
-    arithmetic_end = 0  # 這個位置之前在算術 `((…))` 裡，`<`、`>` 是運算子
+    literal_end = 0  # 這個位置之前在算術、`${…}`、下標或陣列字面值裡，`<`、`>` 不是重導向
+    subscript_end = 0  # 這個位置之前在 `a[…]` 裡，空白不分詞
     n = len(text)
     i = 0
 
@@ -255,6 +309,15 @@ def _lex(text: str) -> _Lexed:
                 return os.path.basename(w)
         return ""
 
+    def at_command_start() -> bool:
+        """目前這一段是否只有指定與保留字（下一個詞在指令位置）。"""
+        for w in reversed(words):
+            if w is None:
+                break
+            if not (_ASSIGNMENT.match(w) or w in _KEYWORDS):
+                return False
+        return True
+
     def end_word() -> None:
         nonlocal in_word, word_quoted, skip_next_word, heredoc_next
         if not in_word:
@@ -266,7 +329,7 @@ def _lex(text: str) -> _Lexed:
         word_quoted = False
         if heredoc_next is not None:
             strip_tabs, feeds_shell = heredoc_next
-            pending_heredocs.append((value, strip_tabs, feeds_shell))
+            pending_heredocs.append((value, strip_tabs, feeds_shell, was_quoted))
             if not was_quoted:
                 unquoted_heredoc_segments.add(seg_idx)
             heredoc_next = None
@@ -277,7 +340,7 @@ def _lex(text: str) -> _Lexed:
 
     def read_heredoc_bodies(pos: int) -> int:
         while pending_heredocs:
-            delim, strip_tabs, feeds_shell = pending_heredocs.pop(0)
+            delim, strip_tabs, feeds_shell, quoted = pending_heredocs.pop(0)
             body: list[str] = []
             while pos <= n:
                 eol = text.find("\n", pos)
@@ -289,6 +352,8 @@ def _lex(text: str) -> _Lexed:
                 body.append(line)
                 if eol == -1:
                     break
+            if not quoted:
+                nested.extend(_heredoc_substitutions("\n".join(body)))
             if feeds_shell:
                 nested.append("\n".join(body))
         return pos
@@ -353,21 +418,28 @@ def _lex(text: str) -> _Lexed:
             in_word = True
             i = end + 1
             continue
+        if c == "$" and text.startswith(("${", "$["), i):
+            literal_end = max(literal_end, _expansion_end(text, i))
+        if c == "[" and in_word and not word_quoted and _NAME.fullmatch("".join(word)) and at_command_start():
+            end = _group_end(text, i + 1, "[", "]")
+            literal_end = max(literal_end, end)
+            subscript_end = max(subscript_end, end)
         if c == "#" and not in_word:
             eol = text.find("\n", i)
             i = n if eol == -1 else eol
             continue
-        if c in " \t\r":
+        if c in " \t\r" and i >= subscript_end:
             end_word()
             i += 1
             continue
         if c == "\n":
             end_word()
             words.append(None)
+            operators.append("\n")
             seg_idx += 1
             i = read_heredoc_bodies(i + 1)
             continue
-        if c in "<>" and i >= arithmetic_end:
+        if c in "<>" and i >= literal_end:
             # 緊貼在前面的檔案描述子（`2>`）不是參數
             if in_word and "".join(word).isdigit():
                 word.clear()
@@ -396,9 +468,11 @@ def _lex(text: str) -> _Lexed:
                 i = j
             continue
         if c in ";&|()":
+            if c == "(" and in_word and _COMPOUND.fullmatch("".join(word)):
+                literal_end = max(literal_end, _group_end(text, i + 1, "(", ")", comments=True))
             end_word()
             if text.startswith("((", i):
-                arithmetic_end = max(arithmetic_end, _arithmetic_end(text, i))
+                literal_end = max(literal_end, _arithmetic_end(text, i))
             if c == "&" and text.startswith("&>", i):
                 skip_next_word = True
                 i += 3 if text.startswith("&>>", i) else 2
@@ -407,6 +481,7 @@ def _lex(text: str) -> _Lexed:
             if c in ";&|" and j < n and text[j] in ";&|" and text[i : j + 1] in {";;", "&&", "||", "|&", ";&"}:
                 j += 1
             words.append(None)
+            operators.append(text[i:j])
             seg_idx += 1
             i = j
             continue
@@ -414,7 +489,89 @@ def _lex(text: str) -> _Lexed:
         in_word = True
         i += 1
     end_word()
-    return _Lexed(words, nested, unquoted_heredoc_segments)
+    return _Lexed(words, nested, unquoted_heredoc_segments, operators)
+
+
+def _heredoc_substitutions(body: str) -> list[str]:
+    """未加引號的 heredoc 內文裡會執行的指令文字。引號在內文裡沒有作用，只有反斜線能跳脫。"""
+    found: list[str] = []
+    i = 0
+    while i < len(body):
+        if body[i] == "\\":
+            i += 2
+        elif body.startswith("$((", i) and _arithmetic_end(body, i + 1) > i + 1:
+            i += 3  # 算術本身不是指令，繼續找裡面的 `$(…)`
+        elif body.startswith("$(", i):
+            end = _match_paren(body, i + 1)
+            found.append(body[i + 2 : end])
+            i = end + 1
+        elif body[i] == "`":
+            end = _match_backtick(body, i)
+            found.append(body[i + 1 : end])
+            i = end + 1
+        else:
+            i += 1
+    return found
+
+
+def _skip_double_quote(text: str, i: int) -> int:
+    """`text[i]` 是 `"`；回傳結尾引號之後的位置。"""
+    n = len(text)
+    i += 1
+    while i < n and text[i] != '"':
+        if text[i] == "\\":
+            i += 2
+        elif text.startswith("$(", i) and not text.startswith("$((", i):
+            i = _match_paren(text, i + 1) + 1
+        elif text[i] == "`":
+            i = _match_backtick(text, i) + 1
+        else:
+            i += 1
+    return i + 1
+
+
+def _group_end(text: str, i: int, opener: str, closer: str, *, comments: bool = False) -> int:
+    """`i` 在開頭的括號之後；回傳配對的 `closer` 之後的位置，找不到時回傳 0。
+
+    `opener` 再次出現才加深一層（`${` 裡單獨的 `{` 不算）。
+    """
+    depth = 1
+    n = len(text)
+    while i < n:
+        c = text[i]
+        if c == "\\":
+            i += 2
+        elif c == "'":
+            end = text.find("'", i + 1)
+            i = n if end == -1 else end + 1
+        elif c == '"':
+            i = _skip_double_quote(text, i)
+        elif c == "`":
+            i = _match_backtick(text, i) + 1
+        elif text.startswith("$((", i) and (end := _arithmetic_end(text, i + 1)) > i + 1:
+            i = end
+        elif text.startswith("$(", i):
+            i = _match_paren(text, i + 1) + 1
+        elif comments and c == "#" and text[i - 1] in " \t\n(":
+            eol = text.find("\n", i)
+            i = n if eol == -1 else eol
+        elif text.startswith(opener, i):
+            depth += 1
+            i += len(opener)
+        else:
+            i += 1
+            if c == closer:
+                depth -= 1
+                if depth == 0:
+                    return i
+    return 0
+
+
+def _expansion_end(text: str, i: int) -> int:
+    """`text[i:]` 以 `${` 或 `$[` 開頭：回傳結尾之後的位置，沒有配對時回傳 0。"""
+    if text.startswith("${", i):
+        return _group_end(text, i + 2, "${", "}")
+    return _group_end(text, i + 2, "[", "]")
 
 
 def _match_paren(text: str, open_at: int) -> int:
@@ -436,17 +593,7 @@ def _match_paren(text: str, open_at: int) -> int:
             i = n if end == -1 else end + 1
             continue
         if c == '"':
-            i += 1
-            while i < n and text[i] != '"':
-                if text[i] == "\\":
-                    i += 2
-                elif text.startswith("$(", i) and not text.startswith("$((", i):
-                    i = _match_paren(text, i + 1) + 1
-                elif text[i] == "`":
-                    i = _match_backtick(text, i) + 1
-                else:
-                    i += 1
-            i += 1
+            i = _skip_double_quote(text, i)
             continue
         if c == "#" and text[i - 1] in " \t\n;&|(":
             eol = text.find("\n", i)
@@ -454,6 +601,19 @@ def _match_paren(text: str, open_at: int) -> int:
             continue
         if i > open_at and text.startswith("((", i) and (end := _arithmetic_end(text, i)) > i:
             i = end  # 裡面的 `<<` 是位移，不是 heredoc
+            continue
+        if text.startswith(("${", "$["), i) and (end := _expansion_end(text, i)):
+            i = end
+            continue
+        if (
+            (m := _SUBSCRIPT.match(text, i))
+            and text[:i].rstrip(" \t").endswith(("(", ";", "&", "|", "\n", "{"))
+            and (end := _group_end(text, m.end(), "[", "]"))
+        ):
+            i = end
+            continue
+        if c == "(" and text[i - 1] == "=" and (end := _group_end(text, i + 1, "(", ")", comments=True)):
+            i = end
             continue
         if text.startswith("<<<", i):
             i += 3
@@ -481,10 +641,27 @@ def _arithmetic_end(text: str, i: int) -> int:
     內層括號收合後沒有緊接 `)`（如 `((a); b)`）是巢狀子 shell，裡面的 heredoc 照常解析。
     """
     depth = 0
-    for j in range(i + 1, len(text)):
-        depth += {"(": 1, ")": -1}.get(text[j], 0)
+    j = i + 1
+    n = len(text)
+    while j < n:
+        c = text[j]
+        if c == "\\":
+            j += 2
+            continue
+        # 引號與 `${…}` 裡的括號不算
+        if c == "'" and (end := text.find("'", j + 1)) != -1:
+            j = end + 1
+            continue
+        if c == '"' and (end := _skip_double_quote(text, j)) <= n:
+            j = end
+            continue
+        if text.startswith("${", j) and (end := _group_end(text, j + 2, "${", "}")):
+            j = end
+            continue
+        depth += {"(": 1, ")": -1}.get(c, 0)
         if depth == 0:
             return j + 2 if text.startswith(")", j + 1) else i
+        j += 1
     return i
 
 

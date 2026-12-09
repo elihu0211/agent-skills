@@ -195,6 +195,35 @@ guard deny  "git -C 指到預設分支的 repo 也擋"        "git -C $REPO comm
 guard deny  "預設受保護的 release/* 分支也擋"       "git push origin HEAD:release/1.0"
 PROTECTED_BRANCHES_RE='^prod/' guard deny "PROTECTED_BRANCHES_RE 加的分支也受保護" "git push origin HEAD:prod/1.0"
 
+# 在預設分支上：只有確定 commit 一定落在新分支（`&&` 串接）才放行
+guard allow "switch -c 後以 && commit 放行"          "git switch -c feat/x && git commit -m y"
+guard allow "checkout -b 後以 && add、commit 放行"   "git checkout -b feat/x && git add hi.txt && git commit -m y"
+guard allow "&& 後換行、訊息用 heredoc 放行"          $'git switch -c feat/x origin/trunk &&\ngit commit -m "$(cat <<\'EOF\'\nfeat: y\nEOF\n)"'
+guard allow "同一個 -C 的 switch 與 commit 放行"      "git -C $REPO switch -c feat/x && git -C $REPO commit -m y" "$TMP"
+guard deny  "switch -c 後以 ; commit 擋下"           "git switch -c feat/x; git commit -m y"
+guard deny  "switch -c 後換行 commit 擋下"           $'git switch -c feat/x\ngit commit -m y'
+guard deny  "switch -c || commit 擋下"               "git switch -c feat/x || git commit -m y"
+guard deny  "true || switch -c && commit 擋下"       "true || git switch -c feat/x && git commit -m y"
+guard deny  "switch -c || true && commit 擋下"       "git switch -c feat/x || true && git commit -m y"
+guard deny  "管線裡的 switch 擋下"                   "git switch -c feat/x | cat && git commit -m y"
+guard deny  "子 shell 吞掉失敗擋下"                  "(git switch -c feat/x || true) && git commit -m y"
+guard deny  "! 反轉結果擋下"                         "! git switch -c feat/x && git commit -m y"
+guard deny  "switch 到既有分支（沒有 -c）擋下"        "git switch feat/add-hook && git commit -m y"
+guard deny  "建立受保護名稱的分支擋下"               "git switch -C release/1.0 && git commit -m y"
+guard deny  "分支名是變數擋下"                       'git switch -C "$B" && git commit -m y'
+guard deny  "switch --help 擋下"                     "git switch -c feat/x --help && git commit -m y"
+guard deny  "中間又切回主幹擋下"                     "git switch -c feat/x && git switch trunk && git commit -m y"
+guard deny  "中間 cd 到別處擋下"                     "git switch -c feat/x && cd /tmp && git commit -m y"
+guard deny  "中間跑其他程式擋下"                     "git switch -c feat/x && ./release.sh && git commit -m y"
+guard deny  "commit 訊息裡的替換切回主幹擋下"         'git switch -c feat/x && git commit -m "$(git switch trunk)"'
+guard deny  "switch 與 commit 的 repo 不同擋下"      "git -C other switch -c feat/x && git commit -m y"
+guard deny  "commit 帶 GIT_DIR 擋下"                 "git switch -c feat/x && GIT_DIR=/x/.git git commit -m y"
+guard deny  "第二個 commit 不在串接裡擋下"           "git switch -c feat/x && git commit -m a; git commit -m b"
+guard deny  "串接放行不影響 --no-verify"             "git switch -c feat/x && git commit -nm y"
+guard deny  "串接放行不影響推主幹"                   "git switch -c feat/x && git commit -m y && git push origin trunk"
+guard deny  "未加引號 heredoc 內文的 push 擋下"       $'cat <<EOF\n$(git push origin trunk)\nEOF'
+guard deny  '$[…] 位移之後推主幹擋下'                $'echo $[1<<2]\ngit push origin trunk'
+
 OUT_CLAUDE=$(printf '{"cwd":"%s","tool_name":"Bash","tool_input":{"command":"git push origin trunk"}}' "$REPO" \
   | hook --adapter claude)
 grep -q '"permissionDecision": "deny"' <<<"$OUT_CLAUDE" && ok "claude 轉接：JSON deny" || bad "claude 轉接" "$OUT_CLAUDE"

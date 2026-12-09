@@ -22,7 +22,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _hook_runtime import add_host_args, emit_deny, emit_pass, read_context, utf8_stdio  # noqa: E402
-from _shell_cmd import commands, split_options  # noqa: E402
+from _shell_cmd import Command, commands, has_option, split_options  # noqa: E402
 
 DEFAULT_PROTECTED_RE = r"^(main|master|develop|staging|release(/.*|-.*)?)$"
 
@@ -40,6 +40,10 @@ _ADD_LONG_VALUES = ("--chmod", "--pathspec-from-file")
 _TOP_MAGIC = re.compile(r"^(:/|:\(top[^)]*\))")
 _WHOLE_TREE_PARTS = frozenset({"", ".", "..", "*", "**"})
 _BULK_REASON = "，請依明確檔名 add，以免誤將 `.env` 或憑證帶入。"
+# `git switch -c x && … && git commit`：建立分支的寫法，以及夾在中間不會換分支的子指令
+_CREATE_FLAGS = {"switch": ("-c", "-C", "--create", "--force-create"), "checkout": ("-b", "-B")}
+_CREATE_EXTRAS = frozenset({"-q", "--quiet", "--no-track"})
+_KEEPS_BRANCH = frozenset({"add", "stage", "rm", "mv", "status", "diff", "log", "show", "commit"})
 
 
 def _git(cwd: Path, *args: str) -> str | None:
@@ -83,13 +87,6 @@ def _push_destination(refspec: str, current: str | None) -> str | None:
     return dst.removeprefix("heads/")  # git 把 `heads/x` 解成 `refs/heads/x`
 
 
-def _has_option(options: list[tuple[str, str | None]], *wanted: str) -> bool:
-    """有沒有其中任一個選項。git 接受長選項的縮寫（`--no-verif`）；含糊的縮寫 git 自己會拒絕，擋下也無妨。"""
-    return any(
-        name == full or (name.startswith("--") and full.startswith(name)) for name, _ in options for full in wanted
-    )
-
-
 def _commit_options(args: list[str]) -> list[tuple[str, str | None]]:
     opts, _ = split_options(
         args, short_values=_COMMIT_SHORT_VALUES, long_values=_COMMIT_LONG_VALUES, short_attached=_COMMIT_SHORT_ATTACHED
@@ -103,14 +100,14 @@ def _is_whole_tree(pathspec: str) -> bool:
 
 def _check_add(args: list[str]) -> str | None:
     opts, paths = split_options(args, long_values=_ADD_LONG_VALUES)
-    bulk = _has_option(opts, "-A", "--all", "--no-ignore-removal", "-u", "--update")
+    bulk = has_option(opts, "-A", "--all", "--no-ignore-removal", "-u", "--update")
     if bulk or any(p and _is_whole_tree(p) for p in paths):
         return "禁用 `git add .`／`-A`／`-u`／`:/` 這類整批加入" + _BULK_REASON
     return None
 
 
 def _check_commit_all(args: list[str]) -> str | None:
-    if _has_option(_commit_options(args), "-a", "--all"):
+    if has_option(_commit_options(args), "-a", "--all"):
         return "禁用 `git commit -a`／`--all`（等於 `git add -u` 整批加入）" + _BULK_REASON
     return None
 
@@ -122,7 +119,7 @@ def _check_no_verify(sub: str, args: list[str]) -> str | None:
     else:
         opts, _ = split_options(args, short_values=_PUSH_SHORT_VALUES, long_values=_PUSH_LONG_VALUES)
         skip = ("--no-verify",)  # push 的 -n 是 --dry-run
-    if _has_option(opts, *skip):
+    if has_option(opts, *skip):
         return "禁用 `--no-verify`／`commit -n` 繞過 git hook：請先修好 pre-commit／pre-push 回報的問題再提交。"
     return None
 
@@ -131,17 +128,46 @@ def _check_push(args: list[str], current: str | None, repo: Path) -> str | None:
     opts, operands = split_options(args, short_values=_PUSH_SHORT_VALUES, long_values=_PUSH_LONG_VALUES)
     refspecs = operands[1:]  # 第一個運算元是遠端
     # `:` 是 matching refspec：兩邊同名的分支全部推上去
-    if _has_option(opts, "--all", "--branches", "--mirror") or any(r.removeprefix("+") == ":" for r in refspecs):
+    if has_option(opts, "--all", "--branches", "--mirror") or any(r.removeprefix("+") == ":" for r in refspecs):
         return "禁止 `git push --all`／`--mirror`／`:`：會一併推上受保護分支，請只推功能分支並開 PR。"
     if refspecs:
         targets = [_push_destination(r, current) for r in refspecs]
-    elif _has_option(opts, "--tags"):
+    elif has_option(opts, "--tags"):
         return None  # 沒有 refspec 時 --tags 只推標籤
     else:
         targets = [current]
     for dst in targets:
         if dst and ("*" in dst or _is_protected(dst, repo)):
             return f"禁止直接 push 到受保護分支 `{dst}`：請推功能分支並開 PR。"
+    return None
+
+
+def _created_branch(c: Command) -> str | None:
+    """`git switch -c 名稱 [起點]`／`checkout -b` 建立並切過去的分支；不是這種寫法時回傳 None。"""
+    flags = _CREATE_FLAGS.get(c.args[0])
+    rest = [a for a in c.args[1:] if a not in _CREATE_EXTRAS]
+    if not flags or len(rest) not in (2, 3) or rest[0] not in flags or any(a.startswith("-") for a in rest[1:]):
+        return None
+    return None if any(ch in rest[1] for ch in "$`*?[{") else rest[1]
+
+
+def _branch_at_commit(commit: Command, cmds: list[Command]) -> str | None:
+    """這個 commit 只要執行就一定落在的新分支；無法確定時回傳 None。
+
+    往前沿 `&&` 找建立分支的指令：它失敗時 commit 不會執行。中間只容許不會換分支的 git 子指令。
+    """
+    # 展開出來的 switch／checkout（如 `-m "$(git switch main)"`）執行順序看不準
+    if not commit.plain or any(
+        c.program == "git" and c.args[:1] in (("switch",), ("checkout",)) and not c.plain for c in cmds
+    ):
+        return None
+    for prev in reversed(commit.after):
+        if prev is None or not prev.plain or prev.cwd != commit.cwd:
+            return None
+        if branch := _created_branch(prev):
+            return branch
+        if prev.args[0] not in _KEEPS_BRANCH:
+            return None
     return None
 
 
@@ -172,11 +198,13 @@ def detect_violation(cmd: str, cwd: Path, project_root: Path) -> str | None:
             continue
         repo = (cwd / c.cwd).resolve() if c.cwd else cwd
         current = _git(repo, "branch", "--show-current") or None
-        if sub == "commit" and _is_protected(current, repo):
-            return (
-                f"目前位於受保護分支 `{current}`：請先 `git switch -c <type/desc>` 再提交"
-                "（repo 允許直接提交時，在 `.agents/open-pull-request.json` 設定 `direct_push: true`）。"
-            )
+        if sub == "commit":
+            branch = _branch_at_commit(c, cmds) or current
+            if _is_protected(branch, repo):
+                return (
+                    f"目前位於受保護分支 `{branch}`：請先 `git switch -c <type/desc>` 再提交，"
+                    "同一行時用 `&&` 串接（repo 允許直接提交時，在 `.agents/open-pull-request.json` 設定 `direct_push: true`）。"
+                )
         if sub == "push" and (reason := _check_push(args, current, repo)):
             return reason
     return None
