@@ -6,7 +6,8 @@
 
 只在專案根存在 `.obsidian/`、`.obsidian-audit.json` 或 `.agents/audit.json` 時動作，
 且若屬 `--stop` 事件，僅當工作樹有改動 `.md`／`.base` 或稽核設定檔時才執行
-（獨立 `.base` 檔只有 graph 模式會檢查）。`audit.py` 的結束碼 1 交給 agent 修，2（設定檔錯誤等）只提醒。
+（獨立 `.base` 檔只有 graph 模式會檢查）。給了 `--files` 時改看這份清單：裡面沒有知識庫內的這類檔案就放行，
+有的話仍稽核整個知識庫（斷鏈與孤兒筆記要看全部）。`audit.py` 的結束碼 1 交給 agent 修，2（設定檔錯誤等）只提醒。
 """
 
 from __future__ import annotations
@@ -48,7 +49,10 @@ def main(argv: list[str] | None = None) -> int:
     if not _is_vault(root):
         return hr.emit_pass(ctx)
 
-    if args.stop:
+    if args.files is not None:
+        if not any(p.resolve().is_relative_to(root) and _relevant_change(p) for p in ctx.files):
+            return hr.emit_pass(ctx)
+    elif args.stop:
         changed = hr.git_changed_files(root, include_deleted=True)
         if changed is None:
             return hr.emit_env(ctx, "audit-obsidian-vault hook 無法執行 git status，略過檢查")

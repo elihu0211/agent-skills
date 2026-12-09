@@ -266,4 +266,19 @@ got = {(f["rule"], f["file"], f["line"]) for f in json.loads(sys.argv[1])["findi
 assert got == {("broken-link", "docs/README.md", 12), ("unindexed-doc", "docs/unused.md", None)}, got
 PY
 
+# 8. --files（pre-commit）：只有檔案清單裡有文件目錄或索引才檢查
+H="$TMP/h"
+mkdir -p "$H/docs"
+git init -q "$H"
+printf -- '- [missing](nope.md)\n' > "$H/docs/README.md"
+printf 'x\n' > "$H/main.py"
+files() { (cd "$H" && python3 "$OLDPWD/hook.py" --files "$@" >/dev/null 2>&1); }
+files main.py
+files
+set +e
+files main.py docs/README.md; RC6=$?
+files docs/deleted.md; RC7=$?
+set -e
+[ "$RC6" -eq 1 ] && [ "$RC7" -eq 1 ]
+
 echo "structure-docs test.sh OK"

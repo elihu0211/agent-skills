@@ -78,3 +78,9 @@ def test_stop_reports_a_png_deleted_on_its_own(tmp_path, fake_chrome, suffix):
     (tmp_path / "d.png").unlink()
     done = hook(tmp_path, "--stop", chrome=fake_chrome)
     assert done.returncode == 2 and spec.name in done.stderr and "PNG" in done.stderr
+    # 改名等於原本的 PNG 不見了
+    git(tmp_path, "checkout", "-q", "--", "d.png")
+    assert hook(tmp_path, "--stop", chrome=fake_chrome).returncode == 0
+    git(tmp_path, "mv", "d.png", "e.png")
+    done = hook(tmp_path, "--stop", chrome=fake_chrome)
+    assert done.returncode == 2 and spec.name in done.stderr and "PNG" in done.stderr

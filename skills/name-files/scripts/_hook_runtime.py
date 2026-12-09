@@ -234,6 +234,7 @@ def git_changed_files(root: Path, *, include_deleted: bool = False) -> list[Path
 
     `git status --porcelain` 的路徑一律相對 repo 根，所以先找 repo 根再濾回 `root`，
     monorepo 子目錄才不會組錯路徑。找不到 git 或不在 repo 內時回傳 None。
+    `include_deleted` 時，改名的原路徑和刪除的檔案一樣列入。
     """
     top = _git_toplevel(root)
     if top is None:
@@ -258,13 +259,17 @@ def git_changed_files(root: Path, *, include_deleted: bool = False) -> list[Path
         if len(entry) < 4:
             continue
         status, rel_path = entry[:2], entry[3:]
-        if status[0] in "RC":
-            next(tokens, None)  # 改名或複製會多帶一筆原路徑
+        rel_paths = [rel_path]
+        if "R" in status or "C" in status:
+            origin = next(tokens, None)  # 改名或複製會多帶一筆原路徑
+            if include_deleted and "R" in status and origin:
+                rel_paths.append(origin)
         if not include_deleted and "D" in status:
             continue
-        candidate = (top / rel_path).resolve()
-        if candidate == resolved_root or candidate.is_relative_to(resolved_root):
-            out.append(candidate)
+        for path in rel_paths:
+            candidate = (top / path).resolve()
+            if candidate == resolved_root or candidate.is_relative_to(resolved_root):
+                out.append(candidate)
     return out
 
 
