@@ -62,6 +62,16 @@ def test_engine_reserves_the_side_stack_before_sharing_the_rest(build_spec: Buil
         assert lower.top >= upper.top + upper.height - Emu(10), "卡片壓到下一張"
 
 
+def test_a_block_held_at_its_floor_takes_back_the_height_nobody_else_uses(theme: Theme) -> None:
+    """圖表拿下限、同頁的公式區塊依內容取高度後，剩下的高度還給撐得開的圖表，不讓頁面空著。"""
+    main = [("chart", {**CHART, "side": SIDE3}), ("formula", FORMULA)]
+    ctx = Context(assets=Path("."))
+    avail = 5.15
+    chart_h, formula_h = engine._shares(theme, main, avail, 0.18, ctx)
+    assert chart_h >= floor_height(theme, "chart", main[0][1], ctx) - 1e-6
+    assert chart_h + formula_h + 0.18 == pytest.approx(avail)
+
+
 def test_shares_give_a_block_its_floor_and_split_the_rest(theme: Theme) -> None:
     main = [("chart", {**CHART, "side": SIDE3}), ("columns", COLS)]
     ctx = Context(assets=Path("."), side_min=0.0)

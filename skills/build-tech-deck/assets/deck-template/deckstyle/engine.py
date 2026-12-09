@@ -61,6 +61,7 @@ def _shares(
     out = dict(fixed)
     pending = [i for i in range(len(main)) if i not in fixed]
     floors = {i: floor_height(t, *main[i], ctx) for i in pending}
+    held: list[int] = []  # 拿下限的區塊
     while pending:
         each = rem / len(pending)
         bound = {i: floors[i] for i in pending if floors[i] > each + 1e-6}  # 下限比均分份額高：先拿下限
@@ -69,6 +70,7 @@ def _shares(
                 out[i] = v
                 rem -= v
                 pending.remove(i)
+                held.append(i)
             continue  # 剩餘變少，均分份額跟著變，重算
         need = {i: max(planned_height(t, *main[i], each), floors[i]) for i in pending}
         small = {i: v for i, v in need.items() if v < each - 1e-6}  # 內容用不完均分份額：只拿自己要的
@@ -80,6 +82,9 @@ def _shares(
             pending.remove(i)
     for i in pending:
         out[i] = rem / len(pending)
+    grow = [i for i in held if planned_height(t, *main[i], out[i] + rem) > out[i] + 1e-6] if not pending else []
+    for i in grow:  # 只剩拿下限的區塊時，撐得開的（圖表、截圖…）把用不完的高度拿回去，不讓頁面空著
+        out[i] = planned_height(t, *main[i], out[i] + rem / len(grow))
     return [out[i] for i in range(len(main))]
 
 
