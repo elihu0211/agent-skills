@@ -5,6 +5,8 @@ __pycache__/
 .pytest_cache/
 .ruff_cache/
 uv.lock
+# 範本的鎖定檔跟著技能發布：消費端以 uv sync --frozen 重現同一份環境
+!skills/build-tech-deck/assets/deck-template/uv.lock
 *.egg-info/
 
 # 本機 agent 設定與並行 worktree
