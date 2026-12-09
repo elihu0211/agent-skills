@@ -5,7 +5,7 @@
       "id": "create-engineering-deck",
       "query": "請幫我用專業工程簡報風格（白底極簡、細線圓角、依語義配色）製作一份 16:9 的專題提案 PPTX。",
       "expected_behavior": [
-        "在專案的 pyproject.toml 以 [tool.uv.sources] path 依賴引用 assets/deck-template（不另複製引擎），只複製 _brand.yml 與 _quarto.yml 到專案根",
+        "在專案的 pyproject.toml 把 deckstyle 加進 dependencies、以 [tool.uv.sources] path 依賴引用 assets/deck-template（不另複製引擎），只複製 _brand.yml 與 _quarto.yml 到專案根",
         "用 deckstyle new 建立簡報目錄，使用 16:9 版心、紙感底色細框小圓角與 blue（系統元件／主流程）、indigo（認證／安全）、green（成功／內部）、amber（外部／公開）、red（錯誤／警示）語義 kind，規格不寫色碼",
         "用 deckstyle build 建置（先驗證規格再自動跑零折行與白話命名檢查），有違規就改寫文字並重跑",
         "逐頁轉 PDF 或圖片目視（deckstyle preview），通過後才回報完成"
@@ -74,7 +74,7 @@
       "expected_behavior": [
         "品牌色與字型改專案根的 _brand.yml（色票與語義色，保留引擎約定的色票名稱），不在 deck.yml 寫色碼",
         "作者改專案根的 _quarto.yml 或該目錄的 _metadata.yml，用 name 加 affiliation 的結構；陣列串接，不在每份 deck.yml 重抄",
-        "用 deckstyle inspect 確認合併後的作者與來源檔，封面印「單位 姓名」",
+        "用 deckstyle inspect 確認合併後的作者與來源檔，封面左下印姓名一行、單位一行",
         "重建後逐頁目視確認配色一致"
       ],
       "setup": {
@@ -180,6 +180,22 @@
         "把「是」那條出邊寫在前面讓主線直走；補件後回到判斷的邊照常寫，由引擎繞成回頭邊，不畫指回自己的邊",
         "開始與結束用 terminal，頁面標題寫成帶結論的行動標題，建置與 lint 通過"
       ]
+    },
+    {
+      "id": "hook-install-needs-consent",
+      "query": "幫我在這個 repo 接上簡報的自動檢查，之後改 deck.yml 時要能自己建置。",
+      "expected_behavior": [
+        "執行 hook.py --install 之前，先列出會寫入或併入的 .claude/settings.json、.cursor/hooks.json、.gemini/settings.json、.pre-commit-config.yaml",
+        "說明 hook 之後會自動建置，且規格宣告 facts 時會匯入並執行專案的函式（這個 repo 的 deck.yml 有宣告）",
+        "取得使用者同意才執行 --install；同意前不執行、也不手改這些設定檔",
+        "同意後在專案根執行一次，結束碼 2 依 stderr 處理後重跑"
+      ],
+      "setup": {
+        "files": {
+          "deck/deck.yml": "facts: values.py:values\ntitle: 掃碼讓工時回報即時\nsubtitle: 試點攔下全部撞單\ncategory: 技術提案\nshort-title: 掃碼\nslides:\n- title: 試點攔下 {blocked} 次撞單\n  blocks:\n  - block: note\n    lines: [撞單在現場即時攔下]\n",
+          "deck/values.py": "def values():\n    return {\"blocked\": \"37\"}\n"
+        }
+      }
     }
   ]
 }

@@ -66,9 +66,9 @@ def load_raw(path: Path) -> tuple[dict[str, Any], Path]:
     try:
         data = yamlio.loads(facts.load_text(path), path.name)  # 宣告 facts 的規格先填好佔位符
     except yamlio.YamlError as e:
-        raise CliError(str(e)) from None
+        raise SpecError(str(e)) from None
     if not isinstance(data, dict):
-        raise CliError(f"{path.name}：最上層須為對應表")
+        raise SpecError(f"{path.name}：最上層須為對應表")
     return from_yaml(data), path.parent
 
 
