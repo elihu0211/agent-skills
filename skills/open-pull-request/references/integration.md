@@ -99,7 +99,7 @@ hook 不讀 `AGENTS.md`：repo 的 `AGENTS.md` 寫了可以直接推，也要設
 
 ## Antigravity CLI（`.agents/hooks.json`）
 
-指令的工作目錄是 `hooks.json` 所在的 `.agents/`，路徑從那裡起算；全域設定 `~/.gemini/config/hooks.json` 改寫 `"$HOME"/.agents/skills/open-pull-request/scripts/hook.py`。最上層鍵是 hook 的名稱，多個技能可併在同一個檔案。`timeout` 以秒計、預設 30。hook 跑不起來（找不到指令、逾時、非零結束碼）時 Antigravity 一律放行。`PreToolUse` 擋下時回 `decision: deny`；放行回 `{}`，不會替你核准工具。格式依 [Antigravity hooks](https://antigravity.google/docs/hooks/) 與 CLI 1.5.25 內附文件（2026-12-09 核對）；尚未在實際的 session 觸發驗證。
+指令的工作目錄是 `hooks.json` 所在的 `.agents/`，路徑從那裡起算；全域設定 `~/.gemini/config/hooks.json` 改寫 `"$HOME"/.agents/skills/open-pull-request/scripts/hook.py`。最上層鍵是 hook 的名稱，多個技能可併在同一個檔案。`timeout` 以秒計、預設 30。hook 跑不起來（找不到指令、逾時、非零結束碼）時 Antigravity 一律放行。`PreToolUse` 擋下時回 `decision: deny`；放行時不輸出任何內容（回 `{}` 會被 Antigravity 當成拒絕），不會替你核准工具。格式依 [Antigravity hooks](https://antigravity.google/docs/hooks/) 與 CLI 1.5.25 內附文件，並以 `agy -p`（1.5.27）實跑核對（2026-12-09）。
 
 ```json
 {

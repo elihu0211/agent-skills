@@ -25,12 +25,14 @@
   `reason` 交給 agent（AfterTool 取代工具結果、AfterAgent 當成新提示要求重做）；exit 2 以 stderr 為理由。
   2026-06-18 起免費與 Google AI Pro／Ultra 使用者改用 Antigravity CLI，協定見下一項。
 - Antigravity（https://antigravity.google/docs/hooks/ 與 CLI 1.5.25 內附的 hooks.md，2026-12-09 核對）：
-  非零結束碼、逾時、壞 JSON 一律放行，所以一律結束碼 0 並在 stdout 回 JSON。PreToolUse 以
-  `decision: "deny"` 擋下；沒有意見回 `{}`（`allow` 會替使用者核准工具，不能拿來表示通過；
-  CLI changelog 載明空的 decision 可安全處理）。PostToolUse 只能用 `overwriteResult` 取代工具結果。
-  Stop 以 `decision: "continue"` 續跑，輸入的 `continuationActive` 表示已續跑過；`terminationReason`
+  非零結束碼與逾時依文件一律放行，所以一律結束碼 0。PreToolUse 以 `decision: "deny"` 擋下；沒有意見時
+  什麼都不印：實跑 `{}` 與 `{"decision": ""}` 都被當成拒絕（文件寫無法辨識的值會放行，實際不是）。
+  文件說 `allow` 是自動放行，不拿它表示通過。PostToolUse 只能用 `overwriteResult` 取代工具結果。
+  Stop 以 `decision: "continue"` 續跑，之後的 Stop hook 這次跳過；實跑時續跑後 `continuationActive` 仍是
+  false，所以 `executionNum > 0` 也算已續跑過。`terminationReason`
   屬於 `AGY_INTERRUPTED`（使用者取消、出錯、超過上限等）時不阻擋。指令經 `sh -c`（Windows `cmd /c`），
-  工作目錄是 `hooks.json` 所在目錄，沒有專案根變數。沒有 SessionEnd。尚未在實際的 session 觸發驗證。
+  工作目錄是 `hooks.json` 所在目錄，沒有專案根變數。沒有 SessionEnd。
+  輸入欄位與回應於 2026-12-09 以 `agy -p` 實跑核對（1.5.27；`{}` 被拒在 1.5.25 也一樣）。
 
 本檔由 repo 的 `scripts/sync.py` 複製成各技能的 `scripts/_hook_runtime.py`；
 技能執行期只匯入自己目錄內的副本，不匯入 repo 根。
@@ -277,11 +279,12 @@ def read_context(
     raw_paths = cli_files if cli_files is not None else [one] if one else []
     files = tuple(p if p.is_absolute() else work_dir / p for p in map(Path, raw_paths))
 
-    # Grok Build 的 stop 沒有 stop_hook_active，改看 loop_count（已自動續跑幾次）；Antigravity 看 continuationActive
-    loop_count = data.get("loop_count")
+    # Grok Build 的 stop 沒有 stop_hook_active，改看 loop_count（已自動續跑幾次）；
+    # Antigravity 看 continuationActive 與 executionNum（實跑前者續跑後仍是 false）
+    counts = [data.get("loop_count"), data.get("executionNum") if agy else None]
     retrying = (
         bool(data.get("stop_hook_active"))
-        or (isinstance(loop_count, int) and loop_count > 0)
+        or any(isinstance(n, int) and n > 0 for n in counts)
         or (agy and bool(data.get("continuationActive")))
     )
     session_key = {"cursor": "conversation_id", "antigravity": "conversationId"}.get(resolved, "session_id")
@@ -351,6 +354,12 @@ def _print_json(obj: dict[str, Any]) -> None:
     print(json.dumps(obj, ensure_ascii=False))
 
 
+def _antigravity_no_opinion(ctx: HookContext) -> None:
+    """沒有意見。PreToolUse 什麼都不印（`{}` 與空的 decision 會被當成拒絕）；其他事件回空物件。"""
+    if ctx.event != "pre_tool":
+        _print_json({})
+
+
 def emit_pass(ctx: HookContext, note: str | None = None) -> int:
     """通過。`note` 只在編輯後（post_tool）交給 agent 當補充脈絡；plain 模式印到 stdout。"""
     if ctx.adapter == "plain":
@@ -358,7 +367,7 @@ def emit_pass(ctx: HookContext, note: str | None = None) -> int:
             print(note)
         return 0
     if ctx.adapter == "antigravity":
-        _print_json({})  # 沒有意見；不回 allow
+        _antigravity_no_opinion(ctx)
         return 0
     if ctx.adapter == "cursor":
         _print_json({"permission": "allow"} if ctx.event == "pre_tool" else {})
@@ -432,7 +441,7 @@ def emit_env(ctx: HookContext, message: str) -> int:
         print(message, file=sys.stderr)
         return 2
     if ctx.adapter == "antigravity":
-        _print_json({})
+        _antigravity_no_opinion(ctx)
         print(message, file=sys.stderr)  # 沒有給使用者的欄位，只進宿主的 log
         return 0
     if ctx.adapter == "cursor":
