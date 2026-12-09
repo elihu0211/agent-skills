@@ -160,7 +160,7 @@ slides:
 | `pipeline.py` | 建置＋零折行與白話命名檢查＋與交付檔比對，回傳 `Result`；`deckstyle build` 與專案自己的建置腳本共用 | 檢查流程變動 |
 | `spec.py`、`schema.py` | 頁面與最上層的欄位、依區塊的欄位表驗證、由同一份欄位表產生 JSON Schema | 頁面或最上層欄位變動 |
 | `config.py`、`yamlio.py` | 讀 `_quarto.yml`／`_metadata.yml` 的分層合併；布林與數字照 YAML 1.2 核心結構載入 | 分層規則變動 |
-| `lint.py`、`outline.py`、`preview.py`、`export.py`、`pdffonts.py`、`cli.py` | 零折行與白話命名、規格轉 Markdown 大綱與只列標題的故事線（`outline --titles`）、逐頁預覽與監看、PDF 匯出、PDF 內嵌字型瘦身、命令列 | 工具變動 |
+| `lint.py`、`outline.py`、`preview.py`、`export.py`、`pdffonts.py`、`cli.py` | 零折行、文字互壓與白話命名、規格轉 Markdown 大綱與只列標題的故事線（`outline --titles`）、逐頁預覽與監看、PDF 匯出、PDF 內嵌字型瘦身、命令列 | 工具變動 |
 
 `spec.py`、`design.py`、`config.py`、`yamlio.py`、`facts.py`、`outline.py`、`schema.py` 匯入時不載入 python-pptx（測試會檢查）：只讀設定與作者的工具不必帶簡報套件。驗證區塊、輸出大綱與 schema 要讀區塊登記表，登記表和繪圖程式在一起，真正呼叫時才載入 python-pptx。
 

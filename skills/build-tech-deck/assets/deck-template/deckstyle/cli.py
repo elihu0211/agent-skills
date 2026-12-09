@@ -93,11 +93,12 @@ def _lint_file(
 
     wrap = lint.lint_wrap(pptx, safety)
     names = lint.lint_names(pptx, deny, allow, notes)
+    overlap = lint.lint_overlap(pptx)
     if as_json:
-        print(json.dumps({"wrap": wrap, "names": names}, ensure_ascii=False, indent=2))
+        print(json.dumps({"wrap": wrap, "names": names, "overlap": overlap}, ensure_ascii=False, indent=2))
     else:
-        _print_lint(lint.issue_lines(wrap, names), lint.summary_lines(wrap, names))
-    return 1 if wrap or names else 0
+        _print_lint(lint.issue_lines(wrap, names, overlap), lint.summary_lines(wrap, names, overlap))
+    return 1 if wrap or names or overlap else 0
 
 
 def _default_out(spec: dict[str, Any], base: Path) -> Path:
@@ -419,7 +420,7 @@ def parser() -> argparse.ArgumentParser:
     pv.add_argument("--dpi", type=int, default=72)
     pv.set_defaults(fn=cmd_preview)
 
-    li = sub.add_parser("lint", help="檢查既有的 .pptx：零折行與白話命名")
+    li = sub.add_parser("lint", help="檢查既有的 .pptx：零折行、文字互壓與白話命名")
     li.add_argument("pptx", type=Path, nargs="+")
     li.add_argument("--deny", default="", help="額外禁用的倉庫名稱與服務代號，逗號分隔")
     li.add_argument("--allow", default="", help="放行的字串，逗號分隔")

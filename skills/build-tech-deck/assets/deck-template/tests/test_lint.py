@@ -181,3 +181,57 @@ def test_placeholder_width_uses_the_inherited_inset(template_pptx: Path) -> None
     assert title is not None and title.text_frame._bodyPr.get("lIns") is None
     width = lint._frame_width_pt(title, title.text_frame, lint._inherited(slide, title))
     assert width == pytest.approx(title.width / 12700)
+
+
+# ---- 文字互壓 ----
+
+
+def _overlap_deck(tmp_path: Path, boxes: list[tuple[float, float, float, float, str]], **kw: Any) -> Path:
+    """一頁空白投影片，每個 (x, y, w, h, 字) 一個 14 pt 的文字框。"""
+    from pptx import Presentation
+    from pptx.util import Inches, Pt
+
+    prs = Presentation()
+    prs.slide_width, prs.slide_height = Inches(13.333), Inches(7.5)
+    slide = prs.slides.add_slide(prs.slide_layouts[6])
+    for x, y, w, h, text in boxes:
+        tb = slide.shapes.add_textbox(Inches(x), Inches(y), Inches(w), Inches(h))
+        tb.text_frame.text = text
+        for run in tb.text_frame.paragraphs[0].runs:
+            run.font.size = Pt(14)
+    out = tmp_path / "o.pptx"
+    prs.save(str(out))
+    return out
+
+
+def test_overlap_flags_two_texts_drawn_on_top_of_each_other(tmp_path: Path) -> None:
+    out = _overlap_deck(tmp_path, [(1, 1, 4, 0.5, "第一張卡片的說明文字"), (1, 1.2, 4, 0.5, "第二張卡片壓上來")])
+    issues = lint.lint_overlap(out)
+    assert len(issues) == 1
+    assert issues[0]["slide"] == 1 and issues[0]["type"] == "文字互壓"
+    assert "第一張卡片" in issues[0]["where"] and "第二張卡片" in issues[0]["where"]
+    assert "文字互壓" in lint.issue_lines([], [], issues)[0]
+
+
+def test_overlap_measures_the_text_not_the_shape_frame(tmp_path: Path) -> None:
+    """框重疊、字沒碰到不算：框比字大很常見（留白、置中），掛在卡片角上的徽章也是這樣。"""
+    out = _overlap_deck(tmp_path, [(1, 1, 4, 3, "字在框的上緣"), (1, 3.5, 4, 0.5, "離很遠，框疊在上面但字沒碰到")])
+    assert lint.lint_overlap(out) == []
+
+
+def test_overlap_ignores_empty_shapes_and_clean_pages(tmp_path: Path) -> None:
+    assert lint.lint_overlap(_overlap_deck(tmp_path, [(1, 1, 4, 3, ""), (1, 1.2, 4, 0.5, "只有一段字")])) == []
+    assert lint.lint_overlap(_overlap_deck(tmp_path, [(1, 1, 4, 0.5, "上"), (1, 2, 4, 0.5, "下")])) == []
+
+
+def test_overlap_is_part_of_the_result_and_the_cli(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    from deckstyle import cli, pipeline
+
+    out = _overlap_deck(tmp_path, [(1, 1, 4, 0.5, "第一張卡片的說明文字"), (1, 1.2, 4, 0.5, "第二張卡片壓上來")])
+    assert cli.main(["lint", str(out)]) == 1
+    assert "文字互壓" in capsys.readouterr().out
+    assert cli.main(["lint", str(out), "--json"]) == 1
+    assert '"overlap": [' in capsys.readouterr().out
+    result = pipeline.Result(out, 1, overlap=lint.lint_overlap(out))
+    assert not result.ok and result.as_dict()["overlap"]
+    assert any("文字互壓" in line for line in result.summary())
