@@ -1,5 +1,7 @@
 """PDF 匯出：先選定後端（PowerPoint 優先、其次 LibreOffice）只跑一次；匯出程式只碰唯一檔名的副本（不撞使用者開著的
 同名簡報）；PowerPoint 卡住類錯誤碼附處置，其餘錯誤原樣，也不偷換 LibreOffice 產出另一種樣子的 PDF。
+匯出前清掉上次被強制中止留下的副本（檔案與 PowerPoint 裡還開著的）；匯出後確認品牌字型真的內嵌，
+被換成別的字型就停下、不留一份像成品的 PDF。
 
 macOS（osascript）、Windows（PowerShell 的 COM 自動化）與 LibreOffice 都以假的 subprocess 驗證送出的指令；
 Windows 這條沒有在真的 Windows 上跑過，這裡只鎖住腳本與參數。
@@ -10,6 +12,7 @@ from __future__ import annotations
 import base64
 import os
 import subprocess
+import time
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
@@ -27,6 +30,12 @@ def compacted(monkeypatch: pytest.MonkeyPatch) -> list[Path]:
     calls: list[Path] = []
     monkeypatch.setattr(pdffonts, "compact", calls.append)
     return calls
+
+
+@pytest.fixture(autouse=True)
+def fonts_fine(monkeypatch: pytest.MonkeyPatch) -> None:
+    """假的 subprocess 寫出的不是真 PDF；品牌字型有沒有內嵌另有測試（test_pdffonts），這裡預設都在。"""
+    monkeypatch.setattr(pdffonts, "substituted", lambda *_a: [])
 
 
 @pytest.fixture(autouse=True)
@@ -371,3 +380,63 @@ def test_macos_probe_asks_launch_services_without_launching(monkeypatch: pytest.
 def test_macos_probe_without_osascript(monkeypatch: pytest.MonkeyPatch) -> None:
     _raise(monkeypatch, FileNotFoundError("osascript"))
     assert not export._probe_macos()
+
+
+# ---- 強健性：換字型、當掉留下的副本 ----
+
+
+@pytest.mark.parametrize("platform", PLATFORMS)
+def test_a_substituted_brand_font_stops_the_export_and_removes_the_pdf(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, platform: str
+) -> None:
+    """找不到字型時匯出程式會悄悄換成別的、畫面照樣出得來：照實停下，並且不留一份看起來像成品的 PDF。"""
+    deck, pdf = _deck(tmp_path), tmp_path / "a.pdf"
+
+    def fake_run(cmd: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        target = Path(kwargs["env"]["DECKSTYLE_EXPORT_PDF"]) if platform == "win32" else Path(cmd[3])
+        target.write_bytes(b"%PDF")
+        return subprocess.CompletedProcess(args=cmd, returncode=0, stdout="", stderr="")
+
+    monkeypatch.setattr(export.subprocess, "run", fake_run)
+    monkeypatch.setattr(pdffonts, "substituted", lambda *_a: ["Noto Sans CJK TC"])
+    with pytest.raises(export.ExportError, match=r"沒有內嵌 Noto Sans CJK TC.*先安裝.*a\.pptx 已照常產出"):
+        export.export_pdf(deck, pdf, platform=platform)
+    assert not pdf.exists()
+    assert deck.exists()
+
+
+def test_the_powerpoint_remedy_offers_libreoffice_as_an_approximation() -> None:
+    """卡住時只能等使用者處理：另給一條近似但不同的出路，並說明它不是同一種樣子。"""
+    for platform in PLATFORMS:
+        hint = export._hint(platform, "x (-9074)" if platform == "darwin" else "x (0x80010001)")
+        assert f"{export.BACKEND_ENV}=libreoffice" in hint
+        assert "可能與 PowerPoint 不同" in hint
+
+
+def test_stale_copies_from_a_killed_export_are_swept(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """行程被殺留下的副本與半成品，下次匯出就清掉；還在等鎖的別個行程的新副本與使用者的檔案不動。"""
+    deck = _deck(tmp_path)
+    old = [tmp_path / "deckstyle-export-aaaa.pptx", tmp_path / "deckstyle-export-aaaa.pdf"]
+    fresh = tmp_path / "deckstyle-export-bbbb.pptx"
+    other = tmp_path / "notes.pdf"
+    for f in (*old, fresh, other):
+        f.write_bytes(b"x")
+    long_ago = time.time() - export._STALE_AFTER_S - 10
+    for f in old:
+        os.utime(f, (long_ago, long_ago))
+
+    def fake_run(cmd: list[str], **_kwargs: Any) -> subprocess.CompletedProcess[str]:
+        Path(cmd[3]).write_bytes(b"%PDF")
+        return subprocess.CompletedProcess(args=cmd, returncode=0, stdout="", stderr="")
+
+    monkeypatch.setattr(export.subprocess, "run", fake_run)
+    export.export_pdf(deck, tmp_path / "a.pdf", platform="darwin")
+    assert not any(f.exists() for f in old)
+    assert fresh.exists() and other.exists()
+
+
+def test_the_drivers_close_copies_left_open_by_a_crashed_export() -> None:
+    """PowerPoint 還開著上次當掉的副本時，新匯出會卡在它後面：兩個平台的驅動都先關掉 deckstyle-export- 開頭的簡報
+    （只有 deckstyle 會建這種檔名；呼叫端持有檔案鎖，此刻沒有別的匯出在用）。"""
+    assert 'name starts with "deckstyle-export-"' in export._APPLESCRIPT
+    assert "-like 'deckstyle-export-*'" in export._POWERSHELL

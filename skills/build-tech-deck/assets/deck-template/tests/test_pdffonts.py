@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import io
+import zipfile
 from pathlib import Path
 
 import pikepdf
@@ -16,6 +17,7 @@ from fontTools.fontBuilder import FontBuilder
 from fontTools.misc.psCharStrings import T2CharString
 from fontTools.pens.recordingPen import RecordingPen
 from fontTools.ttLib import TTFont
+from pptx import Presentation
 
 from deckstyle import pdffonts
 
@@ -117,3 +119,80 @@ def test_unreadable_font_is_kept_as_is_and_named(tmp_path: Path, caplog: pytest.
     pdffonts.compact(pdf)
     assert _embedded(pdf) == b"not a cff font"
     assert "Probe-Regular" in caplog.text
+
+
+# ---- 品牌字型有沒有真的內嵌 ----
+
+
+def _pdf_with_fonts(path: Path, *base_fonts: str) -> Path:
+    """只含字型資源名稱的 PDF（不帶字形資料）：夠驗證「內嵌了哪些家族」。"""
+    pdf = pikepdf.Pdf.new()
+    page = pdf.add_blank_page()
+    fonts = {
+        f"/F{i}": pikepdf.Dictionary(Type=pikepdf.Name.Font, BaseFont=pikepdf.Name("/" + name))
+        for i, name in enumerate(base_fonts)
+    }
+    page.Resources = pikepdf.Dictionary(Font=pikepdf.Dictionary(fonts))
+    pdf.save(path)
+    return path
+
+
+def _deck(path: Path, text: str, *, ea: str = "", latin: str = "Calibri") -> Path:
+    """用 python-pptx 的預設佈景主題建一頁簡報，再把主題字型改成指定的。"""
+    prs = Presentation()
+    slide = prs.slides.add_slide(prs.slide_layouts[6])
+    box = slide.shapes.add_textbox(0, 0, 100, 100)
+    box.text_frame.text = text
+    prs.save(path)
+    out = path.with_name(path.stem + "-themed.pptx")
+    with zipfile.ZipFile(path) as zi, zipfile.ZipFile(out, "w") as zo:
+        for item in zi.infolist():
+            data = zi.read(item.filename)
+            if item.filename == "ppt/theme/theme1.xml":
+                text_xml = data.decode("utf-8")
+                for kind, face in (("latin", latin), ("ea", ea)):
+                    text_xml = text_xml.replace(f'<a:{kind} typeface="Calibri Light"', f'<a:{kind} typeface="{face}"')
+                    text_xml = text_xml.replace(f'<a:{kind} typeface="Calibri"', f'<a:{kind} typeface="{face}"')
+                    text_xml = text_xml.replace(f'<a:{kind} typeface=""', f'<a:{kind} typeface="{face}"')
+                data = text_xml.encode("utf-8")
+            zo.writestr(item, data)
+    return out
+
+
+def test_families_are_read_without_subset_prefix_or_weight(tmp_path: Path) -> None:
+    pdf = _pdf_with_fonts(tmp_path / "a.pdf", "ABCDEF+NotoSansCJKtc-Bold", "GHIJKL+NotoSans-Regular", "ArialMT")
+    assert pdffonts.embedded_families(pdf) == [
+        ("arialmt", "arialmt"),
+        ("notosans", "notosansregular"),
+        ("notosanscjktc", "notosanscjktcbold"),
+    ]
+
+
+def test_deck_faces_only_ask_for_fonts_the_text_needs(tmp_path: Path) -> None:
+    """全是英數字的簡報不會有中日韓字，要求 ea 字型會誤報。"""
+    only_latin = _deck(tmp_path / "a.pptx", "Revenue 2026", ea="Noto Sans CJK TC", latin="Noto Sans")
+    assert pdffonts.deck_faces(only_latin) == {"Noto Sans": "英數字"}
+    mixed = _deck(tmp_path / "b.pptx", "營收 2026", ea="Noto Sans CJK TC", latin="Noto Sans")
+    assert pdffonts.deck_faces(mixed) == {"Noto Sans": "英數字", "Noto Sans CJK TC": "中日韓文字"}
+
+
+def test_a_deck_whose_brand_fonts_are_embedded_passes(tmp_path: Path) -> None:
+    deck = _deck(tmp_path / "a.pptx", "營收 2026", ea="Noto Sans CJK TC", latin="Noto Sans")
+    pdf = _pdf_with_fonts(
+        tmp_path / "a.pdf", "AAAAAA+NotoSans-Regular", "BBBBBB+NotoSansCJKtc-Bold", "CambriaMath", "ArialMT"
+    )
+    assert pdffonts.substituted(deck, pdf) == []  # 數學符號與少數字元另用別的字型，不算被換掉
+
+
+def test_a_substituted_cjk_font_is_reported_by_name(tmp_path: Path) -> None:
+    """PowerPoint 找不到字型時換成系統字型照樣出得來；缺的是哪一個要說清楚。"""
+    deck = _deck(tmp_path / "a.pptx", "營收 2026", ea="Noto Sans CJK TC", latin="Noto Sans")
+    pdf = _pdf_with_fonts(tmp_path / "a.pdf", "AAAAAA+NotoSans-Regular", "BBBBBB+STHeitiTC-Light", "ArialMT")
+    assert pdffonts.substituted(deck, pdf) == ["Noto Sans CJK TC"]
+
+
+def test_a_font_name_without_a_hyphen_still_matches(tmp_path: Path) -> None:
+    """有些字型的 PostScript 名稱不帶連字號（如 MicrosoftJhengHeiRegular）：以家族名開頭就算。"""
+    deck = _deck(tmp_path / "a.pptx", "營收", ea="Microsoft JhengHei", latin="Segoe UI")
+    pdf = _pdf_with_fonts(tmp_path / "a.pdf", "AAAAAA+MicrosoftJhengHeiRegular", "BBBBBB+SegoeUI")
+    assert pdffonts.substituted(deck, pdf) == []

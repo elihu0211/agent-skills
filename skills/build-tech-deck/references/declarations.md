@@ -177,6 +177,8 @@ cover-figure:
 | LibreOffice | 任何平台：`soffice --headless --convert-to pdf`，另用一份暫存的使用者設定檔，使用者開著 LibreOffice 也不受影響；macOS 另以 `SAL_USE_VCLPLUGIN=osx` 指定原生繪圖後端：2026-12-01 在 macOS 實測，不指定時匯出的 PDF 內嵌的是 LibreOffice 自帶的 DejaVu 等字型、中文成了方框，指定後內嵌的是已安裝的品牌字型；官方文件只說這個變數選擇繪圖外掛，沒寫無頭模式的預設（2026-12-02 核對） | 先找 PATH，再找安裝程式的預設位置 |
 
 - PowerPoint 裝了卻匯出失敗（卡在對話框、檔案壞掉）就照實停下，訊息帶它的錯誤（AppleScript 錯誤碼或 COM 的 HRESULT），卡在對話框、PowerPoint 忙碌或沒裝桌面版這幾類附處置；不改用 LibreOffice，免得默默產出字型與形狀都不同的 PDF。兩個都沒有時以結束碼 2 停下，說明這個平台要裝什麼，`.pptx` 照常產出。
+- 匯出後先確認品牌字型真的內嵌（`pdffonts.substituted`）：簡報用到的佈景主題字型（有中日韓字才查 ea、有英數字才查 latin）沒出現在 PDF 的字型資源裡，就是匯出程式找不到、悄悄換成別的（PowerPoint 換成 Arial 或系統黑體、LibreOffice 缺字留空白），畫面照樣出得來、版面卻不是品牌的樣子。此時刪掉那份 PDF、點名缺的字型並說明這台怎麼安裝，`.pptx` 照常產出。數學符號與少數字元另用別的字型（如 CambriaMath）不算。PowerPoint 卡住的處置另附一條近似的出路：`DECKSTYLE_PDF_BACKEND=libreoffice`，並說明字型與圓角形狀可能不同。
+- 匯出被強制中止（行程被殺、斷電）會留下副本：下次匯出前先清掉同資料夾裡超過 `_STALE_AFTER_S`（等鎖加匯出上限的兩倍多一點）的 `deckstyle-export-*` 檔案；PowerPoint 裡還開著的這種檔名的簡報也在持有檔案鎖時先關掉（只有 deckstyle 會建這種檔名），免得新匯出卡在它後面。
 - 另存後引擎就地瘦身 PDF 的內嵌字型：PowerPoint for Mac 把 OpenType（CFF）字型的子集連同整套共用字形程式（subroutine）一起嵌入、每頁各一份。2026-12-01 實測一份 19 頁、用 Noto Sans CJK 的簡報匯出 13.4 MB；展開共用程式（desubroutinize）後只留用到字形的輪廓，同一份降到 558 KB，19 頁逐點相同。TrueType 與讀不了的字型原樣保留。
 - `preview` 另需 poppler 的 `pdftoppm` 轉逐頁 PNG。`deckstyle doctor` 回報這台會用哪個匯出程式、`pdftoppm` 在哪裡。
 - LibreOffice 與 `pdftoppm` 去哪裡找（PATH 上的名稱、各平台安裝程式的預設位置，如 macOS 的 `LibreOffice.app`、Windows 的 Program Files 與 winget 的 Links）、各平台執行時要加的環境變數，以及缺了怎麼裝，都寫在引擎的資料檔 `deckstyle/platforms.yml`（PATH 找不到時，到各平台列的目錄找同樣的名稱；Windows 照 `PATHEXT` 試副檔名）；程式碼不寫死路徑與安裝指令，要多找一個位置改這份資料檔。
