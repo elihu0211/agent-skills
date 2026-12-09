@@ -16,11 +16,13 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
 import importlib
 import importlib.util
 import json
 import sys
 import traceback
+from collections.abc import Iterator
 from pathlib import Path
 from types import ModuleType
 
@@ -31,9 +33,10 @@ from lint.files import Blocked, ConfigError
 from lint.library import library_roots
 from lint.project import (
     CONFIG_KEY,
+    group_by_project,
+    has_project,
     label,
     project_config,
-    project_roots,
     split_vendored,
 )
 from lint.result import Result
@@ -41,6 +44,8 @@ from lint.settings import config
 
 BUILTIN = Path(__file__).resolve().parent / "lint" / "checks"
 STAGES = ("source", "pdf")
+#: 專案外的這類檔案本來就不歸任何文件庫管（如 repo 根的 README.md），略過；書目與設定檔可能被某個庫引用，不略過
+DOCUMENT_SUFFIXES = (".qmd", ".md")
 
 
 def _builtin() -> list[ModuleType]:
@@ -85,6 +90,29 @@ def registry(project: Path | None) -> dict[str, ModuleType]:
             raise ConfigError(f"檢查名稱 {m.NAME} 重複：{out[m.NAME].__file__} 與 {m.__file__}")
         out[m.NAME] = m
     return out
+
+
+@contextlib.contextmanager
+def loaded_checks(project: Path | None) -> Iterator[dict[str, ModuleType]]:
+    """一個專案的全部檢查。離開時卸掉它帶進來的模組，下一個專案的同名檢查與輔助模組才不會拿到這一份。"""
+    before = list(sys.path)
+    try:
+        yield registry(project)
+    finally:
+        added = [p for p in sys.path if p not in before]
+        sys.path[:] = before
+        for name, module in list(sys.modules.items()):
+            file = getattr(module, "__file__", None)
+            if file and any(Path(file).is_relative_to(p) for p in added):
+                del sys.modules[name]
+
+
+def _shown(path: Path) -> str:
+    """相對目前目錄的寫法；不在底下就給原樣。"""
+    try:
+        return path.resolve().relative_to(Path.cwd().resolve()).as_posix()
+    except ValueError:
+        return str(path)
 
 
 def _run_one(check: ModuleType, target: Path, args, known: set[str]) -> Result:
@@ -160,38 +188,66 @@ def main(argv: list[str] | None = None) -> int:
         if not paths:
             print("[]" if args.json else "⊘ doclint: 沒有要檢查的路徑")
             return 0
-        projects = project_roots(paths)
-        checks = registry(projects[0] if projects else None)
-        if len(projects) > 1:
-            raise Blocked("給的路徑分屬不同的 Quarto 專案，請分開跑")
+        groups, outside = group_by_project(paths)
+        # 整個地方都沒有 Quarto 專案時，專案外的文件是路徑打錯或缺 _quarto.yml，不能略過
+        skipped = [p for p in outside if p.is_file() and p.suffix.lower() in DOCUMENT_SUFFIXES]
+        if skipped and not groups and not has_project(Path.cwd()):
+            skipped = []
     except (Blocked, ConfigError) as e:
         return fail_early(str(e))
-    if args.list:
-        for name, m in checks.items():
+    if skipped:
+        names = ", ".join(map(str, skipped[:3])) + ("…" if len(skipped) > 3 else "")
+        print(f"⊘ doclint: 略過 {len(skipped)} 份不屬於任何 Quarto 專案的文件：{names}", file=sys.stderr)
+    results = [Result("doclint", str(p), blocked=f"找不到 _quarto.yml（Quarto 專案根）：{p}")
+               for p in outside if p not in skipped]
+
+    only = {x.strip() for x in args.only.split(",") if x.strip()}
+    stage = args.stage or ("all" if only else "source")
+    known: dict[str, ModuleType] = {}
+    hints: dict[str, str] = {}
+    unloadable = library_checks = found_library = False
+    for project, group in groups.items():
+        try:
+            with loaded_checks(project) as checks:
+                known.update(checks)
+                if args.list:
+                    continue
+                if mismatched := sorted(n for n in only & set(checks) if stage != "all" and checks[n].STAGE != stage):
+                    return fail_early(f"--only 的 {', '.join(mismatched)} 不在 --stage {stage}（--list 看各檢查的層）")
+                chosen = [m for n, m in checks.items() if (not only or n in only) and (stage == "all" or m.STAGE == stage)]
+                libraries = library_roots(group)
+                found = [_run_one(m, t, args, set(checks))
+                         for m in chosen for t in ([project] if m.SCOPE == "project" else libraries)]
+        except (Blocked, ConfigError) as e:  # 這個專案查不了，別的專案照查
+            unloadable = True
+            results.append(Result("doclint", _shown(project), blocked=str(e)))
+            continue
+        hints.update({m.NAME: m.HINT for m in chosen})
+        library_checks |= any(m.SCOPE == "library" for m in chosen)
+        found_library |= bool(libraries)
+        if len(groups) > 1:  # 各專案常有同名的庫（docs），庫名前面加上專案
+            for r in found:
+                r.library = (Path(_shown(project)) / r.library).as_posix()
+        results += found
+
+    if not groups:
+        known = registry(None)
+    if args.list and not results:
+        for name, m in known.items():
             doc = (m.__doc__ or "").strip().splitlines()[0] if m.__doc__ else ""
             print(f"{name:20} {m.STAGE:6} {m.SCOPE:7} {doc}")
         return 0
-    only = {x.strip() for x in args.only.split(",") if x.strip()}
-    if unknown := only - set(checks):
+    if not unloadable and (unknown := only - set(known)):
         return fail_early(f"沒有這些檢查：{', '.join(sorted(unknown))}（--list 看可用的）")
-    stage = args.stage or ("all" if only else "source")
-    if mismatched := sorted(n for n in only if stage != "all" and checks[n].STAGE != stage):
-        return fail_early(f"--only 的 {', '.join(mismatched)} 不在 --stage {stage}（--list 看各檢查的層）")
-    chosen = [m for n, m in checks.items() if (not only or n in only) and (stage == "all" or m.STAGE == stage)]
-    try:
-        libraries = library_roots(paths)
-    except (Blocked, ConfigError) as e:
-        return fail_early(str(e))
-    results = []
-    for m in chosen:
-        targets = projects if m.SCOPE == "project" else libraries
-        results += [_run_one(m, t, args, set(checks)) for t in targets]
     if args.json:
         print(json.dumps([r.as_dict() for r in results], ensure_ascii=False, indent=2))
         return max((r.exit_code() for r in results), default=0)
-    if not libraries and any(m.SCOPE == "library" for m in chosen):
+    if not groups and not results:
+        print("⊘ doclint: 沒有要檢查的路徑")
+        return 0
+    if library_checks and not found_library:
         print(f"⊘ doclint: 給的路徑不屬於任何文件庫（沒有宣告 {CONFIG_KEY} 的 _metadata.yml）")
-    return emit(results, {m.NAME: m.HINT for m in chosen})
+    return emit(results, hints)
 
 
 if __name__ == "__main__":

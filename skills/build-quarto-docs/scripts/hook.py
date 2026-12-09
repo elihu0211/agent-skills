@@ -73,8 +73,8 @@ def _handle(ctx: hr.HookContext, targets: list[Path], timeout: float) -> int:
     if not targets:
         return hr.emit_pass(ctx)
     code, results, stderr = _run_doclint(targets, ctx.project_root, timeout)
-    if code == 0:
-        return hr.emit_pass(ctx, f"doclint 來源層檢查通過（{len(targets)} 份目標）。")
+    if code == 0:  # 沒有任何結果就是什麼都沒查（如只改到專案外的文件），不報通過
+        return hr.emit_pass(ctx, f"doclint 來源層檢查通過（{len(targets)} 份目標）。" if results else None)
     # doclint 的結束碼取最糟的：有一支跑不起來就是 2，別支查到的違規照樣要擋
     if code == 1 or any(res.get("findings") for res in results):
         msg = _format_issues(results) or stderr or "doclint 回報違規"

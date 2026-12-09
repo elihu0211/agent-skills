@@ -38,3 +38,11 @@ def test_findings_are_listed_before_blocked_checks(monkeypatch, tmp_path, capsys
 def test_only_blocked_checks_warn_without_blocking(monkeypatch, tmp_path, capsys):
     assert _run(monkeypatch, tmp_path, Result("glyph-coverage", "docs", blocked="讀不到字型")) == 0
     assert "systemMessage" in capsys.readouterr().out
+
+
+def test_a_run_that_checked_nothing_does_not_claim_a_pass(monkeypatch, tmp_path, capsys):
+    doc = tmp_path / "README.md"
+    doc.write_text("x\n", encoding="utf-8")
+    monkeypatch.setattr(hook, "_run_doclint", lambda *_: (0, [], ""))
+    assert hook.main(["--adapter", "claude", "--files", str(doc)]) == 0
+    assert not capsys.readouterr().out.strip()
