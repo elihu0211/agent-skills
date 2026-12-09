@@ -26,6 +26,13 @@ hook 不讀 `AGENTS.md`：repo 的 `AGENTS.md` 寫了可以直接推，也要設
 
 > 所有腳本路徑皆相對於已安裝的技能目錄（專案安裝 `.agents/skills/open-pull-request/scripts/hook.py`；全域安裝改 `$HOME/.agents/skills/open-pull-request/scripts/hook.py`）。`$CLAUDE_PROJECT_DIR`、`$CURSOR_PROJECT_DIR`、`$GEMINI_PROJECT_DIR` 由宿主帶入專案根目錄，agent 切到子目錄也找得到 hook。
 
+宿主現況（2026-12-09 核對）：
+
+- **Cursor**：官網公告改名 Grok Build（[changelog](https://cursor.com/changelog) 頁首），`cursor.com/docs/agent/hooks` 轉到 [Grok Build 的 hooks 文件](https://docs.grok.com/build/agents-window/hooks)；設定檔仍是 `.cursor/hooks.json`。
+- **Gemini CLI**：免費與 Google AI Pro／Ultra 使用者自 2026-06-18 起改由 Antigravity CLI 提供服務，Gemini Code Assist Standard／Enterprise 授權與付費 API key 不受影響（[公告](https://developers.googleblog.com/an-important-update-transitioning-gemini-cli-to-antigravity-cli/)）。[Antigravity 的 hooks](https://antigravity.google/docs/hooks/) 用另外的設定檔（如 `.agents/hooks.json`）與事件名稱，本技能沒有它的接線。
+
+本頁 Cursor、Gemini CLI 用到的事件名稱、設定檔位置與專案根環境變數同日核對過；Claude Code 的部分這次沒有重新核對。
+
 ## Claude Code（`.claude/settings.json`）
 
 ```json

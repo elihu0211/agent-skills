@@ -9,17 +9,19 @@
 - Claude Code、Gemini CLI、Cursor `preToolUse`：`tool_input.file_path`、`tool_input.command`、`tool_input.content`。
 - Cursor `afterFileEdit`／`beforeReadFile`：最上層 `file_path`。`beforeShellExecution`：最上層 `command`。
 
-各宿主協定（2026-12-05 核對）：
+各宿主協定（Claude Code 於 2026-12-05、Cursor 與 Gemini CLI 於 2026-12-09 核對）：
 - Claude Code（https://code.claude.com/docs/en/hooks）：exit 2 擋下，stderr 交給 agent
   （PreToolUse 擋工具、PostToolUse 把 stderr 給 agent、Stop 讓對話繼續）；exit 0 讀 stdout JSON。
   Stop 的輸入 `stop_hook_active` 為真，表示這一輪已經因收尾 hook 續跑過。
-- Cursor（https://cursor.com/docs/agent/hooks）：
+- Cursor（官網公告改名 Grok Build；https://docs.grok.com/build/agents-window/hooks）：
   exit 0 讀 stdout JSON；exit 2 等同 `permission: "deny"`。權限類事件（beforeShellExecution、
   preToolUse 等）回傳的 JSON 不合格式會擋下動作，所以放行也回 `permission: "allow"`。
   `stop` 以 `followup_message` 續跑，輸入帶 `loop_count`。每個 agent 事件的共同輸入欄位有 `conversation_id`
-  （整段對話不變；只有 sessionStart、sessionEnd 另帶 `session_id`，值與它相同），所以 Cursor 的 session 鍵取它。
+  （整段對話不變；sessionStart、sessionEnd 另帶 `session_id`，文件只寫明 sessionStart 的值與它相同），
+  所以 Cursor 的 session 鍵取它。
 - Gemini CLI（https://geminicli.com/docs/hooks/）：exit 0 讀 stdout JSON，`decision: "deny"` 時
   `reason` 交給 agent（AfterTool 取代工具結果、AfterAgent 當成新提示要求重做）；exit 2 以 stderr 為理由。
+  2026-06-18 起免費與 Google AI Pro／Ultra 使用者改用 Antigravity CLI；它的 hook 協定不同，這裡沒有轉接。
 
 本檔由 repo 的 `scripts/sync.py` 複製成各技能的 `scripts/_hook_runtime.py`；
 技能執行期只匯入自己目錄內的副本，不匯入 repo 根。
