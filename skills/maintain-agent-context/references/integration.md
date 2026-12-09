@@ -97,7 +97,7 @@
 }
 ```
 
-`hooks.json` 用 `version: 1`，`preToolUse` 的 matcher 可用 `Write`，輸出以 `permission: "allow"|"deny"` 決定放行（[Cursor hooks](https://cursor.com/docs/agent/hooks)，轉址至 docs.grok.com，2026-12-09 核對）。其餘宿主行為同日只讀到摘要或未見明文，未逐字核對：`beforeShellExecution` 的輸入是最上層的 `command`、`cwd`、`sandbox`，沒有檔案路徑，接在那裡永遠不會擋；`$CURSOR_PROJECT_DIR` 是專案根。守衛取檔案路徑的欄位是 `preToolUse` 的 `tool_input.file_path`，以及 `afterFileEdit`／`beforeReadFile` 最上層的 `file_path`；`path`、`TargetFile`、`file` 這些別名不讀，對不上就沒有路徑，守衛放行。接上後先試建一份 `.cursorrules` 確認會被擋。
+`hooks.json` 用 `version: 1`，`preToolUse` 的 matcher 可用 `Write`，輸出以 `permission: "allow"|"deny"` 決定放行；`beforeShellExecution` 的輸入是最上層的 `command`、`cwd`、`sandbox`，沒有檔案路徑，接在那裡永遠不會擋；`$CURSOR_PROJECT_DIR` 是專案根；`afterFileEdit` 的 `file_path` 在最上層（[Cursor hooks](https://docs.grok.com/build/agents-window/hooks)，2026-12-09 核對；Cursor 官網公告改名 Grok Build，`cursor.com/docs/agent/hooks` 轉到這一頁）。未核對到：`preToolUse` 寫檔時的 `tool_input.file_path`、`beforeReadFile` 的欄位。守衛取檔案路徑的欄位是這兩者與最上層的 `file_path`；`path`、`TargetFile`、`file` 這些別名不讀，對不上就沒有路徑，守衛放行。接上後先試建一份 `.cursorrules` 確認會被擋。
 
 ## Gemini CLI（`.gemini/settings.json`）
 
@@ -132,6 +132,8 @@
 ```
 
 核對（2026-12-09）：設定格式與 `$GEMINI_PROJECT_DIR` 見 [Hooks](https://geminicli.com/docs/hooks/)；`BeforeTool` 的 `deny` 擋下工具、`AfterAgent` 的 `deny` 要求重答見 [Hooks reference](https://geminicli.com/docs/hooks/reference/)；寫檔工具 `write_file`、`replace` 見 [File system tools](https://geminicli.com/docs/tools/file-system/)，該頁未列 `edit_file`（matcher 多列它不影響另兩個）。
+
+**Gemini CLI**：免費與 Google AI Pro／Ultra 使用者自 2026-06-18 起改由 Antigravity CLI 提供服務，Gemini Code Assist Standard／Enterprise 授權與付費 API key 不受影響（[公告](https://developers.googleblog.com/an-important-update-transitioning-gemini-cli-to-antigravity-cli/)）。[Antigravity 的 hooks](https://antigravity.google/docs/hooks/) 用另外的設定檔（如 `.agents/hooks.json`）與事件名稱，本技能沒有它的接線。
 
 ## 獨立 CLI 與 CI
 

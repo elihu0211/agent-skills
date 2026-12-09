@@ -9,6 +9,13 @@ hook 做的事：被改到的檔案若是簡報規格（最上層有 `slides:` �
 - **會執行專案的程式**：規格宣告了 `facts: 模組:函式` 時，建置會匯入並呼叫那個函式（見 [declarations.md](declarations.md)），它做什麼 hook 不管；只在信任的專案接上這個 hook。
 - **收尾（`--stop`）不重跑沒變的規格**：依賴指紋（規格文字、引擎程式碼與 `design.yml`、專案的 `pyproject.toml` 與 `uv.lock`、往上的品牌與分層設定、規格以 `image:` 引用的圖片）和上次通過時相同就略過；宣告 `facts` 的規格每次都重建，供值函式讀哪些資料 hook 看不到。
 
+宿主現況（2026-12-09 核對）：
+
+- **Cursor**：官網公告改名 Grok Build（[changelog](https://cursor.com/changelog) 頁首），`cursor.com/docs/agent/hooks` 轉到 [Grok Build 的 hooks 文件](https://docs.grok.com/build/agents-window/hooks)；設定檔仍是 `.cursor/hooks.json`。
+- **Gemini CLI**：免費與 Google AI Pro／Ultra 使用者自 2026-06-18 起改由 Antigravity CLI 提供服務，Gemini Code Assist Standard／Enterprise 授權與付費 API key 不受影響（[公告](https://developers.googleblog.com/an-important-update-transitioning-gemini-cli-to-antigravity-cli/)）。[Antigravity 的 hooks](https://antigravity.google/docs/hooks/) 用另外的設定檔（如 `.agents/hooks.json`）與事件名稱，本技能沒有它的接線。
+
+本頁 Cursor、Gemini CLI 用到的事件名稱、設定檔位置與專案根環境變數同日核對過；Claude Code 的部分這次沒有重新核對。
+
 ## 自動接上
 
 安裝前先告訴使用者會寫入哪四份設定檔（`.claude/settings.json`、`.cursor/hooks.json`、`.gemini/settings.json`、`.pre-commit-config.yaml`），以及 hook 建置時會執行專案的 `facts` 函式（見上），取得同意才跑。指令本身非互動，在專案根執行。已有同一條 command 的檔案不改，只印有寫入的路徑；四份都已接上時沒有輸出，結束碼 0。

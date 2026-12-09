@@ -13,17 +13,24 @@
 
 `audit.py` 把未過期的租約當成佔用：租約檔的修改時間距今不超過 `LEASE_TTL_SECS`（預設 21600 秒）。session 被砍掉、沒跑到 `--session-end` 時，租約在最後一次心跳後 `LEASE_TTL_SECS` 秒失效。
 
-宿主沒給 session 識別時不寫租約，守衛照常運作。各宿主的情形（2026-12-02 核對官方文件）：
+宿主沒給 session 識別時不寫租約，守衛照常運作。各宿主的情形（Claude Code 於 2026-12-02、Gemini CLI 與 Cursor 於 2026-12-09 核對官方文件）：
 
 | 宿主 | session 識別 | 租約效果 |
 |------|--------------|----------|
 | Claude Code | `session_id`，每個事件的共同輸入欄位（[hooks](https://code.claude.com/docs/en/hooks)） | 開始、心跳、結束都有 |
 | Gemini CLI | `session_id`，每個事件的基本輸入欄位（[hooks reference](https://geminicli.com/docs/hooks/reference/)） | 開始、心跳、結束都有 |
-| Cursor | `conversation_id`，每個 agent 事件的共同輸入欄位，整段對話不變；`sessionStart` 另帶的 `session_id` 與它相同（[hooks](https://cursor.com/docs/agent/hooks)） | 開始、心跳、結束都有 |
+| Cursor | `conversation_id`，每個 agent 事件的共同輸入欄位，整段對話不變；`sessionStart` 另帶的 `session_id` 與它相同（[hooks](https://docs.grok.com/build/agents-window/hooks)） | 開始、心跳、結束都有 |
 
 Claude Code 的 SessionEnd hook 預設只有 1.5 秒（同一份 hooks 文件）；`uv run` 第一次建環境可能超過，沒跑完的清理由 `LEASE_TTL_SECS` 收尾，要更穩可在該 hook 設 `timeout`。
 
 > 所有腳本路徑皆相對於已安裝的技能目錄（專案安裝 `.agents/skills/clean-merged-branches/scripts/hook.py`；全域安裝改 `$HOME/.agents/skills/clean-merged-branches/scripts/hook.py`）。`$CLAUDE_PROJECT_DIR`、`$CURSOR_PROJECT_DIR`、`$GEMINI_PROJECT_DIR` 由宿主帶入專案根目錄，agent 切到子目錄也找得到 hook。
+
+宿主現況（2026-12-09 核對）：
+
+- **Cursor**：官網公告改名 Grok Build（[changelog](https://cursor.com/changelog) 頁首），`cursor.com/docs/agent/hooks` 轉到 [Grok Build 的 hooks 文件](https://docs.grok.com/build/agents-window/hooks)；設定檔仍是 `.cursor/hooks.json`。
+- **Gemini CLI**：免費與 Google AI Pro／Ultra 使用者自 2026-06-18 起改由 Antigravity CLI 提供服務，Gemini Code Assist Standard／Enterprise 授權與付費 API key 不受影響（[公告](https://developers.googleblog.com/an-important-update-transitioning-gemini-cli-to-antigravity-cli/)）。[Antigravity 的 hooks](https://antigravity.google/docs/hooks/) 用另外的設定檔（如 `.agents/hooks.json`）與事件名稱，本技能沒有它的接線。
+
+本頁 Cursor、Gemini CLI 用到的事件名稱、設定檔位置與專案根環境變數同日核對過；Claude Code 的部分這次沒有重新核對。
 
 ## 目錄
 
