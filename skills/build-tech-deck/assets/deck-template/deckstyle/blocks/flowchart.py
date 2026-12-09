@@ -202,6 +202,27 @@ def _height(t: Theme, kw: Mapping[str, Any], share: float) -> float:
         return share  # 規格錯誤交給 draw 報出來
 
 
+def _check_fit(t: Theme, lay: Any, direction: str, room: float) -> None:
+    """排定的流程圖比版心寬、或比能用的高度高就停在建置時，並說出改法；畫圖與向引擎宣告下限時共用。"""
+    if lay.width > t.layout.width + 0.01:
+        other = "TB" if direction in ("LR", "RL") else "LR"
+        raise SpecError(
+            f"流程圖寬 {lay.width:.2f} 吋，超出版面 {t.layout.width:.2f} 吋：改用 direction: {other}、縮短節點文字或拆成兩頁"
+        )
+    if lay.height > room + 0.01:
+        other = "LR" if direction in ("TB", "BT") else "TB"
+        raise SpecError(
+            f"流程圖高 {lay.height:.2f} 吋，這一頁只剩 {room:.2f} 吋：改用 direction: {other}、減少節點或拆成兩頁"
+        )
+
+
+def _floor(t: Theme, kw: Mapping[str, Any], ctx: Context) -> float:
+    """流程圖版面排定的高度：圖不能縮，配到的比它矮就壓到別的區塊；比整頁還高由 `_check_fit` 說出改法。"""
+    lay = _plan(t, kw)
+    _check_fit(t, lay, kw.get("direction", "TB"), ctx.avail)
+    return lay.height
+
+
 def _hits(a: Rect, b: Rect) -> bool:
     tol = 0.01
     return (
@@ -263,16 +284,7 @@ def draw(
     edges = list(edges or [])
     kw = {"nodes": nodes, "edges": edges, "groups": groups, "direction": direction}
     lay = _plan(t, kw)
-    if lay.width > t.layout.width + 0.01:
-        other = "TB" if direction in ("LR", "RL") else "LR"
-        raise SpecError(
-            f"流程圖寬 {lay.width:.2f} 吋，超出版面 {t.layout.width:.2f} 吋：改用 direction: {other}、縮短節點文字或拆成兩頁"
-        )
-    if lay.height > height + 0.01:
-        other = "LR" if direction in ("TB", "BT") else "TB"
-        raise SpecError(
-            f"流程圖高 {lay.height:.2f} 吋，這一頁只剩 {height:.2f} 吋：改用 direction: {other}、減少節點或拆成兩頁"
-        )
+    _check_fit(t, lay, direction, height)
     ox = t.layout.left + (t.layout.width - lay.width) / 2
     oy = y
 
@@ -521,5 +533,6 @@ BLOCK = Block(
     outline=_outline,
     check=_check,
     height=_height,
+    floor=_floor,
     exhibit=True,
 )

@@ -8,6 +8,7 @@
 
 from __future__ import annotations
 
+import math
 from collections.abc import Mapping, Sequence
 from datetime import datetime
 from pathlib import Path
@@ -37,55 +38,77 @@ _NSDECL = (
 )
 
 
-def _context(t: Theme, main: Sequence[tuple[str, dict[str, Any]]], assets: Path) -> Context:
+def _context(t: Theme, main: Sequence[tuple[str, dict[str, Any]]], assets: Path, avail: float = math.inf) -> Context:
     """同一頁疊放的區塊共用的欄寬：右側卡片欄取最寬者，橫條圖的類別標籤欄取最寬者，
     讓卡片左緣與長條起點上下對齊。"""
     blocks = [(REGISTRY[k], kw) for k, kw in main]
     side = max((b.side(t, kw) for b, kw in blocks if b.side), default=0.0)
     label = max((b.label(t, kw) for b, kw in blocks if b.label), default=0.0)
-    return Context(assets=assets, side_min=side, label_min=label)
+    return Context(assets=assets, side_min=side, label_min=label, avail=avail)
+
+
+def _blame(
+    main: Sequence[tuple[str, dict[str, Any]]], heights: Sequence[float], shares: Sequence[float] | None = None
+) -> str:
+    """超出可用範圍時點名占高度的區塊：由高到矮列出各區塊的高度；畫出來比配到的高的（內容撐開了）註明配到多少。"""
+    parts = []
+    for i in sorted(range(len(main)), key=lambda i: -heights[i])[:4]:
+        grown = f"，配到 {shares[i]:.2f}" if shares is not None and heights[i] > shares[i] + _OVERFLOW_TOLERANCE else ""
+        parts.append(f"{main[i][0]} {heights[i]:.2f} in{grown}")
+    return "、".join(parts)
+
+
+def _floors(t: Theme, main: Sequence[tuple[str, dict[str, Any]]], ctx: Context, where: str = "") -> list[float]:
+    """各區塊最矮能畫到多高（`Block.floor`）。比整頁還高的下限由區塊自己拋出具體的改法，這裡補上頁碼與區塊名。"""
+    out = []
+    for kind, kw in main:
+        try:
+            out.append(floor_height(t, kind, kw, ctx))
+        except SpecError as e:
+            raise SpecError(f"{where}的 {kind} 區塊：{e}") from None
+    return out
 
 
 def _shares(
-    t: Theme, main: Sequence[tuple[str, dict[str, Any]]], avail: float, gap: float, ctx: Context
+    t: Theme,
+    main: Sequence[tuple[str, dict[str, Any]]],
+    avail: float,
+    gap: float,
+    floors: Sequence[float],
+    where: str = "",
 ) -> list[float]:
-    """各區塊配到的高度：`fixed` 的區塊（banner）照自己的內容高度；其餘先讓依內容取高度的區塊（流程、卡片、表格…）
-    拿走自己需要的量，用不完的再均分給會撐滿配額的區塊（架構圖、時間軸、截圖…）。
+    """各區塊配到的高度：`fixed` 的區塊（banner）照自己的內容高度，其餘區塊在剩下的高度裡取同一個水位 L，
+    區塊的高度是 `max(下限, 水位 L 下它畫得出的高度)`，各區塊加起來剛好用完剩下的高度。
 
-    每個區塊另有最矮的高度（`Block.floor`，如右側卡片欄疊起來的高度）：均分到的份額比它矮的區塊先拿下限，
-    剩下的再由其餘區塊均分，所以頁面上有讓得出來的區塊就讓，不會把卡片欄壓成重疊；全頁連下限都放不下，
-    由 `Deck.slide` 的超出範圍檢查停在建置。
+    這個解唯一：每個區塊的高度隨 L 單調不減，水位用二分法求。依內容取高度的區塊（表格、流程、卡片…）
+    在 L 夠高時只拿自己要的、其餘讓給撐滿配額的區塊（圖表、截圖、架構圖…）；L 低於內容的下限時拿下限，
+    所以內容取高度的區塊不會被均分壓成放不下，撐得開的區塊也不會在別人用不完時空著。沒有任何區塊宣告下限
+    且都撐滿配額時，就是均分。
+
+    各區塊的下限加起來比剩下的高度還高，頁面不可能放得下：直接停在建置並點名占高度的區塊，不畫出疊在一起的頁面。
     """
     fixed = {i: planned_height(t, k, kw, avail) for i, (k, kw) in enumerate(main) if REGISTRY[k].placement == "fixed"}
     rem = max(0.5, avail - sum(fixed.values()) - gap * max(0, len(main) - 1))
-    out = dict(fixed)
-    pending = [i for i in range(len(main)) if i not in fixed]
-    floors = {i: floor_height(t, *main[i], ctx) for i in pending}
-    held: list[int] = []  # 拿下限的區塊
-    while pending:
-        each = rem / len(pending)
-        bound = {i: floors[i] for i in pending if floors[i] > each + 1e-6}  # 下限比均分份額高：先拿下限
-        if bound:
-            for i, v in bound.items():
-                out[i] = v
-                rem -= v
-                pending.remove(i)
-                held.append(i)
-            continue  # 剩餘變少，均分份額跟著變，重算
-        need = {i: max(planned_height(t, *main[i], each), floors[i]) for i in pending}
-        small = {i: v for i, v in need.items() if v < each - 1e-6}  # 內容用不完均分份額：只拿自己要的
-        if not small:
-            break
-        for i, v in small.items():
-            out[i] = v
-            rem -= v
-            pending.remove(i)
-    for i in pending:
-        out[i] = rem / len(pending)
-    grow = [i for i in held if planned_height(t, *main[i], out[i] + rem) > out[i] + 1e-6] if not pending else []
-    for i in grow:  # 只剩拿下限的區塊時，撐得開的（圖表、截圖…）把用不完的高度拿回去，不讓頁面空著
-        out[i] = planned_height(t, *main[i], out[i] + rem / len(grow))
-    return [out[i] for i in range(len(main))]
+    flowing = [i for i in range(len(main)) if i not in fixed]
+    need = sum(floors[i] for i in flowing)
+    if need > rem + _OVERFLOW_TOLERANCE:
+        total = need + sum(fixed.values()) + gap * max(0, len(main) - 1)
+        raise SpecError(
+            f"{where}：區塊疊起來最矮也要 {total:.2f} in，超出可用範圍（{avail:.2f} in）："
+            f"{_blame(main, [floors[i] if i in flowing else fixed[i] for i in range(len(main))])}；減少區塊、精簡內容或拆頁"
+        )
+
+    def at(level: float) -> dict[int, float]:
+        return {i: max(floors[i], planned_height(t, *main[i], level)) for i in flowing}
+
+    out = at(rem)  # 水位拉到頂都放得下：各取自己要的，沒有誰需要讓
+    if sum(out.values()) > rem + 1e-9:
+        lo, hi = 0.0, rem
+        for _ in range(48):
+            mid = (lo + hi) / 2
+            lo, hi = (mid, hi) if sum(at(mid).values()) <= rem else (lo, mid)
+        out = at(lo)
+    return [fixed[i] if i in fixed else out[i] for i in range(len(main))]
 
 
 def _shift(shapes: Sequence[Any], dy: float) -> None:
@@ -238,19 +261,24 @@ class Deck:
         bottom = lay.bottom - (lay.source_h if source else 0.0)
         avail = bottom - lay.top - tail_h
 
-        ctx = _context(t, main, self.assets)
-        shares = _shares(t, main, avail, lay.gap, ctx)
+        ctx = _context(t, main, self.assets, avail)
+        floors = _floors(t, main, ctx, where)
+        shares = _shares(t, main, avail, lay.gap, floors, where)
         first = len(s.shapes)
         y = lay.top
+        used_by: list[float] = []
         for (kind, kw), share in zip(main, shares, strict=True):
             try:
-                y += REGISTRY[kind].draw(t, s, y, share, ctx, **kw) + lay.gap
+                h = REGISTRY[kind].draw(t, s, y, share, ctx, **kw)
             except SpecError as e:
                 raise SpecError(f"{where}的 {kind} 區塊：{e}") from None
+            used_by.append(h)
+            y += h + lay.gap
         used = y - lay.gap - lay.top if main else 0.0
         if used > avail + _OVERFLOW_TOLERANCE:
             raise SpecError(
-                f"{where}：內容畫到 y={lay.top + used:.2f} in，超出可用範圍（到 {lay.top + avail:.2f} in）；減少區塊、精簡內容或拆頁"
+                f"{where}：內容畫到 y={lay.top + used:.2f} in，超出可用範圍（到 {lay.top + avail:.2f} in）："
+                f"{_blame(main, used_by, shares)}；減少區塊、精簡內容或拆頁"
             )
         _shift(list(s.shapes)[first:], (avail - used) / 2)  # 內容比可用高度矮時整組垂直置中
 

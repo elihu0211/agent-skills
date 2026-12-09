@@ -243,7 +243,7 @@ BLOCK = Block(
     check=_check,
     height=lambda t, kw, share: min(share, t.limits.chart_max_h),
     side=lambda t, kw: side_width(t, kw["side"]) if kw.get("side") else 0.0,
-    floor=lambda t, kw, ctx: side_floor(t, kw.get("side"), side_col(t, kw.get("side"), ctx.side_min)),
+    floor=lambda t, kw, ctx: side_floor(t, kw.get("side"), side_col(t, kw.get("side"), ctx.side_min), avail=ctx.avail),
     data=True,
     exhibit=True,
 )

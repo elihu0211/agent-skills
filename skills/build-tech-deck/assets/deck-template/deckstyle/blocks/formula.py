@@ -27,6 +27,7 @@ MAX_MEANS_LINES = 2  # 每項符號的白話最多幾行
 
 _PAD_X = 0.30  # 面板左右內距
 _PAD_Y = 0.20  # 面板上下內距
+_PAD_Y_MIN = 0.04  # 頁面擠的時候面板上下內距壓到的最小值（下限用它算）
 _SPACING = 1.15  # 面板內各行的行距倍數
 _GAP_TITLE = 0.06  # 公式名稱到算式
 _GAP_PLUG = 0.10  # 算式到代入數字
@@ -50,10 +51,10 @@ def _term_h(t: Theme, term: Mapping[str, Any]) -> float:
     return _lh(t, sym) + _GAP_SYM + len(as_lines(term.get("means"))) * _lh(t, means)
 
 
-def formula_box_h(t: Theme, kw: Mapping[str, Any]) -> float:
-    """面板高度：各段文字高度加上段距與上下內距；沒寫的段落不占高度。"""
+def formula_box_h(t: Theme, kw: Mapping[str, Any], pad: float = _PAD_Y) -> float:
+    """面板高度：各段文字高度加上段距與上下各 `pad` 的內距（頁面擠的時候用 `_PAD_Y_MIN`）；沒寫的段落不占高度。"""
     title, expr, plug, _, _ = _sizes(t)
-    h = 2 * _PAD_Y
+    h = 2 * pad
     if kw.get("title"):
         h += _lh(t, title) + _GAP_TITLE
     h += len(as_lines(kw["expr"])) * _lh(t, expr)
@@ -79,14 +80,16 @@ def draw(
 ) -> float:
     """算式面板：淡底、置中。`terms` 每項是 `{sym: 符號, means: 白話}`，並排在最下方，整排置中。"""
     kw = {"expr": expr, "title": title, "plug": plug, "terms": terms}
-    box_h = formula_box_h(t, kw)
+    natural = formula_box_h(t, kw)
+    box_h = max(formula_box_h(t, kw, _PAD_Y_MIN), min(natural, height))  # 擠的時候壓內距，字不縮
+    pad = _PAD_Y - (natural - box_h) / 2
     t_size, e_size, p_size, s_size, m_size = _sizes(t)
     x, w = t.layout.left, t.layout.width
     panel = outline(t, slide, MSO_SHAPE.ROUNDED_RECTANGLE, x, y, w, box_h, kind)
     panel.adjustments[0] = min(0.5, t.radius_pt / 72.0 / box_h)  # 圓角同卡片：半徑取 geometry.radius-pt
     inner_x, inner_w = x + _PAD_X, w - 2 * _PAD_X
     _, head = note_colors(t, kind)
-    cy = y + _PAD_Y
+    cy = y + pad
 
     def put(
         lines: str | Sequence[str], size: float, color: Any, bold: bool, left: float, width: float, top: float
@@ -153,5 +156,6 @@ BLOCK = Block(
     draw=draw,
     outline=_outline,
     check=_check,
-    height=lambda t, kw, share: formula_box_h(t, kw),
+    height=lambda t, kw, share: max(formula_box_h(t, kw, _PAD_Y_MIN), min(share, formula_box_h(t, kw))),
+    floor=lambda t, kw, ctx: formula_box_h(t, kw, _PAD_Y_MIN),
 )

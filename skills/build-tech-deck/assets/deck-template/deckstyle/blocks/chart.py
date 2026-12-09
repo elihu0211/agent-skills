@@ -435,7 +435,7 @@ BLOCK = Block(
     height=lambda t, kw, share: min(share, t.limits.chart_max_h),
     data=True,
     side=lambda t, kw: side_width(t, kw["side"]) if kw.get("side") else 0.0,
-    floor=lambda t, kw, ctx: side_floor(t, kw.get("side"), side_col(t, kw.get("side"), ctx.side_min)),
+    floor=lambda t, kw, ctx: side_floor(t, kw.get("side"), side_col(t, kw.get("side"), ctx.side_min), avail=ctx.avail),
     label=lambda t, kw: bar_label_need(kw["categories"], t.size("chart", "text")) if kw.get("type") == "bar" else 0.0,
     exhibit=True,
 )

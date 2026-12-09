@@ -11,7 +11,18 @@ from ..draw import badge, card, seg, split, text_box
 from ..outline import md_titled
 from ..schema import BOOL, STR, STRS
 from ..theme import Theme
-from ._base import ALIGN, DOT_D, NODE_ALIGNS, Block, Context, content_box_h, pad_top_below_badge
+from ._base import (
+    ALIGN,
+    BADGE_GAP,
+    BOX_AIR,
+    BOX_AIR_MIN,
+    DOT_D,
+    NODE_ALIGNS,
+    Block,
+    Context,
+    content_box_h,
+    pad_top_below_badge,
+)
 
 
 def _flow_layout(t: Theme, n: int, edge_labels: Sequence[str] | None) -> tuple[float, float, float]:
@@ -21,12 +32,28 @@ def _flow_layout(t: Theme, n: int, edge_labels: Sequence[str] | None) -> tuple[f
     return gap, t.size("flow", "title", tier), t.size("flow", "body", tier)
 
 
-def flow_box_h(t: Theme, items: Sequence[dict[str, Any]], edge_labels: Sequence[str] | None = None) -> float:
-    """`flow` 方框的高度：依內容，最高到 `flow-max-h`。"""
+_BADGE_DROP = 0.04 + DOT_D / 2  # 序號徽章伸進方框的深度
+_BADGE_PAD_Y = 0.08  # 文字離方框下緣至少留的空白（有徽章時）
+
+
+def _floor(t: Theme, kw: Mapping[str, Any], ctx: Context) -> float:
+    """方框最矮：字高加上下最小留白；有序號徽章時，上緣另要讓出徽章（`pad_top_below_badge` 放得下的最矮高度）。"""
+    items, labels = kw["items"], kw.get("edge_labels")
+    text = flow_box_h(t, items, labels, air=0.0)
+    box = text + 2 * BOX_AIR_MIN
+    if kw.get("numbered"):
+        box = max(box, text + _BADGE_DROP + BADGE_GAP + _BADGE_PAD_Y)
+    return box + (t.limits.caption_h if kw.get("caption") else 0.0)
+
+
+def flow_box_h(
+    t: Theme, items: Sequence[dict[str, Any]], edge_labels: Sequence[str] | None = None, air: float = BOX_AIR
+) -> float:
+    """`flow` 方框的高度：依內容，最高到 `flow-max-h`；`air` 是文字上下各留的空白，擠的時候用 `BOX_AIR_MIN`。"""
     n = len(items)
     gap, tfs, bfs = _flow_layout(t, n, edge_labels)
     cw = split(t.layout.left, t.layout.width, n, gap)[0][1]
-    return min(t.limits.flow_max_h, content_box_h(t, items, cw, tfs, bfs, pad_x=0.10))
+    return min(t.limits.flow_max_h, content_box_h(t, items, cw, tfs, bfs, air=air, pad_x=0.10))
 
 
 def draw(
@@ -69,9 +96,9 @@ def draw(
                 f"步驟「{it['title']}」",
                 cw,
                 box_h,
-                0.04 + DOT_D / 2,
+                _BADGE_DROP,
                 0.10,
-                0.08,
+                _BADGE_PAD_Y,
                 title=it["title"],
                 body=it.get("body"),
                 tfs=tfs,
@@ -151,5 +178,6 @@ BLOCK = Block(
     draw=draw,
     outline=_outline,
     height=_height,
+    floor=_floor,
     exhibit=True,
 )
