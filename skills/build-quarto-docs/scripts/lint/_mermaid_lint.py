@@ -159,9 +159,14 @@ def extract_blocks(path: Path) -> list[tuple[int, str]]:
     return extract_blocks_from_text(path.read_text(encoding="utf-8"))
 
 
+def _option_lines(lines: list[str]) -> int:
+    """區塊開頭 Quarto `%%|` 選項列的行數。"""
+    return next((i for i, ln in enumerate(lines) if not ln.lstrip().startswith("%%|")), len(lines))
+
+
 def _frontmatter_span(lines: list[str]) -> tuple[int, int] | None:
     """區塊開頭 `---` frontmatter 的起訖行索引；Quarto 的 `%%|` 選項列可排在它前面。"""
-    start = next((i for i, ln in enumerate(lines) if not ln.lstrip().startswith("%%|")), len(lines))
+    start = _option_lines(lines)
     if start == len(lines) or lines[start].strip() != "---":
         return None
     end = next((i for i in range(start + 1, len(lines)) if lines[i].strip() == "---"), None)
@@ -279,6 +284,10 @@ def check_mmdc(
     *,
     timeout: float = 30.0,
 ) -> list[Issue]:
+    if rel_file.lower().endswith(".qmd"):
+        # Quarto 拿掉 `%%|` 選項列才交給 Mermaid（quarto 1.11.9 實測，2026-12-09）；留著它 frontmatter 就不在開頭
+        lines = block.split("\n")
+        block = "\n".join(lines[_option_lines(lines) :])
     with tempfile.TemporaryDirectory() as tmp:
         src = Path(tmp) / "diagram.mmd"
         out = Path(tmp) / "diagram.svg"

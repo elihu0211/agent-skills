@@ -31,7 +31,7 @@ metadata:
 | 旗標 | 作用 |
 |------|------|
 | `--require-frontmatter` | Mermaid 12 起預設 neo 外觀的類型（`flowchart`／`graph`、`sequenceDiagram`、`classDiagram`、`erDiagram`、`stateDiagram`（含 `stateDiagram-v2` 前綴）、`requirementDiagram` 與幾個 beta 類型）須在 `config:` 直屬層寫 `look: neo`；`pie`、`gantt` 等預設 classic 外觀的類型不要求（mermaid@12.3.0 theming〈Per-diagram defaults〉，2026-12-02 核對）。寫明是為了讓內建較舊 Mermaid 的閱讀器也採同一外觀，前提是該版本支援 |
-| `--check-mmdc` | 另外呼叫 `mmdc` 渲染每個區塊檢查語法（需安裝 `@mermaid-js/mermaid-cli`） |
+| `--check-mmdc` | 另外呼叫 `mmdc` 渲染每個區塊檢查語法（需安裝 `@mermaid-js/mermaid-cli`）；`.qmd` 先拿掉開頭的 `%%\|` 選項列，與 Quarto 相同 |
 | `--mmdc-timeout 秒數` | 每個區塊呼叫 `mmdc` 的逾時（預設 30） |
 | `--limit N` | 文字輸出最多列幾筆（預設 50，`0` 為全部） |
 | `--json` | 印出 `{"ok", "count", "findings": [{"rule", "file", "line", "message"}], "files_checked", "blocks_checked"}`，列出全部、不受 `--limit` 截斷 |

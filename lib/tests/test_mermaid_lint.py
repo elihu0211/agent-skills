@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import subprocess
 import sys
 from pathlib import Path
 
@@ -126,3 +127,19 @@ def test_indented_code_block_is_not_a_diagram(text):
 def test_unclosed_fence_in_a_list_ends_with_the_list_item():
     text = "- 項目\n\n  ```text\n  內容\n段落\n\n```mermaid\nflowchart LR\n```\n"
     assert ml.fences(text.splitlines()) == [(2, 3, "text"), (6, 8, "mermaid")]
+
+
+@pytest.mark.parametrize(("name", "dropped"), [("a.qmd", True), ("a.md", False)])
+def test_mmdc_gets_what_the_renderer_would_see(monkeypatch, name, dropped):
+    """Quarto 會拿掉 `%%|` 選項列再交給 Mermaid；一般 Markdown 閱讀器不會。"""
+    seen: list[str] = []
+
+    def fake_run(cmd, **_):
+        seen.append(Path(cmd[cmd.index("-i") + 1]).read_text(encoding="utf-8"))
+        return subprocess.CompletedProcess(cmd, 0, "", "")
+
+    monkeypatch.setattr(ml.subprocess, "run", fake_run)
+    options = "%%| label: fig-a\n%%| fig-cap: 圖\n"
+    diagram = NEO + "flowchart LR\n  A"
+    assert ml.check_mmdc(name, 1, options + diagram) == []
+    assert seen == [diagram if dropped else options + diagram]
