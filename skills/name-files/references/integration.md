@@ -14,7 +14,7 @@
   `allow_names` 追加工具規定名稱、`ignore_dirs` 追加略過的目錄名稱（任何深度）、`ignore_globs` 以相對專案根的路徑或檔名比對、`max_path_length` 取代預設的路徑長度上限。只接受這四個鍵；JSON 格式錯誤、鍵名打錯或型別不對時，`lint_names.py` 以結束碼 `2` 停下，hook 改成提醒、不擋。
 - **結束碼**：hook 在 plain 模式（`--files`）與 `lint_names.py` 相同：`0` 通過、`1` 有問題、`2` 輸入或設定錯誤。
 
-> 所有腳本路徑皆相對於已安裝的技能目錄（專案安裝 `.agents/skills/name-files/scripts/hook.py`；全域安裝改 `$HOME/.agents/skills/name-files/scripts/hook.py`）。`$CLAUDE_PROJECT_DIR`、`$CURSOR_PROJECT_DIR`、`$GEMINI_PROJECT_DIR` 由宿主帶入專案根目錄，agent 切到子目錄也找得到 hook。
+> 所有腳本路徑皆相對於已安裝的技能目錄（專案安裝 `.agents/skills/name-files/scripts/hook.py`；全域安裝時，下列 AI 宿主的指令改寫 `$HOME/.agents/skills/name-files/scripts/hook.py`，pre-commit 另見下節）。`$CLAUDE_PROJECT_DIR`、`$CURSOR_PROJECT_DIR`、`$GEMINI_PROJECT_DIR` 由宿主帶入專案根目錄，agent 切到子目錄也找得到 hook。
 
 ## Git / CI（`.pre-commit-config.yaml`）
 
@@ -27,6 +27,12 @@ repos:
         entry: uv run --quiet --no-project .agents/skills/name-files/scripts/lint_names.py
         language: system
         pass_filenames: true
+```
+
+全域安裝（技能只在家目錄）時，pre-commit 不經過 shell、不展開 `$HOME`，`entry` 改由 Python 展開家目錄：
+
+```yaml
+        entry: 'uv run --quiet --no-project --python ">=3.11" python -c "import os, runpy; runpy.run_path(os.path.expanduser(''~/.agents/skills/name-files/scripts/lint_names.py''), run_name=''__main__'')"'
 ```
 
 ## Claude Code（`.claude/settings.json`）
