@@ -183,4 +183,87 @@ OUT_EXTIDX=$(python3 check_docs.py --root "$TMP" --index INDEX.md --json 2>/dev/
 set -e
 [ "$RC_EXT" -eq 1 ] && grep -q '"file": "INDEX.md"' <<<"$OUT_EXTIDX" && grep -q '"broken-link"' <<<"$OUT_EXTIDX"
 
+# 7. 段落式 `## Status`／`## 狀態`：改本文要擋、照規則改狀態放行；--base 抓已提交的改寫；root 在 repo 子目錄也比得到
+S="$TMP/s" && P="$S/pkg"
+mkdir -p "$P/docs/adr"
+git -C "$TMP" init -q "$S"
+sgit() { git -C "$S" -c user.email=test@example.com -c user.name=Test "$@"; }
+printf -- '- [one](adr/001.md)\n- [two](adr/002.md)\n- [three](adr/003.md)\n' > "$P/docs/README.md"
+printf '# ADR 001\n\n## Status\n\nAccepted\n\n## Decision\n\nUse SQLite.\n' > "$P/docs/adr/001.md"
+printf '# ADR 002\n\n## 狀態\n\n- 已採用（2026-01-01）\n\n## 決策\n\n用 SQLite。\n' > "$P/docs/adr/002.md"
+printf '# ADR 003\n\nStatus: Proposed\n\nDraft.\n' > "$P/docs/adr/003.md"
+sgit add . && sgit commit -qm init && sgit branch base
+
+rules() {  # 印出 check_docs 報的 "規則 檔案" 行
+  python3 check_docs.py --root "$P" --json "$@" |
+    python3 -c 'import json,sys; [print(f["rule"], f["file"]) for f in json.load(sys.stdin)["findings"]]' || true
+}
+[ -z "$(rules)" ]
+sed -i.bak 's/Use SQLite./Use MySQL./' "$P/docs/adr/001.md" && sed -i.bak 's/用 SQLite。/用 MySQL。/' "$P/docs/adr/002.md"
+rm -f "$P"/docs/adr/*.bak
+[ "$(rules)" = $'accepted-adr-modified docs/adr/001.md\naccepted-adr-modified docs/adr/002.md' ]
+sgit checkout -q -- .
+
+printf '# ADR 001\n\n## Status\n\nSuperseded by ADR 002\n\n## Decision\n\nUse SQLite.\n' > "$P/docs/adr/001.md"
+printf '# ADR 002\n\n## 狀態\n\n已取代\n\n已由 ADR 003 取代。\n\n## 決策\n\n用 SQLite。\n' > "$P/docs/adr/002.md"
+[ -z "$(rules)" ]
+sgit checkout -q -- .
+sed -i.bak 's/^Accepted$/Proposed/' "$P/docs/adr/001.md" && rm -f "$P"/docs/adr/*.bak
+[ "$(rules)" = 'accepted-adr-status-invalid docs/adr/001.md' ]
+sgit checkout -q -- .
+
+sgit checkout -qb work
+sed -i.bak 's/Use SQLite./Use MySQL./' "$P/docs/adr/001.md" && rm -f "$P"/docs/adr/*.bak
+sgit commit -qam rewrite
+[ -z "$(rules)" ]  # 已提交的改寫，只比 HEAD 看不到
+[ "$(rules --base base)" = 'accepted-adr-modified docs/adr/001.md' ]
+# 比對點是 merge-base：base 分支自己往前走（改寫並採用 003）不算這條分支改的
+sgit checkout -q base
+printf '# ADR 003\n\nStatus: Accepted\n\nFinal.\n' > "$P/docs/adr/003.md"
+sgit commit -qam accept && sgit checkout -q work
+[ "$(rules --base base)" = 'accepted-adr-modified docs/adr/001.md' ]
+set +e
+python3 check_docs.py --root "$P" --base no-such-ref >/dev/null 2>"$TMP/err5"; RC5=$?
+set -e
+[ "$RC5" -eq 2 ]
+grep -q "no-such-ref" "$TMP/err5"
+
+# 8. 參照式連結：用到的定義才算連結；斷鏈報在定義行；沒用到的定義、註腳與程式碼區塊不算
+R="$TMP/r"
+mkdir -p "$R/docs"
+cat > "$R/docs/README.md" <<'MD'
+# Docs
+
+- [Full form][G]
+- [collapsed][]
+- [`shortcut.md`]
+- [broken][b]
+- 註腳[^1]
+
+[g]: guide.md "標題"
+[collapsed]: <my file.md>
+[`shortcut.md`]: shortcut.md#part
+[b]: nope.md
+[unused]: unused.md
+[^1]: 說明
+
+Log:
+[INFO]: started
+
+```markdown
+[fenced]: nowhere.md
+[fenced]
+```
+MD
+for f in guide "my file" shortcut unused; do echo "# $f" > "$R/docs/$f.md"; done
+set +e
+OUT_REF=$(python3 check_docs.py --root "$R" --json); RC_REF=$?
+set -e
+[ "$RC_REF" -eq 1 ]
+python3 - "$OUT_REF" <<'PY'
+import json, sys
+got = {(f["rule"], f["file"], f["line"]) for f in json.loads(sys.argv[1])["findings"]}
+assert got == {("broken-link", "docs/README.md", 12), ("unindexed-doc", "docs/unused.md", None)}, got
+PY
+
 echo "structure-docs test.sh OK"
