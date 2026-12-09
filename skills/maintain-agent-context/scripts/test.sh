@@ -175,6 +175,40 @@ P="$P_SAVE"
 ln -s ../../.agents/skills/beta "$L/.claude/skills/beta"
 OUT=$(stop_hook claude 2>&1); rc=$?
 [ "$rc" -eq 0 ] && [ -z "$OUT" ] && ok "claude Stop：補上連結後放行" || bad "補連結後應放行" "rc=$rc $OUT"
+# 全域接線時每個專案都會跑到：沒有 .agents/skills/ 的專案要安靜放行
+OUT=$(printf '{"cwd":"%s","hook_event_name":"Stop"}' "$Q" | hook_stop --adapter claude 2>&1); rc=$?
+[ "$rc" -eq 0 ] && [ -z "$OUT" ] && ok "claude Stop：沒有 .agents/skills/ 的專案放行" || bad "無技能專案應放行" "rc=$rc $OUT"
+
+printf '\nreferences/integration.md 的 CI 指令\n'
+# 取〈獨立 CLI 與 CI〉的第一個 bash 區塊，在裝了本技能的專案根照跑
+python3 - "$SCRIPTS/../references/integration.md" > "$TMP/doc-ci.sh" <<'PY'
+import re, sys
+section = open(sys.argv[1], encoding="utf-8").read().split("\n## 獨立 CLI 與 CI", 1)[1]
+print(re.search(r"```bash\n(.*?)```", section, re.S).group(1))
+PY
+C="$TMP/ci"; SK="$C/.agents/skills/maintain-agent-context"
+mkdir -p "$SK/scripts" "$C/.claude/skills" "$C/my pkg"
+cp "$SCRIPTS"/*.py "$SK/scripts/"; cp "$SCRIPTS/../SKILL.md" "$SK/"
+ln -s ../../.agents/skills/maintain-agent-context "$C/.claude/skills/maintain-agent-context"
+git -C "$C" init -q; git -C "$C" config core.excludesFile "$TMP/no-global-ignore"
+printf '# Project\n' > "$C/AGENTS.md"
+git -C "$C" add .
+# expect_ci <pass|fail> <說明>
+expect_ci() {
+  local out rc got=fail
+  out=$(cd "$C" && bash -eo pipefail "$TMP/doc-ci.sh" 2>&1); rc=$?
+  [ "$rc" -eq 0 ] && got=pass
+  [ "$got" = "$1" ] && ok "$2" || bad "$2" "結束碼 $rc：$out"
+}
+expect_ci pass "只有 AGENTS.md 的合規專案通過"
+printf '# 規範\n' > "$C/CLAUDE.md"; git -C "$C" add CLAUDE.md
+expect_ci fail "版控裡有蓋過 AGENTS.md 的 CLAUDE.md 時失敗"
+printf '@AGENTS.md\n' > "$C/CLAUDE.md"
+printf '@../AGENTS.md\n' > "$C/my pkg/CLAUDE.md"; git -C "$C" add CLAUDE.md "my pkg/CLAUDE.md"
+expect_ci pass "轉接檔（含路徑有空白者）通過"
+rm "$C/.claude/skills/maintain-agent-context"
+git -C "$C" rm -rqf CLAUDE.md "my pkg/CLAUDE.md"
+expect_ci fail "沒有任何指示檔可列時仍檢查逐技能連結"
 
 printf '\n合計：%s passed, %s failed\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]
