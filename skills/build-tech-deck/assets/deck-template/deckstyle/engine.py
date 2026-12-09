@@ -63,11 +63,18 @@ def _shares(
     floors = {i: floor_height(t, *main[i], ctx) for i in pending}
     while pending:
         each = rem / len(pending)
+        bound = {i: floors[i] for i in pending if floors[i] > each + 1e-6}  # 下限比均分份額高：先拿下限
+        if bound:
+            for i, v in bound.items():
+                out[i] = v
+                rem -= v
+                pending.remove(i)
+            continue  # 剩餘變少，均分份額跟著變，重算
         need = {i: max(planned_height(t, *main[i], each), floors[i]) for i in pending}
-        settled = {i: v for i, v in need.items() if abs(v - each) > 1e-6}  # 比均分矮（內容夠了）或比均分高（撐到下限）
-        if not settled:
+        small = {i: v for i, v in need.items() if v < each - 1e-6}  # 內容用不完均分份額：只拿自己要的
+        if not small:
             break
-        for i, v in settled.items():
+        for i, v in small.items():
             out[i] = v
             rem -= v
             pending.remove(i)

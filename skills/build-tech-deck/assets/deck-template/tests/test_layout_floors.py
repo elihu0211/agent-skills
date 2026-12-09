@@ -13,7 +13,7 @@ from pptx import Presentation
 from pptx.util import Emu
 
 from deckstyle import engine
-from deckstyle.blocks import REGISTRY, Context, floor_height
+from deckstyle.blocks import REGISTRY, Context, floor_height, planned_height
 from deckstyle.draw import _NOTE_GAP_MIN, stack_need
 from deckstyle.spec import SpecError
 from deckstyle.theme import Theme
@@ -75,12 +75,50 @@ def test_shares_give_a_block_its_floor_and_split_the_rest(theme: Theme) -> None:
     assert shares[1] < theme.limits.columns_max_h
 
 
-def test_shares_without_floors_are_unchanged(theme: Theme) -> None:
-    """沒有下限、或下限在均分份額之內的頁面，高度分配和從前一樣：只有內容取高度的區塊先拿、其餘均分。"""
+def _legacy_shares(theme: Theme, main: list[tuple[str, dict[str, Any]]], avail: float, gap: float) -> list[float]:
+    """下限功能之前的分配演算法：沒有下限的頁面，新演算法必須與它逐位相同。"""
+    fixed = {
+        i: planned_height(theme, k, kw, avail) for i, (k, kw) in enumerate(main) if REGISTRY[k].placement == "fixed"
+    }
+    rem = max(0.5, avail - sum(fixed.values()) - gap * max(0, len(main) - 1))
+    out = dict(fixed)
+    pending = [i for i in range(len(main)) if i not in fixed]
+    while pending:
+        each = rem / len(pending)
+        small = {i: v for i in pending if (v := planned_height(theme, *main[i], each)) < each - 1e-6}
+        if not small:
+            break
+        for i, v in small.items():
+            out[i] = v
+            rem -= v
+            pending.remove(i)
+    for i in pending:
+        out[i] = rem / len(pending)
+    return [out[i] for i in range(len(main))]
+
+
+TABLE = {"col_w": [1, 1], "rows": [["項目", "數值"], ["甲", "1"], ["乙", "2"], ["丙", "3"], ["丁", "4"]]}
+FORMULA = {"expr": "誤差 ＝ 實際 − 預測", "terms": [{"sym": "實際", "means": "日報"}, {"sym": "預測", "means": "模型"}]}
+FLOOR_FREE_PAGES = [
+    [("chart", CHART), ("chart", CHART)],
+    [("chart", CHART), ("formula", FORMULA)],
+    [("table", TABLE), ("formula", FORMULA)],
+    [("chart", CHART), ("table", TABLE), ("formula", FORMULA)],
+    [("table", TABLE), ("table", TABLE), ("table", TABLE)],
+    [("chart", CHART), ("note", {"lines": ["結語"]})],
+]
+
+
+@pytest.mark.parametrize("main", FLOOR_FREE_PAGES)
+@pytest.mark.parametrize("avail", [3.0, 4.4, 5.15])
+def test_shares_without_floors_match_the_previous_allocation(
+    main: list[tuple[str, dict[str, Any]]], avail: float, theme: Theme
+) -> None:
+    """沒有下限的頁面，高度分配和從前逐位相同：只有內容用不完份額的區塊先拿自己要的、其餘均分；
+    內容比份額高的區塊（如放不下的表格）不提前結算，維持留在均分裡。"""
     ctx = Context(assets=Path("."))
-    main = [("chart", CHART), ("chart", CHART)]
-    a, b = engine._shares(theme, main, 4.0, 0.2, ctx)
-    assert a == pytest.approx(b) == pytest.approx(1.9)
+    new = engine._shares(theme, main, avail, 0.18, ctx)
+    assert new == pytest.approx(_legacy_shares(theme, main, avail, 0.18))
 
 
 @pytest.mark.parametrize(
