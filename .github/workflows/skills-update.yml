@@ -11,7 +11,7 @@
 #     pull-requests: write
 #   jobs:
 #     update:
-#       uses: elihu0211/agent-skills/.github/workflows/skills-update.yml@v1
+#       uses: elihu0211/agent-skills/.github/workflows/skills-update.yml@v2
 #
 # repo 設定「Allow GitHub Actions to create and approve pull requests」必須開啟。
 name: skills-update
