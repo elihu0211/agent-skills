@@ -19,7 +19,10 @@ from pptx.oxml.ns import qn
 from pptx.util import Inches, Pt
 
 from deckstyle import blocks, design, engine
-from deckstyle.measure import text_em
+from deckstyle.blocks import Context, floor_height
+from deckstyle.blocks._base import side_width
+from deckstyle.draw import stack_need
+from deckstyle.measure import line_height, text_em
 from deckstyle.spec import SpecError
 from deckstyle.theme import Theme
 
@@ -307,6 +310,33 @@ def test_shots_figure_fills_the_height_and_side_takes_the_rest(build_spec: Build
     assert _near(caption.top + caption.height, pic.top + pic.height)
     cards = [s for s in slide.shapes if _near(s.left, sx) and s.shape_id != caption.shape_id]
     assert cards and all(s.top + s.height < caption.top for s in cards)
+
+
+def test_figure_caption_is_set_apart_from_the_last_card(
+    build_spec: Build, theme: Theme, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """圖說與卡片欄之間固定隔一個卡片間距加一行圖說高（圖說沒有上緣線，只隔卡片間距會被讀成最後一張卡片的內文）；
+    這段距離同時算進區塊下限，卡片欄放不下時建置停下，不是把圖說擠到貼著卡片。"""
+    from deckstyle.blocks import shots
+
+    lay = theme.layout
+    one_line = theme.size("shots", "caption") * theme.type.line_em * 1.15 / 72
+    side = [{"kind": "blue", "title": f"結論{i}", "body": ["說明一", "說明二"]} for i in range(3)]
+    item = {"image": "screens/sample.png", "title": "圖", "body": "說明"}
+    kw = {"items": [item], "figure": True, "side": side}
+
+    floor = floor_height(theme, "shots", kw, Context(assets=Path(".")))
+    need = stack_need(theme, side_width(theme, side, item), side, False)
+    cap = 2 * line_height(theme.size("shots", "caption"), theme.type.line_em, 1.15) + 4.0 / 72
+    assert floor == pytest.approx(need + cap + lay.stack_gap + one_line)
+
+    heights = []
+    real = shots.card_stack
+    monkeypatch.setattr(shots, "card_stack", lambda *a, **k: heights.append(a[5]) or real(*a, **k))
+    slide, _ = _figure_slide(build_spec, side=side)
+    caption = next(s for s in slide.shapes if s.has_text_frame and s.text_frame.text.startswith("圖"))
+    stack_bottom = Inches(lay.top) + Inches(heights[0])
+    assert caption.top - stack_bottom == pytest.approx(Inches(lay.stack_gap + one_line), abs=Inches(0.01))
 
 
 def test_figure_side_column_takes_only_what_its_text_needs(build_spec: Build, theme: Theme) -> None:
