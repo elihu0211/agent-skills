@@ -14,13 +14,16 @@
 
 0. 分支 tip 落在預設主幹的 first-parent 主線上，就直接判 SAFE：分支只是主幹過去的某個狀態。
    只問 `merge-base --is-ancestor` 不夠，`merge -s ours` 或丟掉分支內容的衝突解法也會讓 tip 成為祖先。
-1. PR 狀態為 merged 且有 merge commit SHA
+1. PR 狀態為 merged，且有 merge commit SHA 與 head commit SHA
 2. 該 merge commit 是 `origin/main` 的祖先
-3. 對分支 touch 的**每個檔案**，分支自己的增刪行集合 ⊆ merge 帶進來的增刪行集合
-4. 第 3 點若不成立，再看該檔在分支上的內容是否與**現在的** `origin/main`，或與那次合併的結果逐位元組相同；
-   相同就不算落差（差異來自 rebase／merge 把別人已合併的工作帶進 diff 範圍，或疊在先合併的分支上）
+3. 本機比 PR head 多出的變更（`merge-base(tip, head)..tip`，tip 是 head 或其祖先時為空），每個檔案的內容與
+   mode 都要和**現在的** `origin/main` 或那次合併的結果相同（含同樣不存在）。本機沒有 head commit 時抓
+   `refs/pull/<編號>/head`，抓不到就交人判斷
+4. 對分支 touch 的**每個檔案**，分支自己的增刪行集合 ⊆ merge 帶進來的增刪行集合
+5. 第 4 點若不成立，或該檔沒有增刪行可比（binary、只改權限、空檔），就要求該檔的內容與 mode 和現在的
+   `origin/main` 或那次合併的結果相同（差異來自 rebase／merge 把別人已合併的工作帶進 diff 範圍，或疊在先合併的分支上）
 
-第 3 點只要求包含、不要求相等：main 基準較舊時後者合理地更大。
+第 4 點只要求包含、不要求相等：main 基準較舊時後者合理地更大。判定用的任何 git 指令失敗都判 `NEEDS_HUMAN`。
 
 **從未推上遠端的分支只認第 0 點。** 直接推上主幹的工作流（分支 rebase 後 `git push origin HEAD:main`）不推分支本身，
 分支沒有 upstream，永遠等不到「upstream gone」，session 中斷就留下分支與 worktree。這類分支沒有 PR 可查，
@@ -36,6 +39,14 @@ GitHub squash 合併的 `mergeCommit` 是單親 squash commit，merge commit 合
 **patch-id 比對對 squash 工作流是系統性假警報。** 舊版技能用 `git diff MB..branch | git patch-id`
 對比 squash 的 patch-id。patch-id 連 context 行一起雜湊，分支基準與 squash 基準不同（別的 PR 先
 進 main）就必然不同。實測一批全 merged 的分支裡有兩支報 WARN，逐一追查後都是假警報。
+
+**增刪行子集合認不出「合併後又改過」。** 合併後只在本機拿掉幾行已合併的內容，剩下的增刪行仍是子集合；
+binary、只改權限、空檔根本沒有增刪行。舊版把這些都判 `SAFE` 刪掉（2026-12-09 在合成 repo 重現），所以先拿
+PR head 分出「合併後的本機變更」，那部分只認整個項目相同。
+
+**空輸出不等於沒有差異。** 分支名同時是目錄名時 `git diff <base> <名稱>` 以 128 結束，舊版沒查結束碼，空清單
+判成 `SAFE`；同名 tag 則讓指令比到 tag，名為 `origin/main` 的 tag 還會蓋過遠端追蹤分支。判定一律傳 commit SHA
+與完整 ref（`refs/remotes/…`），git 失敗就交人判斷。
 
 **rename 會讓「刪除舊路徑」逃出檢查範圍。** `git diff --name-only` 對 rename 只吐新路徑，舊路徑
 不在後續 pathspec 內，於是「rename 只落地一半（新檔加了、舊檔沒刪）」完全看不見。一律加
@@ -79,7 +90,7 @@ pathspec，diff 靜默回空。用 `-z` / `xargs -0`。
 
 | 訊號 | 抓得到 | 抓不到 |
 |------|--------|--------|
-| `git status --porcelain` | 寫過但未提交 | 只讀著沒改的 session |
+| `git status --porcelain --untracked-files=normal` | 寫過但未提交（含未追蹤） | 只讀著沒改的 session |
 | `lsof +D` | 此刻 cwd 落在該樹的行程 | 單次快照。實測命中 0，五分鐘後同一棵是 8 |
 | agent 租約 | 接了 hook 的 session（每次 shell 指令前更新心跳） | 沒接 hook 的 agent、沒給 session 識別的宿主；超過 `LEASE_TTL_SECS` 沒心跳就不算 |
 | `wt` 的 🤖 標記 | agent 執行中 | Ctrl+C 中斷或 session 被砍後殘留 |
@@ -92,6 +103,9 @@ pathspec，diff 靜默回空。用 `-z` / `xargs -0`。
 根治是每個 session 主動聲明佔用：hook 依宿主給的 session 識別寫租約（見 [integration.md](integration.md)）。
 舊版記的是 hook 父行程的 PID；宿主以 `sh -c "uv run …"` 起 hook，那個 PID 是 uv，hook 一結束就消失，
 租約從來沒有擋下任何東西。
+
+**`status.showUntrackedFiles=no` 會讓未追蹤檔隱形，`git worktree remove` 也照刪。** 佔用判定用旗標蓋過它；
+`plan.sh` 用 `GIT_CONFIG_*` 環境變數蓋過，`wt remove` 再呼叫的 git 才吃得到。`git status` 本身失敗時當成佔用。
 
 **不要為了「一次過」統一加 `--force`。** `git worktree remove` 在有未提交變更時會拒絕，那是最後
 一道防線。`plan.sh` 刻意不加。

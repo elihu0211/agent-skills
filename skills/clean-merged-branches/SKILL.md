@@ -26,7 +26,7 @@ metadata:
    uv run scripts/audit.py [--json] [--limit N] [REPO_PATH] [OUTDIR]
    ```
 
-   它先 `git fetch --prune origin`，再對每支 upstream 已消失的候選分支查 PR 中繼資料後判定（從未推上的分支不查，tip 在主線上即 `SAFE`）：tip 已落在預設主幹 first-parent 主線即採 `SAFE` 捷徑（忽略查詢失敗、不逐檔比對），否則依 PR 與 merge commit 逐檔比對；輸出判定（`SAFE` 或 `NEEDS_HUMAN`）與每個 worktree 的五項佔用訊號，並寫出 `OUTDIR/plan.sh`（不執行）。
+   它先 `git fetch --prune origin`，再對每支 upstream 已消失的候選分支查 PR 中繼資料後判定（從未推上的分支不查，tip 在主線上即 `SAFE`）：tip 已落在預設主幹 first-parent 主線即採 `SAFE` 捷徑（忽略查詢失敗、不逐檔比對），否則依 PR head 與 merge commit 逐檔比對（PR 合併後本機又多出的變更只認原封不動進主幹的）；輸出判定（`SAFE` 或 `NEEDS_HUMAN`）與每個 worktree 的五項佔用訊號，並寫出 `OUTDIR/plan.sh`（不執行）。
 2. 向使用者列出 `SAFE` 清單（附 PR 編號，若有）與每個被跳過的項目及理由；使用者已說明全刪時可直接進入下一步，否則先確認。
 3. 執行計畫：
 
