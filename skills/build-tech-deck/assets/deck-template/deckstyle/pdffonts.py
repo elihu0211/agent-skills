@@ -11,6 +11,8 @@ from __future__ import annotations
 
 import io
 import logging
+import re
+import zipfile
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
@@ -24,6 +26,57 @@ from fontTools.ttLib import TTFont
 CFF_SUBTYPES = ("/CIDFontType0C", "/Type1C")
 
 log = logging.getLogger(__name__)
+
+
+_SUBSET_PREFIX = re.compile(r"^[A-Z]{6}\+")
+_CJK = re.compile("[\u2e80-\u9fff\uf900-\ufaff\uff00-\uffef]")
+_LATIN = re.compile("[A-Za-z0-9]")
+_THEME_FACE = re.compile(r'<a:(latin|ea) typeface="([^"+][^"]*)"')
+
+
+def _norm(name: str) -> str:
+    return re.sub(r"[^a-z0-9]", "", name.lower())
+
+
+def embedded_families(pdf: Path) -> list[tuple[str, str]]:
+    """PDF 各頁字型資源的（家族, 完整名稱）：去掉子集前綴，轉小寫英數；家族是 PostScript 名稱 `-` 之前的部分。"""
+    out: set[tuple[str, str]] = set()
+    with pikepdf.open(pdf) as doc:
+        for page in doc.pages:
+            for font in (page.obj.get("/Resources", {}).get("/Font") or {}).values():
+                base = _SUBSET_PREFIX.sub("", str(font.get("/BaseFont", "/"))[1:])
+                out.add((_norm(base.split("-")[0]), _norm(base)))
+    return sorted(out)
+
+
+def deck_faces(pptx: Path) -> dict[str, str]:
+    """簡報實際會用到的品牌字型家族（佈景主題的英數 latin 與中日韓 ea）：有中日韓字才要求 ea，有英數字才要求 latin。
+    傳回 {名稱: 用途}。"""
+    with zipfile.ZipFile(pptx) as z:
+        theme = z.read("ppt/theme/theme1.xml").decode("utf-8")
+        text = "".join(
+            "".join(re.findall(r"<a:t>([^<]*)</a:t>", z.read(n).decode("utf-8")))
+            for n in z.namelist()
+            if re.fullmatch(r"ppt/slides/slide\d+\.xml", n)
+        )
+    need = {"latin": bool(_LATIN.search(text)), "ea": bool(_CJK.search(text))}
+    return {
+        face: "中日韓文字" if kind == "ea" else "英數字"
+        for kind, face in _THEME_FACE.findall(theme)
+        if need[kind] and face
+    }
+
+
+def substituted(pptx: Path, pdf: Path) -> list[str]:
+    """簡報用到卻沒有內嵌在 `pdf` 的品牌字型：匯出程式找不到字型時會悄悄換成別的（PowerPoint 換成 Arial 或系統黑體、
+    LibreOffice 缺字就留空白），畫面照樣出得來，版面卻不是品牌的樣子。回傳缺的字型名稱（空表示都在）。"""
+    have = embedded_families(pdf)
+    missing = []
+    for face in deck_faces(pptx):
+        want = _norm(face)
+        if not any(fam == want or ("-" not in whole and whole.startswith(want)) for fam, whole in have):
+            missing.append(face)
+    return missing
 
 
 @contextmanager

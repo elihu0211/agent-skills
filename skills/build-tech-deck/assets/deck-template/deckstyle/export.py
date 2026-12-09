@@ -42,6 +42,15 @@ on run argv
     set pdfFile to POSIX file (item 2 of argv)
     set deckName to item 3 of argv
     tell application "Microsoft PowerPoint"
+        -- 先關掉先前當掉的匯出留下、還開著的副本（檔名都以 deckstyle-export- 開頭，只有 deckstyle 會建；
+        -- 呼叫端持有檔案鎖，此刻沒有別的匯出在用）
+        repeat 20 times
+            try
+                close (first presentation whose name starts with "deckstyle-export-") saving no
+            on error
+                exit repeat
+            end try
+        end repeat
         open pptxFile
         repeat 40 times
             if exists presentation deckName then exit repeat
@@ -73,6 +82,15 @@ $app = $null
 $deck = $null
 try {{
     $app = New-Object -ComObject PowerPoint.Application
+    # 先關掉先前當掉的匯出留下、還開著的副本（檔名以 deckstyle-export- 開頭，只有 deckstyle 會建；呼叫端持有檔案鎖）
+    try {{
+        foreach ($i in 1..20) {{
+            $stale = $null
+            foreach ($p in $app.Presentations) {{ if ($p.Name -like 'deckstyle-export-*') {{ $stale = $p; break }} }}
+            if ($null -eq $stale) {{ break }}
+            $stale.Close()
+        }}
+    }} catch {{ }}
     # Open(FileName, ReadOnly, Untitled, WithWindow)：MsoTriState 的 msoTrue 是 -1、msoFalse 是 0；唯讀、不開視窗
     # （Microsoft Learn 的 Presentations.Open 與 MsoTriState，2026-12-02 核對）
     $deck = $app.Presentations.Open($env:{_ENV_PPTX}, -1, 0, 0)
@@ -104,9 +122,11 @@ _STUCK = {
 }
 _REMEDY = {
     "darwin": "PowerPoint 可能停在儲存對話框或卡住了。切到 PowerPoint 關掉對話框與殘留開著的簡報；"
-    "仍失敗就結束 PowerPoint（先存好自己的檔案）再重跑。",
+    "仍失敗就結束 PowerPoint（先存好自己的檔案）再重跑；要先拿近似的 PDF 看版面，"
+    f"可設 {BACKEND_ENV}=libreoffice（字型與圓角形狀可能與 PowerPoint 不同）。",
     "win32": "PowerPoint 可能停在對話框或卡住了。切到 PowerPoint 關掉對話框與殘留開著的簡報；"
-    "仍失敗就在工作管理員結束 POWERPNT.EXE（先存好自己的檔案）再重跑。",
+    "仍失敗就在工作管理員結束 POWERPNT.EXE（先存好自己的檔案）再重跑；要先拿近似的 PDF 看版面，"
+    f"可設 {BACKEND_ENV}=libreoffice（字型與圓角形狀可能與 PowerPoint 不同）。",
 }
 _NOT_REGISTERED = "0x80040154"  # REGDB_E_CLASSNOTREG：沒有註冊 PowerPoint.Application，即沒裝桌面版
 
@@ -316,6 +336,21 @@ def _exclusive(timeout: float) -> Iterator[None]:
             _unlock(fh)
 
 
+_STALE_AFTER_S = 2 * EXPORT_TIMEOUT_S + 60  # 副本活得比「等鎖＋匯出」的上限久，就是上次匯出被強制中止留下的
+
+
+def _sweep_stale(folder: Path) -> None:
+    """清掉同資料夾裡上次匯出被強制中止（行程被殺、斷電）留下的 `deckstyle-export-*` 副本與半成品 PDF。
+    只清超過 `_STALE_AFTER_S` 的：還在等鎖的另一個行程的副本不受影響。"""
+    cutoff = time.time() - _STALE_AFTER_S
+    for path in folder.glob("deckstyle-export-*"):
+        try:
+            if path.stat().st_mtime < cutoff:
+                path.unlink()
+        except OSError:
+            continue  # 別的行程剛好刪掉、或被占用：下次再清
+
+
 def _discard(path: Path) -> None:
     """刪掉副本。Windows 上 PowerPoint 剛關檔時可能還沒放開檔案，稍等重試；仍刪不掉就留著（逾時訊息會點名它）。"""
     for _ in range(10):
@@ -334,6 +369,7 @@ def export_pdf(pptx: Path, pdf: Path, *, platform: str = sys.platform, backend: 
         raise ExportError(f"{e}{pptx.name} 已照常產出，不加 --pdf 就不需要它。") from None
     pdf.unlink(missing_ok=True)
     pptx = pptx.resolve()
+    _sweep_stale(pptx.parent)
     copy = pptx.with_name(f"deckstyle-export-{secrets.token_hex(6)}{pptx.suffix}")
     shutil.copyfile(pptx, copy)
     try:
@@ -359,4 +395,11 @@ def export_pdf(pptx: Path, pdf: Path, *, platform: str = sys.platform, backend: 
         raise ExportError(f"PDF 匯出回報成功，但沒有產出 {pdf}。")
     from . import pdffonts  # 用到才載入：命令列的 lint 入口（scripts/lint.py）不帶 fontTools 與 pikepdf
 
+    if missing := pdffonts.substituted(pptx, pdf):
+        pdf.unlink(missing_ok=True)  # 版面不是品牌的樣子，不留一份看起來像成品的 PDF
+        raise ExportError(
+            f"{chosen.label} 匯出的 {pdf.name} 沒有內嵌 {'、'.join(missing)}：這台機器找不到它們，"
+            f"匯出程式改用了別的字型，版面會跑掉。先安裝（{platforms.install_hint('fonts', platform)}）再重跑；"
+            f"{pptx.name} 已照常產出。"
+        )
     pdffonts.compact(pdf)  # PowerPoint for Mac 每頁各嵌一份帶整套字形程式的 CFF 子集（實測見 pdffonts 的說明）
