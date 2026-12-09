@@ -9,7 +9,8 @@
 3. [Claude Code](#claude-codeclaudesettingsjson)
 4. [Cursor](#cursorcursorhooksjson)
 5. [Gemini CLI](#gemini-cligeminisettingsjson)
-6. [獨立 CLI 與 CI](#獨立-cli-與-ci)
+6. [Antigravity CLI](#antigravity-cliagentshooksjson)
+7. [獨立 CLI 與 CI](#獨立-cli-與-ci)
 
 ## 寫入前（`--guard`）
 
@@ -19,7 +20,7 @@
    - 第一個非空行是匯入那份 `AGENTS.md` 的 `@路徑`（轉接檔；路徑相對於該檔，根目錄寫 `@AGENTS.md`，`.claude/CLAUDE.md` 寫 `@../AGENTS.md`）。新建時看 Write 工具要寫的內容，編輯既有檔時看磁碟上的現況。
    - `.agents/maintain-agent-context.json` 寫 `{"allow_claude_md": true}`，或環境變數 `ALLOW_CLAUDE_MD=1`。這兩者只放行 `CLAUDE.md` 與 `.claude/CLAUDE.md`，不放行 `CLAUDE.local.md`。
 
-專案根以外的檔案（如 `~/.claude/CLAUDE.md`）一律放行。專案根是宿主帶入的 `$CLAUDE_PROJECT_DIR` 等變數，沒有時是 hook 輸入的 `cwd`，再沒有時是目前目錄所在的 git repo 根。
+專案根以外的檔案（如 `~/.claude/CLAUDE.md`）一律放行。專案根在 Antigravity 取輸入的 `workspacePaths`；其他宿主是帶入的 `$CLAUDE_PROJECT_DIR` 等變數，沒有時是 hook 輸入的 `cwd`，再沒有時是目前目錄所在的 git repo 根。
 
 ## 逐技能軟連結（`--stop` 與命令列）
 
@@ -133,7 +134,37 @@
 
 核對（2026-12-09）：設定格式與 `$GEMINI_PROJECT_DIR` 見 [Hooks](https://geminicli.com/docs/hooks/)；`BeforeTool` 的 `deny` 擋下工具、`AfterAgent` 的 `deny` 要求重答見 [Hooks reference](https://geminicli.com/docs/hooks/reference/)；寫檔工具 `write_file`、`replace` 見 [File system tools](https://geminicli.com/docs/tools/file-system/)，該頁未列 `edit_file`（matcher 多列它不影響另兩個）。
 
-**Gemini CLI**：免費與 Google AI Pro／Ultra 使用者自 2026-06-18 起改由 Antigravity CLI 提供服務，Gemini Code Assist Standard／Enterprise 授權與付費 API key 不受影響（[公告](https://developers.googleblog.com/an-important-update-transitioning-gemini-cli-to-antigravity-cli/)）。[Antigravity 的 hooks](https://antigravity.google/docs/hooks/) 用另外的設定檔（如 `.agents/hooks.json`）與事件名稱，本技能沒有它的接線。
+**Gemini CLI**：免費與 Google AI Pro／Ultra 使用者自 2026-06-18 起改由 Antigravity CLI 提供服務，Gemini Code Assist Standard／Enterprise 授權與付費 API key 不受影響（[公告](https://developers.googleblog.com/an-important-update-transitioning-gemini-cli-to-antigravity-cli/)）。[Antigravity 的 hooks](https://antigravity.google/docs/hooks/) 用另外的設定檔（如 `.agents/hooks.json`）與事件名稱，接線見本頁的 Antigravity CLI 段落。
+
+## Antigravity CLI（`.agents/hooks.json`）
+
+指令的工作目錄是 `hooks.json` 所在的 `.agents/`，路徑從那裡起算；全域設定 `~/.gemini/config/hooks.json` 改寫 `"$HOME"/.agents/skills/maintain-agent-context/scripts/hook.py`。最上層鍵是 hook 的名稱，多個技能可併在同一個檔案。`timeout` 以秒計、預設 30。hook 跑不起來（找不到指令、逾時、非零結束碼）時 Antigravity 一律放行。`PreToolUse` 擋下時回 `decision: deny`；放行回 `{}`，不會替你核准工具。`Stop` 沒過時以 `decision: continue` 要 agent 續跑；已續跑過一次、使用者取消、出錯或超過上限時不阻擋。格式依 [Antigravity hooks](https://antigravity.google/docs/hooks/) 與 CLI 1.5.25 內附文件（2026-12-09 核對）；尚未在實際的 session 觸發驗證。
+
+```json
+{
+  "maintain-agent-context": {
+    "PreToolUse": [
+      {
+        "matcher": "write_file|edit_file",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "uv run --quiet --no-project skills/maintain-agent-context/scripts/hook.py --guard --adapter antigravity",
+            "timeout": 60
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "type": "command",
+        "command": "uv run --quiet --no-project skills/maintain-agent-context/scripts/hook.py --stop --adapter antigravity",
+        "timeout": 60
+      }
+    ]
+  }
+}
+```
 
 ## 獨立 CLI 與 CI
 

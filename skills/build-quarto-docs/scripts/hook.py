@@ -4,7 +4,7 @@
 # ///
 """跨宿主 Hook：編輯或收尾時對修改的 Quarto 文件庫執行 `doclint.py --stage source --json`。
 
-支援 Claude Code、Cursor、Gemini CLI 與純 CLI（`--adapter auto|claude|cursor|gemini|plain`）。
+支援 Claude Code、Cursor、Gemini CLI、Antigravity CLI 與純 CLI（`--adapter auto|claude|cursor|gemini|antigravity|plain`）。
 產物層（`--stage pdf`）建議改掛在 Quarto 原生 `project.post-render`（完全與 AI 宿主無關）。
 """
 

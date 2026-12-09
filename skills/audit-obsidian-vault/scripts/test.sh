@@ -64,6 +64,11 @@ set -e
 [ "$RC_PLAIN" -eq 1 ] || { echo "FAIL: plain should exit 1 ($RC_PLAIN)" >&2; exit 1; }
 [ "$RC_GEMINI" -eq 0 ] && grep -q '"decision": "deny"' <<<"$OUT_GEMINI"
 [ "$RC_CURSOR" -eq 0 ] && grep -q followup_message <<<"$OUT_CURSOR"
+# Antigravity：hook 從 .agents/ 執行、輸入沒有 cwd，專案根取自 workspacePaths
+mkdir -p "$V/.agents"
+OUT_AGY=$(cd "$V/.agents" && printf '{"conversationId":"c","workspacePaths":["%s"],"terminationReason":"NO_TOOL_CALL"}' "$V" \
+  | uv run --quiet "$OLDPWD/hook.py" --stop --strict --adapter antigravity 2>/dev/null)
+grep -q '"decision": "continue"' <<<"$OUT_AGY" || { echo "FAIL: antigravity should ask to continue: $OUT_AGY" >&2; exit 1; }
 
 # 沒改到 .md／.base／設定檔時不跑稽核（已提交的斷鏈不會在這時擋下）
 git -C "$V" commit -q -am "broken"

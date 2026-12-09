@@ -108,7 +108,7 @@ repos:
 
 不用 pre-commit 時，也可在 `.githooks/pre-push`（`git config core.hooksPath .githooks`）呼叫 `uv run --quiet --no-project .agents/skills/build-quarto-docs/scripts/doclint.py .`。
 
-3. **AI 編輯器即時 Hook（選用，支援 Claude Code／Cursor／Gemini CLI）**：
+3. **AI 編輯器即時 Hook（選用，支援 Claude Code／Cursor／Gemini CLI／Antigravity CLI）**：
 
 - Claude Code（`.claude/settings.json`）：`PostToolUse` / `Stop` 執行 `uv run --quiet --no-project "$CLAUDE_PROJECT_DIR"/.agents/skills/build-quarto-docs/scripts/hook.py --adapter claude [--stop]`
 - Cursor（`.cursor/hooks.json`）：`afterFileEdit` / `stop` 執行 `uv run --quiet --no-project "$CURSOR_PROJECT_DIR"/.agents/skills/build-quarto-docs/scripts/hook.py --adapter cursor [--stop]`
@@ -117,6 +117,34 @@ repos:
 路徑以專案安裝（`.agents/skills/build-quarto-docs`）為例：`$CLAUDE_PROJECT_DIR`、`$CURSOR_PROJECT_DIR`、`$GEMINI_PROJECT_DIR` 由宿主帶入專案根目錄，agent 切到子目錄也找得到 hook；全域安裝改成 `$HOME/.agents/skills/build-quarto-docs`。
 
 hook 只要有檢查查到違規就擋下，即使另有檢查跑不起來；只有跑不起來而沒有違規時改為提醒。改到 `.bib` 時檢查整個專案的文件庫。
+
+Antigravity CLI 用 `.agents/hooks.json`：指令的工作目錄是 `hooks.json` 所在的 `.agents/`，路徑從那裡起算；全域設定 `~/.gemini/config/hooks.json` 改寫 `"$HOME"/.agents/skills/build-quarto-docs/scripts/hook.py`。最上層鍵是 hook 的名稱，多個技能可併在同一個檔案。`timeout` 以秒計、預設 30。hook 跑不起來（找不到指令、逾時、非零結束碼）時 Antigravity 一律放行。`PostToolUse` 沒有附加脈絡的欄位：檢查沒過時，回饋訊息會取代那次工具結果（開頭註明工具已執行）；通過時不回內容，執行環境問題只寫到 stderr。`Stop` 沒過時以 `decision: continue` 要 agent 續跑；已續跑過一次、使用者取消、出錯或超過上限時不阻擋。格式依 [Antigravity hooks](https://antigravity.google/docs/hooks/) 與 CLI 1.5.25 內附文件（2026-12-09 核對）；尚未在實際的 session 觸發驗證。
+
+```json
+{
+  "build-quarto-docs": {
+    "PostToolUse": [
+      {
+        "matcher": "write_file|edit_file",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "uv run --quiet --no-project skills/build-quarto-docs/scripts/hook.py --adapter antigravity",
+            "timeout": 120
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "type": "command",
+        "command": "uv run --quiet --no-project skills/build-quarto-docs/scripts/hook.py --adapter antigravity --stop",
+        "timeout": 120
+      }
+    ]
+  }
+}
+```
 
 ## Windows 與換電腦
 
