@@ -7,7 +7,7 @@
 
 候選只有本機分支（不是保護分支、也不是預設主幹）：upstream 已不存在（遠端分支已刪）的，判定看 PR 狀態，
 再逐檔比對內容是否進了預設主幹；從未推上遠端的，只收 tip 已在預設主幹 first-parent 主線上的（直接推上主幹的
-工作流）。
+工作流）。PR 合併後本機又多出的變更（相對 PR head）另外查，只認原封不動出現在主幹的。
 worktree 佔用的判定只寫在 Occupancy 一處，稽核報表與 plan.sh（經 `--busy`）都用它。
 直接呼叫 git、不經 shell：曾有結論被互動 shell 的 echo 展開跳脫序列、diff 別名成 delta、
 `comm` 依地區設定排序悄悄污染。
@@ -47,7 +47,8 @@ ENV_HELP = """\
   ACTIVE_WINDOW_SECS     worktree 的 reflog 多新算「最近有人在動」（預設 1800）
   STALE_MARKER_SECS      wt 的 🤖 標記超過幾秒算死 session 的殘留、不再擋（預設 21600）
   LEASE_TTL_SECS         agent 租約超過幾秒沒有更新算過期（預設 21600）
-  PR_QUERY               查 PR 的替代程式，以 <repo> <branch> 呼叫、印出正規化 JSON 陣列（離線測試用）
+  PR_QUERY               查 PR 的替代程式，以 <repo> <branch> 呼叫、印出正規化 JSON 陣列（離線測試用），每筆含
+                         number、state、merge_commit_sha、head_sha、title
 
 輸出：
   stdout                 逐分支判定與每棵 worktree 的佔用訊號（--json 時為 JSON）
@@ -99,6 +100,18 @@ def git_out(repo: Path, *args: str) -> str:
     return r.stdout.strip() if r.returncode == 0 else ""
 
 
+class GitError(Exception):
+    """判定要用的 git 指令失敗。不能當成「沒有差異」：空輸出會讓分支判成 SAFE。"""
+
+
+def git_must(repo: Path, *args: str) -> str:
+    r = git(repo, *args)
+    if r.returncode != 0:
+        command = next((a for a in args if not a.startswith("-")), "")
+        raise GitError(f"git {command} 失敗：{(r.stderr.strip().splitlines() or ['（沒有錯誤訊息）'])[0]}")
+    return r.stdout
+
+
 def git_common_dir(path: Path) -> Path | None:
     raw = git_out(path, "rev-parse", "--git-common-dir")
     return (path / raw).resolve() if raw else None
@@ -135,8 +148,12 @@ class Occupancy:
 
     @cached_property
     def dirty(self) -> int:
-        r = git(self.path, "status", "--porcelain=v1")
-        return len([ln for ln in r.stdout.splitlines() if ln.strip()]) if r.returncode == 0 else 0
+        """未提交（含未追蹤）的項目數；git status 失敗時是 -1。
+
+        旗標蓋過使用者設定：`status.showUntrackedFiles=no` 會讓未追蹤檔看起來不存在。
+        """
+        r = git(self.path, "status", "--porcelain=v1", "--untracked-files=normal", "--ignore-submodules=none")
+        return len([ln for ln in r.stdout.splitlines() if ln.strip()]) if r.returncode == 0 else -1
 
     @cached_property
     def holders(self) -> str:
@@ -200,6 +217,8 @@ class Occupancy:
             return "路徑已不存在"
         if self.inside:
             return "目前 shell 就在這棵樹裡"
+        if self.dirty < 0:
+            return "git status 失敗，無法確認有沒有未提交變更"
         if self.dirty:
             return f"有 {self.dirty} 個未提交變更"
         if self.holders:
@@ -221,7 +240,7 @@ class Occupancy:
 
 
 def query_prs(repo: Path, branch: str) -> subprocess.CompletedProcess[str]:
-    """印出正規化的 JSON 陣列，每筆含 number、state（小寫）、merge_commit_sha、title。
+    """印出正規化的 JSON 陣列，每筆含 number、state（小寫）、merge_commit_sha、head_sha、title。
 
     用分支名直查（gh --head），不用「列出已合併的清單」：
     清單有筆數上限，打滿時漏掉更早的項目，拿它做交集會漏刪也會誤判。
@@ -230,7 +249,7 @@ def query_prs(repo: Path, branch: str) -> subprocess.CompletedProcess[str]:
     if stub:
         return run([stub, str(repo), branch])
     r = run(
-        ["gh", "pr", "list", "--head", branch, "--state", "all", "--limit", "100", "--json", "number,state,mergeCommit,title"],
+        ["gh", "pr", "list", "--head", branch, "--state", "all", "--limit", "100", "--json", "number,state,mergeCommit,headRefOid,title"],
         cwd=repo,
     )
     # squash 合併的 mergeCommit 是主幹上那顆單親 squash commit，它的 ^1 就是合併前的主幹
@@ -238,6 +257,7 @@ def query_prs(repo: Path, branch: str) -> subprocess.CompletedProcess[str]:
         "number": p.get("number"),
         "state": (p.get("state") or "").lower(),
         "merge_commit_sha": (p.get("mergeCommit") or {}).get("oid"),
+        "head_sha": p.get("headRefOid"),
         "title": p.get("title") or "",
     })
 
@@ -252,73 +272,111 @@ def _normalize(r: subprocess.CompletedProcess[str], one) -> subprocess.Completed
     return r
 
 
-def pick_pr(r: subprocess.CompletedProcess[str]) -> tuple[str, str, str]:
-    """(編號, 狀態, merge commit)；有已合併且帶 SHA 的就取其中編號最大的，否則取編號最大的那筆。"""
+def pick_pr(r: subprocess.CompletedProcess[str]) -> tuple[str, str, str, str]:
+    """(編號, 狀態, merge commit, PR head)；有已合併且帶 SHA 的就取其中編號最大的，否則取編號最大的那筆。"""
     if r.returncode != 0:
-        return "-", "QUERY_FAIL", "-"
+        return "-", "QUERY_FAIL", "-", "-"
     try:
         prs = json.loads(r.stdout)
     except ValueError:
-        return "-", "PARSE_FAIL", "-"
+        return "-", "PARSE_FAIL", "-", "-"
     prs = [m for m in prs if isinstance(m, dict)] if isinstance(prs, list) else []
     if not prs:
-        return "-", "NO_PR", "-"
+        return "-", "NO_PR", "-", "-"
     merged = [m for m in prs if m.get("state") == "merged" and m.get("merge_commit_sha")]
     m = max(merged or prs, key=lambda x: x.get("number") or 0)
-    return str(m.get("number")), str(m.get("state")), str(m.get("merge_commit_sha") or "-")
+    return str(m.get("number")), str(m.get("state")), str(m.get("merge_commit_sha") or "-"), str(m.get("head_sha") or "-")
 
 
 # ---- 判定 -------------------------------------------------------------------
 
 
+def changed_files(repo: Path, base: str, head: str) -> list[str]:
+    # --no-renames：rename 偵測會讓 --name-only 只吐新路徑，舊路徑落在檢查範圍外，
+    # 「rename 只落地一半」（新檔加了、舊檔沒刪）就永遠看不見
+    out = git_must(
+        repo, "diff", "-z", "--name-only", "--no-renames", "--no-ext-diff", "--ignore-submodules=none", base, head, "--"
+    )
+    return [f for f in out.split("\0") if f]
+
+
 def changed_lines(repo: Path, base: str, head: str, path: str) -> list[str]:
     """這段 diff 對單一檔案的增刪行。不用 patch-id：它連 context 行一起雜湊，分支基準與 squash
     基準不同（別的 PR 先進主幹）就必然不同，對 squash 工作流是系統性的假警報。"""
-    r = git(repo, "--literal-pathspecs", "diff", "--no-renames", "--no-color", "--no-ext-diff", "--no-textconv", base, head, "--", path)
-    lines = r.stdout.split("\n")
+    out = git_must(
+        repo, "--literal-pathspecs", "diff", "--no-renames", "--no-color", "--no-ext-diff", "--no-textconv", base, head, "--", path
+    )
+    lines = out.split("\n")
     start = next((i for i, ln in enumerate(lines) if ln.startswith("@@")), len(lines))
     return [ln for ln in lines[start:] if ln[:1] in "+-" and ln]
 
 
-def same_file(repo: Path, a: str, b: str, path: str) -> bool:
-    return git(repo, "--literal-pathspecs", "diff", "--quiet", "--no-ext-diff", "--no-textconv", a, b, "--", path).returncode == 0
+def tree_entry(repo: Path, rev: str, path: str) -> str:
+    """rev 裡這個路徑的「mode 型別 物件」，不存在時是空字串。比內容與權限用它，不受任何 diff 設定影響。"""
+    return git_must(repo, "--literal-pathspecs", "ls-tree", "-z", "--full-tree", rev, "--", path).partition("\t")[0]
 
 
-def judge(repo: Path, branch: str, tip: str, pr: tuple[str, str, str], default_ref: str, mainline: set[str], query_err: str) -> tuple[str, str]:
-    _, state, sha = pr
+def same_as_merged(repo: Path, tip: str, path: str, sha: str, default_ref: str) -> bool:
+    """分支上的這個項目是否原封不動（含「同樣不存在」）出現在現在的主幹或那次合併的結果。"""
+    return tree_entry(repo, tip, path) in (tree_entry(repo, default_ref, path), tree_entry(repo, sha, path))
+
+
+def has_commit(repo: Path, sha: str, number: str) -> bool:
+    """本機有沒有這顆 commit；沒有時抓平台保留的 PR ref（別人推過、或在平台上按過更新分支）。"""
+    probe = ("cat-file", "-e", f"{sha}^{{commit}}")
+    if git(repo, *probe).returncode == 0:
+        return True
+    if number.isdigit():
+        run(["git", "-C", str(repo), "fetch", "--quiet", "--no-tags", "origin", f"refs/pull/{number}/head"],
+            env={"GIT_TERMINAL_PROMPT": "0"})
+    return git(repo, *probe).returncode == 0
+
+
+def judge(repo: Path, tip: str, pr: tuple[str, str, str, str], default_ref: str, mainline: set[str], query_err: str) -> tuple[str, str]:
+    """tip 一律傳 commit SHA、default_ref 傳完整 ref：分支名可能同時是檔案路徑或 tag。"""
+    number, state, sha, head = pr
+    name = default_ref.removeprefix("refs/remotes/")
     # tip 落在主幹的 first-parent 主線上＝分支只是主幹過去的某個狀態。只問 is-ancestor 不夠：
     # `merge -s ours` 或丟掉分支內容的衝突解法也會讓 tip 成為主幹祖先，內容卻沒進去。
     if tip and tip in mainline:
-        return SAFE, f"分支 tip 落在 {default_ref} 的 first-parent 主線上"
+        return SAFE, f"分支 tip 落在 {name} 的 first-parent 主線上"
     if state == "QUERY_FAIL":
         return NEEDS_HUMAN, f"查 PR 失敗：{query_err or '（沒有錯誤訊息）'}"
     if state != "merged" or sha == "-":
         return NEEDS_HUMAN, f"PR 狀態={state}，無 merge_commit_sha"
+    if head == "-":
+        return NEEDS_HUMAN, "PR 沒有回報 head commit，分不出合併後本機有沒有新增工作"
     if git(repo, "merge-base", "--is-ancestor", sha, default_ref).returncode != 0:
-        return NEEDS_HUMAN, f"merge commit 不在 {default_ref} 歷史內"
-    base = git_out(repo, "merge-base", branch, f"{sha}^1")
-    if not base:
-        return NEEDS_HUMAN, "算不出 merge-base"
-    # --no-renames：rename 偵測會讓 --name-only 只吐新路徑，舊路徑落在檢查範圍外，
-    # 「rename 只落地一半」（新檔加了、舊檔沒刪）就永遠看不見
-    files = git(repo, "diff", "-z", "--name-only", "--no-renames", base, branch).stdout.split("\0")
-    missing = [f for f in files if f and not _landed(repo, branch, f, base, sha, default_ref)]
+        return NEEDS_HUMAN, f"merge commit 不在 {name} 歷史內"
+    if not has_commit(repo, head, number):
+        return NEEDS_HUMAN, f"本機沒有 PR 的 head commit {head[:9]}，抓 refs/pull/{number}/head 也拿不到"
+    try:
+        # PR head 沒有的本機變更（tip 是 head 或其祖先時為空）不能用增刪行子集合判定：拿掉幾行已合併的
+        # 內容也是子集合，只認整個項目與主幹或合併結果相同
+        fork = git_must(repo, "merge-base", tip, head).strip()
+        extra = [f for f in changed_files(repo, fork, tip) if not same_as_merged(repo, tip, f, sha, default_ref)]
+        if extra:
+            return NEEDS_HUMAN, f"PR 合併的內容之外，本機還有沒進 {name} 的變更：{' '.join(extra)}"
+        base = git_must(repo, "merge-base", tip, f"{sha}^1").strip()
+        missing = [f for f in changed_files(repo, base, tip) if not _landed(repo, tip, f, base, sha, default_ref)]
+    except GitError as exc:
+        return NEEDS_HUMAN, str(exc)
     if missing:
-        return NEEDS_HUMAN, f"變更未完整出現在 {default_ref}：{' '.join(missing)}"
-    return SAFE, f"貢獻已完整進 {default_ref}"
+        return NEEDS_HUMAN, f"變更未完整出現在 {name}：{' '.join(missing)}"
+    return SAFE, f"貢獻已完整進 {name}"
 
 
-def _landed(repo: Path, branch: str, path: str, base: str, sha: str, default_ref: str) -> bool:
+def _landed(repo: Path, tip: str, path: str, base: str, sha: str, default_ref: str) -> bool:
     """分支對這個檔案的增刪行，是否都在那次合併帶進主幹的變更裡。
 
-    只要求包含、不要求相等：主幹基準較舊時合併帶進來的可以更多。不包含時再退兩步：
-    該檔在分支上與現在的主幹相同（落差來自同步主幹時帶進來的別人的工作），
-    或與合併結果相同（疊在先合併分支上的 squash），都不算落差。
+    只要求包含、不要求相等：主幹基準較舊時合併帶進來的可以更多。不包含，或根本沒有增刪行可比
+    （binary、只改權限、空檔）時，只認整個項目相同：與現在的主幹相同（落差來自同步主幹時帶進來的
+    別人的工作），或與合併結果相同（疊在先合併分支上的 squash）。
     """
-    ours = changed_lines(repo, base, branch, path)
-    if not ours or not (Counter(ours) - Counter(changed_lines(repo, f"{sha}^1", sha, path))):
+    ours = changed_lines(repo, base, tip, path)
+    if ours and not (Counter(ours) - Counter(changed_lines(repo, f"{sha}^1", sha, path))):
         return True
-    return same_file(repo, default_ref, branch, path) or same_file(repo, branch, sha, path)
+    return same_as_merged(repo, tip, path, sha, default_ref)
 
 
 # ---- 稽核 -------------------------------------------------------------------
@@ -385,6 +443,11 @@ def safe_key(branch: str) -> str:
 
 PLAN_FUNCTIONS = r"""
 run() { if "$@"; then printf 'OK   %s\n' "$*"; else printf 'FAIL %s\n' "$*"; fi; }
+
+# git worktree remove 靠 git status 認未提交的檔案：使用者若設 status.showUntrackedFiles=no，未追蹤檔會
+# 跟著整棵樹刪掉。用環境變數蓋過，wt 再呼叫的 git 也吃得到。
+CFG_N=${GIT_CONFIG_COUNT:-0}
+export "GIT_CONFIG_KEY_$CFG_N=status.showUntrackedFiles" "GIT_CONFIG_VALUE_$CFG_N=normal" "GIT_CONFIG_COUNT=$((CFG_N + 1))"
 
 # 佔用判定只在 audit.py：結束碼 0＝佔用（印出理由）、1＝沒有佔用，其他＝判定本身失敗，一律當成佔用。
 busy() {
@@ -475,9 +538,15 @@ def audit(repo_arg: str, outdir_arg: str | None, limit: int, as_json: bool) -> i
     if default_ref is None:
         print("找不到預設遠端主幹（已查 origin/HEAD 與 main/master/trunk/develop），請設定 DEFAULT_BRANCH", file=sys.stderr)
         return 1
+    # 之後一律用完整 ref：名為 origin/main 的 tag 或本機分支會蓋過遠端追蹤分支
+    default_ref = default_ref.removeprefix("refs/").removeprefix("remotes/")
+    default_full = f"refs/remotes/{default_ref}"
+    if not git_out(repo, "rev-parse", "--verify", "--quiet", default_full):
+        print(f"找不到遠端追蹤分支 {default_full}，請檢查 DEFAULT_BRANCH", file=sys.stderr)
+        return 1
     protected = re.compile(os.environ.get("PROTECTED_BRANCHES_RE") or DEFAULT_PROTECTED_RE)
 
-    mainline = set(git_out(repo, "rev-list", "--first-parent", default_ref).split())
+    mainline = set(git_out(repo, "rev-list", "--first-parent", default_full).split())
 
     def tip_of(b: str) -> str:
         return git_out(repo, "rev-parse", "--verify", "--quiet", f"refs/heads/{b}")
@@ -504,7 +573,7 @@ def audit(repo_arg: str, outdir_arg: str | None, limit: int, as_json: bool) -> i
         (outdir / "pr" / f"{key}.err").write_text(r.stderr, encoding="utf-8", errors="surrogateescape")
         pr = pick_pr(r)
         err = (r.stderr.strip().splitlines() or [""])[0]
-        verdict, note = judge(repo, b, tip, pr, default_ref, mainline, err)
+        verdict, note = judge(repo, tip, pr, default_full, mainline, err)
         verdicts.append({"branch": b, "number": pr[0], "verdict": verdict, "merge_commit_sha": pr[2], "note": note, "tip": tip})
     (outdir / "verdict.tsv").write_text(
         "".join("\t".join((v["branch"], v["number"], v["verdict"], v["merge_commit_sha"], v["note"], v["tip"])) + "\n" for v in verdicts),

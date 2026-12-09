@@ -16,6 +16,7 @@ TMP=$(cd "${KEEP_TMP:-$(mktemp -d)}" && pwd -P); [ -z "${KEEP_TMP:-}" ] && trap 
 PASS=0; FAIL=0
 ok()  { PASS=$((PASS+1)); printf '  PASS  %s\n' "$1"; }
 bad() { FAIL=$((FAIL+1)); printf '  FAIL  %s\n     ↳ %s\n' "$1" "$2"; }
+head_of() { git -C "$REPO" rev-parse "refs/heads/$1"; }
 audit() { uv run --quiet --no-project "$AUDIT" "$@"; }
 hook()  { uv run --quiet --no-project "$HOOK" "$@"; }
 # 佔用判定：印出理由，沒有佔用時印 FREE
@@ -58,7 +59,7 @@ TREE=$(git -C "$REPO" rev-parse 'HEAD^{tree}')
 MERGE=$(git -C "$REPO" commit-tree "$TREE" -p "$M" -p feat/rename -m "Merge branch 'feat/rename' into 'main'")
 git -C "$REPO" reset -q --hard "$MERGE"
 git -C "$REPO" push -q origin main
-printf '[{"number":101,"state":"merged","merge_commit_sha":"%s","title":"rename case"}]\n' "$MERGE" > "$FIX/feat-rename.json"
+printf '[{"number":101,"state":"merged","merge_commit_sha":"%s","head_sha":"%s","title":"rename case"}]\n' "$MERGE" "$(head_of feat/rename)" > "$FIX/feat-rename.json"
 
 # --- 情形 2：分支內容根本沒進 main ------------------------------------------
 git -C "$REPO" switch -q -c feat/unlanded main
@@ -67,7 +68,7 @@ git -C "$REPO" add -A && git -C "$REPO" commit -qm "沒進 main 的工作"
 git -C "$REPO" push -q -u origin feat/unlanded
 # PR 謊稱已合併，且給一個真的在 main 裡的 merge commit：祖先檢查會過，
 # 只有逐檔內容比對擋得下來。
-printf '[{"number":102,"state":"merged","merge_commit_sha":"%s","title":"unlanded"}]\n' "$MERGE" > "$FIX/feat-unlanded.json"
+printf '[{"number":102,"state":"merged","merge_commit_sha":"%s","head_sha":"%s","title":"unlanded"}]\n' "$MERGE" "$(head_of feat/unlanded)" > "$FIX/feat-unlanded.json"
 
 # --- 情形 3：rename 只有一半進 main（新檔加了，舊檔沒刪）---------------------
 # --no-renames 真正保護的是這個：預設 rename 偵測下，--name-only 只吐新路徑，
@@ -89,7 +90,7 @@ MERGE3=$(git -C "$REPO" commit-tree "$TREE3" -p "$M3" -p feat/partial-rename \
          -m "Merge branch 'feat/partial-rename' into 'main'")
 git -C "$REPO" reset -q --hard "$MERGE3"
 git -C "$REPO" push -q origin main
-printf '[{"number":103,"state":"merged","merge_commit_sha":"%s","title":"partial rename"}]\n' "$MERGE3" \
+printf '[{"number":103,"state":"merged","merge_commit_sha":"%s","head_sha":"%s","title":"partial rename"}]\n' "$MERGE3" "$(head_of feat/partial-rename)" \
   > "$FIX/feat-partial-rename.json"
 
 # --- 情形 4：分支在 PR 合併後又 git merge main 同步過 -----------------------
@@ -110,7 +111,7 @@ MERGE4=$(git -C "$REPO" commit-tree "$TREE4" -p "$M4" -p feat/synced \
          -m "Merge branch 'feat/synced' into 'main'")
 git -C "$REPO" reset -q --hard "$MERGE4"
 git -C "$REPO" push -q origin main
-printf '[{"number":104,"state":"merged","merge_commit_sha":"%s","title":"synced"}]\n' "$MERGE4" \
+printf '[{"number":104,"state":"merged","merge_commit_sha":"%s","head_sha":"%s","title":"synced"}]\n' "$MERGE4" "$(head_of feat/synced)" \
   > "$FIX/feat-synced.json"
 
 # 合併後 main 又前進（別人的 PR 陸續進來）
@@ -145,7 +146,7 @@ S5=$(git -C "$REPO" rev-parse HEAD)
 MERGE5=$(git -C "$REPO" commit-tree "$S5^{tree}" -p "$M5" -p "$S5" \
          -m "Merge branch 'feat/ff-to-main' into 'main'")
 git -C "$REPO" reset -q --hard "$MERGE5"
-printf '[{"number":105,"state":"merged","merge_commit_sha":"%s","title":"ff to main"}]\n' "$MERGE5" \
+printf '[{"number":105,"state":"merged","merge_commit_sha":"%s","head_sha":"%s","title":"ff to main"}]\n' "$MERGE5" "$(head_of feat/ff-to-main)" \
   > "$FIX/feat-ff-to-main.json"
 # 合併之後別人又進了東西
 printf 'other work\n' > "$REPO/other5.txt"
@@ -187,9 +188,9 @@ MERGEU=$(git -C "$REPO" commit-tree "$SU^{tree}" -p "$MU" -p "$SU" \
          -m "Merge branch 'feat/upper' into 'main'")
 git -C "$REPO" reset -q --hard "$MERGEU"
 git -C "$REPO" push -q origin main
-printf '[{"number":106,"state":"merged","merge_commit_sha":"%s","title":"lower"}]\n' "$MERGEL" \
+printf '[{"number":106,"state":"merged","merge_commit_sha":"%s","head_sha":"%s","title":"lower"}]\n' "$MERGEL" "$(head_of feat/lower)" \
   > "$FIX/feat-lower.json"
-printf '[{"number":107,"state":"merged","merge_commit_sha":"%s","title":"upper"}]\n' "$MERGEU" \
+printf '[{"number":107,"state":"merged","merge_commit_sha":"%s","head_sha":"%s","title":"upper"}]\n' "$MERGEU" "$(head_of feat/upper)" \
   > "$FIX/feat-upper.json"
 
 # --- 情形 7：情形 6 的對照——合併當下就沒帶進去，必須仍判 NEEDS_HUMAN -------
@@ -199,7 +200,7 @@ git -C "$REPO" switch -qc feat/upper-lost feat/upper
 printf 'never landed anywhere\n' > "$REPO/lost.txt"
 git -C "$REPO" add -A && git -C "$REPO" commit -qm "feat/upper-lost 沒被帶進去的工作"
 git -C "$REPO" push -q -u origin feat/upper-lost
-printf '[{"number":108,"state":"merged","merge_commit_sha":"%s","title":"upper-lost"}]\n' "$MERGEU" \
+printf '[{"number":108,"state":"merged","merge_commit_sha":"%s","head_sha":"%s","title":"upper-lost"}]\n' "$MERGEU" "$(head_of feat/upper-lost)" \
   > "$FIX/feat-upper-lost.json"
 
 # main 之後又改掉 lower.txt，廢掉 upper／upper-lost 的第一道濾網
@@ -221,7 +222,7 @@ printf 'B\na\n' > "$REPO/case.txt"
 git -C "$REPO" add -A && git -C "$REPO" commit -qm "squash: feat/locale（合併時多帶一行）"
 MERGE8=$(git -C "$REPO" rev-parse HEAD)
 git -C "$REPO" push -q origin main
-printf '[{"number":109,"state":"merged","merge_commit_sha":"%s","title":"locale"}]\n' "$MERGE8" > "$FIX/feat-locale.json"
+printf '[{"number":109,"state":"merged","merge_commit_sha":"%s","head_sha":"%s","title":"locale"}]\n' "$MERGE8" "$(head_of feat/locale)" > "$FIX/feat-locale.json"
 
 git -C "$REPO" push -q origin --delete feat/rename feat/unlanded feat/partial-rename feat/synced \
   feat/ff-to-main feat/lower feat/upper feat/upper-lost feat/locale
@@ -421,7 +422,7 @@ grep -qx 'local/pushed-no-u' "$TMP/out/candidates.txt" \
   && bad "遠端仍有同名分支的不該進候選" "$(cat "$TMP/out/candidates.txt" | tr '\n' ' ')" \
   || ok "沒加 -u、遠端仍有同名分支的不進候選"
 V=$(verdict local/fresh)
-if [ "$V" = SAFE ] && grep -q "# 稽核時已被擋：$WT_FRESH（reflog" "$TMP/out/plan.sh"; then
+if [ "$V" = SAFE ] && grep -q "# 稽核時已被擋：${WT_FRESH}（reflog" "$TMP/out/plan.sh"; then
   ok "剛開的 worktree：分支判 SAFE，樹由 reflog 擋下"
 else
   bad "剛開的 worktree 應判 SAFE 且被 reflog 擋下" "判定 '${V:-空}' ／ $(grep -F "$WT_FRESH" "$TMP/out/plan.sh")"
@@ -448,7 +449,7 @@ cat > "$TMP/fakebin/gh" <<'FAKE'
 #!/usr/bin/env bash
 # 只回 pr list 的固定樣本；squash-merge 的 PR mergeCommit 是單親 squash commit。
 cat <<'J'
-[{"number":77,"state":"MERGED","mergeCommit":{"oid":"abc123def456"},"title":"squash 過的 PR"},
+[{"number":77,"state":"MERGED","mergeCommit":{"oid":"abc123def456"},"headRefOid":"f00dfeed","title":"squash 過的 PR"},
  {"number":78,"state":"CLOSED","mergeCommit":null,"title":"關掉沒合併"}]
 J
 FAKE
@@ -458,6 +459,7 @@ python3 - "$NORM" <<'PY' && ok "gh 的 PR JSON 正規化成引擎要的形狀" |
 import json,sys
 d=json.loads(json.loads(sys.argv[1])["stdout"])
 assert d[0]["number"]==77 and d[0]["state"]=="merged" and d[0]["merge_commit_sha"]=="abc123def456", d
+assert d[0]["head_sha"]=="f00dfeed" and d[1]["head_sha"] is None, d
 assert d[1]["state"]=="closed" and d[1]["merge_commit_sha"] is None, d
 PY
 
@@ -473,7 +475,7 @@ printf '\ngh 查詢端到端\n'
 cat > "$TMP/fakebin/gh" <<FAKE
 #!/usr/bin/env bash
 cat <<J
-[{"number":204,"state":"MERGED","mergeCommit":{"oid":"$MERGE4"},"title":"synced via gh"}]
+[{"number":204,"state":"MERGED","mergeCommit":{"oid":"$MERGE4"},"headRefOid":"$(head_of feat/rename)","title":"synced via gh"}]
 J
 FAKE
 chmod +x "$TMP/fakebin/gh"
@@ -492,6 +494,157 @@ PATH="$TMP/fakebin:$PATH" ACTIVE_WINDOW_SECS=0 audit "$REPO" "$TMP/out" >"$TMP/g
 NOTE=$(awk -F'\t' '$1=="feat/rename"{print $3"|"$5}' "$TMP/out/verdict.tsv")
 case "$NOTE" in "NEEDS_HUMAN|查 PR 失敗：gh: To get started"*) ok "gh 失敗時判 NEEDS_HUMAN 並說出原因，不當成「查無 PR」";;
                 *) bad "gh 失敗應報出原因" "實得 '${NOTE:-空}'";; esac
+
+printf '\n合併後本機又多了工作（不得判 SAFE）\n'
+L="$TMP/loss"; LO="$TMP/loss-origin.git"; LFIX="$TMP/loss-fix"; mkdir -p "$LFIX"
+git init -q --bare "$LO"
+git -C "$LO" symbolic-ref HEAD refs/heads/main
+git init -q -b main "$L"
+git -C "$L" config user.email t@example.com
+git -C "$L" config user.name tester
+git -C "$L" remote add origin "$LO"
+mkdir -p "$L/docs"; printf 'base\n' >"$L/docs/a.txt"; printf 'l1\nl2\n' >"$L/code.txt"
+git -C "$L" add -A && git -C "$L" commit -qm base && git -C "$L" push -q -u origin main
+
+start() {  # start <分支>：從 main 開分支，帶一個會被合併的文字檔
+  git -C "$L" switch -q -c "$1" main
+  printf 'pr %s\n' "$1" >"$L/${1//\//-}.txt"
+  commit_l "$1"
+}
+commit_l() { git -C "$L" add -A && git -C "$L" commit -qm "$1"; }
+fixture() {  # fixture <分支> <編號> <merge commit> <head>
+  printf '[{"number":%s,"state":"merged","merge_commit_sha":"%s","head_sha":"%s","title":"t"}]\n' "$2" "$3" "$4" \
+    >"$LFIX/${1//\//-}.json"
+}
+landed() {  # landed <分支> <編號>：推上、squash 進 main、刪遠端分支，最後停在該分支
+  local head; head=$(git -C "$L" rev-parse "refs/heads/$1")
+  git -C "$L" push -q -u origin "refs/heads/$1:refs/heads/$1"
+  git -C "$L" switch -q main
+  git -C "$L" merge -q --squash "refs/heads/$1" >/dev/null && git -C "$L" commit -qm "squash: $1"
+  git -C "$L" push -q origin main
+  fixture "$1" "$2" "$(git -C "$L" rev-parse HEAD)" "$head"
+  git -C "$L" push -q origin --delete "refs/heads/$1"
+  git -C "$L" switch -q "$1"
+}
+
+start feat/binary; landed feat/binary 301
+printf '\211PNG\000\001\002' >"$L/shot.png"; commit_l "只在本機：binary"
+git -C "$L" switch -q -c feat/revert main
+printf 'l1\nl2\nADD-A\nADD-B\n' >"$L/code.txt"; commit_l "加兩行"; landed feat/revert 302
+printf 'l1\nl2\nADD-A\n' >"$L/code.txt"; commit_l "只在本機：拿掉 ADD-B"
+start feat/mode; landed feat/mode 303
+chmod +x "$L/docs/a.txt"; git -C "$L" update-index --chmod=+x docs/a.txt; git -C "$L" commit -qm "只在本機：改權限"
+start feat/empty; landed feat/empty 304
+: >"$L/marker.empty"; commit_l "只在本機：空檔"
+start docs; landed docs 305   # 分支名與目錄同名
+printf 'unpushed\n' >>"$L/code.txt"; commit_l "只在本機"
+start v2; landed v2 306       # 分支名與 tag 同名
+git -C "$L" tag v2 refs/heads/v2
+printf 'unpushed\n' >>"$L/code.txt"; commit_l "只在本機"
+start feat/nohead; landed feat/nohead 307
+sed 's/"head_sha":"[0-9a-f]*",//' "$LFIX/feat-nohead.json" >"$LFIX/tmp" && mv "$LFIX/tmp" "$LFIX/feat-nohead.json"
+git -C "$L" switch -q -c feat/binary-merged main
+printf '\000\001logo' >"$L/logo.bin"; commit_l "PR 裡的 binary"; landed feat/binary-merged 310
+git -C "$L" switch -q -c feat/binary-lost main   # PR 號稱合併，binary 其實沒進主幹
+printf '\000\001lost' >"$L/lost.bin"; commit_l "沒進主幹的 binary"
+git -C "$L" push -q -u origin feat/binary-lost
+fixture feat/binary-lost 311 "$(git -C "$L" rev-parse main)" "$(git -C "$L" rev-parse HEAD)"
+git -C "$L" push -q origin --delete feat/binary-lost
+
+# PR head 上有本機沒有的 commit（別人推的、平台上按更新分支）：只能靠平台保留的 refs/pull/<n>/head
+server_side() {  # server_side <分支> <編號> <是否保留 pull ref>
+  git -C "$L" switch -q main
+  git -C "$L" pull -q --ff-only origin main
+  start "$1"
+  git -C "$L" push -q -u origin "$1"
+  local o="$TMP/other-$2" head
+  git clone -q "$LO" "$o"
+  git -C "$o" config user.email t@example.com; git -C "$o" config user.name tester
+  git -C "$o" switch -q "$1"
+  printf 'server\n' >"$o/server-$2.txt"; git -C "$o" add -A; git -C "$o" commit -qm "只在平台上"
+  head=$(git -C "$o" rev-parse HEAD)
+  [ "$3" = keep ] && git -C "$o" push -q origin "HEAD:refs/pull/$2/head"
+  git -C "$o" switch -q main
+  git -C "$o" merge -q --squash "$head" >/dev/null && git -C "$o" commit -qm "squash: $1"
+  git -C "$o" push -q origin main
+  fixture "$1" "$2" "$(git -C "$o" rev-parse HEAD)" "$head"
+  git -C "$L" push -q origin --delete "$1"
+}
+server_side feat/server 308 keep
+server_side feat/server-gone 309 drop
+git -C "$L" switch -q main
+git -C "$L" pull -q --ff-only origin main
+
+run_loss() {
+  rm -rf "$TMP/out-loss"; mkdir -p "$TMP/out-loss"
+  PR_FIXTURE="$LFIX" PR_QUERY="$TMP/prstub.sh" ACTIVE_WINDOW_SECS=0 \
+    audit "$L" "$TMP/out-loss" >"$TMP/loss.log" 2>&1
+}
+expect() {  # expect <分支> <判定> <情形>
+  local got note
+  got=$(awk -F'\t' -v b="$1" '$1==b{print $3}' "$TMP/out-loss/verdict.tsv")
+  note=$(awk -F'\t' -v b="$1" '$1==b{print $5}' "$TMP/out-loss/verdict.tsv")
+  [ "$got" = "$2" ] && ok "$3 → $2" || bad "$3 應為 $2" "實得 '${got:-空}'（${note}）"
+}
+run_loss
+expect feat/binary NEEDS_HUMAN "合併後本機多了 binary"
+expect feat/revert NEEDS_HUMAN "合併後本機拿掉部分已合併內容"
+expect feat/mode NEEDS_HUMAN "合併後本機只改權限"
+expect feat/empty NEEDS_HUMAN "合併後本機新增空檔"
+expect docs NEEDS_HUMAN "分支名與目錄同名"
+expect v2 NEEDS_HUMAN "分支名與 tag 同名"
+expect feat/nohead NEEDS_HUMAN "PR 沒回報 head commit"
+expect feat/binary-merged SAFE "PR 裡的 binary 已進主幹"
+expect feat/binary-lost NEEDS_HUMAN "binary 沒進主幹"
+expect feat/server SAFE "PR head 比本機多 commit，抓得到 pull ref"
+expect feat/server-gone NEEDS_HUMAN "PR head 本機沒有也抓不到"
+
+# 名為 origin/main 的 tag 會蓋過遠端追蹤分支
+git -C "$L" switch -q -c feat/shadow main
+printf 'shadow\n' >"$L/shadow.txt"; commit_l "沒合併的工作"
+git -C "$L" push -q -u origin feat/shadow
+git -C "$L" push -q origin --delete feat/shadow
+git -C "$L" switch -q main
+git -C "$L" tag origin/main refs/heads/feat/shadow
+DEFAULT_BRANCH=main run_loss   # 指定主幹時不經 origin/HEAD，名稱才會撞到 tag
+expect feat/shadow NEEDS_HUMAN "本機有名為 origin/main 的 tag"
+git -C "$L" tag -d origin/main >/dev/null
+
+printf '\n未追蹤檔不得跟著 worktree 刪掉（status.showUntrackedFiles=no）\n'
+git -C "$L" config status.showUntrackedFiles no
+WTU="$TMP/wt-untracked"
+git -C "$L" worktree add -q "$WTU" -b local/untracked main
+run_loss
+grep -q "remove_wt $WTU " "$TMP/out-loss/plan.sh" || bad "前置：乾淨 worktree 應進 plan" "plan 未含 $WTU"
+printf 'only copy\n' >"$WTU/notes.txt"
+R=$(busy "$WTU")
+case "$R" in *未提交變更*) ok "未追蹤檔算佔用";; *) bad "未追蹤檔應算佔用" "實得 '${R:-無}'";; esac
+# 佔用判定之後才長出來的檔案：讓判定一律回「沒有佔用」，只剩 git 自己的拒絕
+sed 's/^AUDIT=(.*)$/AUDIT=(false)/' "$TMP/out-loss/plan.sh" >"$TMP/out-loss/plan-nobusy.sh"
+PATH="/usr/bin:/bin:/usr/sbin:/sbin" "$BASH_BIN" "$TMP/out-loss/plan-nobusy.sh" >"$TMP/plan-loss.log" 2>&1
+[ -f "$WTU/notes.txt" ] && ok "git worktree remove 因未追蹤檔拒絕" \
+  || bad "未追蹤檔被刪掉" "$(head -3 "$TMP/plan-loss.log")"
+if command -v wt >/dev/null 2>&1; then
+  [ -d "$WTU" ] || git -C "$L" worktree add -q "$WTU" -B local/untracked main
+  printf 'only copy\n' >"$WTU/notes.txt"
+  "$BASH_BIN" "$TMP/out-loss/plan-nobusy.sh" >"$TMP/plan-loss.log" 2>&1
+  [ -f "$WTU/notes.txt" ] && ok "wt remove 因未追蹤檔拒絕" || bad "wt remove 刪掉了未追蹤檔" "$(head -3 "$TMP/plan-loss.log")"
+else
+  printf '  SKIP  未安裝 wt，略過 wt remove 的未追蹤檔測試\n'
+fi
+
+printf '\ngit status 失敗時當成佔用\n'
+mkdir -p "$WTU"; rm -f "$WTU/notes.txt"
+( cd "$WTU" && printf 'garbage' >"$(git rev-parse --git-path index)" )
+R=$(busy "$WTU")
+case "$R" in *"git status 失敗"*) ok "讀不到狀態的 worktree 不移除";; *) bad "git status 失敗應算佔用" "實得 '${R:-無}'";; esac
+
+printf '\n判定用的 git 指令失敗時不放行\n'
+start feat/broken; landed feat/broken 312; git -C "$L" switch -q main
+BLOB=$(git -C "$L" rev-parse "refs/heads/feat/broken:feat-broken.txt")
+rm -f "$L/.git/objects/${BLOB:0:2}/${BLOB:2}"   # 弄壞物件：diff 讀不到內容而失敗，不能當成沒有差異
+run_loss
+expect feat/broken NEEDS_HUMAN "git diff 失敗"
 
 printf '\n--json 與 --limit 與 --help 旗標\n'
 audit --help >/dev/null && ok "audit.py --help 成功" || bad "audit.py --help 失敗" "非 0"
@@ -548,7 +701,7 @@ M_TRUNK=$(git -C "$TRUNK_REPO" rev-parse HEAD)
 git -C "$TRUNK_REPO" push -q origin trunk
 git -C "$TRUNK_REPO" push -q origin --delete feat/on-trunk
 git -C "$TRUNK_REPO" fetch -q --prune origin
-printf '[{"number":9,"state":"merged","merge_commit_sha":"%s","title":"on trunk"}]\n' "$M_TRUNK" > "$FIX/feat-on-trunk.json"
+printf '[{"number":9,"state":"merged","merge_commit_sha":"%s","head_sha":"%s","title":"on trunk"}]\n' "$M_TRUNK" "$(git -C "$TRUNK_REPO" rev-parse refs/heads/feat/on-trunk)" > "$FIX/feat-on-trunk.json"
 mkdir -p "$TMP/out-trunk"
 OUT_TRUNK=$(PR_FIXTURE="$FIX" PR_QUERY="$TMP/prstub.sh" ACTIVE_WINDOW_SECS=0 \
   audit "$TRUNK_REPO" "$TMP/out-trunk" 2>&1)
