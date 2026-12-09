@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import functools
+import os
 import re
 from collections.abc import Iterable
 from dataclasses import dataclass
@@ -145,9 +146,32 @@ def existing(paths: Iterable[str | Path]) -> list[Path]:
     return found
 
 
-def project_roots(paths: Iterable[str | Path]) -> list[Path]:
-    """一批路徑所屬的專案根，給以整個專案為單位的檢查（SCOPE = "project"）。"""
-    return sorted({project_root(p) for p in existing(paths)})
+def project_of(path: Path) -> Path | None:
+    try:
+        return project_root(path)
+    except Blocked:
+        return None
+
+
+def group_by_project(paths: Iterable[str | Path]) -> tuple[dict[Path, list[Path]], list[Path]]:
+    """存在的路徑依所屬專案分組，不屬於任何專案的另外列出：一條路徑對不到專案，其餘的照樣要查。"""
+    groups: dict[Path, list[Path]] = {}
+    outside: list[Path] = []
+    for p in existing(paths):
+        root = project_of(p)
+        (outside if root is None else groups.setdefault(root, [])).append(p)
+    return dict(sorted(groups.items())), outside
+
+
+def has_project(folder: Path) -> bool:
+    """folder 自己、上層或底下有 Quarto 專案；底下的隱藏與非內容目錄不進去。"""
+    if project_of(folder) is not None:
+        return True
+    for d, dirs, _names in os.walk(folder):
+        dirs[:] = [x for x in dirs if x not in NON_CONTENT_DIRS and not x.startswith(".")]
+        if project_file(Path(d)):
+            return True
+    return False
 
 
 def _is_vendored(path: Path, base: Path) -> bool:

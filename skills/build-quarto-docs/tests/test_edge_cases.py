@@ -670,14 +670,14 @@ def test_a_worktree_under_a_hidden_dir_is_checked_when_it_is_the_current_project
     assert r.returncode == 1, r.stderr
 
 
-def test_a_visible_nested_project_is_still_rejected(repo: Path, lib: Path):
+def test_a_visible_nested_project_is_checked_as_its_own_project(repo: Path, lib: Path):
     other = vendored_project(repo, "examples/other")
     good = write(lib / "a.md", "中文後面用全形，沒有違規。\n")
 
     r = lint_from(repo, good, other / "docs" / "bad.md")
 
-    assert r.returncode == 2
-    assert "分屬不同的 Quarto 專案" in r.stderr
+    assert r.returncode == 1, r.stderr
+    assert "bad.md" in r.stderr
 
 
 def test_plain_files_in_non_content_dirs_still_reach_their_library(repo: Path, lib: Path):
