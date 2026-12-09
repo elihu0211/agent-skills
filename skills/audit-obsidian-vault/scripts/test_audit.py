@@ -622,6 +622,41 @@ def test_bad_chapter_pattern_is_a_usage_error():
         (root / ".obsidian-audit.json").write_text('{"layout": "graph", "chapter_step": "100"}', encoding="utf-8")
         raises_usage(lambda: load_rules(root), "'chapter_step' 須為整數或 null")
 
+def test_chapter_name_pattern_without_step_is_a_usage_error():
+    with tempfile.TemporaryDirectory() as d:
+        root = Path(d)
+        make_graph_vault(root)
+        for step in ("", ', "chapter_step": null', ', "chapter_step": 0'):
+            (root / ".obsidian-audit.json").write_text(
+                f'{{"layout": "graph", "chapter_name_pattern": "x"{step}}}', encoding="utf-8"
+            )
+            raises_usage(lambda: load_rules(root), "chapter_name_pattern 需要正整數的 chapter_step")
+        (root / ".obsidian-audit.json").write_text('{"layout": "graph", "chapter_step": -100}', encoding="utf-8")
+        raises_usage(lambda: load_rules(root), "chapter_step 須為正整數")
+
+
+def test_ignored_dirs_apply_to_chapter_folders():
+    with tempfile.TemporaryDirectory() as d:
+        root = Path(d)
+        make_vault(root, "")
+        (root / "T" / "素材").mkdir()
+        (root / "T" / "node_modules").mkdir()
+        assert files_of(diagnose(root), "structure") == ["T/素材"]
+        assert diagnose(root, rules={"ignored_dirs": ["素材"]}).of("structure") == []
+
+
+def test_malformed_base_values_are_findings_not_tracebacks():
+    with tempfile.TemporaryDirectory() as d:
+        root = Path(d)
+        make_graph_vault(root)
+        base = root / "10 專論" / "清單.base"
+        base.write_text("views:\n  - type: table\n    sort: 5\n", encoding="utf-8")
+        assert [f.message for f in diagnose(root, rules=GRAPH_RULES).of("base-error")] == ["sort 須為清單（實際：5）"]
+        base.write_text("views:\n  - type: [table]\n", encoding="utf-8")
+        messages = [f.message for f in diagnose(root, rules=GRAPH_RULES).of("base-error")]
+        assert len(messages) == 1 and messages[0].startswith("views 沒有內建類型")
+
+
 if __name__ == "__main__":
     failed = 0
     for name, fn in list(globals().items()):

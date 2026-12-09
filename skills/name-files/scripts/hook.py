@@ -23,7 +23,7 @@ def main() -> int:
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--guard", action="store_true", help="PreToolUse 守衛：攔截新建的不合規檔名")
     mode.add_argument("--check", action="store_true", help="編輯後檢查（PostToolUse）：新舊檔案都查，白名單與專案設定照常套用")
-    parser.add_argument("--strict-existing", action="store_true", help="--guard 也攔截已存在的檔案（預設只擋新建）")
+    parser.add_argument("--strict-existing", action="store_true", help="--guard 也攔截已存在的檔案（預設只擋新建；給 --files 時一律開啟）")
     hr.add_host_args(parser)
     args = parser.parse_args()
 
@@ -33,10 +33,10 @@ def main() -> int:
     if ctx.stdin_error:
         return hr.emit_env(ctx, ctx.stdin_error)
 
-    # opt-in 守衛預設只攔新建檔案，不打斷修改歷史遺留檔名的日常工作
-    targets = [
-        p.resolve() for p in ctx.files if not (is_guard and not args.strict_existing and p.exists())
-    ]
+    # opt-in 守衛預設只攔新建檔案，不打斷修改歷史遺留檔名的日常工作。
+    # --files 是 pre-commit 與命令列給的清單，檔案本來就存在，略過等於全部放行
+    strict_existing = args.strict_existing or args.files is not None
+    targets = [p.resolve() for p in ctx.files if not (is_guard and not strict_existing and p.exists())]
     if not targets:
         return hr.emit_pass(ctx)
     try:
