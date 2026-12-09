@@ -66,7 +66,7 @@ Hook 接法：各技能 `references/integration.md`（`build-quarto-docs` → `s
 
 | 設定 | 引用 |
 |------|------|
-| 開 *Allow GitHub Actions to create and approve pull requests* | `elihu0211/agent-skills/.github/workflows/skills-update.yml@v1` |
+| 開 *Allow GitHub Actions to create and approve pull requests* | `elihu0211/agent-skills/.github/workflows/skills-update.yml@v2` |
 
 ```yaml
 on:
@@ -75,7 +75,7 @@ on:
 permissions: { contents: write, pull-requests: write }
 jobs:
   update:
-    uses: elihu0211/agent-skills/.github/workflows/skills-update.yml@v1
+    uses: elihu0211/agent-skills/.github/workflows/skills-update.yml@v2
 ```
 
 ## 開發
@@ -95,9 +95,10 @@ jobs:
 
 | 項目 | 規則 |
 |------|------|
-| CI 範本 | 消費端引 `v1`；合併 `skills-update.yml` 後 `git tag -f v1 origin/main && git push -f origin v1` |
+| CI 範本 | 消費端引 `v2`；合併 `skills-update.yml` 的相容變更後 `git tag -f v2 origin/main && git push -f origin v2` |
+| `v1` | 凍結、不再移動：它還帶著預設分支已移除的 `ci/skills-update.gitlab-ci.yml`，移動會讓仍引用該檔的消費端失效 |
 | 技能內容 | 不打標；`npx skills update` 跟預設分支，審查在消費端 PR |
-| 破壞性變更 | 發 `v2`，不移動 `v1` |
+| 破壞性變更 | 發下一個主版本標籤（`v3`…），不移動舊標籤 |
 
 ## 授權
 

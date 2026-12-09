@@ -239,6 +239,16 @@ class Occupancy:
 # ---- PR 查詢 ------------------------------------------------------------
 
 
+def gh_unavailable(repo: Path) -> str | None:
+    """gh 沒裝、沒登入或認不出這個 repo（非 GitHub）的理由；可以查 PR 時回傳 None。"""
+    if shutil.which("gh") is None:
+        return "找不到 gh：先安裝 GitHub CLI（https://cli.github.com），再執行 gh auth login"
+    r = run(["gh", "repo", "view", "--json", "url"], cwd=repo)
+    if r.returncode != 0:
+        return f"gh 查不到這個 repo（本技能只支援 GitHub）：{(r.stderr.strip().splitlines() or [f'結束碼 {r.returncode}'])[0]}"
+    return None
+
+
 def query_prs(repo: Path, branch: str) -> subprocess.CompletedProcess[str]:
     """印出正規化的 JSON 陣列，每筆含 number、state（小寫）、merge_commit_sha、head_sha、title。
 
@@ -248,6 +258,8 @@ def query_prs(repo: Path, branch: str) -> subprocess.CompletedProcess[str]:
     stub = os.environ.get("PR_QUERY")
     if stub:
         return run([stub, str(repo), branch])
+    if shutil.which("gh") is None:  # tip 在主線上的分支不靠查詢結果，沒有 gh 也要能判定
+        return subprocess.CompletedProcess([], 127, "", "找不到 gh")
     r = run(
         ["gh", "pr", "list", "--head", branch, "--state", "all", "--limit", "100", "--json", "number,state,mergeCommit,headRefOid,title"],
         cwd=repo,
@@ -557,6 +569,11 @@ def audit(repo_arg: str, outdir_arg: str | None, limit: int, as_json: bool) -> i
              if not unpushed or tip_of(b) in mainline]
     picked = every[:limit] if limit > 0 else every
     truncated = len(every) - len(picked)
+    # 有分支要靠 PR 判定才需要 gh；不能查就在逐支查詢前停下，而不是整批報「查 PR 失敗」
+    if not os.environ.get("PR_QUERY") and any(not unpushed and tip_of(b) not in mainline for b, unpushed in picked):
+        if why := gh_unavailable(repo):
+            print(why, file=sys.stderr)
+            return 1
     (outdir / "candidates.txt").write_text("".join(f"{b}\n" for b, _ in picked), encoding="utf-8")
 
     verdicts: list[dict[str, str]] = []

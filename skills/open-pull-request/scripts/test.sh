@@ -42,24 +42,17 @@ git -C "$REPO" add hi.txt
 git -C "$REPO" commit -qm "feat: add hi"
 HEAD_SHA=$(git -C "$REPO" rev-parse HEAD)
 
-printf '\ninspect\n'
-INS=$(pr inspect --repo "$REPO" --json)
-python3 - "$INS" <<'PY' && ok "inspect --json 偵測 trunk 與範本" || bad "inspect --json" "$INS"
-import json, sys
-d = json.loads(sys.argv[1])
-assert d["default_branch"] == "trunk", d
-assert d["branch"] == "feat/add-hook" and len(d["commits_ahead"]) == 1, d
-assert ".github/pull_request_template.md" in d["templates"], d
-PY
-TXT=$(pr inspect --repo "$REPO")
-grep -q '^default_branch: trunk$' <<<"$TXT" && ok "預設輸出是「鍵: 值」文字" || bad "inspect 文字輸出" "$TXT"
-
 # 假 gh：每次呼叫把參數以 | 串起來記進 calls.log，再依情境回應
 FAKEBIN="$TMP/fakebin"; LOG="$TMP/calls.log"; mkdir -p "$FAKEBIN"
 cat > "$FAKEBIN/gh" <<'SH'
 #!/usr/bin/env bash
 (IFS='|'; printf 'gh|%s\n' "$*") >> "$CALLS_LOG"
 case "$1 $2" in
+  "repo view")
+    if [ "${FAKE_REPO_VIEW:-}" = fail ]; then
+      echo "none of the git remotes configured for this repository point to a known GitHub host." >&2; exit 1
+    fi
+    echo '{"url":"https://github.com/acme/demo"}' ;;
   "pr create") echo "https://github.com/acme/demo/pull/42" ;;
   "pr merge") echo "auto-merge enabled" ;;
   "pr view") echo '{"number":42,"url":"https://github.com/acme/demo/pull/42","state":"OPEN","autoMergeRequest":{"enabledAt":"2026-01-01"},"mergeStateStatus":"BLOCKED","mergeCommit":null,"headRefOid":"deadbeef"}' ;;
@@ -72,6 +65,36 @@ SH
 chmod +x "$FAKEBIN/gh"
 export CALLS_LOG="$LOG"
 fake() { : > "$LOG"; PATH="$FAKEBIN:$PATH" "$@"; }
+
+printf '\ninspect\n'
+INS=$(fake pr inspect --repo "$REPO" --json)
+python3 - "$INS" <<'PY' && ok "inspect --json 偵測 trunk 與範本" || bad "inspect --json" "$INS"
+import json, sys
+d = json.loads(sys.argv[1])
+assert d["default_branch"] == "trunk", d
+assert d["branch"] == "feat/add-hook" and len(d["commits_ahead"]) == 1, d
+assert d["templates"] == [".github/pull_request_template.md"], d
+PY
+TXT=$(fake pr inspect --repo "$REPO")
+grep -q '^default_branch: trunk$' <<<"$TXT" && ok "預設輸出是「鍵: 值」文字" || bad "inspect 文字輸出" "$TXT"
+# 檔名大小寫不拘；不分大小寫的檔案系統（macOS）上也只能列一次、用實際檔名
+mv "$REPO/.github/pull_request_template.md" "$REPO/.github/Pull_Request_Template.md"
+INS=$(fake pr inspect --repo "$REPO" --json)
+python3 -c 'import json,sys; d=json.loads(sys.argv[1]); assert d["templates"]==[".github/Pull_Request_Template.md"], d["templates"]' "$INS" \
+  && ok "PR 範本以實際檔名列一次" || bad "PR 範本清單" "$INS"
+mv "$REPO/.github/Pull_Request_Template.md" "$REPO/.github/pull_request_template.md"
+
+OUT=$(FAKE_REPO_VIEW=fail fake pr inspect --repo "$REPO" 2>&1); RC=$?
+[ "$RC" -eq 1 ] && grep -q '只支援 GitHub' <<<"$OUT" \
+  && ok "gh 認不出 GitHub repo 時 inspect 就停下" || bad "非 GitHub 遠端" "結束碼 $RC：$OUT"
+NOGH="$TMP/nogh"; mkdir -p "$NOGH"; ln -s "$(command -v git)" "$NOGH/git"
+PY="$(uv python find '>=3.11')"
+for SUB in inspect "status --id 42"; do
+  # shellcheck disable=SC2086
+  OUT=$(PATH="$NOGH" "$PY" "$SCRIPTS/pr.py" $SUB --repo "$REPO" 2>&1); RC=$?
+  [ "$RC" -eq 1 ] && grep -q '找不到 gh' <<<"$OUT" && ! grep -q Traceback <<<"$OUT" \
+    && ok "沒裝 gh：${SUB%% *} 說明原因" || bad "沒裝 gh（$SUB）" "結束碼 $RC：$OUT"
+done
 
 printf '\ncreate\n'
 mkdir -p "$TMP/elsewhere"
@@ -122,10 +145,29 @@ guard deny  "git add :/ 擋下"                      "git add :/"
 guard deny  "bash -c 包住的 git add . 擋下"         'bash -c "git add ."'
 guard deny  "command git add . 擋下"               "command git add ."
 guard allow "依檔名 add 放行"                      "git add hi.txt docs/a.md"
+guard deny  "git stage . 擋下"                     "git stage ."
+guard deny  "git add ./* 擋下"                     "git add ./*"
+guard deny  "git add ./ 擋下"                      "git add ./"
+guard deny  "git add ** 擋下"                      "git add '**'"
+guard deny  "git add --al（--all 縮寫）擋下"        "git add --al"
+guard allow "./ 開頭的單一檔案與副檔名樣式放行"      "git add ./hi.txt './.github/x.md' 'docs/*.md'"
+guard deny  "commit -am 擋下"                      "git commit -am x"
+guard deny  "commit -a -m 擋下"                    "git commit -a -m x"
+guard deny  "commit --all 擋下"                    "git commit --all -m x"
+guard allow "commit --amend／--allow-empty 放行"    "git commit --amend --no-edit && git commit --allow-empty -m x"
+guard allow "commit -uno 不是 -n"                   "git commit -uno -m x"
+guard allow "commit -S<keyid> 不是 -a"              "git commit -Sdeadbeef -m x"
 guard deny  "commit --no-verify 擋下"              "git commit --no-verify -m x"
 guard deny  "commit -nm 擋下"                      "git commit -nm x"
 guard allow "commit -m 的訊息是 -n 時放行"          'git commit -m "-n flag"'
 guard allow "push -n（--dry-run）不是 --no-verify"  "git push -n origin feat/add-hook"
+guard deny  "commit --no-verif（縮寫）擋下"         "git commit --no-verif -m x"
+guard deny  "push --no-veri（縮寫）擋下"            "git push --no-veri origin feat/add-hook"
+guard deny  "push --mirr（--mirror 縮寫）擋下"      "git push --mirr origin"
+HD=$'git commit -m "$(cat <<\'EOF\'\ndon\'t\nEOF\n)"'
+guard deny  "heredoc 有撇號：之後推 main 仍擋"       "$HD && git push origin main"
+guard deny  "heredoc 有撇號：之後 add -A 仍擋"       "$HD; git add -A"
+guard deny  "heredoc 有撇號：之後 --no-verify 仍擋"  "$HD && git push --no-verify origin feat/add-hook"
 guard deny  "pr create 用未加引號 heredoc 擋下"     $'gh pr create --title x --body "$(cat <<EOF\nhi\nEOF\n)"'
 guard deny  "pr create 同段含未加引號 heredoc 擋下" $'cat <<EOF > body.md\nhi\nEOF\ngh pr create --body-file body.md'
 guard allow "pr create 用 --body-file 放行"         "gh pr create --title x --body-file body.md"
@@ -143,6 +185,9 @@ git -C "$REPO" switch -q trunk
 guard deny  "在預設分支 commit 擋下"                "git commit -m ok"
 guard deny  "在預設分支裸推擋下"                    "git push"
 guard deny  "在預設分支推 HEAD 擋下"                "git push -u origin HEAD"
+guard deny  "在預設分支推 @（HEAD 同義）擋下"        "git push origin @"
+guard deny  "推 HEAD:heads/trunk 擋下"              "git push origin HEAD:heads/trunk"
+guard deny  "推 :（matching）擋下"                   "git push origin :"
 guard allow "在預設分支推功能分支放行"               "git push origin feat/add-hook"
 guard allow "git push --tags 放行"                  "git push --tags"
 guard allow "推標籤 refspec 放行"                    "git push origin refs/tags/v1"
