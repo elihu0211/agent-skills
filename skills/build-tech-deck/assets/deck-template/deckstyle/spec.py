@@ -46,8 +46,8 @@ class SpecError(ValueError):
 
 # 會畫成文字的欄位：值須是字串，不然畫到一半才 TypeError。TEXT_MANY 另收字串清單（多行或條列）。
 TEXT_ONE = ("title", "subtitle", "category", "short_title", "ref", "meta", "caption", "label", "time", "name", "alt")
-TEXT_ONE += ("value", "en", "output_dir", "source")
-TEXT_MANY = ("sub", "body", "items", "lines", "edge_labels", "col_headers", "notes")
+TEXT_ONE += ("value", "en", "output_dir", "source", "sym")
+TEXT_MANY = ("sub", "body", "items", "lines", "edge_labels", "col_headers", "notes", "expr", "plug", "means")
 _YAML_HINT = (
     "：YAML 會把沒加引號的 2026、3.5、true 讀成數字或布林；方括號清單 [a, b] 以半形逗號分項，"
     "文字裡有半形逗號（如「Lin & Huang, 2026」）就整段加引號"

@@ -28,6 +28,8 @@
 | `flow` 3／4／5／6 個節點的標題 | 12／8／7／5 | 標題折行 |
 | `flow` 3／4／5／6 個節點的內文 | 16／12／9／7 | 內文折行 |
 | `table` 3／4／5 欄的儲存格 | 15／11／8 | 儲存格折行，列高被撐開 |
+| `formula` 算式／代入數字／公式名稱 | 30／40／43 | 折行，算式斷在符號中間 |
+| `formula` 3／4／5 項的符號白話 | 16／12／9 | 白話折行，下方項目錯位 |
 
 內文放不進一行時，先縮短文字或拆成「標籤＋說明」，不是調小字級；多的移進講稿備註。標題以明確換行排成兩行時，各行分開估寬，每行各自守上限；表格儲存格與文字框裡以 `\n` 分行的文字也一樣，各行各自守上限。
 
@@ -40,6 +42,7 @@
 | `banner` | 輔助：全寬的請求或核心問題 | `kind`、`title`、`body`、`tfs`、`bfs` |
 | `cards` | 輔助：並列的論證註記（語義色上緣線，不加框） | `items[{kind,title,body}]`、`bullet` |
 | `kpi` | 輔助：大數字列 | `items[{value,label,sub,kind}]` |
+| `formula` | 輔助：置中的算式面板，附代入數字與符號白話 | `expr`、`title`、`plug`、`terms[{sym,means}]`、`kind` |
 | `chart` | 原生圖表（可在 PowerPoint 編輯資料） | `type`（`column`、`bar`、`line`、`pie`、`waterfall`）、`categories`、`series[{name,values,kind}]`、`title`、`fmt`、`legend`、`labels`、`vmin`、`vmax`、`highlight`、`totals`、`side` |
 | `scatter` | 散佈圖；寫 `split` 成為 2×2 矩陣 | `x-axis{title,range}`、`y-axis{title,range}`、`items[{label,x,y,kind}]`、`split`、`quadrants`、`fmt`、`side` |
 | `steps` | 輔助：大號序號的步驟或門檻數字 | `items[{num,title,body}]` |
@@ -94,6 +97,14 @@
 - 點旁直接寫名稱，`kind: gray` 的點淡化。
 - `split: [橫軸分界, 縱軸分界]` 畫虛線十字，`quadrants` 依左上、右上、左下、右下標四格名稱。
 - 建置時擋下：兩軸同名、點超出範圍、名稱重複、分界落在範圍外、只有一個點。
+
+`formula` 把指標怎麼算畫在用到它的那張圖下面，不藏進講稿，也不用 `note` 的一行粗體字代替：
+
+- `expr` 寫算式（最多兩行，兩式並列或分段時用），運算符號用全形（＝、＋、−、×、÷），正負號用 −（U+2212）與 +。
+- `plug` 把頁上看得到的數字代進去（最多兩行），算式與結果要對得上圖表與備註。
+- `terms` 每項一個符號與一句白話（最多 5 項）；縮寫與英文指標第一次出現就附中文名稱（平均絕對誤差 MAE）。
+- `title` 是公式名稱，`kind` 選面板的語義色（預設 `gray`，要淡底加色寫 `blue_fill`）。
+- 面板與版心等寬、一律置中，高度依內容；放不下一行就縮短，或把 `expr` 寫成兩行，不調字級。字數上限見〈字數上限速查表〉。
 
 `flow`、`arch-graph`、`timeline-diagram` 的方框文字預設靠左；`align: center` 讓整個區塊的節點改為置中（`arch-graph` 的 `zones` 與 `side-thesis` 不受影響）。等寬方框、每行字少時置中，不然方框右半留白；長句的圖維持靠左。
 

@@ -39,6 +39,10 @@ def _table(cols: int, n: int) -> tuple[list[tuple[str, dict[str, Any]]], str]:
     return [("table", {"col_w": [1] * cols, "rows": [["欄"] * cols, [CH * n] * cols]})], "標題"
 
 
+def _formula_terms(cols: int, n: int) -> tuple[list[tuple[str, dict[str, Any]]], str]:
+    return [("formula", {"expr": "式", "terms": [{"sym": "符", "means": CH * n}] * cols})], "標題"
+
+
 # (名稱, 產生器, 上限)：與 patterns.md 的字數上限速查表同一份
 LIMITS: list[tuple[str, Callable[[int], tuple[list[tuple[str, dict[str, Any]]], str]], int]] = [
     ("主標題", lambda n: ([("note", {"lines": ["x"]})], CH * n), 25),
@@ -50,6 +54,10 @@ LIMITS: list[tuple[str, Callable[[int], tuple[list[tuple[str, dict[str, Any]]], 
     *[(f"flow {k} 節點標題", lambda n, k=k: _flow_title(k, n), lim) for k, lim in ((3, 12), (4, 8), (5, 7), (6, 5))],
     *[(f"flow {k} 節點內文", lambda n, k=k: _flow_body(k, n), lim) for k, lim in ((3, 16), (4, 12), (5, 9), (6, 7))],
     *[(f"table {c} 欄", lambda n, c=c: _table(c, n), lim) for c, lim in ((3, 15), (4, 11), (5, 8))],
+    ("formula 算式", lambda n: ([("formula", {"expr": CH * n})], "標題"), 30),
+    ("formula 代入數字", lambda n: ([("formula", {"expr": "式", "plug": CH * n})], "標題"), 40),
+    ("formula 公式名稱", lambda n: ([("formula", {"expr": "式", "title": CH * n})], "標題"), 43),
+    *[(f"formula {c} 項符號白話", lambda n, c=c: _formula_terms(c, n), lim) for c, lim in ((3, 16), (4, 12), (5, 9))],
 ]
 
 
