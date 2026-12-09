@@ -5,7 +5,7 @@
 # ///
 """跨宿主 Hook：簡報規格一改就建置到暫存檔，跑規格驗證、版面溢出、零折行與白話命名檢查。
 
-支援 Claude Code、Cursor、Gemini CLI、Antigravity CLI 與純 CLI（`--adapter auto|claude|cursor|gemini|antigravity|plain`）：
+支援 Claude Code、Grok Build（原 Cursor）、Gemini CLI、Antigravity CLI 與純 CLI（`--adapter auto|claude|cursor|gemini|antigravity|plain`）：
 - PostToolUse（預設）：檢查被編輯的簡報規格。
 - Stop（`--stop`）：依 git 列出工作樹裡改過的規格、品牌（`_brand.*`）、設定（`_quarto.*`／`_metadata.*`）
   逐份檢查；依賴指紋（見 `_dependency_stamp`）和上次通過時相同就不重跑。
@@ -636,7 +636,7 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="跨宿主簡報 Hook（PostToolUse / Stop）")
     ap.add_argument("--stop", action="store_true", help="Stop 事件：檢查工作樹裡改過、還沒提交的規格")
     ap.add_argument("--timeout", type=float, default=240, help="總檢查上限秒數（應小於宿主 hook timeout）")
-    ap.add_argument("--install", action="store_true", help="把 Git、Claude Code、Cursor、Gemini 的 hook 寫進專案，已有的不重複（先取得使用者同意）")
+    ap.add_argument("--install", action="store_true", help="把 Git、Claude Code、Grok Build、Gemini 的 hook 寫進專案，已有的不重複（先取得使用者同意）")
     ap.add_argument("--root", help="專案根。省略時用 git 工作樹根")
     hr.add_host_args(ap)
     args = ap.parse_args(argv)

@@ -7,7 +7,7 @@
 1. [寫入前（`--guard`）](#寫入前--guard)
 2. [逐技能軟連結（`--stop` 與命令列）](#逐技能軟連結--stop-與命令列)
 3. [Claude Code](#claude-codeclaudesettingsjson)
-4. [Cursor](#cursorcursorhooksjson)
+4. [Grok Build（原 Cursor）](#grok-buildcursorhooksjson)
 5. [Gemini CLI](#gemini-cligeminisettingsjson)
 6. [Antigravity CLI](#antigravity-cliagentshooksjson)
 7. [獨立 CLI 與 CI](#獨立-cli-與-ci)
@@ -77,7 +77,7 @@
 
 核對（2026-12-09）：設定格式、`$CLAUDE_PROJECT_DIR`、`~/.claude/settings.json` 套用本機所有專案見 [Hooks](https://code.claude.com/docs/en/hooks) 與 [Settings](https://code.claude.com/docs/en/settings)；寫檔工具 `Write`、`Edit` 見 [Tools reference](https://code.claude.com/docs/en/tools-reference)，該頁未列 `MultiEdit`（matcher 多列它不影響另兩個）。`Stop` 的輸入欄位與續跑上限只讀到摘要。
 
-## Cursor（`.cursor/hooks.json`）
+## Grok Build（`.cursor/hooks.json`）
 
 ```json
 {
@@ -98,7 +98,7 @@
 }
 ```
 
-`hooks.json` 用 `version: 1`，`preToolUse` 的 matcher 可用 `Write`，輸出以 `permission: "allow"|"deny"` 決定放行；`beforeShellExecution` 的輸入是最上層的 `command`、`cwd`、`sandbox`，沒有檔案路徑，接在那裡永遠不會擋；`$CURSOR_PROJECT_DIR` 是專案根；`afterFileEdit` 的 `file_path` 在最上層（[Cursor hooks](https://docs.grok.com/build/agents-window/hooks)，2026-12-09 核對；Cursor 官網公告改名 Grok Build，`cursor.com/docs/agent/hooks` 轉到這一頁）。未核對到：`preToolUse` 寫檔時的 `tool_input.file_path`、`beforeReadFile` 的欄位。守衛取檔案路徑的欄位是這兩者與最上層的 `file_path`；`path`、`TargetFile`、`file` 這些別名不讀，對不上就沒有路徑，守衛放行。接上後先試建一份 `.cursorrules` 確認會被擋。
+`hooks.json` 用 `version: 1`，`preToolUse` 的 matcher 可用 `Write`，輸出以 `permission: "allow"|"deny"` 決定放行；`beforeShellExecution` 的輸入是最上層的 `command`、`cwd`、`sandbox`，沒有檔案路徑，接在那裡永遠不會擋；`$CURSOR_PROJECT_DIR` 是專案根；`afterFileEdit` 的 `file_path` 在最上層（[Grok Build hooks](https://docs.grok.com/build/agents-window/hooks)，2026-12-09 核對；`cursor.com/docs/agent/hooks` 轉到這一頁）。未核對到：`preToolUse` 寫檔時的 `tool_input.file_path`、`beforeReadFile` 的欄位。守衛取檔案路徑的欄位是這兩者與最上層的 `file_path`；`path`、`TargetFile`、`file` 這些別名不讀，對不上就沒有路徑，守衛放行。接上後先試建一份 `.cursorrules` 確認會被擋。
 
 ## Gemini CLI（`.gemini/settings.json`）
 

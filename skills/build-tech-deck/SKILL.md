@@ -34,7 +34,7 @@ metadata:
 
 **接上 hook**（每個 repo 一次，使用者同意後才裝）：先向使用者說明兩件事再詢問：
 
-- 安裝會寫入或併入專案的 `.claude/settings.json`、`.cursor/hooks.json`、`.gemini/settings.json`、`.pre-commit-config.yaml`（Claude Code、Cursor、Gemini CLI 與 Git／CI），其他設定與已有的同一條留著。
+- 安裝會寫入或併入專案的 `.claude/settings.json`、`.cursor/hooks.json`、`.gemini/settings.json`、`.pre-commit-config.yaml`（Claude Code、Grok Build（原 Cursor）、Gemini CLI 與 Git／CI），其他設定與已有的同一條留著。
 - 之後改規格、收尾與提交時 hook 會自動建置簡報；規格宣告了 `facts` 時，建置會匯入並執行專案的那個函式。
 
 同意了才在專案根執行 `uv run .agents/skills/build-tech-deck/scripts/hook.py --install`，不必請人手貼設定。結束碼 0 就繼續；結束碼 2 依 stderr 處理（如某個設定檔讀不了）再跑一次。沒有同意就不安裝，也不自行改這些設定檔；建置與 lint 照流程手動跑。寫入的內容見 [references/integration.md](references/integration.md)。

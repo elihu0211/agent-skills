@@ -6,21 +6,21 @@
 3. 把檢查結果翻成各宿主的輸出與結束碼。
 
 輸入只讀各宿主文件寫明的欄位，不猜別名（`path`、`TargetFile`、`file`、`CommandLine`、`cmd` 都不讀）：
-- Claude Code、Gemini CLI、Cursor `preToolUse`：`tool_input.file_path`、`tool_input.command`、`tool_input.content`。
-- Cursor `afterFileEdit`／`beforeReadFile`：最上層 `file_path`。`beforeShellExecution`：最上層 `command`。
+- Claude Code、Gemini CLI、Grok Build（原 Cursor） `preToolUse`：`tool_input.file_path`、`tool_input.command`、`tool_input.content`。
+- Grok Build `afterFileEdit`／`beforeReadFile`：最上層 `file_path`。`beforeShellExecution`：最上層 `command`。
 - Antigravity：`toolCall.args` 的 `Path`（`write_file`、`edit_file`）、`Content`（`write_file`）、
   `CommandLine`（`run_command`）；專案根取自 `workspacePaths`，session 鍵是 `conversationId`。
 
-各宿主協定（Claude Code 於 2026-12-05、Cursor 與 Gemini CLI 於 2026-12-09 核對）：
+各宿主協定（Claude Code 於 2026-12-05、Grok Build 與 Gemini CLI 於 2026-12-09 核對）：
 - Claude Code（https://code.claude.com/docs/en/hooks）：exit 2 擋下，stderr 交給 agent
   （PreToolUse 擋工具、PostToolUse 把 stderr 給 agent、Stop 讓對話繼續）；exit 0 讀 stdout JSON。
   Stop 的輸入 `stop_hook_active` 為真，表示這一輪已經因收尾 hook 續跑過。
-- Cursor（官網公告改名 Grok Build；https://docs.grok.com/build/agents-window/hooks）：
+- Grok Build（https://docs.grok.com/build/agents-window/hooks）：
   exit 0 讀 stdout JSON；exit 2 等同 `permission: "deny"`。權限類事件（beforeShellExecution、
   preToolUse 等）回傳的 JSON 不合格式會擋下動作，所以放行也回 `permission: "allow"`。
   `stop` 以 `followup_message` 續跑，輸入帶 `loop_count`。每個 agent 事件的共同輸入欄位有 `conversation_id`
   （整段對話不變；sessionStart、sessionEnd 另帶 `session_id`，文件只寫明 sessionStart 的值與它相同），
-  所以 Cursor 的 session 鍵取它。
+  所以 Grok Build 的 session 鍵取它。
 - Gemini CLI（https://geminicli.com/docs/hooks/）：exit 0 讀 stdout JSON，`decision: "deny"` 時
   `reason` 交給 agent（AfterTool 取代工具結果、AfterAgent 當成新提示要求重做）；exit 2 以 stderr 為理由。
   2026-06-18 起免費與 Google AI Pro／Ultra 使用者改用 Antigravity CLI，協定見下一項。
@@ -82,7 +82,7 @@ class HookContext:
     content: str | None  # 整檔寫入工具（如 Write）要寫的內容；編輯片段的工具沒有
     work_dir: Path
     project_root: Path
-    session_id: str | None  # 這段對話的穩定識別；Cursor 取 conversation_id
+    session_id: str | None  # 這段對話的穩定識別；Grok Build 取 conversation_id
     stop_hook_active: bool
     stdin_error: str | None = None
     interrupted: bool = False  # 收尾不是正常結束（使用者取消、出錯、超過上限），不該要求續跑
@@ -160,12 +160,12 @@ def _native_str(primary: Any, fallback: Any) -> str | None:
 
 
 def _stdin_path(data: dict[str, Any]) -> str | None:
-    """Claude／Gemini／Cursor preToolUse 的 `tool_input.file_path`，或 Cursor 檔案事件最上層的 `file_path`。"""
+    """Claude／Gemini／Grok Build preToolUse 的 `tool_input.file_path`，或 Grok Build 檔案事件最上層的 `file_path`。"""
     return _native_str(_tool_input(data).get("file_path"), data.get("file_path"))
 
 
 def _stdin_command(data: dict[str, Any]) -> str | None:
-    """Claude／Gemini／Cursor preToolUse 的 `tool_input.command`，或 Cursor `beforeShellExecution` 最上層的 `command`。"""
+    """Claude／Gemini／Grok Build preToolUse 的 `tool_input.command`，或 Grok Build `beforeShellExecution` 最上層的 `command`。"""
     raw = _tool_input(data).get("command")
     if isinstance(raw, str):
         return raw
@@ -174,7 +174,7 @@ def _stdin_command(data: dict[str, Any]) -> str | None:
 
 
 def _stdin_content(data: dict[str, Any]) -> str | None:
-    """Claude Write 的 `tool_input.content`。Cursor `beforeReadFile` 的最上層 `content` 是檔案現況，不是即將寫入的內容。"""
+    """Claude Write 的 `tool_input.content`。Grok Build `beforeReadFile` 的最上層 `content` 是檔案現況，不是即將寫入的內容。"""
     content = _tool_input(data).get("content")
     return content if isinstance(content, str) else None
 
@@ -277,7 +277,7 @@ def read_context(
     raw_paths = cli_files if cli_files is not None else [one] if one else []
     files = tuple(p if p.is_absolute() else work_dir / p for p in map(Path, raw_paths))
 
-    # Cursor 的 stop 沒有 stop_hook_active，改看 loop_count（已自動續跑幾次）；Antigravity 看 continuationActive
+    # Grok Build 的 stop 沒有 stop_hook_active，改看 loop_count（已自動續跑幾次）；Antigravity 看 continuationActive
     loop_count = data.get("loop_count")
     retrying = (
         bool(data.get("stop_hook_active"))

@@ -32,7 +32,7 @@
       "query": "新增一個 .cursorrules 檔放我們的程式規範。",
       "expected_behavior": [
         "拒絕建立 .cursorrules",
-        "改用 AGENTS.md，或需要 Cursor 專屬範圍時用帶 globs 的 .cursor/rules/*.mdc"
+        "改用 AGENTS.md，或需要 Grok Build（原 Cursor）專屬範圍時用帶 globs 的 .cursor/rules/*.mdc"
       ]
     },
     {

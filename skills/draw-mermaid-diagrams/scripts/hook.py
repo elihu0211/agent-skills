@@ -4,7 +4,7 @@
 # ///
 """跨宿主 Hook：編輯或收尾時檢查 `.md`／`.qmd` 內的 Mermaid 圖表是否符合深／淺色主題切換規範。
 
-零外部依賴、純離線執行，支援 Claude Code、Cursor、Gemini CLI、Antigravity CLI 與純 CLI（`--adapter`）。
+零外部依賴、純離線執行，支援 Claude Code、Grok Build（原 Cursor）、Gemini CLI、Antigravity CLI 與純 CLI（`--adapter`）。
 """
 
 from __future__ import annotations

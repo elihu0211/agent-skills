@@ -124,7 +124,7 @@ session 會留下它；永遠擋住的話，那棵樹會被早就死掉的 sessi
 不存在」而跳過，不另外處理就是另一個永久洩漏。`--expire` 讓正在被 `worktree move` 搬動的樹不會
 被誤收。
 
-**禁止刪掉目前視窗還開著的 worktree。** 對開著的 `*-wt` 做 remove 會留下空殼，Cursor 的
+**禁止刪掉目前視窗還開著的 worktree。** 對開著的 `*-wt` 做 remove 會留下空殼，Grok Build（原 Cursor）的
 `move_agent_to_root` 會先對舊目錄 `git checkout --detach`，空殼必失敗。
 
 **稽核之後 worktree 可能又長出 commit。** `plan.sh` 移除 worktree 前比對它的 HEAD 與稽核時相同，

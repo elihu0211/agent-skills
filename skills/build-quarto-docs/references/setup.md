@@ -108,10 +108,10 @@ repos:
 
 不用 pre-commit 時，也可在 `.githooks/pre-push`（`git config core.hooksPath .githooks`）呼叫 `uv run --quiet --no-project .agents/skills/build-quarto-docs/scripts/doclint.py .`。
 
-3. **AI 編輯器即時 Hook（選用，支援 Claude Code／Cursor／Gemini CLI／Antigravity CLI）**：
+3. **AI 編輯器即時 Hook（選用，支援 Claude Code／Grok Build（原 Cursor）／Gemini CLI／Antigravity CLI）**：
 
 - Claude Code（`.claude/settings.json`）：`PostToolUse` / `Stop` 執行 `uv run --quiet --no-project "$CLAUDE_PROJECT_DIR"/.agents/skills/build-quarto-docs/scripts/hook.py --adapter claude [--stop]`
-- Cursor（`.cursor/hooks.json`）：`afterFileEdit` / `stop` 執行 `uv run --quiet --no-project "$CURSOR_PROJECT_DIR"/.agents/skills/build-quarto-docs/scripts/hook.py --adapter cursor [--stop]`
+- Grok Build（`.cursor/hooks.json`）：`afterFileEdit` / `stop` 執行 `uv run --quiet --no-project "$CURSOR_PROJECT_DIR"/.agents/skills/build-quarto-docs/scripts/hook.py --adapter cursor [--stop]`
 - Gemini CLI（`.gemini/settings.json`）：`AfterTool` / `AfterAgent` 執行 `uv run --quiet --no-project "$GEMINI_PROJECT_DIR"/.agents/skills/build-quarto-docs/scripts/hook.py --adapter gemini [--stop]`
 
 路徑以專案安裝（`.agents/skills/build-quarto-docs`）為例：`$CLAUDE_PROJECT_DIR`、`$CURSOR_PROJECT_DIR`、`$GEMINI_PROJECT_DIR` 由宿主帶入專案根目錄，agent 切到子目錄也找得到 hook；全域安裝改成 `$HOME/.agents/skills/build-quarto-docs`。

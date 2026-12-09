@@ -172,9 +172,9 @@ if "--adapter claude --stop" not in stop:
     fail(f"Claude 收尾 hook 不對：{stop}")
 cursor = json.loads((fresh / ".cursor/hooks.json").read_text())
 if cursor["version"] != 1 or "CURSOR_PROJECT_DIR" not in cursor["hooks"]["afterFileEdit"][0]["command"]:
-    fail(f"Cursor hook 不對：{cursor}")
+    fail(f"Grok Build（原 Cursor） hook 不對：{cursor}")
 if "--adapter cursor --stop" not in cursor["hooks"]["stop"][0]["command"]:
-    fail("Cursor 收尾 hook 不對")
+    fail("Grok Build 收尾 hook 不對")
 gemini = json.loads((fresh / ".gemini/settings.json").read_text())
 if gemini["hooks"]["AfterTool"][0]["matcher"] != "write_file|replace":
     fail(f"Gemini hook 不對：{gemini}")

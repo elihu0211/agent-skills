@@ -3,7 +3,7 @@
 # requires-python = ">=3.11"
 # dependencies = ["pyyaml>=6"]
 # ///
-"""跨宿主 Hook：分層圖規格驗證與 PNG 同步守門（支援 Claude Code、Cursor、Gemini CLI、Antigravity CLI 與純 CLI）。
+"""跨宿主 Hook：分層圖規格驗證與 PNG 同步守門（支援 Claude Code、Grok Build（原 Cursor）、Gemini CLI、Antigravity CLI 與純 CLI）。
 
 - PostToolUse（預設）：預設執行純 CPU 規格與溢字／版面檢查（`draw.py --check --json`），避免編輯中途頻繁開瀏覽器寫檔；
   加上 `--render-on-edit` 則立即重畫 PNG。
