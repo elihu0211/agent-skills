@@ -5,9 +5,9 @@
 # ///
 """分支清理稽核（唯讀）：判定哪些本機分支與 worktree 可以刪，寫出待人工執行的 plan.sh，不刪任何東西。
 
-候選只有本機分支（不是保護分支、也不是預設主幹）：upstream 已不存在（遠端分支已刪）的，判定看 PR／MR 狀態，
+候選只有本機分支（不是保護分支、也不是預設主幹）：upstream 已不存在（遠端分支已刪）的，判定看 PR 狀態，
 再逐檔比對內容是否進了預設主幹；從未推上遠端的，只收 tip 已在預設主幹 first-parent 主線上的（直接推上主幹的
-工作流）。GitHub 與 GitLab 只差在「怎麼查 PR／MR」（query_mrs）。
+工作流）。
 worktree 佔用的判定只寫在 Occupancy 一處，稽核報表與 plan.sh（經 `--busy`）都用它。
 直接呼叫 git、不經 shell：曾有結論被互動 shell 的 echo 展開跳脫序列、diff 別名成 delta、
 `comm` 依地區設定排序悄悄污染。
@@ -26,14 +26,13 @@ import subprocess
 import sys
 import tempfile
 import time
-import urllib.parse
 from collections import Counter
 from dataclasses import dataclass
 from functools import cached_property
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from _git_forge import detect_default_ref as _detect_default_ref, parse_remote  # noqa: E402
+from _git_forge import detect_default_ref as _detect_default_ref  # noqa: E402
 from _hook_runtime import utf8_stdio  # noqa: E402
 
 DEFAULT_PROTECTED_RE = r"^(main|master|develop|staging|release(/.*|-.*)?)$"
@@ -42,19 +41,18 @@ SAFE, NEEDS_HUMAN = "SAFE", "NEEDS_HUMAN"
 
 ENV_HELP = """\
 環境變數：
-  FORGE                  github 或 gitlab（預設從 origin URL 判斷：主機名含 github 或 gitlab）
   DEFAULT_BRANCH         預設主幹（預設看 origin/HEAD，再依序試 main、master、trunk、develop）
   PROTECTED_BRANCHES_RE  永不列入候選的分支，Python 正規表示式（re.search）
                          （預設 ^(main|master|develop|staging|release(/.*|-.*)?)$）
   ACTIVE_WINDOW_SECS     worktree 的 reflog 多新算「最近有人在動」（預設 1800）
   STALE_MARKER_SECS      wt 的 🤖 標記超過幾秒算死 session 的殘留、不再擋（預設 21600）
   LEASE_TTL_SECS         agent 租約超過幾秒沒有更新算過期（預設 21600）
-  MR_QUERY               查 PR／MR 的替代程式，以 <repo> <branch> 呼叫、印出正規化 JSON 陣列（離線測試用）
+  PR_QUERY               查 PR 的替代程式，以 <repo> <branch> 呼叫、印出正規化 JSON 陣列（離線測試用）
 
 輸出：
   stdout                 逐分支判定與每棵 worktree 的佔用訊號（--json 時為 JSON）
   OUTDIR/plan.sh         刪除計畫，人工檢視後自行執行
-  OUTDIR/verdict.tsv     分支、PR／MR 編號、判定、merge commit、說明、tip
+  OUTDIR/verdict.tsv     分支、PR 編號、判定、merge commit、說明、tip
   OUTDIR/worktrees.tsv   路徑、分支、髒檔數、佔用行程、wt 標記、reflog 秒數、shell 在樹內、租約
 """
 
@@ -219,60 +217,55 @@ class Occupancy:
         return None
 
 
-# ---- PR／MR 查詢 ------------------------------------------------------------
+# ---- PR 查詢 ------------------------------------------------------------
 
 
-def query_mrs(repo: Path, branch: str, forge: str, host: str) -> subprocess.CompletedProcess[str]:
-    """印出正規化的 JSON 陣列，每筆含 iid、state（小寫）、merge_commit_sha、title。
+def query_prs(repo: Path, branch: str) -> subprocess.CompletedProcess[str]:
+    """印出正規化的 JSON 陣列，每筆含 number、state（小寫）、merge_commit_sha、title。
 
-    用分支名直查（gh --head、GitLab source_branch=），不用「列出已合併的清單」：
+    用分支名直查（gh --head），不用「列出已合併的清單」：
     清單有筆數上限，打滿時漏掉更早的項目，拿它做交集會漏刪也會誤判。
     """
-    stub = os.environ.get("MR_QUERY")
+    stub = os.environ.get("PR_QUERY")
     if stub:
         return run([stub, str(repo), branch])
-    if forge == "github":
-        r = run(
-            ["gh", "pr", "list", "--head", branch, "--state", "all", "--limit", "100", "--json", "number,state,mergeCommit,title"],
-            cwd=repo,
-        )
-        # squash 合併的 mergeCommit 是主幹上那顆單親 squash commit，它的 ^1 就是合併前的主幹
-        return _normalize(r, lambda p: {
-            "iid": p.get("number"),
-            "state": (p.get("state") or "").lower(),
-            "merge_commit_sha": (p.get("mergeCommit") or {}).get("oid"),
-            "title": p.get("title") or "",
-        })
-    endpoint = f"projects/:id/merge_requests?source_branch={urllib.parse.quote(branch, safe='')}&state=all&per_page=20"
-    r = run(["glab", "api", *(["--hostname", host] if host else []), endpoint], cwd=repo)
-    # 專案採 fast-forward 合併方式時沒有 merge commit，落地的 commit 只在 squash_commit_sha
-    return _normalize(r, lambda m: {**m, "merge_commit_sha": m.get("merge_commit_sha") or m.get("squash_commit_sha")})
+    r = run(
+        ["gh", "pr", "list", "--head", branch, "--state", "all", "--limit", "100", "--json", "number,state,mergeCommit,title"],
+        cwd=repo,
+    )
+    # squash 合併的 mergeCommit 是主幹上那顆單親 squash commit，它的 ^1 就是合併前的主幹
+    return _normalize(r, lambda p: {
+        "number": p.get("number"),
+        "state": (p.get("state") or "").lower(),
+        "merge_commit_sha": (p.get("mergeCommit") or {}).get("oid"),
+        "title": p.get("title") or "",
+    })
 
 
 def _normalize(r: subprocess.CompletedProcess[str], one) -> subprocess.CompletedProcess[str]:
     try:
         data = json.loads(r.stdout)
     except ValueError:
-        return r  # 平台回了非 JSON（錯誤頁）：原樣交給 pick_mr 判成 PARSE_FAIL
+        return r  # 平台回了非 JSON（錯誤頁）：原樣交給 pick_pr 判成 PARSE_FAIL
     if isinstance(data, list):
         r.stdout = json.dumps([one(x) if isinstance(x, dict) else x for x in data], ensure_ascii=False)
     return r
 
 
-def pick_mr(r: subprocess.CompletedProcess[str]) -> tuple[str, str, str]:
+def pick_pr(r: subprocess.CompletedProcess[str]) -> tuple[str, str, str]:
     """(編號, 狀態, merge commit)；有已合併且帶 SHA 的就取其中編號最大的，否則取編號最大的那筆。"""
     if r.returncode != 0:
         return "-", "QUERY_FAIL", "-"
     try:
-        mrs = json.loads(r.stdout)
+        prs = json.loads(r.stdout)
     except ValueError:
         return "-", "PARSE_FAIL", "-"
-    mrs = [m for m in mrs if isinstance(m, dict)] if isinstance(mrs, list) else []
-    if not mrs:
-        return "-", "NO_MR", "-"
-    merged = [m for m in mrs if m.get("state") == "merged" and m.get("merge_commit_sha")]
-    m = max(merged or mrs, key=lambda x: x.get("iid") or 0)
-    return str(m.get("iid")), str(m.get("state")), str(m.get("merge_commit_sha") or "-")
+    prs = [m for m in prs if isinstance(m, dict)] if isinstance(prs, list) else []
+    if not prs:
+        return "-", "NO_PR", "-"
+    merged = [m for m in prs if m.get("state") == "merged" and m.get("merge_commit_sha")]
+    m = max(merged or prs, key=lambda x: x.get("number") or 0)
+    return str(m.get("number")), str(m.get("state")), str(m.get("merge_commit_sha") or "-")
 
 
 # ---- 判定 -------------------------------------------------------------------
@@ -291,16 +284,16 @@ def same_file(repo: Path, a: str, b: str, path: str) -> bool:
     return git(repo, "--literal-pathspecs", "diff", "--quiet", "--no-ext-diff", "--no-textconv", a, b, "--", path).returncode == 0
 
 
-def judge(repo: Path, branch: str, tip: str, mr: tuple[str, str, str], default_ref: str, mainline: set[str], query_err: str) -> tuple[str, str]:
-    _, state, sha = mr
+def judge(repo: Path, branch: str, tip: str, pr: tuple[str, str, str], default_ref: str, mainline: set[str], query_err: str) -> tuple[str, str]:
+    _, state, sha = pr
     # tip 落在主幹的 first-parent 主線上＝分支只是主幹過去的某個狀態。只問 is-ancestor 不夠：
     # `merge -s ours` 或丟掉分支內容的衝突解法也會讓 tip 成為主幹祖先，內容卻沒進去。
     if tip and tip in mainline:
         return SAFE, f"分支 tip 落在 {default_ref} 的 first-parent 主線上"
     if state == "QUERY_FAIL":
-        return NEEDS_HUMAN, f"查 PR／MR 失敗：{query_err or '（沒有錯誤訊息）'}"
+        return NEEDS_HUMAN, f"查 PR 失敗：{query_err or '（沒有錯誤訊息）'}"
     if state != "merged" or sha == "-":
-        return NEEDS_HUMAN, f"MR 狀態={state}，無 merge_commit_sha"
+        return NEEDS_HUMAN, f"PR 狀態={state}，無 merge_commit_sha"
     if git(repo, "merge-base", "--is-ancestor", sha, default_ref).returncode != 0:
         return NEEDS_HUMAN, f"merge commit 不在 {default_ref} 歷史內"
     base = git_out(repo, "merge-base", branch, f"{sha}^1")
@@ -429,7 +422,7 @@ del_branch() {
 """
 
 
-def write_plan(outdir: Path, repo: Path, verdicts: list[dict[str, str]], trees: list[Worktree], prefix: str) -> Path:
+def write_plan(outdir: Path, repo: Path, verdicts: list[dict[str, str]], trees: list[Worktree]) -> Path:
     q = shlex.quote
     # plan.sh 可能在很窄的 PATH 下執行：沿用跑稽核的直譯器（本檔只用標準函式庫）
     audit_cmd = " ".join(q(x) for x in (os.path.realpath(sys.executable), str(Path(__file__).resolve())))
@@ -455,7 +448,7 @@ def write_plan(outdir: Path, repo: Path, verdicts: list[dict[str, str]], trees: 
     lines.append("")
     for v in verdicts:
         if v["verdict"] == SAFE:
-            ref = f"{prefix}{v['iid']}" if v["iid"] != "-" else "從未推上遠端"
+            ref = f"#{v['number']}" if v["number"] != "-" else "從未推上遠端"
             lines.append(f"del_branch {q(v['branch'])} {q(v['tip'])}   # {ref}")
         else:
             lines.append(f"# 跳過分支 {v['branch']}：{v['note']}")
@@ -472,20 +465,7 @@ def audit(repo_arg: str, outdir_arg: str | None, limit: int, as_json: bool) -> i
         return 1
     repo = Path(top)
     outdir = Path(outdir_arg) if outdir_arg else Path(tempfile.mkdtemp())
-    (outdir / "mr").mkdir(parents=True, exist_ok=True)
-
-    origin = git_out(repo, "remote", "get-url", "origin")
-    detected, host = parse_remote(origin)
-    forge = os.environ.get("FORGE") or detected
-    if not forge and os.environ.get("MR_QUERY"):
-        forge = "custom"
-    if not forge:
-        print(f"無法從 origin URL ({origin or '無'}) 判斷 forge，請設定 FORGE=github 或 FORGE=gitlab", file=sys.stderr)
-        return 1
-    if forge not in {"github", "gitlab", "custom"} and not os.environ.get("MR_QUERY"):
-        print(f"未知的 forge: {forge}", file=sys.stderr)
-        return 1
-    prefix = "!" if forge == "gitlab" else "#"
+    (outdir / "pr").mkdir(parents=True, exist_ok=True)
 
     # 裸 git，不經任何會改寫輸出或附加行為的 wrapper（曾有 wrapper 對 fetch 靜默 rebase 並 force-push）
     if run(["git", "-C", str(repo), "fetch", "--prune", "origin"], env={"GIT_TERMINAL_PROMPT": "0"}).returncode != 0:
@@ -514,20 +494,20 @@ def audit(repo_arg: str, outdir_arg: str | None, limit: int, as_json: bool) -> i
     for b, unpushed in picked:
         tip = tip_of(b)
         if unpushed:
-            # 從沒推上遠端就不會有 PR／MR，不必查
-            verdicts.append({"branch": b, "iid": "-", "verdict": SAFE, "merge_commit_sha": "-",
+            # 從沒推上遠端就不會有 PR，不必查
+            verdicts.append({"branch": b, "number": "-", "verdict": SAFE, "merge_commit_sha": "-",
                              "note": f"從未推上遠端，tip 落在 {default_ref} 的 first-parent 主線上", "tip": tip})
             continue
-        r = query_mrs(repo, b, forge, host)
+        r = query_prs(repo, b)
         key = safe_key(b)
-        (outdir / "mr" / f"{key}.json").write_text(r.stdout, encoding="utf-8", errors="surrogateescape")
-        (outdir / "mr" / f"{key}.err").write_text(r.stderr, encoding="utf-8", errors="surrogateescape")
-        mr = pick_mr(r)
+        (outdir / "pr" / f"{key}.json").write_text(r.stdout, encoding="utf-8", errors="surrogateescape")
+        (outdir / "pr" / f"{key}.err").write_text(r.stderr, encoding="utf-8", errors="surrogateescape")
+        pr = pick_pr(r)
         err = (r.stderr.strip().splitlines() or [""])[0]
-        verdict, note = judge(repo, b, tip, mr, default_ref, mainline, err)
-        verdicts.append({"branch": b, "iid": mr[0], "verdict": verdict, "merge_commit_sha": mr[2], "note": note, "tip": tip})
+        verdict, note = judge(repo, b, tip, pr, default_ref, mainline, err)
+        verdicts.append({"branch": b, "number": pr[0], "verdict": verdict, "merge_commit_sha": pr[2], "note": note, "tip": tip})
     (outdir / "verdict.tsv").write_text(
-        "".join("\t".join((v["branch"], v["iid"], v["verdict"], v["merge_commit_sha"], v["note"], v["tip"])) + "\n" for v in verdicts),
+        "".join("\t".join((v["branch"], v["number"], v["verdict"], v["merge_commit_sha"], v["note"], v["tip"])) + "\n" for v in verdicts),
         encoding="utf-8",
     )
 
@@ -547,25 +527,25 @@ def audit(repo_arg: str, outdir_arg: str | None, limit: int, as_json: bool) -> i
         ),
         encoding="utf-8",
     )
-    plan = write_plan(outdir, repo, verdicts, trees, prefix)
+    plan = write_plan(outdir, repo, verdicts, trees)
 
     if as_json:
         print(json.dumps({
-            "repo": str(repo), "forge": forge, "default_branch": default_ref, "outdir": str(outdir),
+            "repo": str(repo), "default_branch": default_ref, "outdir": str(outdir),
             "plan_sh": str(plan), "total_candidates": len(picked), "truncated": truncated,
             "verdicts": verdicts, "worktrees": rows,
         }, ensure_ascii=False, indent=2))
         return 0
 
-    print(f"== repo: {repo}\n== forge: {forge}\n== default: {default_ref}\n== outdir: {outdir}\n")
+    print(f"== repo: {repo}\n== default: {default_ref}\n== outdir: {outdir}\n")
     more = f"（另有 {truncated} 支因 --limit={limit} 略過）" if truncated else ""
     print(f"候選分支（upstream 已消失，或從未推上遠端且 tip 在主線上；已排除保護分支）：{len(picked)} 支{more}\n")
     if not picked:
         print("無事可做。")
     else:
-        print(f"{'分支':<52} {'MR':<6} {'判定':<12} 說明")
+        print(f"{'分支':<52} {'PR':<6} {'判定':<12} 說明")
         for v in verdicts:
-            print(f"{v['branch']:<52} {v['iid']:<6} {v['verdict']:<12} {v['note']}")
+            print(f"{v['branch']:<52} {v['number']:<6} {v['verdict']:<12} {v['note']}")
         print(f"\n{'worktree':<52} {'髒檔':<6} {'標記':<5} {'樹內':<5} {'reflog':<8} {'租約':<5} 佔用行程")
         for w in rows:
             inside = "yes" if w["inside"] else "no"

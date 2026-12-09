@@ -42,7 +42,7 @@ DENY_WORKTREE = (
 DENY_PUSH = (
     "禁止用 push 刪除遠端分支（`git push --delete`、`git push <遠端> :<分支>`、`--prune`、`--mirror`）："
     "會跑本機 pre-push hook，它檢查的是目前的工作樹，與要刪的分支無關。"
-    "本技能只清本機分支與 worktree；遠端分支請在平台上刪（PR／MR 合併時刪除來源分支，或平台的 API）。"
+    "本技能只清本機分支與 worktree；遠端分支請在平台上刪（PR 合併時刪除來源分支，或平台的 API）。"
 )
 
 

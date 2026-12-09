@@ -15,7 +15,7 @@
 | [`guard-tikz-figures`](skills/guard-tikz-figures) | TikZ 逐圖編譯，檢查重疊／溢字／圖寬 |
 | [`maintain-agent-context`](skills/maintain-agent-context) | 以 `AGENTS.md` 為準，擋廠商檔分裂與誤改技能副本 |
 | [`name-files`](skills/name-files) | 可攜 ASCII kebab-case 命名與文件庫結構檢查 |
-| [`open-pull-request`](skills/open-pull-request) | GitHub／GitLab PR 流程、squash auto-merge、狀態查驗 |
+| [`open-pull-request`](skills/open-pull-request) | GitHub PR 流程、squash auto-merge、狀態查驗 |
 | [`structure-docs`](skills/structure-docs) | Diátaxis 文件結構、索引、斷鏈與 ADR 唯增檢查 |
 | [`write-dsrm-technical-report`](skills/write-dsrm-technical-report) | 專業報告（.qmd 等）撰寫與審查：圖表為主，不寫自問自答與流水帳；產物類依 DSRM（含臺灣學位檢核） |
 
@@ -35,7 +35,6 @@
 | `scripts/` | `sync`、`validate`、`check_descriptions`、`run_evals` |
 | `.claude-plugin/` | `marketplace.json`（sync 產生） |
 | `.github/workflows/` | `validate.yml`；`skills-update.yml`（消費端可重用） |
-| `ci/` | `skills-update.gitlab-ci.yml` |
 
 ## 安裝
 
@@ -65,13 +64,11 @@ Hook 接法：各技能 `references/integration.md`（`build-quarto-docs` → `s
 
 `npx skills update -p -y` → 有變更開 PR → 人工審 diff 後合併。
 
-| 平台 | 設定 | 引用 |
-|------|------|------|
-| GitHub | 開 *Allow GitHub Actions to create and approve pull requests* | `elihu0211/agent-skills/.github/workflows/skills-update.yml@v1` |
-| GitLab | `SKILLS_UPDATE_TOKEN`；排程 `SKILLS_UPDATE=true`（見範本開頭） | `…/v1/ci/skills-update.gitlab-ci.yml` |
+| 設定 | 引用 |
+|------|------|
+| 開 *Allow GitHub Actions to create and approve pull requests* | `elihu0211/agent-skills/.github/workflows/skills-update.yml@v1` |
 
 ```yaml
-# GitHub
 on:
   schedule: [{ cron: "0 21 * * 0" }]   # 週一 05:00 Asia/Taipei
   workflow_dispatch:
@@ -79,15 +76,6 @@ permissions: { contents: write, pull-requests: write }
 jobs:
   update:
     uses: elihu0211/agent-skills/.github/workflows/skills-update.yml@v1
-```
-
-```yaml
-# GitLab
-include:
-  - remote: https://raw.githubusercontent.com/elihu0211/agent-skills/v1/ci/skills-update.gitlab-ci.yml
-skills-update:
-  extends: .skills-update
-  stage: <該 repo 的其中一個 stage>
 ```
 
 ## 開發
@@ -107,7 +95,7 @@ skills-update:
 
 | 項目 | 規則 |
 |------|------|
-| CI 範本 | 消費端引 `v1`；合併 `ci/` 或 `skills-update.yml` 後 `git tag -f v1 origin/main && git push -f origin v1` |
+| CI 範本 | 消費端引 `v1`；合併 `skills-update.yml` 後 `git tag -f v1 origin/main && git push -f origin v1` |
 | 技能內容 | 不打標；`npx skills update` 跟預設分支，審查在消費端 PR |
 | 破壞性變更 | 發 `v2`，不移動 `v1` |
 

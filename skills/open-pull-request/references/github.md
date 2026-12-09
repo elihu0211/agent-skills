@@ -1,6 +1,6 @@
 # GitHub
 
-需要先 `gh auth login`。gh 在 repo 內依 git remote 決定主機（GHE 也一樣），`pr.py` 因此不接受 `--host`。
+需要先 `gh auth login`。gh 在 repo 內依 git remote 決定主機（GHE 也一樣）。
 
 ## 開啟
 

@@ -5,7 +5,7 @@
 - 整批加入：`git add .`、`-A`／`--all`、`-u`／`--update`、`:/`、`*` 等涵蓋整棵樹的 pathspec（防止帶入 `.env` 或憑證）。
 - `git commit -n`／`--no-verify`、`git push --no-verify`（`git push -n` 是 `--dry-run`，放行）。
 - 在受保護分支上 `git commit`；`git push` 的目的地是受保護分支（`git push origin HEAD:refs/heads/main`、`+main`、在受保護分支上裸推或推 `HEAD`），以及 `--all`、`--mirror` 與萬用字元的分支 refspec。推別的分支與 `git push --tags` 放行。
-- `gh pr create`／`glab mr create` 的指令裡有未加引號的 heredoc（`<<EOF`），應改用 `<<'EOF'` 或 `--body-file`。
+- `gh pr create` 的指令裡有未加引號的 heredoc（`<<EOF`），應改用 `<<'EOF'` 或 `--body-file`。
 
 受保護分支＝`origin/HEAD` 指向的預設分支，加上分支名符合 `PROTECTED_BRANCHES_RE` 的分支。
 

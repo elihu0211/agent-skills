@@ -27,7 +27,7 @@ metadata:
 3. **個人覆寫不入庫**，改放使用者全域設定（如 `~/.claude/CLAUDE.md`、`~/.codex/AGENTS.md`、`~/.gemini/`）或 repo 內不進版控的本機設定（如 `.claude/settings.local.json`）。
 4. **技能實檔只存在 `.agents/skills/<name>/`**（該 repo 專屬的流程寫在這裡）；若工具僅掃 `.claude/skills/` 等特定路徑，改建「逐技能」軟連結（`.claude/skills/<name>` → `../../.agents/skills/<name>`），不整體連結 `skills/` 目錄。新增技能時一併建連結並確認進了版控：`.claude/` 被全域 git ignore 時要 `git add -f`；移除技能時一併刪連結。
 5. **共用技能預設全域安裝，改來源不改副本。** 單人本機用 `npx skills add <來源> --skill <name> -g -y`；僅團隊共用或雲端環境無法讀全域目錄時才裝進 `.agents/skills/` 並以 `skills-lock.json` 追蹤來源。列於 `skills-lock.json` 的副本必須回 `source` 修改再更新。
-6. **合併技能更新前審 diff**：技能以 agent 的完整權限執行；更新 pipeline 只開 PR／MR，不直接推上預設主幹。
+6. **合併技能更新前審 diff**：技能以 agent 的完整權限執行；更新 pipeline 只開 PR，不直接推上預設主幹。
 
 ## 驗證腳本
 

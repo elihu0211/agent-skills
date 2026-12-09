@@ -16,5 +16,5 @@
 
 ## 發布與合併
 
-- **CI 範本是公開介面**：`ci/` 與 `.github/workflows/skills-update.yml` 以 `v1` 標籤被消費端引用，變更保持向後相容；破壞性變更改發 `v2`（見 README → 發布）。
+- **CI 範本是公開介面**：`.github/workflows/skills-update.yml` 以 `v1` 標籤被消費端引用，變更保持向後相容；破壞性變更改發 `v2`（見 README → 發布）。
 - **分支落地**：變更經 PR squash 合併進 `main`。session 結束時，分支已合併且 worktree 與本機分支已移除，或已推上並開 draft PR、寫明卡點。
