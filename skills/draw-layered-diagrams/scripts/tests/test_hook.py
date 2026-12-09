@@ -8,7 +8,8 @@ import shutil
 import subprocess
 import sys
 
-from conftest import EXAMPLES, SCRIPTS
+import pytest
+from conftest import EXAMPLES, SCRIPTS, tiny_png
 
 HOOK = SCRIPTS / "hook.py"
 
@@ -58,3 +59,22 @@ def test_environment_error_warns_without_blocking(tmp_path):
     shutil.copy(EXAMPLES / "three-tier-web.yml", spec)
     done = hook(tmp_path, "--render-on-edit", payload=spec, chrome=shutil.which("true"))
     assert done.returncode == 0 and "systemMessage" in done.stdout and "截圖失敗" in done.stdout
+
+
+@pytest.mark.parametrize("suffix", [".yml", ".yaml"])
+def test_stop_reports_a_png_deleted_on_its_own(tmp_path, fake_chrome, suffix):
+    """只刪（沒碰規格）已提交的 PNG，收尾也要報；沒有同名規格的圖檔不管。"""
+    git(tmp_path, "init", "-q")
+    spec = tmp_path / f"d{suffix}"
+    shutil.copy(EXAMPLES / "three-tier-web.yml", spec)
+    assert hook(tmp_path, "--render-on-edit", payload=spec, chrome=fake_chrome).returncode == 0
+    (tmp_path / "photo.png").write_bytes(tiny_png())
+    git(tmp_path, "add", "-A")
+    git(tmp_path, "-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false",
+        "commit", "-qm", "init")
+    (tmp_path / "photo.png").unlink()
+    done = hook(tmp_path, "--stop", chrome=fake_chrome)
+    assert done.returncode == 0, done.stderr
+    (tmp_path / "d.png").unlink()
+    done = hook(tmp_path, "--stop", chrome=fake_chrome)
+    assert done.returncode == 2 and spec.name in done.stderr and "PNG" in done.stderr

@@ -53,8 +53,9 @@ def main(argv: list[str] | None = None) -> int:
         "--json",
         action="store_true",
         dest="as_json",
-        help="印出 JSON：{ok, count, findings: [{rule, file, line, message}], files_checked, blocks_checked}",
+        help="印出 JSON：{ok, count, findings: [{rule, file, line, message}], files_checked, blocks_checked}，列出全部、不受 --limit 截斷",
     )
+    parser.add_argument("--limit", type=int, default=50, help="文字輸出最多列幾筆（預設 50，0 為全部）")
     parser.add_argument("--check-mmdc", action="store_true", help="額外呼叫 mmdc 檢查 Mermaid 語法")
     parser.add_argument("--mmdc-timeout", type=float, default=30.0, help="每個圖表呼叫 mmdc 的逾時秒數（預設 30）")
     parser.add_argument(
@@ -85,6 +86,7 @@ def main(argv: list[str] | None = None) -> int:
     return dc.emit_report(
         findings,
         as_json=args.as_json,
+        limit=args.limit,
         summary=f"檢查 {len(files)} 檔、{block_count} 個 Mermaid 區塊，發現 {len(findings)} 個問題",
         extra={"files_checked": len(files), "blocks_checked": block_count},
     )

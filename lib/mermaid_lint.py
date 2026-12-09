@@ -1,7 +1,8 @@
 """Mermaid 圖表的離線靜態檢查（只用標準函式庫）。
 
 由 repo 的 `scripts/sync.py` 複製成 draw-mermaid-diagrams 與 build-quarto-docs 裡的 `_mermaid_lint.py`：
-- CommonMark 巢狀圍欄解析（跳過示範外層圍欄內的假範例），支援 ```` ```mermaid ```` 與 Quarto ```` ```{mermaid} ````
+- CommonMark 巢狀圍欄解析（跳過示範外層圍欄內的假範例），支援 ```` ```mermaid ```` 與 Quarto ```` ```{mermaid} ````，
+  含清單項目裡縮排的圍欄；frontmatter 前的 Quarto `%%|` 選項列略過
 - 抓 `%%{init:...}%%` 與 `%%{initialize:...}%%`、frontmatter 寫死的 `theme`／`themeVariables`
 - 抓 `style`／多目標 `classDef` 寫死 `fill:`（非 transparent/none）與任何 `color:`
 - 每個 `subgraph` 要有可指名的 ID 並設透明底（`style <id> fill:transparent` 或 `classDef` + `class`）
@@ -23,7 +24,12 @@ SKIP_DIRS = frozenset(
 )
 DOC_SUFFIXES = frozenset({".md", ".qmd"})
 
-FENCE_OPEN = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
+FENCE_OPEN = re.compile(r"(`{3,}|~{3,})(.*)$")
+LIST_MARKER = re.compile(r"([-+*]|\d{1,9}[.)])( +|$)")
+THEMATIC_BREAK = re.compile(r"([-*_])(?: *\1){2,} *$")
+HEADING = re.compile(r"#{1,6}(?: |$)")
+# 能打斷段落的行首；其他縮排較淺的行可能只是清單項目段落的延續行（CommonMark lazy continuation）
+BLOCK_START = re.compile(r" *(?:[-+*] |\d{1,9}[.)] |#{1,6}(?: |$)|>|```|~~~|([-*_])(?: *\1){2,} *$)")
 MERMAID_INFO = re.compile(r"^\{?\s*mermaid\s*\}?$", re.IGNORECASE)
 LEGACY_INIT = re.compile(r"%%\{\s*init(?:ialize)?\s*:", re.IGNORECASE)
 HARDCODED_THEME = re.compile(r"^\s*(theme|themeVariables)\s*:")
@@ -52,39 +58,99 @@ class Issue:
     message: str
 
 
-def _fence_spans(lines: list[str]) -> list[tuple[int, int, int, str]]:
-    """頂層 CommonMark 程式碼圍欄：(開頭行, 內容結束行, 圍欄結束行, info string)，行號 0-based。"""
-    out: list[tuple[int, int, int, str]] = []
+def _indent(line: str) -> int:
+    return len(line) - len(line.lstrip(" "))
+
+
+def _fence_spans(lines: list[str]) -> list[tuple[int, int, int, int, str]]:
+    """不在別的圍欄裡的 CommonMark 程式碼圍欄，含清單項目裡的（引用區塊裡的不看）。
+
+    回傳 (開頭行, 內容結束行（不含）, 圍欄最後一行, 圍欄縮排欄數, info string)，行號 0-based。
+    圍欄最多比所在清單項目的內容欄多縮排 3 格；再多就是縮排式程式碼區塊。
+    """
+    out: list[tuple[int, int, int, int, str]] = []
+    items: list[int] = []  # 目前各層清單項目的內容欄
+    can_close = True  # 前面沒有開著的段落：縮排較淺的行就結束清單項目
     i = 0
     while i < len(lines):
-        m = FENCE_OPEN.match(lines[i])
+        line = lines[i].expandtabs(4)
+        if not line.strip():
+            can_close = True
+            i += 1
+            continue
+        col = _indent(line)
+        left_item = False
+        if can_close or BLOCK_START.match(line):
+            while items and col < items[-1]:
+                items.pop()
+                left_item = True
+        in_paragraph = not (can_close or left_item)
+        base = items[-1] if items else 0
+        rest = line[col:]
+        while col - base <= 3 and not THEMATIC_BREAK.match(rest) and (item := LIST_MARKER.match(rest)):
+            marker, gap = item.groups()
+            # 只有非空、有序清單從 1 起的項目能打斷段落（CommonMark 5.2）
+            if in_paragraph and (not rest[item.end() :] or (marker[0].isdigit() and int(marker[:-1]) != 1)):
+                break
+            in_paragraph = False
+            # 標記後空超過 4 格或整行只有標記時，內容欄是標記後一格
+            width = len(marker) + (len(gap) if len(gap) <= 4 and rest[item.end() :] else 1)
+            col += width
+            base = col
+            items.append(base)
+            rest = rest[width:]
+        m = FENCE_OPEN.match(rest) if col - base <= 3 else None
         if not m or (m.group(1)[0] == "`" and "`" in m.group(2)):
+            # 空項目、標題、分隔線與縮排式程式碼之後沒有段落可延續
+            can_close = bool(
+                not rest.strip()
+                or HEADING.match(rest)
+                or THEMATIC_BREAK.match(rest)
+                or (col - base > 3 and not in_paragraph)
+            )
             i += 1
             continue
         mark = m.group(1)
-        close = re.compile(rf"^ {{0,3}}{re.escape(mark[0])}{{{len(mark)},}}[ \t]*$")
+        close = re.compile(rf" *{re.escape(mark[0])}{{{len(mark)},}}[ \t]*$")
+        closed = False
         j = i + 1
-        while j < len(lines) and not close.match(lines[j]):
+        while j < len(lines):
+            body = lines[j].expandtabs(4)
+            if body.strip():
+                if _indent(body) < base:  # 清單項目結束，裡面沒收尾的圍欄跟著結束
+                    break
+                if _indent(body) - base <= 3 and close.match(body):
+                    closed = True
+                    break
             j += 1
-        out.append((i, j, min(j, len(lines) - 1), m.group(2).strip()))
-        i = j + 1
+        out.append((i, j, j if closed else j - 1, col, m.group(2).strip()))
+        i = j + 1 if closed else j
+        can_close = True
     return out
 
 
 def fences(lines: list[str]) -> list[tuple[int, int, str]]:
-    """頂層 CommonMark 程式碼圍欄：(開頭行, 收尾行, info string)，行號 0-based。"""
-    return [(start, fence_end, info) for start, _, fence_end, info in _fence_spans(lines)]
+    """程式碼圍欄（含清單項目裡的）：(開頭行, 收尾行, info string)，行號 0-based。"""
+    return [(start, fence_end, info) for start, _, fence_end, _, info in _fence_spans(lines)]
+
+
+def _dedent(line: str, columns: int) -> str:
+    """去掉至多 `columns` 欄的行首空白（圍欄本身的縮排不屬於內容）。"""
+    if not columns:
+        return line
+    text = line.lstrip(" \t")
+    return line[: len(line) - len(text)].expandtabs(4)[columns:] + text
 
 
 def extract_blocks_from_text(text: str) -> list[tuple[int, str]]:
-    """從文字抽出頂層 Mermaid 區塊：[(開頭圍欄的 1-based 行號, 區塊內容), ...]。
+    """從文字抽出 Mermaid 區塊：[(開頭圍欄的 1-based 行號, 去掉圍欄縮排的區塊內容), ...]。
 
     區塊第 i 行（0-based）在檔案的第 `行號 + 1 + i` 行。
     """
     lines = text.splitlines()
     return [
-        (start + 1, "\n".join(lines[start + 1 : body_end]))
-        for start, body_end, _, info in _fence_spans(lines)
+        (start + 1, "\n".join(_dedent(ln, indent) for ln in lines[start + 1 : body_end]))
+        for start, body_end, _, indent, info in _fence_spans(lines)
         if MERMAID_INFO.match(info)
     ]
 
@@ -93,11 +159,18 @@ def extract_blocks(path: Path) -> list[tuple[int, str]]:
     return extract_blocks_from_text(path.read_text(encoding="utf-8"))
 
 
-def _frontmatter_end(lines: list[str]) -> int:
-    """區塊開頭 `---` frontmatter 的收尾行索引；沒有 frontmatter 時回傳 -1。"""
-    if not lines or lines[0].strip() != "---":
-        return -1
-    return next((i for i in range(1, len(lines)) if lines[i].strip() == "---"), -1)
+def _option_lines(lines: list[str]) -> int:
+    """區塊開頭 Quarto `%%|` 選項列的行數。"""
+    return next((i for i, ln in enumerate(lines) if not ln.lstrip().startswith("%%|")), len(lines))
+
+
+def _frontmatter_span(lines: list[str]) -> tuple[int, int] | None:
+    """區塊開頭 `---` frontmatter 的起訖行索引；Quarto 的 `%%|` 選項列可排在它前面。"""
+    start = _option_lines(lines)
+    if start == len(lines) or lines[start].strip() != "---":
+        return None
+    end = next((i for i in range(start + 1, len(lines)) if lines[i].strip() == "---"), None)
+    return None if end is None else (start, end)
 
 
 def _look_neo_under_config(fm: list[str]) -> bool:
@@ -140,9 +213,9 @@ def lint_block(
     require_frontmatter: bool = False,
 ) -> list[Issue]:
     lines = block.replace("\r\n", "\n").split("\n")
-    fm_end = _frontmatter_end(lines)
-    fm = lines[1:fm_end] if fm_end > 0 else []
-    body_from = fm_end + 1 if fm_end > 0 else 0
+    fm_start, fm_end = _frontmatter_span(lines) or (0, -1)
+    fm = lines[fm_start + 1 : fm_end] if fm_end > 0 else []
+    body_from = fm_end + 1
     issues: list[Issue] = []
 
     def add(index: int | None, rule: str, message: str) -> None:
@@ -152,7 +225,7 @@ def lint_block(
         if LEGACY_INIT.search(line):
             add(i, "legacy-init", "改用 YAML frontmatter（--- config: ... ---）取代舊版 %%{init:...}%%")
 
-    for i, line in enumerate(fm, start=1):
+    for i, line in enumerate(fm, start=fm_start + 1):
         if HARDCODED_THEME.match(line):
             add(i, "hardcoded-theme", "移除 frontmatter 的 theme／themeVariables，保留閱讀器深／淺色自動切換")
 
@@ -211,6 +284,10 @@ def check_mmdc(
     *,
     timeout: float = 30.0,
 ) -> list[Issue]:
+    if rel_file.lower().endswith(".qmd"):
+        # Quarto 拿掉 `%%|` 選項列才交給 Mermaid（quarto 1.11.9 實測，2026-12-09）；留著它 frontmatter 就不在開頭
+        lines = block.split("\n")
+        block = "\n".join(lines[_option_lines(lines) :])
     with tempfile.TemporaryDirectory() as tmp:
         src = Path(tmp) / "diagram.mmd"
         out = Path(tmp) / "diagram.svg"

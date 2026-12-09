@@ -36,7 +36,7 @@
 
 另有兩個不屬於色族的顏色：沒指定色族的連線與標籤字是 `ink` 50%＋`slate` 50%，標籤框用 `gray` 色族的框線。
 
-比例取自舊版手挑色階回推的平均值：層帶淡到仍看得出色族，框線深到白底上分得出層界。層帶跟著面板走，品牌的 `-lite` 再淺，面板也一定比層帶深一階。4.5:1 是 [WCAG 2.2 成功準則 1.4.3](https://www.w3.org/TR/WCAG22/#contrast-minimum) 對一般字級的最低對比；淺色的基準色（如亮黃）會自動加深成讀得清楚的字色，品牌不必另配 `-text`。
+比例取自舊版手挑色階回推的平均值：層帶淡到仍看得出色族，框線深到白底上分得出層界。層帶跟著面板走，品牌的 `-lite` 再淺，面板也一定比層帶深一階。4.5:1 是 [WCAG 2.2 成功準則 1.4.3](https://www.w3.org/TR/WCAG22/#contrast-minimum) 對一般字級的最低對比（2026-12-09 以 [Understanding 1.4.3](https://www.w3.org/WAI/WCAG22/Understanding/contrast-minimum.html) 收錄的準則原文核對）；淺色的基準色（如亮黃）會自動加深成讀得清楚的字色，品牌不必另配 `-text`。
 
 ## 字型
 
@@ -52,4 +52,4 @@
 
 ## 在哪台機器上都一樣
 
-找瀏覽器的順序是環境變數 `CHROME_PATH`（與 Google 的 chrome-launcher、Lighthouse 同名，設一次各工具都認得）、`PATH` 上的 Chrome、Chromium 與 Edge，最後是各作業系統的標準安裝位置；Windows 10、11 預設內建 Edge，通常不必另裝。各平台找瀏覽器的目錄寫在 [`../assets/platforms.yml`](../assets/platforms.yml)，要加位置改那裡，不改程式；`--doctor` 掃的系統字型目錄與其他技能共用，寫在 [`../scripts/_machine.toml`](../scripts/_machine.toml)（共用副本，不在這裡改）。找不到時錯誤訊息逐條列出找過的地方。
+找瀏覽器的順序是環境變數 `CHROME_PATH`（與 Google 的 [chrome-launcher](https://github.com/GoogleChrome/chrome-launcher)、[Lighthouse](https://github.com/GoogleChrome/lighthouse) 同名，設一次各工具都認得；兩者 README 於 2026-12-09 核對）、`PATH` 上的 Chrome、Chromium 與 Edge，最後是各作業系統的標準安裝位置；Windows 通常內建 Edge，不必另裝（Windows 10 依 [Microsoft 支援文章](https://support.microsoft.com/en-us/Edge/why-can-t-i-uninstall-microsoft-edge) 於 2026-12-09 核對；Windows 11 未查到官方明文）。各平台找瀏覽器的目錄寫在 [`../assets/platforms.yml`](../assets/platforms.yml)，要加位置改那裡，不改程式；`--doctor` 掃的系統字型目錄與其他技能共用，寫在 [`../scripts/_machine.toml`](../scripts/_machine.toml)（共用副本，不在這裡改）。找不到時錯誤訊息逐條列出找過的地方。

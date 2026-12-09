@@ -98,6 +98,15 @@ assert data["blocks_checked"] == 2
 print("JSON check OK:", sorted(rules))
 PY
 
+# --limit 只截斷文字輸出；0 為全部，--json 一律列出全部
+python3 "$SCRIPT" "$TMP/bad.md" --limit 1 >"$TMP/limit.out" || true
+[ "$(grep -c "bad.md:" "$TMP/limit.out")" -eq 1 ] && grep -q "另有 .* 筆（--limit 0 顯示全部）" "$TMP/limit.out" \
+  || { echo "FAIL: --limit 1 should print one finding and the remainder count" >&2; cat "$TMP/limit.out" >&2; exit 1; }
+python3 "$SCRIPT" "$TMP/bad.md" --limit 0 >"$TMP/all.out" || true
+[ "$(grep -c "bad.md:" "$TMP/all.out")" -gt 1 ]
+python3 "$SCRIPT" "$TMP/bad.md" --limit 1 --json >"$TMP/limit.json" || true
+python3 -c 'import json, sys; d = json.load(open(sys.argv[1], encoding="utf-8")); assert d["count"] == len(d["findings"]) > 1' "$TMP/limit.json"
+
 # 5. 不存在的路徑是用法錯誤（結束碼 2）；SKIP_DIRS 只套用在給定目錄之下
 set +e
 python3 "$SCRIPT" "$TMP/nope.md" >/dev/null 2>"$TMP/missing.err"
