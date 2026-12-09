@@ -15,7 +15,7 @@ from ..outline import md_table, md_titled
 from ..schema import NUM, STR, STRS
 from ..spec import SpecError
 from ..theme import Theme
-from ._base import TXT, Block, Context, side_width
+from ._base import TXT, Block, Context, side_col, side_floor, side_width
 from .chart import _value_text, bar_label_need, plot
 
 _GROUP_GAP = 0.18  # 組與組之間（英吋）
@@ -46,7 +46,7 @@ def draw(
     thesis: Sequence[dict[str, Any]],
 ) -> float:
     """各組實測疊成原生橫條圖（左）＋ 論證卡片欄（右）。"""
-    side_w = max(side_width(t, thesis, bullet=True), ctx.side_min)
+    side_w = side_col(t, thesis, ctx.side_min, bullet=True)
     area_w = t.layout.width - side_w - t.layout.side_gap
     shared = replace(ctx, label_min=max(ctx.label_min, _label_need(t, groups)))
     for (gy, gh), g in zip(split(y, height, len(groups), _GROUP_GAP), groups, strict=True):
@@ -108,6 +108,9 @@ BLOCK = Block(
     outline=_outline,
     check=_check,
     side=lambda t, kw: side_width(t, kw["thesis"], bullet=True),
+    floor=lambda t, kw, ctx: side_floor(
+        t, kw["thesis"], side_col(t, kw["thesis"], ctx.side_min, bullet=True), bullet=True
+    ),
     label=lambda t, kw: _label_need(t, kw["groups"]),
     data=True,
     exhibit=True,

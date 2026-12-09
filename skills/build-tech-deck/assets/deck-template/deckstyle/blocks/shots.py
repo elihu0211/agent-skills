@@ -11,13 +11,13 @@ from typing import Any
 from pptx.enum.text import MSO_ANCHOR, PP_ALIGN
 from pptx.util import Inches
 
-from ..draw import alt_text, card_stack, rect, split, text_box
+from ..draw import alt_text, card_stack, rect, split, stack_need, text_box
 from ..measure import line_height
 from ..outline import md_titled
 from ..schema import BOOL, NUM, STR
 from ..spec import SpecError
 from ..theme import Theme
-from ._base import TXT, Block, Context, side_width
+from ._base import TXT, Block, Context, side_col, side_floor, side_width
 
 
 def _image_aspect(path: Path) -> float:
@@ -105,7 +105,7 @@ def draw(
             raise SpecError(f"shots 的 figure 只放一張圖，這裡有 {len(items)} 張；多張圖並排拿掉 figure")
         return _figure(t, slide, y, items[0], side, cap_h, height, ctx.assets)
     has_side = bool(side)
-    side_w = max(side_width(t, side), ctx.side_min) if has_side else 0.0  # 卡片欄取文字所需與同頁最寬者，截圖拿走其餘
+    side_w = side_col(t, side, ctx.side_min)  # 卡片欄取文字所需與同頁最寬者，截圖拿走其餘
     gap_side = t.layout.side_gap if has_side else 0.0
     area_w = t.layout.width - (side_w + gap_side if has_side else 0.0)
     cap = cap_h if cap_h is not None else (0.78 if len(items) >= 3 else 0.56)
@@ -124,8 +124,34 @@ def draw(
         )
         used = max(used, ih + cap)
     if has_side:
+        used = max(used, stack_need(t, side_w, side, False))  # 圖比卡片矮時，區塊畫到卡片疊完
         card_stack(t, slide, t.layout.left + area_w + gap_side, y, side_w, used, side, bullet=False)
     return used
+
+
+def _figure_caption_lines(it: dict[str, Any]) -> list[str]:
+    return [f"**{it['title']}**", *([it["body"]] if it.get("body") else [])]
+
+
+def _figure_cap_h(t: Theme, it: dict[str, Any], cap_h: float | None) -> float:
+    """有卡片欄的大圖，圖說在卡片欄底部：`cap_h` 有寫就用它，否則依圖說行數算（段距 4 pt，與 text_box 預設相同）。"""
+    if cap_h is not None:
+        return cap_h
+    n = len(_figure_caption_lines(it))
+    return n * line_height(t.size("shots", "caption"), t.type.line_em, 1.15) + (n - 1) * 4.0 / 72.0
+
+
+def _floor(t: Theme, kw: Mapping[str, Any], ctx: Context) -> float:
+    """卡片欄疊起來的高度；大圖另加圖說列與它和卡片之間的距離（圖撐滿區塊高度，卡片欄只拿圖高扣掉這兩項）。"""
+    side = kw.get("side")
+    if not side:
+        return 0.0
+    if kw.get("figure"):
+        it = kw["items"][0]
+        return side_floor(
+            t, side, side_width(t, side, it), extra=_figure_cap_h(t, it, kw.get("cap_h")) + t.layout.stack_gap
+        )
+    return side_floor(t, side, side_col(t, side, ctx.side_min))
 
 
 def _figure(
@@ -155,16 +181,8 @@ def _figure(
         _shot_picture(t, slide, path, it, (lay.left, y, iw, ih), aspect, full)
         sx = lay.left + iw + lay.side_gap
         sw = lay.right - sx
-        lines = [f"**{it['title']}**", *([it["body"]] if it.get("body") else [])]
-        space = 4.0  # 段距（pt），與 text_box 預設相同
-        cap = (
-            cap_h
-            if cap_h is not None
-            else (
-                len(lines) * line_height(t.size("shots", "caption"), t.type.line_em, 1.15)
-                + (len(lines) - 1) * space / 72.0
-            )
-        )
+        lines = _figure_caption_lines(it)
+        cap = _figure_cap_h(t, it, cap_h)
         text_box(
             t,
             slide,
@@ -237,5 +255,6 @@ BLOCK = Block(
     draw=draw,
     outline=_outline,
     side=_side,
+    floor=_floor,
     exhibit=True,
 )

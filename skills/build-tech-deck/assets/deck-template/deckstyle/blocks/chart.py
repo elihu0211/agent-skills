@@ -30,7 +30,7 @@ from ..outline import md_table, md_titled
 from ..schema import BOOL, NUM, STR, STRS
 from ..spec import SpecError
 from ..theme import Theme
-from ._base import TXT, Block, Context, side_width
+from ._base import TXT, Block, Context, side_col, side_floor, side_width
 
 _CHART_TYPES = {
     "column": XL_CHART_TYPE.COLUMN_CLUSTERED,
@@ -154,7 +154,7 @@ def draw(
     if (type == "waterfall") != bool(totals):
         raise SpecError("totals 只用在瀑布圖，而瀑布圖一定要寫 totals（起點、終點與小計的類別）")
     box_h = min(height, t.limits.chart_max_h)
-    side_w = max(side_width(t, side), ctx.side_min) if side else 0.0  # 卡片欄取文字所需與同頁最寬者，圖表拿走其餘
+    side_w = side_col(t, side, ctx.side_min)  # 卡片欄取文字所需與同頁最寬者，圖表拿走其餘
     area_w = t.layout.width - ((side_w + t.layout.side_gap) if side else 0.0)
     plot(
         t,
@@ -435,6 +435,7 @@ BLOCK = Block(
     height=lambda t, kw, share: min(share, t.limits.chart_max_h),
     data=True,
     side=lambda t, kw: side_width(t, kw["side"]) if kw.get("side") else 0.0,
+    floor=lambda t, kw, ctx: side_floor(t, kw.get("side"), side_col(t, kw.get("side"), ctx.side_min)),
     label=lambda t, kw: bar_label_need(kw["categories"], t.size("chart", "text")) if kw.get("type") == "bar" else 0.0,
     exhibit=True,
 )

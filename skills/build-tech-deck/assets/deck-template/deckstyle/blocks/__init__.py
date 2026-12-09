@@ -36,7 +36,7 @@ from . import (
 from ._base import Block, Context, Draw
 from .chart import bar_label_need
 
-__all__ = ["BLOCKS", "REGISTRY", "Block", "Context", "bar_label_need", "planned_height", "side_need"]
+__all__ = ["BLOCKS", "REGISTRY", "Block", "Context", "bar_label_need", "floor_height", "planned_height", "side_need"]
 
 #: 區塊名稱（內部 snake_case）→ 宣告；順序就是錯誤訊息與 JSON Schema 列出的順序
 REGISTRY: dict[str, Block] = {
@@ -71,6 +71,12 @@ def planned_height(t: Theme, kind: str, kw: Mapping[str, Any], share: float) -> 
     """區塊在可用高度 share 下實際會畫多高（Deck 據以分配高度與置中）。"""
     estimate = REGISTRY[kind].height
     return estimate(t, kw, share) if estimate else share
+
+
+def floor_height(t: Theme, kind: str, kw: Mapping[str, Any], ctx: Context) -> float:
+    """區塊最矮能畫到多高（英吋）而不壓疊、不截字（Deck 據以分配高度）；沒有下限的區塊回 0。"""
+    floor = REGISTRY[kind].floor
+    return floor(t, kw, ctx) if floor else 0.0
 
 
 def side_need(t: Theme, kind: str, kw: Mapping[str, Any]) -> float:
