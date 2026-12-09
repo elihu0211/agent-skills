@@ -70,4 +70,14 @@ git -C "$V" commit -q -am "broken"
 echo "x" > "$V/notes.txt"
 [ -z "$(stop claude)" ]
 
+# --files（pre-commit）：只有檔案清單裡有知識庫內的 .md／.base／設定檔才稽核
+files() { (cd "$V" && uv run --quiet "$OLDPWD/hook.py" --strict --files "$@" >/dev/null 2>&1); }
+files notes.txt || { echo "FAIL: --files 沒有相關檔案時應放行" >&2; exit 1; }
+files || { echo "FAIL: --files 空清單應放行" >&2; exit 1; }
+files "$TMP/outside.md" || { echo "FAIL: --files 知識庫外的檔案應放行" >&2; exit 1; }
+set +e
+files notes.txt NoteA.md; RC_FILES=$?
+set -e
+[ "$RC_FILES" -eq 1 ] || { echo "FAIL: --files 含筆記時應擋下斷鏈（$RC_FILES）" >&2; exit 1; }
+
 echo "audit-obsidian-vault tests OK"

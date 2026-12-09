@@ -200,3 +200,12 @@ def test_git_changed_files_handles_renames_and_subdirs(tmp_path: Path) -> None:
     changed = hr.git_changed_files(tmp_path / "proj")
     assert changed is not None
     assert sorted(p.name for p in changed) == ["added.md", "new.md"]
+    # 要看刪除時，改名的原路徑也算：它從工作樹消失了
+    changed = hr.git_changed_files(tmp_path / "proj", include_deleted=True)
+    assert changed is not None
+    assert sorted(p.name for p in changed) == ["added.md", "new.md", "old.md"]
+    # 搬出 root 的檔案，留在 root 內的只剩原路徑
+    subprocess.run([*git, "mv", "-f", "proj/new.md", "moved.md"], check=True)
+    changed = hr.git_changed_files(tmp_path / "proj", include_deleted=True)
+    assert changed is not None
+    assert sorted(p.name for p in changed) == ["added.md", "old.md"]

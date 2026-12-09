@@ -15,7 +15,7 @@
 
 `ignore_files` 列不必登記在索引的文件（相對文件目錄或專案根）；`adr_dir` 底下的文件一律視為 ADR。
 
-hook 預設是 `--stop`：只在工作樹改過（含刪除）文件目錄或索引時檢查；`--check` 不看 git 直接檢查。plain 模式的結束碼與 `check_docs.py` 相同。
+hook 預設是 `--stop`：只在工作樹改過（含刪除）文件目錄或索引時檢查；`--check` 不看 git 直接檢查；`--files <路徑>…`（pre-commit 用）只在清單裡有文件目錄或索引時檢查。plain 模式的結束碼與 `check_docs.py` 相同。
 
 > 所有腳本路徑皆相對於已安裝的技能目錄（專案安裝 `.agents/skills/structure-docs/scripts/hook.py`；全域安裝改 `$HOME/.agents/skills/structure-docs/scripts/hook.py`）。`$CLAUDE_PROJECT_DIR`、`$CURSOR_PROJECT_DIR`、`$GEMINI_PROJECT_DIR` 由宿主帶入專案根目錄，agent 切到子目錄也找得到 hook。
 

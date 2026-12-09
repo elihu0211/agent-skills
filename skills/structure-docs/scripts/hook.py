@@ -3,7 +3,10 @@
 # requires-python = ">=3.11"
 # dependencies = []
 # ///
-"""跨平台 agent hook wrapper：在 Stop 或手動檢查時驗證文件索引、連結與 ADR 唯增性。"""
+"""跨平台 agent hook wrapper：在 Stop、pre-commit 或手動檢查時驗證文件索引、連結與 ADR 唯增性。
+
+`--files` 的清單裡沒有文件目錄或索引時放行；有的話檢查整個文件目錄（斷鏈與索引要看全部）。
+"""
 
 from __future__ import annotations
 
@@ -25,19 +28,22 @@ def main() -> int:
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--stop", action="store_true", help="Stop hook：僅當工作樹有異動文件目錄／索引時執行檢查（預設）")
     mode.add_argument("--check", action="store_true", help="無條件執行文件檢查")
-    hr.add_host_args(parser, files=False)
+    hr.add_host_args(parser)
     parser.add_argument("--docs-dir", default=None, help="覆寫文件目錄")
     parser.add_argument("--index", default=None, help="覆寫索引檔路徑")
     args = parser.parse_args()
 
-    event = "post_tool" if args.check else "stop"
-    ctx = hr.read_context(adapter=args.adapter, event=event)
+    event = "post_tool" if args.check or args.files is not None else "stop"
+    ctx = hr.read_context(adapter=args.adapter, event=event, cli_files=args.files)
     if ctx.stdin_error:
         return hr.emit_env(ctx, ctx.stdin_error)
 
     try:
         layout = cd.resolve_layout(ctx.project_root, args.docs_dir, args.index)
-        if event == "stop":
+        if args.files is not None and not args.check:
+            if not any(layout.touches(p.resolve()) for p in ctx.files):
+                return hr.emit_pass(ctx)
+        elif event == "stop":
             changed = hr.git_changed_files(layout.root, include_deleted=True)
             if changed is not None and not any(layout.touches(p) for p in changed):
                 return hr.emit_pass(ctx)
