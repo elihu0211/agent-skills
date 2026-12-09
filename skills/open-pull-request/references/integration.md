@@ -1,12 +1,14 @@
 # Hook 與自動化整合
 
-`scripts/hook.py` 是 shell 指令執行前（`PreToolUse`）的守衛。它把整行指令拆成逐段的簡單指令再檢查，`bash -c "…"`、`command git …`、`env X=1 git …`、`$(…)`、`git -C <路徑> …` 也看得到；heredoc 內文與引號裡的字串是資料，不當成指令。擋下的情形：
+`scripts/hook.py` 是 shell 指令執行前（`PreToolUse`）的守衛。它把整行指令拆成逐段的簡單指令再檢查，`bash -c "…"`、`command git …`、`env X=1 git …`、`$(…)`、`git -C <路徑> …` 也看得到；heredoc 內文與引號裡的字串是資料，不當成指令，但結束字未加引號時，內文裡的 `$(…)` 與反引號會執行，照樣檢查。擋下的情形：
 
 - 整批加入（防止帶入 `.env` 或憑證）：`git add`（含同義的 `git stage`）的 `-A`／`--all`、`--no-ignore-removal`、`-u`／`--update`，與 `.`、`./`、`..`、`:/`、`*`、`./*`、`**` 等涵蓋整棵樹的 pathspec；`git commit -a`／`-am`／`--all`。
 - `git commit -n`／`--no-verify`、`git push --no-verify`（`git push -n` 是 `--dry-run`，放行）。
 - 上述與下面的長選項寫成縮寫（`--no-verif`、`--mirr`）一樣擋下。
-- 在受保護分支上 `git commit`；`git push` 的目的地是受保護分支（`git push origin HEAD:refs/heads/main`、`heads/main`、`+main`、在受保護分支上裸推或推 `HEAD`／`@`），以及 `--all`、`--mirror`、`:`（matching）與萬用字元的分支 refspec。推別的分支與 `git push --tags` 放行。
+- 在受保護分支上 `git commit`（例外見下）；`git push` 的目的地是受保護分支（`git push origin HEAD:refs/heads/main`、`heads/main`、`+main`、在受保護分支上裸推或推 `HEAD`／`@`），以及 `--all`、`--mirror`、`:`（matching）與萬用字元的分支 refspec。推別的分支與 `git push --tags` 放行。
 - `gh pr create` 的指令裡有未加引號的 heredoc（`<<EOF`），應改用 `<<'EOF'` 或 `--body-file`。
+
+在受保護分支上，`git switch -c <新分支> && git commit …`（或 `checkout -b`）放行：切換失敗時 commit 不會執行。條件是兩者之間全用 `&&` 串接（`;`、換行、`||`、`|`、括號都不算），中間只夾 `add`、`rm`、`mv`、`status`、`diff`、`log`、`show`、`commit` 這些 git 子指令，兩邊字面寫 `git`（可帶相同的 `-C`，不帶環境變數或其他全域選項），分支名是字面值。同一行的 `git push` 仍以下指令時的目前分支判斷，所以推新分支要寫出分支名，不要寫 `HEAD`。
 
 刻意放行或看不到的寫法（hook 只看指令字面，不是安全邊界）：
 

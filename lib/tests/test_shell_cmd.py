@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from shell_cmd import Command, commands, split_options  # noqa: E402
+from shell_cmd import Command, commands, has_option, split_options  # noqa: E402
 
 
 def git(*args: str, cwd: str | None = None) -> Command:
@@ -158,3 +158,121 @@ def test_split_options_clusters() -> None:
     opts, operands = split_options(["-fD", "feat/x"])
     assert opts == [("-f", None), ("-D", None)]
     assert operands == ["feat/x"]
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        # 這些 `<<` 不是 heredoc：之後各行仍是指令
+        "echo $[1<<2]\ngit add .",
+        "echo $[ 1 << 2 ]\ngit add .",
+        "echo ${x:1<<2}\ngit add .",
+        "echo ${x:-<<}\ngit add .",
+        "echo ${x:-${y:1<<2}}\ngit add .",
+        "echo $(echo ${x:1<<2}\n)\ngit add .",
+        "a[1<<2]=3\ngit add .",
+        "a[1<<2]+=3\ngit add .",
+        "a[1<<2]\ngit add .",
+        "a[ 1 << 2 ]=3\ngit add .",
+        "x=1 a[1<<2]=3\ngit add .",
+        "if true; then a[1<<2]=3; fi\ngit add .",
+        "echo $(a[1<<2]=3\n)\ngit add .",
+        "a=([1<<2]=3)\ngit add .",
+        "a=(\n[1<<2]=3 # don't\n)\ngit add .",
+        'echo $(a=([1<<2]=3)\n)\ngit add .',
+        # 引號裡的括號不影響找算術與展開的結尾
+        '(( x = ")" << 2 ))\ngit add .',
+        '(( x = ${y#")"} << 2 ))\ngit add .',
+        'echo $(echo ${a[")"]}; git add .)',
+        # 同一行的陣列元素或 `+=` 指定是前綴
+        "a[0]=1 git add .",
+        "a[ 0 ]=1 git add .",
+        "x+=1 git add .",
+        # 未加引號的 heredoc：內文裡的命令替換會執行，內文的引號不保護
+        "cat <<EOF\n$(git add .)\nEOF",
+        "cat <<EOF\n'$(git add .)'\nEOF",
+        "cat <<-EOF\n\t`git add .`\n\tEOF",
+        "cat <<EOF\n$((1 + $(git add .)))\nEOF",
+        "bash <<EOF\necho '$(git add .)'\nEOF",
+        'x="$(cat <<EOF\n$(git add .)\nEOF\n)"',
+        "cat <<A <<'B'\n$(git add .)\nA\nliteral\nB",
+    ],
+)
+def test_command_is_seen(line: str) -> None:
+    assert git("add", ".") in commands(line), commands(line)
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "cat <<EOF\n\\$(git add .)\n\\`git add .\\`\nEOF",
+        "cat <<'EOF'\n$(git add .)\nEOF",
+        "cat <<\\EOF\n`git add .`\nEOF",
+        "cat <<EOF\ngit add .\n$HOME ${x} $((1 + 2))\nEOF",
+        # 參數位置的 `a[…]` 與 declare 之後的 `<<` 仍是 heredoc
+        "echo a[1<<2\ngit add .\n2",
+        "declare a[1<<2\ngit add .\n2",
+    ],
+)
+def test_heredoc_data_stays_data(line: str) -> None:
+    assert git("add", ".") not in commands(line), commands(line)
+
+
+def after(line: str) -> list[str | None]:
+    """最後一段 `git commit` 之前、一定成功過的指令的子指令。"""
+    commit = [c for c in commands(line) if c.program == "git" and c.args[:1] == ("commit",)][-1]
+    return [c.args[0] if c and c.args else None for c in commit.after]
+
+
+@pytest.mark.parametrize(
+    ("line", "expected"),
+    [
+        ("git switch -c x && git commit", ["switch"]),
+        ("git switch -c x &&\n  git add f && # 註解\n git commit", ["switch", "add"]),
+        ("git status; git switch -c x && git commit", ["switch"]),
+        ("a || b && git switch -c x && git commit", ["switch"]),
+        ("git switch -c x; git commit", []),
+        ("git switch -c x\ngit commit", []),
+        ("git switch -c x || git commit", []),
+        ("git switch -c x & git commit", []),
+        ("git switch -c x | cat && git commit", []),
+        ("true | git switch -c x && git commit", []),
+        ("true || git switch -c x && git commit", []),
+        ("true ||\n git switch -c x && git commit", []),
+        ("git switch -c x || true && git commit", []),
+        ("(git switch -c x || true) && git commit", []),
+        ("git switch -c x && (git commit)", []),
+        ("{ git switch -c x; true; } && git commit", [None]),
+    ],
+)
+def test_and_chain(line: str, expected: list[str | None]) -> None:
+    got = after(line)
+    if line.startswith("{"):
+        assert "switch" not in got, got
+    else:
+        assert got == expected
+
+
+@pytest.mark.parametrize(
+    ("line", "plain"),
+    [
+        ("git commit", True),
+        ("git -C repo commit", True),
+        ("GIT_DIR=x git commit", False),
+        ("env git commit", False),
+        ("git --git-dir=x commit", False),
+        ("! git commit", False),
+        ("bash -c 'git commit'", False),
+        ("echo $(git commit)", False),
+    ],
+)
+def test_plain_git(line: str, plain: bool) -> None:
+    (commit,) = [c for c in commands(line) if c.program == "git"]
+    assert commit.plain is plain
+
+
+def test_has_option_accepts_long_abbreviations() -> None:
+    opts = [("--forc", None), ("-d", None)]
+    assert has_option(opts, "--force") and has_option(opts, "-d")
+    assert not has_option(opts, "--format", "-D")
+    assert not has_option([("--force-with-lease", None)], "--force")

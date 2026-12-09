@@ -814,6 +814,16 @@ guard deny  'bash -c "git branch -D feat/x"'
 guard deny  "command git branch -D feat/x"
 guard deny  "git update-ref -d refs/heads/feat/x"
 guard deny  $'git status\ngit branch -D feat/x'
+guard deny  "git branch --delet --forc feat/x"
+guard deny  "git branch -d --forc feat/x"
+guard deny  "git worktree remove --forc ../wt"
+guard deny  "git push --delet origin feat/x"
+guard deny  "git push --prun origin"
+guard deny  "git push --mirr origin"
+guard deny  $'cat <<EOF\n$(git branch -D feat/x)\nEOF'
+guard allow "git push --force-with-lease origin feat/x"
+guard allow "git branch --delet feat/x"
+guard allow "git branch --format=%(refname) --list"
 guard allow "git branch -d feat/x"
 guard allow "git branch -m old new"
 guard allow "wt remove feat/x"

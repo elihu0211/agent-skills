@@ -23,7 +23,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _hook_runtime import HookContext, add_host_args, emit_deny, emit_pass, read_context, utf8_stdio  # noqa: E402
-from _shell_cmd import commands, split_options  # noqa: E402
+from _shell_cmd import commands, has_option, split_options  # noqa: E402
 from audit import LEASE_DIR, git_common_dir, git_out, lease_ttl  # noqa: E402
 
 _BRANCH_LONG_VALUES = ("--set-upstream-to", "--sort", "--format", "--contains", "--no-contains", "--points-at")
@@ -119,8 +119,7 @@ def release(ctx: HookContext) -> None:
 def _check_git(sub: str, args: list[str]) -> str | None:
     if sub == "branch":
         opts, _ = split_options(args, short_values="u", long_values=_BRANCH_LONG_VALUES)
-        names = {n for n, _ in opts}
-        if "-D" in names or (names & {"-d", "--delete"} and names & {"-f", "--force"}):
+        if has_option(opts, "-D") or (has_option(opts, "-d", "--delete") and has_option(opts, "-f", "--force")):
             return DENY_BRANCH
     elif sub == "update-ref":
         opts, operands = split_options(args, short_values="m")
@@ -128,11 +127,11 @@ def _check_git(sub: str, args: list[str]) -> str | None:
             return DENY_BRANCH
     elif sub == "worktree" and args[:1] == ["remove"]:
         opts, _ = split_options(args[1:])
-        if {"-f", "--force"} & {n for n, _ in opts}:
+        if has_option(opts, "-f", "--force"):
             return DENY_WORKTREE
     elif sub == "push":
         opts, operands = split_options(args, short_values="o", long_values=_PUSH_LONG_VALUES)
-        if {"-d", "--delete", "--prune", "--mirror"} & {n for n, _ in opts}:
+        if has_option(opts, "-d", "--delete", "--prune", "--mirror"):
             return DENY_PUSH
         if any(r.removeprefix("+").startswith(":") and len(r.removeprefix("+")) > 1 for r in operands[1:]):
             return DENY_PUSH
