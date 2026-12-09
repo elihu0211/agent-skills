@@ -41,6 +41,7 @@ def _run_check(
     extra: list[str],
     *,
     static_only: bool = False,
+    cwd: Path | None = None,
 ) -> tuple[int, dict, str]:
     uv = shutil.which("uv")
     if not uv:
@@ -61,6 +62,7 @@ def _run_check(
     try:
         done = subprocess.run(
             cmd,
+            cwd=cwd,
             check=False,
             capture_output=True,
             text=True,
@@ -82,7 +84,9 @@ def _run_check(
 def _handle(ctx: hr.HookContext, targets: list[Path], args: argparse.Namespace, extra: list[str], *, static_only: bool) -> int:
     if not targets:
         return hr.emit_pass(ctx)
-    rc, report, stderr = _run_check(targets, args.limit, args.timeout, extra, static_only=static_only)
+    # 接宿主時 `--` 之後的相對路徑從專案根算（宿主的工作目錄可能在子目錄）；plain 模式照命令列的目前目錄
+    cwd = ctx.project_root if ctx.adapter != "plain" and ctx.project_root.is_dir() else None
+    rc, report, stderr = _run_check(targets, args.limit, args.timeout, extra, static_only=static_only, cwd=cwd)
     if rc == 0:
         warnings = report.get("warnings") or []
         figs = report.get("figures", len(targets))

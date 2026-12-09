@@ -13,7 +13,7 @@ import sys
 from pathlib import Path
 
 import pytest
-from conftest import DOCLINT, run_check, write
+from conftest import DOCLINT, bbox_doc, bbox_page, fake_pdftotext, run_check, write
 from lint import library, pdf, project, settings
 from lint.checks import float_adjacency, layout
 
@@ -467,9 +467,10 @@ def test_layout_checks_only_the_pdfs_of_current_sources(repo: Path, lib: Path, m
     for p in (built, orphan):
         write(p, "")
         os.utime(p, (src.stat().st_mtime + 10,) * 2)
-    off_page = '<page width="10" height="10">\n<word xMin="1" yMin="1" xMax="99" yMax="5">舊</word>\n</page>'
+    off_page = bbox_doc(bbox_page((99.0, 5.0, "舊"), width=10, height=10))
     monkeypatch.setattr(pdf, "locate", lambda _name: "/usr/bin/pdftotext")
-    monkeypatch.setattr(layout, "_pdftotext", lambda *args: off_page if str(orphan) in args else "")
+    monkeypatch.setattr(layout, "_pdftotext", lambda *args: off_page if str(orphan) in args else fake_pdftotext(*args))
+    monkeypatch.setattr(layout, "_rotated_pages", lambda *_args: {})
     res = layout.run(lib)
     assert not res.blocked
     assert res.findings == []  # 只有 old.pdf 印到紙外，但它沒有來源
@@ -483,7 +484,8 @@ def test_inside_quarto_post_render_only_the_rendered_pdfs_are_checked(repo: Path
     built = write(pdf.pdf_for(done), "")
     os.utime(built, (done.stat().st_mtime + 10,) * 2)
     monkeypatch.setattr(pdf, "locate", lambda _name: "/usr/bin/pdftotext")
-    monkeypatch.setattr(layout, "_pdftotext", lambda *_args: "")
+    monkeypatch.setattr(layout, "_pdftotext", fake_pdftotext)
+    monkeypatch.setattr(layout, "_rotated_pages", lambda *_args: {})
     assert layout.run(lib).blocked  # 不是 Quarto 呼叫的：整庫都要有 PDF
     monkeypatch.setenv(pdf.RENDERED, str(built.relative_to(repo)) + "\n_output/other/x.html")
     res = layout.run(lib)
@@ -510,7 +512,8 @@ def _report(lib: Path, monkeypatch: pytest.MonkeyPatch, main: str, **fragments: 
     report = write(lib / "report.qmd", main)
     parts = [write(lib / "_chapters" / f"{name}.qmd", body) for name, body in fragments.items()]
     monkeypatch.setattr(pdf, "locate", lambda _name: "/usr/bin/pdftotext")
-    monkeypatch.setattr(layout, "_pdftotext", lambda *_args: "")
+    monkeypatch.setattr(layout, "_pdftotext", fake_pdftotext)
+    monkeypatch.setattr(layout, "_rotated_pages", lambda *_args: {})
     monkeypatch.setattr(float_adjacency, "_pages", lambda *_args: [])  # CI 沒有 poppler
     return report, parts
 
@@ -529,7 +532,7 @@ def test_layout_checks_fragments_through_the_document_that_includes_them(repo: P
     report, parts = _report(lib, monkeypatch, INCLUDE_A, a=GOOD)
     built = _built(report, [report, *parts])
     seen: list[str] = []
-    monkeypatch.setattr(layout, "_pdftotext", lambda *args: seen.extend(args) or "")
+    monkeypatch.setattr(layout, "_pdftotext", lambda *args: seen.extend(args) or fake_pdftotext(*args))
 
     res = layout.run(lib)
 

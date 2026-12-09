@@ -135,5 +135,5 @@
 - `.qmd` 裡寫在 `{=latex}`／`{=tex}` raw block 以外的 `tikzpicture` 不會被抽出來，但 Pandoc 照樣把它當 raw TeX 送進 PDF；守門以警告點出行號，包進 raw block 就量得到。
 - `overlay`、`remember picture` 的圖沒有外框，略過並警告。
 - 字型缺字（前置沒有載入能顯示該字的字型）時會警告：缺的字印不出來，字寬也量不準。
-- 圖裡 `\input` 或引用的外部檔案改了，快取不會失效；需要時加 `--no-cache`。
+- 圖檔與資料檔（`\includegraphics`、pgfplots 的 `table`）或以巨集組出檔名的引用改了，快取不會失效；需要時加 `--no-cache`。
 - `\clip` 裁掉的部分仍會被量到；`shade` 的漸層不是路徑，不算節點。

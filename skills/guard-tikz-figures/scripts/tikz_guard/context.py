@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from . import cache as measure_cache
-from . import quarto
+from . import quarto, references
 from .source import mask_comments
 from .toolchain import EnvError, engine_binary
 
@@ -36,7 +36,7 @@ def quarto_context(src: Path, engine: str | None, timeout: int, cache: Path | No
     binary = quarto.quarto_binary()
     h = hashlib.sha256(
         f"quarto|{measure_cache.MEASURE_VERSION}|{quarto.version(binary, timeout)}|{front}".encode())
-    for f in quarto.config_files(root, src.parent):
+    for f in quarto.config_files(root, src.parent, front):
         h.update(f"{f.relative_to(root) if f.is_relative_to(root) else f}".encode())
         h.update(f.read_bytes())
     key = h.hexdigest()
@@ -45,8 +45,10 @@ def quarto_context(src: Path, engine: str | None, timeout: int, cache: Path | No
         found = quarto.probe(src, root, front, timeout)
         measure_cache.write(cache, "preamble", key, found)
     _PROBES[key] = found
-    return Context(engine_binary(engine or found["engine"]), found["preamble"], found["body_head"],
-                   [src.parent.resolve(), root.resolve()], key)
+    inputs = [src.parent.resolve(), root.resolve()]
+    refs = references.digest(f"{found['preamble']}\n{found['body_head']}", inputs)
+    return Context(engine_binary(engine or found["engine"]), found["preamble"], found["body_head"], inputs,
+                   hashlib.sha256(f"{key}|{refs}".encode()).hexdigest())
 
 
 def latex_context(src: Path, preambles: list[Path], engine: str | None) -> Context:
@@ -59,7 +61,7 @@ def latex_context(src: Path, preambles: list[Path], engine: str | None) -> Conte
             if re.search(r"^\s*\\documentclass", mask_comments(body), re.MULTILINE):
                 parts.append(body.split("\\begin{document}", 1)[0])
             else:
-                parts.append(f"\\input{{{p.resolve().as_posix()}}}\n% {hashlib.sha256(body.encode()).hexdigest()}")
+                parts.append(f"\\input{{{p.resolve().as_posix()}}}")
         preamble = "\n".join(parts)
         if not re.search(r"^\s*\\documentclass", mask_comments(preamble), re.MULTILINE):
             preamble = "\\documentclass{article}\n" + preamble
@@ -75,5 +77,6 @@ def latex_context(src: Path, preambles: list[Path], engine: str | None) -> Conte
             preamble = "\\documentclass{article}\n" + DEFAULT_PREAMBLE
         inputs = [src.parent.resolve()]
     engine = engine or "xelatex"
-    key = hashlib.sha256(f"latex|{measure_cache.MEASURE_VERSION}|{engine}|{preamble}".encode()).hexdigest()
+    refs = references.digest(preamble, inputs)
+    key = hashlib.sha256(f"latex|{measure_cache.MEASURE_VERSION}|{engine}|{preamble}|{refs}".encode()).hexdigest()
     return Context(engine_binary(engine), preamble, "", inputs, key)

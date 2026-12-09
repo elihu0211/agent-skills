@@ -18,7 +18,7 @@
   quarto  在來源檔旁暫放 .qmd，以 quarto render 取得專案實際的 LaTeX 前置（繼承 _quarto.yml 與 _metadata.yml），
           之後每張圖用同一份前置直接編譯；暫存檔與產出在結束時刪除，前置依設定檔與 Quarto 版本的雜湊快取。
   latex   以 --preamble（可多個）當前置；沒給時，來源本身是完整文件就用它自己的前置，否則只載入 tikz。
-每張圖依「前置、引擎、PyMuPDF 版本、來源目錄、圖原始碼」的雜湊快取量測結果，只重編改過的圖。
+每張圖依「前置、引擎、PyMuPDF 版本、來源目錄、圖原始碼、引用的本地檔」的雜湊快取量測結果，只重編改過的圖。
 
 結束碼：0 通過｜1 圖有問題（含圖本身編譯失敗）｜2 執行環境問題（找不到 TeX、Quarto、檔案，或前置編不過）。
 """
@@ -32,6 +32,7 @@ import sys
 from pathlib import Path
 
 from tikz_guard import cache as measure_cache
+from tikz_guard import references
 from tikz_guard.build import compile_batch
 from tikz_guard.context import Context, latex_context, quarto_context
 from tikz_guard.measure import measure_pdf
@@ -67,6 +68,7 @@ def measure(sources: list[Path], args) -> tuple[list[Figure], dict, list[str], i
     results: dict[tuple[Path, int, int], dict] = {}
     groups: dict[str, tuple[Context, list[Figure]]] = {}
     compiled = 0
+    cache_keys: dict[tuple[Path, int, int], str] = {}
 
     def key(f: Figure) -> tuple[Path, int, int]:
         return (f.file, f.line, f.index)
@@ -90,7 +92,9 @@ def measure(sources: list[Path], args) -> tuple[list[Figure], dict, list[str], i
         else:
             ctx = latex_context(src, args.preamble, args.engine)
         for fig in found:
-            hit = measure_cache.read(cache, "figure", _figure_key(ctx, fig))
+            # 在合併各來源的搜尋目錄（下面幾行）之前算好，讀與寫才用同一個鍵
+            cache_keys[key(fig)] = _figure_key(ctx, fig)
+            hit = measure_cache.read(cache, "figure", cache_keys[key(fig)])
             if hit is not None:
                 results[key(fig)] = hit
                 continue
@@ -103,12 +107,13 @@ def measure(sources: list[Path], args) -> tuple[list[Figure], dict, list[str], i
         compiled += len(todo)
         for local, fig in enumerate(todo, 1):
             results[key(fig)] = batch[local]
-            measure_cache.write(cache, "figure", _figure_key(ctx, fig), batch[local])
+            measure_cache.write(cache, "figure", cache_keys[key(fig)], batch[local])
     return figures, {key(f): results.get(key(f), {}) for f in figures}, warnings, compiled
 
 
 def _figure_key(ctx: Context, fig: Figure) -> str:
-    return measure_cache.figure_key(ctx.key, ctx.engine, ctx.body_head, fig.file.parent, fig.code)
+    refs = references.digest(fig.code, [fig.file.parent, *ctx.inputs])
+    return measure_cache.figure_key(ctx.key, ctx.engine, ctx.body_head, fig.file.parent, fig.code, refs)
 
 
 def figure_issues(fig: Figure, result: dict, args) -> list[Issue]:

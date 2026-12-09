@@ -48,10 +48,10 @@ uv run <技能目錄>/scripts/check.py FILE_OR_DIR... [--mode auto|quarto|latex]
 ## 編譯模式與快取
 
 - **quarto**：在來源檔旁暫放 `tikz-guard-<亂數>.qmd`，帶著來源 frontmatter 中會進 LaTeX 前置的鍵（`format`、字型、`geometry`、`include-in-header` 等），以 `quarto render --to pdf -M keep-tex:true` 取得專案實際的前置。暫存檔不能以 `_` 開頭：Quarto 專案略過 `_` 開頭的檔案（[專案文件](https://quarto.org/docs/projects/quarto-projects.html)），明指這種檔名 render 時也不套用 `_quarto.yml` 的 `include-in-header`（2026-12-02 以 Quarto 1.11.9 實測）。結束時刪掉暫存檔、它的 `.tex`／PDF 與 `.quarto/` 下新出現的檔案，並還原 `.quarto/xref/INDEX`。
-- **前置快取**：依 Quarto 版本（它的 LaTeX 範本隨版本改）、`_quarto*.yml`、沿路的 `_metadata.yml`、它們提到的 `.tex`／`.sty`／`.cls`／`.lua`／`.latex`／`.yml`／`.yaml`（含品牌濾鏡）與 `\input`/`\include`、品牌（`_brand.yml`、`_brand/`）、沿路 `_extensions/` 下的擴充與上述 frontmatter 的雜湊快取，都沒變就不再呼叫 Quarto；改品牌色、濾鏡或升級 Quarto 會讓前置與每張圖重新量。
+- **前置快取**：依 Quarto 版本（它的 LaTeX 範本隨版本改）、`_quarto*.yml`、沿路的 `_metadata.yml`、它們提到的 `.tex`／`.sty`／`.cls`／`.lua`／`.latex`／`.yml`／`.yaml`（含品牌濾鏡）與 `\input`/`\include`、品牌（`_brand.yml`、`_brand/`）、沿路 `_extensions/` 下的擴充與上述 frontmatter（含它提到的同類檔案）的雜湊快取，都沒變就不再呼叫 Quarto；改品牌色、濾鏡或升級 Quarto 會讓前置與每張圖重新量。
 - **latex**：以前置檔加上大頁面設定直接編譯。
 - 共用同一份前置的圖在一次 TeX 執行裡編完；某張圖編不過就記成 `compile`，拿掉它重編其餘的。
-- **量測快取**：每張圖量出的圖形與字依「前置、引擎、PyMuPDF 版本、來源目錄、圖原始碼」的雜湊存起來，只重編改過的圖。圖形分類與規則判斷每次重算、不進快取，所以升級 Shapely 或改門檻不必清快取。
+- **量測快取**：每張圖量出的圖形與字依「前置、引擎、PyMuPDF 版本、來源目錄、圖原始碼、引用的本地檔」的雜湊存起來，只重編改過的圖。引用的本地檔是前置與圖以 `\input`、`\include`、`\usepackage`、`\documentclass`、`\usetikzlibrary` 這類指令讀進來、在來源與前置的目錄找得到的檔案（遞迴追下去）。圖形分類與規則判斷每次重算、不進快取，所以升級 Shapely 或改門檻不必清快取。
 
 ## hook.py
 
@@ -73,7 +73,7 @@ uv run <技能目錄>/scripts/check.py FILE_OR_DIR... [--mode auto|quarto|latex]
 | `--static-on-edit` | 編輯後只跑靜態規則（不啟動 TeX），完整的量測留給 `--stop` |
 | `--limit N` | 最多回饋幾個問題，預設 20 |
 | `--timeout SEC` | 整次檢查的秒數上限，預設 540；要比宿主給 hook 的時限短，逾時才以警告收場而不是被宿主砍掉 |
-| `-- …` | 之後的參數原樣交給 `check.py`（例如 `-- --mode latex --preamble tex/preamble.tex --max-width 16cm`） |
+| `-- …` | 之後的參數原樣交給 `check.py`（例如 `-- --mode latex --preamble tex/preamble.tex --max-width 16cm`）。接宿主時相對路徑從專案根算，`plain` 模式從目前目錄算 |
 
 路徑以專案安裝（`.agents/skills/guard-tikz-figures`）為例：`$CLAUDE_PROJECT_DIR`、`$CURSOR_PROJECT_DIR`、`$GEMINI_PROJECT_DIR` 由宿主帶入專案根目錄，agent 切到子目錄也找得到 hook；全域安裝改成 `$HOME/.agents/skills/guard-tikz-figures`。下列宿主設定於 2026-12-02 依各宿主文件核對：[Claude Code hooks](https://code.claude.com/docs/en/hooks)、[Cursor hooks](https://cursor.com/docs/agent/hooks)、[Gemini CLI hooks](https://geminicli.com/docs/hooks/)。
 

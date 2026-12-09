@@ -13,7 +13,7 @@
 
 ## 對象、層與輸出
 
-- **對象**：每個路徑都往上找到所屬的文件庫，再整庫檢查。跨檔的檢查（連結、章節引用、文獻鍵、浮動體）不會因為只給一份檔案而漏看別份。給的目錄不屬於任何庫時（如專案根），就檢查它底下的全部文件庫。給的是設定檔時，檢查它影響的庫：`_quarto.yml` 與品牌檔是整個專案，`_metadata.yml` 是它所在目錄底下的庫。給的路徑有些已刪除（hook 的檔案清單常見）時只略過那幾個；全部都不存在才算路徑打錯，回結束碼 2。收在隱藏或非內容目錄裡的另一個 Quarto 專案（如技能附的範本）不算在內：直接給它的路徑（hook 的檔案清單）會略過並在 stderr 說明，要檢查它就到那個目錄裡執行。判斷以目前工作目錄所在的專案為準，所以在隱藏目錄下的 worktree 裡工作照常檢查。
+- **對象**：每個路徑都往上找到所屬的文件庫，再整庫檢查。跨檔的檢查（連結、章節引用、文獻鍵、浮動體）不會因為只給一份檔案而漏看別份。給的目錄不屬於任何庫時（如專案根），就檢查它底下的全部文件庫。給的是設定檔時，檢查它影響的庫：`_quarto.yml`、品牌檔與書目檔（`.bib`）是整個專案，`_metadata.yml` 是它所在目錄底下的庫。給的路徑有些已刪除（hook 的檔案清單常見）時只略過那幾個；全部都不存在才算路徑打錯，回結束碼 2。收在隱藏或非內容目錄裡的另一個 Quarto 專案（如技能附的範本）不算在內：直接給它的路徑（hook 的檔案清單）會略過並在 stderr 說明，要檢查它就到那個目錄裡執行。判斷以目前工作目錄所在的專案為準，所以在隱藏目錄下的 worktree 裡工作照常檢查。
 - **層**：沒給 `--stage` 時只跑來源層（不需要 PDF，適合 push 前跑）；給了 `--only` 就跑那幾支，不論哪一層。`--stage pdf` 讀編好的 PDF。`--stage` 與 `--only` 都給、而某支檢查不在那一層時回 2，不會什麼都不跑就通過。
 - **結束碼**：0 通過｜1 內容違規｜2 跑不起來，例如路徑或設定錯、PDF 沒產出或比來源舊、缺外部工具、檢查本身出錯。
 - **JSON**：`--json` 印出一個陣列，每個結果都是同一個形狀：`check`、`library`（相對專案根）、`ok`、`summary`（通過時的一句話）、`blocked`（跑不起來的原因）、`skipped`（前提不成立而沒跑的原因）與 `findings`（每筆 `file`、`line`、`message`）。入口本身就跑不起來時（路徑、設定），陣列裡是一筆 `check` 為 `doclint` 的結果。
@@ -34,7 +34,7 @@
 | `brand-source` | source | 字型與色碼只寫在品牌檔：Quarto 套到本庫的各層設定與文件 frontmatter 不寫 `mainfont` 這類欄位，正文不寫 `\definecolor`、`\setmainfont`、`\setCJKmainfont` 這類指令 | 專案有品牌檔（找法見 [brand.md](brand.md)） |
 | `citations` | source | `[@key]` 都在文件吃得到的書目檔；不手寫作者年份；raw LaTeX 區塊裡的引用不會被處理 | 庫或其中的文件有 `bibliography` |
 | `doc-type` | source | frontmatter `type` 是庫宣告的詞彙；`paper-type` 的文件要有文獻與編號章節；`_` 開頭的片段不驗 | 庫宣告了 `types` |
-| `layout` | pdf | 表格欄被壓成一兩字寬、內容印到紙外 | 庫編 LaTeX PDF，引擎是 xelatex 或 lualatex |
+| `layout` | pdf | 表格欄被壓成一兩字寬、內容印到紙外（跨在紙張邊緣的字；整個落在紙外的字 `pdftotext` 不輸出） | 庫編 LaTeX PDF，引擎是 xelatex 或 lualatex |
 | `float-adjacency` | pdf | 沒有交叉引用的圖表和導入它的段落在同一頁 | 同上 |
 
 不適用的檢查寫進該庫的 `doc-lint.skip`。`skip` 裡寫了不存在的檢查名稱，回結束碼 2，不會默默忽略。
@@ -48,6 +48,8 @@
 - **適用的庫**：最近一層寫了 `format` 的設定決定庫的輸出格式（Quarto 不把上層的格式清單疊上來），其中有 `pdf` 才驗；引擎取最近的 `pdf-engine`，沒寫就是 Quarto 的預設 lualatex（2026-12-02 於 Quarto 1.11.9 核對 `share/schema/document-options.yml` 與 `quarto inspect`）。只看專案與目錄層的設定，文件 frontmatter 自己改的格式不算。
 - **位置**：`project.output-dir`（沒寫就在來源旁）加上來源相對專案根的路徑；frontmatter 的 `output-file` 會改檔名。名稱以 `_` 開頭的片段不會單獨編譯，它的內容出現在 include 它的文件裡。沒人 include 的片段回 2，因為沒有 PDF 可驗。PDF 沒產出或比來源舊時也回 2：拿過期的產物驗，全綠也不算數。
 - **接在 post-render 時**：Quarto 把這次編出的檔案列在環境變數 `QUARTO_PROJECT_OUTPUT_FILES`（[Quarto 文件](https://quarto.org/docs/projects/scripts.html)，2026-12-02 核對並於 Quarto 1.11.9 實測）。有這個變數時，產物層只驗列在裡面的 PDF，這次沒編到的庫標為略過；只編一份文件時，別份還沒編不會讓 render 失敗。Quarto 改用檔案傳清單（`QUARTO_USE_FILE_FOR_PROJECT_OUTPUT_FILES`）時沒有這個變數，就照常驗全部。
+
+- **要的工具**：`pdftotext`；`layout` 另用同屬 poppler 的 `pdfinfo` 讀頁面旋轉角度。
 
 ## 設定
 

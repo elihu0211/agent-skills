@@ -75,10 +75,13 @@ def library_root(path: Path) -> Path | None:
 
 
 def settings_scope(path: Path) -> Path | None:
-    """設定檔影響的目錄：`_quarto.yml`、`_metadata.yml` 是它所在的目錄，品牌檔是整個專案；不是設定檔回 None。"""
+    """設定檔影響的目錄：`_quarto.yml`、`_metadata.yml` 是它所在的目錄；品牌檔與書目檔（`.bib`，常由幾個庫
+    共用、放在庫外）是整個專案；不是設定檔回 None。"""
     if path.name in PROJECT_FILES or path.name in LIBRARY_FILES:
         return path.parent
     project = project_root(path)
+    if path.suffix.lower() == ".bib":
+        return project
     brand = brand_file(project)
     return project if brand is not None and brand.resolve() == path.resolve() else None
 
@@ -87,7 +90,7 @@ def library_roots(paths: Iterable[str | Path]) -> list[Path]:
     """一批檔案或目錄所屬的文件庫（去重、排序）。
 
     檔案或庫裡的目錄對到所屬的庫；不在任何庫裡的目錄（如專案根）改找它底下的全部文件庫；
-    設定檔（含品牌檔）對到它影響的目錄裡的全部文件庫；其餘不在任何庫裡的檔案略過。
+    設定檔（含品牌檔與書目檔）對到它影響的目錄裡的全部文件庫；其餘不在任何庫裡的檔案略過。
     """
     roots: set[Path] = set()
     for p in existing(paths):
