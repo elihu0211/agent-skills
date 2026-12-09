@@ -21,9 +21,9 @@ metadata:
 
 ## 步驟
 
-1. 檢視狀態：`uv run scripts/pr.py inspect`（或 `git branch --show-current`、`git status --short`、`git fetch`、`git log origin/<預設分支>..HEAD --oneline`）。它偵測預設主幹與 PR 範本。
+1. 檢視狀態：`uv run scripts/pr.py inspect`（或 `git branch --show-current`、`git status --short`、`git fetch`、`git log origin/<預設分支>..HEAD --oneline`）。它偵測預設主幹與 PR 範本，並先確認 `gh` 查得到這個 repo：沒裝或沒登入 `gh`、遠端不是 GitHub 時在這裡停下，不繼續 commit 與 push。
 2. 決定起點：
-   - 在預設分支且有變更：分支命名 `type/brief-kebab-desc`，`git switch -c`，依檔名 `git add`（不用 `.`／`-A`／`-u`），commit。
+   - 在預設分支且有變更：分支命名 `type/brief-kebab-desc`，`git switch -c`，依檔名 `git add`（不用 `.`／`-A`／`-u`，也不用 `commit -a`），commit。
    - 在功能分支且有未提交變更：先 commit。
    - 在功能分支且只有 commit：繼續。
 
@@ -31,8 +31,10 @@ metadata:
 3. 第一次 push 前由你（不是 `pr.py`）rebase `origin/<預設分支>`，避免衝突逼出第二次 push 與重複的 pipeline。
 4. `git push -u origin <分支>`。hook 失敗就修好原因再重新 commit，禁用 `--no-verify`／`-n`。
 5. 開 PR：`uv run scripts/pr.py create --title "<標題>" --body-file body.md`（草稿加 `--draft`）。內文含「摘要」（做什麼、為什麼）與「測試計畫」（已做的打勾，只能靠 CI 驗證的不打勾），有範本時沿用範本結構。
-6. 設定 auto-merge（預設 `--strategy squash`，依 `AGENTS.md` 調整）：`uv run scripts/pr.py auto-merge`。排入佇列的 auto-merge 不執行 `--delete-branch`，合併後要刪來源分支須靠 repo 的「Automatically delete head branches」。
-7. 向 GitHub 查詢真實狀態（CLI 印出的文字不算）：`uv run scripts/pr.py status`，回報 `url`、`pipeline_status`、`auto_merge_active`。`failed_jobs` 不是空的就列出這些 job 名稱，等修好再合併。
+6. 先確認預設分支有必要的 status check（查法見 [references/github.md](references/github.md)）。`--auto` 只等必要條件：沒有必要 check 時可能不等 CI 就合併，非必要的 check 失敗或還沒跑完也照樣合併。
+   - 有：`uv run scripts/pr.py auto-merge`（預設 `--strategy squash`，依 `AGENTS.md` 調整）。之後有寫入權限者推的 commit 會一起合併。排入佇列的 auto-merge 不執行 `--delete-branch`，合併後要刪來源分支須靠 repo 的「Automatically delete head branches」。
+   - 沒有：不下 auto-merge。告訴使用者原因，等 `uv run scripts/pr.py status` 顯示 checks 全過再合併。
+7. 向 GitHub 查詢真實狀態（CLI 印出的文字不算）：`uv run scripts/pr.py status`，回報 `url`、`pipeline_status`、`auto_merge_active`。`failed_jobs` 不是空的就列出這些 job 名稱，等修好再合併；已排入的 auto-merge 不會因非必要 check 失敗而停下，先 `gh pr merge <編號> --disable-auto`。
 
 ## 規則
 
