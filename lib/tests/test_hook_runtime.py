@@ -278,6 +278,9 @@ def test_antigravity_picks_the_workspace(monkeypatch: pytest.MonkeyPatch, tmp_pa
         ({"terminationReason": "NO_TOOL_CALL"}, False, False),
         ({}, False, False),
         ({"terminationReason": "NO_TOOL_CALL", "continuationActive": True}, True, False),
+        # 實跑（agy 1.5.27 -p）：續跑後 continuationActive 仍是 false，只有 executionNum 遞增
+        ({"terminationReason": "NO_TOOL_CALL", "continuationActive": False, "executionNum": 0}, False, False),
+        ({"terminationReason": "NO_TOOL_CALL", "continuationActive": False, "executionNum": 1}, True, False),
         ({"terminationReason": "USER_CANCELED"}, False, True),
         ({"terminationReason": "ERROR"}, False, True),
         ({"terminationReason": "MAX_FORCED_INVOCATIONS"}, False, True),
@@ -293,18 +296,18 @@ def test_antigravity_stop_state(monkeypatch, tmp_path: Path, extra: dict, retry:
 @pytest.mark.parametrize(
     ("emit", "event", "expected"),
     [
-        # 放行不能回 allow：那會替使用者核准工具、跳過權限詢問
-        ("pass", "pre_tool", {}),
+        # 實測（agy 1.5.27）：PreToolUse 回 `{}` 或空的 decision 會被當成拒絕，什麼都不印才是放行
+        ("pass", "pre_tool", None),
         ("pass", "post_tool", {}),
         ("pass", "stop", {}),
         ("pass", "session_start", {}),
-        ("env", "pre_tool", {}),
+        ("env", "pre_tool", None),
         ("deny", "pre_tool", {"decision": "deny", "reason": "壞"}),
         ("fail", "pre_tool", {"decision": "deny", "reason": "壞"}),
         ("fail", "stop", {"decision": "continue", "reason": "壞"}),
     ],
 )
-def test_antigravity_output(capsys, emit: str, event: str, expected: dict) -> None:
+def test_antigravity_output(capsys, emit: str, event: str, expected: dict | None) -> None:
     c = ctx("antigravity", event)
     code = {
         "pass": lambda: hr.emit_pass(c, "ok"),
@@ -312,9 +315,10 @@ def test_antigravity_output(capsys, emit: str, event: str, expected: dict) -> No
         "deny": lambda: hr.emit_deny(c, "壞"),
         "fail": lambda: hr.emit_fail(c, "壞"),
     }[emit]()
-    # 非零結束碼在 Antigravity 等於放行，一律 0 加 JSON
+    # 非零結束碼在 Antigravity 等於放行，一律 0
     assert code == 0
-    assert json.loads(capsys.readouterr().out) == expected
+    out = capsys.readouterr().out
+    assert out == "" if expected is None else json.loads(out) == expected
 
 
 def test_antigravity_post_tool_failure_replaces_the_result(capsys) -> None:
