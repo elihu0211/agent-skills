@@ -21,9 +21,14 @@ hook 預設是 `--stop`：只在工作樹改過（含刪除）文件目錄或索
 
 ## Git / CI
 
+在 `pull_request` workflow 用 `--base` 指向目標分支；只比 `HEAD` 時，CI 看不到已提交的 ADR 改寫。比對需要歷史，checkout 要設 `fetch-depth: 0`（淺層 clone 找不到 merge-base 時以結束碼 `2` 停下）。
+
 ```yaml
+# 前一步的 actions/checkout 加上 with: { fetch-depth: 0 }
 - name: Docs check
-  run: uv run --quiet --no-project .agents/skills/structure-docs/scripts/check_docs.py --json
+  env:
+    BASE_REF: ${{ github.base_ref }}
+  run: uv run --quiet --no-project .agents/skills/structure-docs/scripts/check_docs.py --base "origin/$BASE_REF" --json
 ```
 
 ## Claude Code（`.claude/settings.json`）

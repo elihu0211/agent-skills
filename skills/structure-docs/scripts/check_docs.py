@@ -31,8 +31,18 @@ CONFIG_SCHEMA = {"docs_dir": "str", "index_file": "str", "adr_dir": "str", "igno
 _LINK_START = re.compile(r"!?\[[^\]]*\]\(")
 _SCHEME = re.compile(r"^[a-zA-Z][a-zA-Z0-9+.-]*:")
 _ESCAPED = re.compile(r"\\([!-/:-@\[-`{-~])")
+# 參照式連結（CommonMark 4.7、6.3）：`[標籤]: 目的地 "標題"` 定義，配 `[文字][標籤]`、`[標籤][]` 或 `[標籤]`；`[^…]` 是註腳
+_REF_DEF = re.compile(
+    r"""^ {0,3}\[(?!\^)((?:\\.|[^\[\]\\])+)\]:[ \t]*(<[^<>]*>|[^\s<]\S*)(?:[ \t]+(?:"[^"]*"|'[^']*'|\([^()]*\)))?[ \t]*$"""
+)
+_REF_USE = re.compile(r"(?<!\\)\[((?:[^\[\]]|\[[^\[\]]*\])*)\](?:\[([^\[\]]*)\]|(\())?")
+_HIDE_BRACKETS = str.maketrans("[]", "\x00\x01")
 _STATUS_LINE_RE = re.compile(
     r"(?im)^(?:\s*(?:[-*]\s*)?(?:\*\*)?(?:狀態|status)(?:\*\*)?\s*[:：]\s*)(.+?)\s*$"
+)
+# 段落式狀態（Nygard 原格式）：`## Status` 標題後第一行，或寫在標題上的 `## Status: Accepted`
+_STATUS_HEADING_RE = re.compile(
+    r"(?i)^ {0,3}#{1,6}[ \t]+(?:\*\*)?(?:狀態|status)(?:\*\*)?[ \t]*(?:[:：][ \t]*(.*?))?[ \t#]*$"
 )
 # 長詞與終局狀態在前：「accepted gap」不能先被「accepted」吃掉，「Superseded（原 Accepted）」算已取代
 _STATUS_WORDS = (
@@ -122,14 +132,43 @@ def local_path(dest: str) -> str | None:
     return unquote(re.split(r"[#?]", dest, maxsplit=1)[0]) or None
 
 
+def _label(raw: str) -> str:
+    return " ".join(raw.split()).casefold()
+
+
+def _used_labels(line: str, defined: dict) -> set[str]:
+    used: set[str] = set()
+    for m in _REF_USE.finditer(line):
+        text, ref, inline = m.groups()
+        used |= _used_labels(text, defined)  # 徽章：[![圖][i]][連結]
+        if not inline and (label := _label(ref or text)) in defined:
+            used.add(label)
+    return used
+
+
+def reference_destinations(text: str) -> list[tuple[int, str]]:
+    """有被引用的參照式連結定義：[(定義行號, 目的地)]。沒被引用的定義不會呈現成連結，所以不算。"""
+    lines = text.splitlines()
+    defined: dict[str, tuple[int, str]] = {}
+    body: list[str] = []
+    for lno, _ in dc.prose_lines(text):
+        # 標籤常是行內程式碼（[`a.py`]），所以保留內容、只遮掉裡面的方括號
+        line = dc.INLINE_CODE.sub(lambda m: m.group(0).translate(_HIDE_BRACKETS), lines[lno - 1])
+        if m := _REF_DEF.match(line):
+            raw = m.group(2)
+            dest = raw[1:-1] if raw.startswith("<") else _ESCAPED.sub(r"\1", raw)
+            defined.setdefault(_label(m.group(1)), (lno, dest))
+        else:
+            body.append(line)
+    used = {label for line in body for label in _used_labels(line, defined)}
+    return [entry for label, entry in defined.items() if label in used]
+
+
 def _links(text: str) -> list[tuple[int, str, str]]:
     """[(行號, 原始目的地, 本機路徑)]，略過程式碼圍欄與行內程式碼。"""
-    return [
-        (lno, dest, path)
-        for lno, line in dc.prose_lines(text)
-        for dest in link_destinations(line)
-        if (path := local_path(dest))
-    ]
+    found = [(lno, dest) for lno, line in dc.prose_lines(text) for dest in link_destinations(line)]
+    found += reference_destinations(text)
+    return [(lno, dest, path) for lno, dest in sorted(found) if (path := local_path(dest))]
 
 
 def _normalize_status(val: str) -> str:
@@ -140,10 +179,40 @@ def _normalize_status(val: str) -> str:
     return plain.split()[0] if plain.split() else ""
 
 
-def _git_head_text(root: Path, rel_posix: str) -> str | None:
+def _section_status_lines(lines: list[str]) -> dict[int, str]:
+    """{行索引: 狀態文字}：段落式狀態。標題下第一行不是以狀態詞開頭時不當狀態行（例如日期清單）。"""
+    fenced = {i for f in dc.fences(lines) for i in range(f.start, f.end + 1)}
+    out: dict[int, str] = {}
+    expect = False
+    for i, line in enumerate(lines):
+        if i in fenced:
+            expect = False
+        elif m := _STATUS_HEADING_RE.match(line):
+            expect = not m.group(1)
+            if m.group(1):
+                out[i] = m.group(1)
+        elif expect and line.strip():
+            expect = False
+            plain = re.sub(r"^\s*(?:[-*+]\s+)?[\[`*_（(]*", "", line).lower()
+            if plain.startswith(tuple(word for word, _ in _STATUS_WORDS)):
+                out[i] = line
+    return out
+
+
+def _statuses_and_body(text: str) -> tuple[set[str], list[str]]:
+    """(狀態代碼, 去掉狀態行的本文)：同時認 `狀態：…` 單行與 `## 狀態` 段落兩種寫法。"""
+    lines = text.splitlines()
+    section = _section_status_lines(lines)
+    values = [m.group(1) for m in _STATUS_LINE_RE.finditer(text)] + list(section.values())
+    body = [ln for i, ln in enumerate(lines) if i not in section and not _STATUS_LINE_RE.match(ln)]
+    return {_normalize_status(v) for v in values}, body
+
+
+def _git(root: Path, *args: str) -> str | None:
+    """git 的 stdout；失敗、逾時或沒裝 git 回傳 None。"""
     try:
         r = subprocess.run(
-            ["git", "-C", str(root), "show", f"HEAD:{rel_posix}"],
+            ["git", "-C", str(root), *args],
             capture_output=True,
             text=True,
             encoding="utf-8",
@@ -153,6 +222,19 @@ def _git_head_text(root: Path, rel_posix: str) -> str | None:
         return r.stdout if r.returncode == 0 else None
     except (OSError, subprocess.TimeoutExpired):
         return None
+
+
+def _compare_ref(root: Path, base: str | None) -> str:
+    """ADR 的比對點：預設 `HEAD`；`base` 取它與 `HEAD` 的 merge-base。解析不出來就停下，不能當成沒問題。"""
+    if base is None:
+        return "HEAD"
+    commit = _git(root, "rev-parse", "--verify", "--quiet", "--end-of-options", f"{base}^{{commit}}")
+    if commit is None:
+        raise dc.UsageError(f"--base 找不到 git ref：{base}")
+    merge_base = _git(root, "merge-base", commit.strip(), "HEAD")
+    if merge_base is None:
+        raise dc.UsageError(f"{base} 與 HEAD 沒有共同祖先（淺層 clone 要先取回歷史，例如 fetch-depth: 0）")
+    return merge_base.strip()
 
 
 def _is_adr(path: Path, adr_root: Path | None, docs_root: Path | None = None) -> bool:
@@ -178,19 +260,17 @@ def _only_reference_lines_added(old: list[str], new: list[str]) -> bool:
     return True
 
 
-def _check_adr_append_only(root: Path, rel_posix: str, cur_text: str) -> list[dc.Finding]:
-    old_text = _git_head_text(root, rel_posix)
+def _check_adr_append_only(root: Path, rel_posix: str, cur_text: str, ref: str) -> list[dc.Finding]:
+    # `./` 讓路徑相對 root 解析；root 可能是 repo 的子目錄
+    old_text = _git(root, "show", f"{ref}:./{rel_posix}")
     if old_text is None:
         return []
-    old_statuses = {_normalize_status(m.group(1)) for m in _STATUS_LINE_RE.finditer(old_text)}
+    old_statuses, old_body = _statuses_and_body(old_text)
     if "accepted" not in old_statuses:
         return []
 
-    def body(txt: str) -> list[str]:
-        return [ln for ln in txt.splitlines() if not _STATUS_LINE_RE.match(ln)]
-
-    cur_statuses = {_normalize_status(m.group(1)) for m in _STATUS_LINE_RE.finditer(cur_text)}
-    if not _only_reference_lines_added(body(old_text), body(cur_text)):
+    cur_statuses, cur_body = _statuses_and_body(cur_text)
+    if not _only_reference_lines_added(old_body, cur_body):
         return [
             dc.Finding(
                 "accepted-adr-modified",
@@ -216,10 +296,11 @@ def _rel(path: Path, root: Path) -> str:
     return path.relative_to(root).as_posix() if path.is_relative_to(root) else Path(os.path.relpath(path, root)).as_posix()
 
 
-def check_docs(layout: Layout) -> tuple[list[dc.Finding], int]:
+def check_docs(layout: Layout, base: str | None = None) -> tuple[list[dc.Finding], int]:
     """回傳 (問題, 文件數)；文件目錄不存在時丟 `UsageError`。"""
     if not layout.docs_root.is_dir():
         raise dc.UsageError(f"找不到文件目錄：{layout.docs_rel}（以 --docs-dir 或 {CONFIG_NAME} 的 docs_dir 指定）")
+    ref = _compare_ref(layout.root, base)
 
     md_files: list[Path] = []
     for cur, dirs, files in os.walk(layout.docs_root):
@@ -255,7 +336,7 @@ def check_docs(layout: Layout) -> tuple[list[dc.Finding], int]:
                 findings.append(dc.Finding("broken-link", rel_doc, lno, f"連結目標不存在：{dest}"))
 
         if _is_adr(doc, layout.adr_root, layout.docs_root) and doc.is_relative_to(layout.root):
-            findings.extend(_check_adr_append_only(layout.root, rel_doc, text))
+            findings.extend(_check_adr_append_only(layout.root, rel_doc, text, ref))
 
     return findings, len(md_files)
 
@@ -266,12 +347,18 @@ def main() -> int:
     parser.add_argument("--root", default=".", help="專案根目錄（預設目前目錄）；--docs-dir、--index 與設定檔都相對於它")
     parser.add_argument("--docs-dir", default=None, help="文件根目錄（預設讀設定檔或 docs）")
     parser.add_argument("--index", default=None, help="索引檔路徑（預設 <文件目錄>/README.md）")
+    parser.add_argument(
+        "--base",
+        default=None,
+        metavar="REF",
+        help="已採用 ADR 改與 REF 和 HEAD 的 merge-base 比對（預設比 HEAD）；CI 用它抓已提交的改寫",
+    )
     parser.add_argument("--limit", type=int, default=50, help="文字輸出最多列幾筆（預設 50，0 為全部）")
     parser.add_argument("--json", action="store_true", help=dc.JSON_HELP)
     args = parser.parse_args()
 
     layout = resolve_layout(dc.require_path(Path(args.root), "專案根目錄"), args.docs_dir, args.index)
-    findings, doc_count = check_docs(layout)
+    findings, doc_count = check_docs(layout, args.base)
     return dc.emit_report(
         findings,
         as_json=args.json,

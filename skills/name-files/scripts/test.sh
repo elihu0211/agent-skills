@@ -2,6 +2,8 @@
 # name-files 腳本測試（CI 以 skills/*/scripts/test.sh 執行）。
 set -euo pipefail
 cd "$(dirname "$0")"
+# 宿主帶入的專案根會蓋過測試給的 cwd
+unset CLAUDE_PROJECT_DIR CURSOR_PROJECT_DIR GEMINI_PROJECT_DIR
 
 python3 lint_names.py --help >/dev/null
 python3 hook.py --help >/dev/null
@@ -134,5 +136,37 @@ set +e
 python3 lint_names.py --root "$TMP" FIXTURES >/dev/null 2>&1; RC_CASE=$?
 set -e
 [ "$RC_CASE" -eq 1 ]
+
+# 6. hook.py --files（pre-commit、命令列）連既有檔一起查
+set +e
+(cd "$TMP" && python3 "$OLDPWD/hook.py" --files "reports/Existing Bad.md" 2>/dev/null); RC_FILES=$?
+(cd "$TMP" && python3 "$OLDPWD/hook.py" --guard --files "reports/Existing Bad.md" 2>/dev/null); RC_GUARD=$?
+set -e
+[ "$RC_FILES" -eq 1 ]
+[ "$RC_GUARD" -eq 1 ]
+(cd "$TMP" && python3 "$OLDPWD/hook.py" --files README.md docs/01-getting-started.md)
+
+# 7. 語言與工具慣例：放原始碼的目錄可用 snake_case、Vue／Svelte 元件、Jenkinsfile
+L="$TMP/lang"
+mkdir -p "$L/my_package/sub_pkg" "$L/__tests__" "$L/src"
+touch "$L/my_package/py.typed" "$L/my_package/sub_pkg/mod.py" "$L/__tests__/a.test.js" \
+  "$L/src/UserCard.vue" "$L/src/Widget.svelte" "$L/Jenkinsfile"
+python3 lint_names.py --root "$L" >/dev/null
+python3 lint_names.py --root "$L" my_package/py.typed >/dev/null
+# 沒放原始碼的目錄、非 snake_case 的原始碼目錄照樣報
+mkdir -p "$L/my_notes" "$L/MyPackage" && touch "$L/my_notes/a.md" "$L/MyPackage/mod.py"
+OUT_LANG=$(python3 lint_names.py --json --root "$L" || true)
+python3 - "$OUT_LANG" <<'PY'
+import json, sys
+got = {(f["rule"], f["file"]) for f in json.loads(sys.argv[1])["findings"]}
+assert got == {("not-kebab-case", "my_notes"), ("not-kebab-case", "MyPackage")}, got
+PY
+# guard：新建 Python 套件放行（目錄還不存在），新建 snake_case 文件目錄照擋
+guard() {
+  printf '{"cwd":"%s","tool_name":"Write","tool_input":{"file_path":"%s/%s"}}' "$L" "$L" "$1" \
+    | python3 hook.py --guard --adapter claude
+}
+[ -z "$(guard new_package/__init__.py)" ]
+grep -q '"permissionDecision": "deny"' <<<"$(guard new_notes/a.md)"
 
 echo "name-files test.sh OK"
