@@ -929,7 +929,11 @@ BLOCK = Block(
     outline=_outline,
     check=_check,
     floor=lambda t, kw, ctx: side_floor(
-        t, kw.get("side_thesis"), side_col(t, kw.get("side_thesis"), bullet=True, min_w=t.layout.side_w), bullet=True
+        t,
+        kw.get("side_thesis"),
+        side_col(t, kw.get("side_thesis"), bullet=True, min_w=t.layout.side_w),
+        bullet=True,
+        avail=ctx.avail,
     ),
     exhibit=True,
 )

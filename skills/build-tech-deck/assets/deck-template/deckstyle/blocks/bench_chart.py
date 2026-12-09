@@ -109,7 +109,7 @@ BLOCK = Block(
     check=_check,
     side=lambda t, kw: side_width(t, kw["thesis"], bullet=True),
     floor=lambda t, kw, ctx: side_floor(
-        t, kw["thesis"], side_col(t, kw["thesis"], ctx.side_min, bullet=True), bullet=True
+        t, kw["thesis"], side_col(t, kw["thesis"], ctx.side_min, bullet=True), bullet=True, avail=ctx.avail
     ),
     label=lambda t, kw: _label_need(t, kw["groups"]),
     data=True,

@@ -470,6 +470,14 @@ def stack_need(
     return sum(heights) + _NOTE_GAP_MIN * max(0, len(items) - 1)
 
 
+def stack_too_tall(need: float, room: float) -> SpecError:
+    """右側卡片疊起來比能用的高度還高：區塊畫卡片時與向引擎宣告下限時共用同一句，改法一致。"""
+    return SpecError(
+        f"右側卡片疊起來至少要 {need:.2f} 吋，這裡只有 {room:.2f} 吋，放不下會壓到彼此：縮短卡片文字、拿掉一張卡片，"
+        "或減少同頁其他區塊"
+    )
+
+
 def card_stack(
     t: Theme,
     slide: Any,
@@ -489,10 +497,7 @@ def card_stack(
     tfs, bfs = t.type.panel_title, t.type.panel_body
     need = stack_need(t, w, items, bullet)
     if h < need - 1e-6:
-        raise SpecError(
-            f"右側卡片疊起來至少要 {need:.2f} 吋，這裡只有 {h:.2f} 吋，放不下會壓到彼此：縮短卡片文字、拿掉一張卡片，"
-            "或減少同頁其他區塊"
-        )
+        raise stack_too_tall(need, h)
     heights = [note_height(t, w, it["title"], it.get("body"), tfs, bfs, bullet=bullet) for it in items]
     room = h - sum(heights)
     want = _NOTE_GAP if gap is None else gap

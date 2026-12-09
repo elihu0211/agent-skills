@@ -20,10 +20,10 @@ def _cards_fonts(t: Theme, n: int, small: bool) -> tuple[float, float]:
     return t.size("cards", f"{prefix}title", tier), t.size("cards", f"{prefix}body", tier)
 
 
-def cards_box_h(t: Theme, items: Sequence[dict[str, Any]], bullet: bool = True) -> float:
-    """`cards` 的高度：字最多的那則註記，最高到 `card-max-h`。"""
+def cards_box_h(t: Theme, items: Sequence[dict[str, Any]], bullet: bool = True, small: bool = False) -> float:
+    """`cards` 的高度：字最多的那則註記，最高到 `card-max-h`；`small` 用第二階字級（配到的高度不夠時的最矮高度）。"""
     n = len(items)
-    tfs, bfs = _cards_fonts(t, n, small=False)
+    tfs, bfs = _cards_fonts(t, n, small=small)
     cw = split(t.layout.left, t.layout.width, n, _GAP)[0][1]
     need = max(note_height(t, cw, it["title"], it.get("body"), tfs, bfs, bullet=bullet) for it in items)
     return min(t.limits.card_max_h, need)
@@ -63,4 +63,5 @@ BLOCK = Block(
     draw=draw,
     outline=lambda kw: md_titled(kw["items"]),
     height=_height,
+    floor=lambda t, kw, ctx: cards_box_h(t, kw["items"], kw.get("bullet", True), small=True),
 )
