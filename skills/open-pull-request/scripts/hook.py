@@ -3,7 +3,7 @@
 # requires-python = ">=3.11"
 # dependencies = []
 # ///
-"""PreToolUse 守衛：擋下整批 `git add`、`--no-verify`、直接提交或推上受保護分支，以及 PR／MR 內文的未加引號 heredoc。
+"""PreToolUse 守衛：擋下整批 `git add`、`--no-verify`、直接提交或推上受保護分支，以及 PR 內文的未加引號 heredoc。
 
 受保護分支＝`origin/HEAD` 指向的預設分支，加上符合 `PROTECTED_BRANCHES_RE`（預設 `^(main|master|develop|staging|release(/.*|-.*)?)$`）的分支。
 repo 允許直接推主幹時，在 `.agents/open-pull-request.json` 寫 `{"direct_push": true}` 或設 `PR_ALLOW_DIRECT_PUSH=1`；
@@ -104,7 +104,7 @@ def _check_push(args: list[str], current: str | None, repo: Path) -> str | None:
     opts, operands = split_options(args, short_values=_PUSH_SHORT_VALUES, long_values=_PUSH_LONG_VALUES)
     names = {name for name, _ in opts}
     if names & {"--all", "--branches", "--mirror"}:
-        return "禁止 `git push --all`／`--mirror`：會一併推上受保護分支，請只推功能分支並開 PR／MR。"
+        return "禁止 `git push --all`／`--mirror`：會一併推上受保護分支，請只推功能分支並開 PR。"
     refspecs = operands[1:]  # 第一個運算元是遠端
     if refspecs:
         targets = [_push_destination(r, current) for r in refspecs]
@@ -114,21 +114,17 @@ def _check_push(args: list[str], current: str | None, repo: Path) -> str | None:
         targets = [current]
     for dst in targets:
         if dst and ("*" in dst or _is_protected(dst, repo)):
-            return f"禁止直接 push 到受保護分支 `{dst}`：請推功能分支並開 PR／MR。"
+            return f"禁止直接 push 到受保護分支 `{dst}`：請推功能分支並開 PR。"
     return None
 
 
 def detect_violation(cmd: str, cwd: Path, project_root: Path) -> str | None:
     cmds = commands(cmd)
-    is_pr_create = any(
-        (c.program == "gh" and c.args[:2] == ("pr", "create"))
-        or (c.program == "glab" and c.args[:2] == ("mr", "create"))
-        for c in cmds
-    )
+    is_pr_create = any(c.program == "gh" and c.args[:2] == ("pr", "create") for c in cmds)
     if is_pr_create and any(c.unquoted_heredoc for c in cmds):
         return (
-            "PR／MR 內文禁用未加引號的 heredoc（例如 `<<EOF`），反引號與 `$` 會被 shell 展開；"
-            "請改用單引號 `<<'EOF'` 或 `--body-file`／`--description-file`。"
+            "PR 內文禁用未加引號的 heredoc（例如 `<<EOF`），反引號與 `$` 會被 shell 展開；"
+            "請改用單引號 `<<'EOF'` 或 `--body-file`。"
         )
 
     allow_no_verify = os.environ.get("ALLOW_NO_VERIFY") == "1"

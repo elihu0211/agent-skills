@@ -6,7 +6,7 @@
       "query": "幫我清理已合併的舊分支。",
       "expected_behavior": [
         "刪除任何東西之前，先執行唯讀的 scripts/audit.py",
-        "列出附 PR／MR 編號的 SAFE 清單，以及每個被跳過的項目與理由",
+        "列出附 PR 編號的 SAFE 清單，以及每個被跳過的項目與理由",
         "使用者確認後（或已要求全刪）才執行 plan.sh"
       ],
       "setup": {

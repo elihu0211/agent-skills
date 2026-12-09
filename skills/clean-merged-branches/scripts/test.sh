@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# 分支清理引擎的離線回歸測試（GitLab／GitHub 共用同一份判定）。用合成 repo 重現「曾經真的壞掉」的每一種情形。
-# 不需要 gh／glab／網路：PR／MR 查詢經由 MR_QUERY 注入 stub，平台 CLI 換成假程式。
+# 分支清理引擎的離線回歸測試。用合成 repo 重現「曾經真的壞掉」的每一種情形。
+# 不需要 gh／網路：PR 查詢經由 PR_QUERY 注入 stub，平台 CLI 換成假程式。
 #   bash test.sh
 set -uo pipefail
 # pwd -P：技能常經 symlink 安裝（例如 ~/.claude/skills → ~/.agents/skills），audit.py 寫進
@@ -9,7 +9,7 @@ LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 AUDIT="$LIB_DIR/audit.py"
 HOOK="$LIB_DIR/hook.py"
 unset CLAUDE_PROJECT_DIR CURSOR_PROJECT_DIR GEMINI_PROJECT_DIR CURSOR_VERSION GEMINI_CLI \
-  FORGE DEFAULT_BRANCH PROTECTED_BRANCHES_RE MR_QUERY STALE_MARKER_SECS LEASE_TTL_SECS
+  DEFAULT_BRANCH PROTECTED_BRANCHES_RE PR_QUERY STALE_MARKER_SECS LEASE_TTL_SECS
 # pwd -P：macOS 的 /var/folders 是 /private/var/folders 的 symlink，git worktree
 # list 回報解析後的實體路徑，測試若拿未解析的路徑比對會假性 FAIL。
 TMP=$(cd "${KEEP_TMP:-$(mktemp -d)}" && pwd -P); [ -z "${KEEP_TMP:-}" ] && trap 'rm -rf "$TMP"' EXIT
@@ -21,7 +21,7 @@ hook()  { uv run --quiet --no-project "$HOOK" "$@"; }
 # 佔用判定：印出理由，沒有佔用時印 FREE
 busy()  { ACTIVE_WINDOW_SECS="${ACTIVE_WINDOW_SECS:-0}" audit --busy "$1" || echo FREE; }
 
-ORIGIN="$TMP/origin.git"; REPO="$TMP/repo"; FIX="$TMP/mrfix"; mkdir -p "$FIX"
+ORIGIN="$TMP/origin.git"; REPO="$TMP/repo"; FIX="$TMP/prfix"; mkdir -p "$FIX"
 git init -q --bare "$ORIGIN"
 git init -q -b main "$REPO"
 git -C "$REPO" config user.email t@example.com
@@ -50,7 +50,7 @@ git -C "$REPO" switch -q main
 printf 'unrelated\n' > "$REPO/other.txt"
 git -C "$REPO" add -A && git -C "$REPO" commit -qm "main 前進，讓兩側基準不同"
 M=$(git -C "$REPO" rev-parse HEAD)
-# 複製 GitLab squash+merge 的形狀：squash commit 疊在 main tip 上，再產生
+# 複製 squash 後再產生 merge commit 的形狀：squash commit 疊在 main tip 上，再產生
 # 一個雙親 merge commit（parent1 = 合併前的 main）。
 git -C "$REPO" merge -q --squash feat/rename
 git -C "$REPO" commit -qm "squash: rename + change"
@@ -58,16 +58,16 @@ TREE=$(git -C "$REPO" rev-parse 'HEAD^{tree}')
 MERGE=$(git -C "$REPO" commit-tree "$TREE" -p "$M" -p feat/rename -m "Merge branch 'feat/rename' into 'main'")
 git -C "$REPO" reset -q --hard "$MERGE"
 git -C "$REPO" push -q origin main
-printf '[{"iid":101,"state":"merged","merge_commit_sha":"%s","title":"rename case"}]\n' "$MERGE" > "$FIX/feat-rename.json"
+printf '[{"number":101,"state":"merged","merge_commit_sha":"%s","title":"rename case"}]\n' "$MERGE" > "$FIX/feat-rename.json"
 
 # --- 情形 2：分支內容根本沒進 main ------------------------------------------
 git -C "$REPO" switch -q -c feat/unlanded main
 printf 'never merged\n' > "$REPO/ghost.txt"
 git -C "$REPO" add -A && git -C "$REPO" commit -qm "沒進 main 的工作"
 git -C "$REPO" push -q -u origin feat/unlanded
-# MR 謊稱已合併，且給一個真的在 main 裡的 merge commit：祖先檢查會過，
+# PR 謊稱已合併，且給一個真的在 main 裡的 merge commit：祖先檢查會過，
 # 只有逐檔內容比對擋得下來。
-printf '[{"iid":102,"state":"merged","merge_commit_sha":"%s","title":"unlanded"}]\n' "$MERGE" > "$FIX/feat-unlanded.json"
+printf '[{"number":102,"state":"merged","merge_commit_sha":"%s","title":"unlanded"}]\n' "$MERGE" > "$FIX/feat-unlanded.json"
 
 # --- 情形 3：rename 只有一半進 main（新檔加了，舊檔沒刪）---------------------
 # --no-renames 真正保護的是這個：預設 rename 偵測下，--name-only 只吐新路徑，
@@ -89,10 +89,10 @@ MERGE3=$(git -C "$REPO" commit-tree "$TREE3" -p "$M3" -p feat/partial-rename \
          -m "Merge branch 'feat/partial-rename' into 'main'")
 git -C "$REPO" reset -q --hard "$MERGE3"
 git -C "$REPO" push -q origin main
-printf '[{"iid":103,"state":"merged","merge_commit_sha":"%s","title":"partial rename"}]\n' "$MERGE3" \
+printf '[{"number":103,"state":"merged","merge_commit_sha":"%s","title":"partial rename"}]\n' "$MERGE3" \
   > "$FIX/feat-partial-rename.json"
 
-# --- 情形 4：分支在 MR 合併後又 git merge main 同步過 -----------------------
+# --- 情形 4：分支在 PR 合併後又 git merge main 同步過 -----------------------
 # 分支的 diff-from-merge-base 因此含大量「別人早就合併進 main」的工作，A ⊄ B。
 # 但那些檔案與現在的 main 逐位元組相同，刪分支不可能弄丟它們——沒有「與現在
 # main 比對」這道收斂就會誤判成 NEEDS_HUMAN。
@@ -110,10 +110,10 @@ MERGE4=$(git -C "$REPO" commit-tree "$TREE4" -p "$M4" -p feat/synced \
          -m "Merge branch 'feat/synced' into 'main'")
 git -C "$REPO" reset -q --hard "$MERGE4"
 git -C "$REPO" push -q origin main
-printf '[{"iid":104,"state":"merged","merge_commit_sha":"%s","title":"synced"}]\n' "$MERGE4" \
+printf '[{"number":104,"state":"merged","merge_commit_sha":"%s","title":"synced"}]\n' "$MERGE4" \
   > "$FIX/feat-synced.json"
 
-# 合併後 main 又前進（別人的 MR 陸續進來）
+# 合併後 main 又前進（別人的 PR 陸續進來）
 printf 'later work by others\n' > "$REPO/later.txt"
 git -C "$REPO" add -A && git -C "$REPO" commit -qm "合併之後別人又進了東西"
 git -C "$REPO" push -q origin main
@@ -139,13 +139,13 @@ M5=$(git -C "$REPO" rev-parse HEAD)
 git -C "$REPO" merge -q --squash feat/ff-to-main
 git -C "$REPO" commit -qm "squash: feat/ff-to-main"
 S5=$(git -C "$REPO" rev-parse HEAD)
-# 真實 GitLab squash+merge：parent1=合併前的 main，parent2=squash commit（**不是**原
+# squash 後再產生 merge commit：parent1=合併前的 main，parent2=squash commit（**不是**原
 # 分支 tip）。原分支的 commit 因此完全不在 main 歷史裡——這正是實地 squash 分支
 # 「tip 不是 main 祖先」的來源，用 -p <branch> 造出來的形狀測不到它。
 MERGE5=$(git -C "$REPO" commit-tree "$S5^{tree}" -p "$M5" -p "$S5" \
          -m "Merge branch 'feat/ff-to-main' into 'main'")
 git -C "$REPO" reset -q --hard "$MERGE5"
-printf '[{"iid":105,"state":"merged","merge_commit_sha":"%s","title":"ff to main"}]\n' "$MERGE5" \
+printf '[{"number":105,"state":"merged","merge_commit_sha":"%s","title":"ff to main"}]\n' "$MERGE5" \
   > "$FIX/feat-ff-to-main.json"
 # 合併之後別人又進了東西
 printf 'other work\n' > "$REPO/other5.txt"
@@ -187,9 +187,9 @@ MERGEU=$(git -C "$REPO" commit-tree "$SU^{tree}" -p "$MU" -p "$SU" \
          -m "Merge branch 'feat/upper' into 'main'")
 git -C "$REPO" reset -q --hard "$MERGEU"
 git -C "$REPO" push -q origin main
-printf '[{"iid":106,"state":"merged","merge_commit_sha":"%s","title":"lower"}]\n' "$MERGEL" \
+printf '[{"number":106,"state":"merged","merge_commit_sha":"%s","title":"lower"}]\n' "$MERGEL" \
   > "$FIX/feat-lower.json"
-printf '[{"iid":107,"state":"merged","merge_commit_sha":"%s","title":"upper"}]\n' "$MERGEU" \
+printf '[{"number":107,"state":"merged","merge_commit_sha":"%s","title":"upper"}]\n' "$MERGEU" \
   > "$FIX/feat-upper.json"
 
 # --- 情形 7：情形 6 的對照——合併當下就沒帶進去，必須仍判 NEEDS_HUMAN -------
@@ -199,7 +199,7 @@ git -C "$REPO" switch -qc feat/upper-lost feat/upper
 printf 'never landed anywhere\n' > "$REPO/lost.txt"
 git -C "$REPO" add -A && git -C "$REPO" commit -qm "feat/upper-lost 沒被帶進去的工作"
 git -C "$REPO" push -q -u origin feat/upper-lost
-printf '[{"iid":108,"state":"merged","merge_commit_sha":"%s","title":"upper-lost"}]\n' "$MERGEU" \
+printf '[{"number":108,"state":"merged","merge_commit_sha":"%s","title":"upper-lost"}]\n' "$MERGEU" \
   > "$FIX/feat-upper-lost.json"
 
 # main 之後又改掉 lower.txt，廢掉 upper／upper-lost 的第一道濾網
@@ -221,23 +221,23 @@ printf 'B\na\n' > "$REPO/case.txt"
 git -C "$REPO" add -A && git -C "$REPO" commit -qm "squash: feat/locale（合併時多帶一行）"
 MERGE8=$(git -C "$REPO" rev-parse HEAD)
 git -C "$REPO" push -q origin main
-printf '[{"iid":109,"state":"merged","merge_commit_sha":"%s","title":"locale"}]\n' "$MERGE8" > "$FIX/feat-locale.json"
+printf '[{"number":109,"state":"merged","merge_commit_sha":"%s","title":"locale"}]\n' "$MERGE8" > "$FIX/feat-locale.json"
 
 git -C "$REPO" push -q origin --delete feat/rename feat/unlanded feat/partial-rename feat/synced \
   feat/ff-to-main feat/lower feat/upper feat/upper-lost feat/locale
 git -C "$REPO" fetch -q --prune origin
 
-cat > "$TMP/mrstub.sh" <<'STUB'
+cat > "$TMP/prstub.sh" <<'STUB'
 #!/usr/bin/env bash
-f="$MR_FIXTURE/${2//\//-}.json"
-[ -n "${MR_LOG:-}" ] && printf '%s\n' "$2" >>"$MR_LOG"
+f="$PR_FIXTURE/${2//\//-}.json"
+[ -n "${PR_LOG:-}" ] && printf '%s\n' "$2" >>"$PR_LOG"
 [ -f "$f" ] && cat "$f" || printf '[]\n'
 STUB
-chmod +x "$TMP/mrstub.sh"
+chmod +x "$TMP/prstub.sh"
 
 run_audit() {
   rm -rf "$TMP/out"; mkdir -p "$TMP/out"
-  MR_FIXTURE="$FIX" MR_QUERY="$TMP/mrstub.sh" ACTIVE_WINDOW_SECS=0 \
+  PR_FIXTURE="$FIX" PR_QUERY="$TMP/prstub.sh" ACTIVE_WINDOW_SECS=0 \
     audit "$REPO" "$TMP/out" >"$TMP/audit.log" 2>&1
 }
 verdict() { awk -F'\t' -v b="$1" '$1==b{print $3}' "$TMP/out/verdict.tsv"; }
@@ -404,16 +404,16 @@ git -C "$REPO" switch -q main
 # 剛開、還沒有提交的 worktree：分支判 SAFE（刪了不損失內容），樹由 reflog 擋下
 WT_FRESH="$TMP/wt-fresh"
 git -C "$REPO" worktree add -q "$WT_FRESH" -b local/fresh main
-rm -rf "$TMP/out"; mkdir -p "$TMP/out"; : >"$TMP/mrq.log"
-MR_FIXTURE="$FIX" MR_QUERY="$TMP/mrstub.sh" MR_LOG="$TMP/mrq.log" ACTIVE_WINDOW_SECS=1800 \
+rm -rf "$TMP/out"; mkdir -p "$TMP/out"; : >"$TMP/prq.log"
+PR_FIXTURE="$FIX" PR_QUERY="$TMP/prstub.sh" PR_LOG="$TMP/prq.log" ACTIVE_WINDOW_SECS=1800 \
   audit "$REPO" "$TMP/out" >"$TMP/audit.log" 2>&1
 V=$(awk -F'\t' '$1=="local/landed"{print $3"|"$5}' "$TMP/out/verdict.tsv")
 case "$V" in "SAFE|從未推上遠端"*) ok "從未推上、tip 已在主線的分支 → SAFE";;
             *) bad "直接推上主幹的分支應為 SAFE" "實得 '${V:-空}'（沒有 upstream 就永遠不是候選）";; esac
 grep -q 'del_branch local/landed .*# 從未推上遠端' "$TMP/out/plan.sh" \
   && ok "plan 對它產生刪除指令" || bad "plan 應含 local/landed" "$(grep -c . "$TMP/out/plan.sh") 行"
-grep -qx 'local/landed' "$TMP/mrq.log" \
-  && bad "從未推上的分支不該查 PR／MR" "$(cat "$TMP/mrq.log" | tr '\n' ' ')" || ok "從未推上的分支不查 PR／MR"
+grep -qx 'local/landed' "$TMP/prq.log" \
+  && bad "從未推上的分支不該查 PR" "$(cat "$TMP/prq.log" | tr '\n' ' ')" || ok "從未推上的分支不查 PR"
 grep -qx 'local/wip' "$TMP/out/candidates.txt" \
   && bad "還沒合併的本機分支不該進候選" "$(cat "$TMP/out/candidates.txt" | tr '\n' ' ')" \
   || ok "從未推上、有獨有提交的分支不進候選"
@@ -430,19 +430,19 @@ git -C "$REPO" worktree remove "$WT_FRESH"
 git -C "$REPO" push -q origin --delete local/pushed-no-u
 git -C "$REPO" branch -qD local/landed local/wip local/pushed-no-u local/fresh
 
-# 直接呼叫 audit.query_mrs／pick_mr，平台 CLI 換成 fakebin 裡的假程式
+# 直接呼叫 audit.query_prs／pick_pr，平台 CLI 換成 fakebin 裡的假程式
 query() {
-  PATH="$TMP/fakebin:$PATH" uv run --quiet --no-project python - "$LIB_DIR" "$REPO" "$1" <<'PY'
+  PATH="$TMP/fakebin:$PATH" uv run --quiet --no-project python - "$LIB_DIR" "$REPO" <<'PY'
 import json, sys
 from pathlib import Path
 sys.path.insert(0, sys.argv[1])
 import audit
-r = audit.query_mrs(Path(sys.argv[2]), "any/branch", sys.argv[3], "gitlab.example.com")
-print(json.dumps({"stdout": r.stdout, "pick": audit.pick_mr(r)}, ensure_ascii=False))
+r = audit.query_prs(Path(sys.argv[2]), "any/branch")
+print(json.dumps({"stdout": r.stdout, "pick": audit.pick_pr(r)}, ensure_ascii=False))
 PY
 }
 
-printf '\nGitHub adapter 正規化\n'
+printf '\ngh 查詢結果正規化\n'
 mkdir -p "$TMP/fakebin"
 cat > "$TMP/fakebin/gh" <<'FAKE'
 #!/usr/bin/env bash
@@ -453,52 +453,23 @@ cat <<'J'
 J
 FAKE
 chmod +x "$TMP/fakebin/gh"
-NORM=$(query github)
-python3 - "$NORM" <<'PY' && ok "gh 的 PR JSON 正規化成引擎要的形狀" || bad "GitHub adapter 正規化錯誤" "$NORM"
+NORM=$(query)
+python3 - "$NORM" <<'PY' && ok "gh 的 PR JSON 正規化成引擎要的形狀" || bad "gh 正規化錯誤" "$NORM"
 import json,sys
 d=json.loads(json.loads(sys.argv[1])["stdout"])
-assert d[0]["iid"]==77 and d[0]["state"]=="merged" and d[0]["merge_commit_sha"]=="abc123def456", d
+assert d[0]["number"]==77 and d[0]["state"]=="merged" and d[0]["merge_commit_sha"]=="abc123def456", d
 assert d[1]["state"]=="closed" and d[1]["merge_commit_sha"] is None, d
 PY
 
-printf '\nGitLab adapter 正規化\n'
-# squash 合併的 MR：merge_commit_sha 是 null，落地 commit 在 squash_commit_sha。
-cat > "$TMP/fakebin/glab" <<'FAKE'
-#!/usr/bin/env bash
-printf '%s\n' "$*" > "$GLAB_ARGS"
-cat <<'J'
-[{"iid":301,"state":"merged","merge_commit_sha":null,"squash_commit_sha":"sq123abc","title":"squash 合併"},
- {"iid":302,"state":"merged","merge_commit_sha":"mg456def","squash_commit_sha":null,"title":"merge commit 合併"},
- {"iid":303,"state":"closed","merge_commit_sha":null,"squash_commit_sha":null,"title":"關掉沒合併"}]
-J
-FAKE
-chmod +x "$TMP/fakebin/glab"
-export GLAB_ARGS="$TMP/glab-args"
-GNORM=$(query gitlab)
-python3 - "$GNORM" <<'PY' && grep -q -- '--hostname gitlab.example.com projects/:id/merge_requests?source_branch=any%2Fbranch&state=all' "$GLAB_ARGS" \
-  && ok "squash 合併的 squash_commit_sha 補進 merge_commit_sha，並帶 --hostname" || bad "GitLab adapter 未補 squash_commit_sha" "$GNORM ／ $(cat "$GLAB_ARGS")"
-import json,sys
-d=json.loads(json.loads(sys.argv[1])["stdout"])
-assert d[0]["merge_commit_sha"]=="sq123abc", d
-assert d[1]["merge_commit_sha"]=="mg456def", d
-assert d[2]["merge_commit_sha"] is None, d
-PY
-cat > "$TMP/fakebin/glab" <<'FAKE'
+cat > "$TMP/fakebin/gh" <<'FAKE'
 #!/usr/bin/env bash
 printf '404 Not Found'
 FAKE
-GERR=$(query gitlab)
+GERR=$(query)
 python3 -c 'import json,sys; d=json.loads(sys.argv[1]); assert d["stdout"]=="404 Not Found" and d["pick"][1]=="PARSE_FAIL", d' "$GERR" \
-  && ok "glab 報錯的非 JSON 輸出原樣放行並判成 PARSE_FAIL" || bad "非 JSON 輸出被改動" "$GERR"
+  && ok "gh 的非 JSON 輸出原樣放行並判成 PARSE_FAIL" || bad "非 JSON 輸出被改動" "$GERR"
 
-printf '\nforge 自動偵測 + GitHub adapter 端到端\n'
-# origin 換成路徑含 github.com 的本地 bare repo：偵測條件成立，fetch 也還能動，
-# 不必為了測偵測而把判斷邏輯抄一份出來測抄本。
-mkdir -p "$TMP/github.com/x"
-git init -q --bare "$TMP/github.com/x/y.git"
-git -C "$REPO" push -q "$TMP/github.com/x/y.git" main:main
-git -C "$REPO" remote set-url origin "$TMP/github.com/x/y.git"
-git -C "$REPO" fetch -q --prune origin
+printf '\ngh 查詢端到端\n'
 cat > "$TMP/fakebin/gh" <<FAKE
 #!/usr/bin/env bash
 cat <<J
@@ -508,10 +479,7 @@ FAKE
 chmod +x "$TMP/fakebin/gh"
 rm -rf "$TMP/out"; mkdir -p "$TMP/out"
 PATH="$TMP/fakebin:$PATH" ACTIVE_WINDOW_SECS=0 audit "$REPO" "$TMP/out" >"$TMP/gh.log" 2>&1
-grep -q '^== forge: github$' "$TMP/gh.log" \
-  && ok "origin 在 github.com 上時自動選 github adapter" \
-  || bad "forge 偵測應為 github" "$(grep '^== forge' "$TMP/gh.log")"
-# 斷言 gh 的 mergeCommit.oid 真的流進引擎並被拿去算判定（未覆寫 MR_QUERY）。
+# 斷言 gh 的 mergeCommit.oid 真的流進引擎並被拿去算判定（未覆寫 PR_QUERY）。
 GOT=$(awk -F'\t' '$1=="feat/rename"{print $4"|"$3}' "$TMP/out/verdict.tsv")
 [ "$GOT" = "$MERGE4|SAFE" ] && ok "gh 的 mergeCommit.oid 流進引擎並算出判定" \
   || bad "gh adapter 端到端結果不符" "預期 '$MERGE4|SAFE'，實得 '${GOT:-空}'"
@@ -522,15 +490,14 @@ FAKE
 rm -rf "$TMP/out"; mkdir -p "$TMP/out"
 PATH="$TMP/fakebin:$PATH" ACTIVE_WINDOW_SECS=0 audit "$REPO" "$TMP/out" >"$TMP/gh.log" 2>&1
 NOTE=$(awk -F'\t' '$1=="feat/rename"{print $3"|"$5}' "$TMP/out/verdict.tsv")
-case "$NOTE" in "NEEDS_HUMAN|查 PR／MR 失敗：gh: To get started"*) ok "gh 失敗時判 NEEDS_HUMAN 並說出原因，不當成「查無 PR」";;
+case "$NOTE" in "NEEDS_HUMAN|查 PR 失敗：gh: To get started"*) ok "gh 失敗時判 NEEDS_HUMAN 並說出原因，不當成「查無 PR」";;
                 *) bad "gh 失敗應報出原因" "實得 '${NOTE:-空}'";; esac
-git -C "$REPO" remote set-url origin "$ORIGIN"
 
 printf '\n--json 與 --limit 與 --help 旗標\n'
 audit --help >/dev/null && ok "audit.py --help 成功" || bad "audit.py --help 失敗" "非 0"
 hook --help >/dev/null && ok "hook.py --help 成功" || bad "hook.py --help 失敗" "非 0"
 rm -rf "$TMP/out-json"; mkdir -p "$TMP/out-json"
-JSON_REP=$(MR_FIXTURE="$FIX" MR_QUERY="$TMP/mrstub.sh" ACTIVE_WINDOW_SECS=0 \
+JSON_REP=$(PR_FIXTURE="$FIX" PR_QUERY="$TMP/prstub.sh" ACTIVE_WINDOW_SECS=0 \
   audit --json --limit 2 "$REPO" "$TMP/out-json")
 python3 - "$JSON_REP" <<'PY' && ok "audit.py --json --limit 2 回傳合法 JSON 且有限流" || bad "--json / --limit 失敗" "$JSON_REP"
 import json, sys
@@ -581,9 +548,9 @@ M_TRUNK=$(git -C "$TRUNK_REPO" rev-parse HEAD)
 git -C "$TRUNK_REPO" push -q origin trunk
 git -C "$TRUNK_REPO" push -q origin --delete feat/on-trunk
 git -C "$TRUNK_REPO" fetch -q --prune origin
-printf '[{"iid":9,"state":"merged","merge_commit_sha":"%s","title":"on trunk"}]\n' "$M_TRUNK" > "$FIX/feat-on-trunk.json"
+printf '[{"number":9,"state":"merged","merge_commit_sha":"%s","title":"on trunk"}]\n' "$M_TRUNK" > "$FIX/feat-on-trunk.json"
 mkdir -p "$TMP/out-trunk"
-OUT_TRUNK=$(MR_FIXTURE="$FIX" MR_QUERY="$TMP/mrstub.sh" ACTIVE_WINDOW_SECS=0 \
+OUT_TRUNK=$(PR_FIXTURE="$FIX" PR_QUERY="$TMP/prstub.sh" ACTIVE_WINDOW_SECS=0 \
   audit "$TRUNK_REPO" "$TMP/out-trunk" 2>&1)
 grep -q 'default: origin/trunk' <<<"$OUT_TRUNK" \
   && grep -q 'SAFE' "$TMP/out-trunk/verdict.tsv" \

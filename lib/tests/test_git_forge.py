@@ -1,4 +1,4 @@
-"""git_forge：clean-merged-branches 與 open-pull-request 共用的遠端與預設主幹偵測。"""
+"""git_forge：clean-merged-branches 與 open-pull-request 共用的預設主幹偵測。"""
 
 from __future__ import annotations
 
@@ -9,25 +9,7 @@ from pathlib import Path
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from git_forge import detect_default_ref, parse_remote  # noqa: E402
-
-
-@pytest.mark.parametrize(
-    ("url", "default_gh", "expected"),
-    [
-        ("https://github.com/acme/demo.git", "", ("github", "github.com")),
-        ("git@github.com:acme/demo.git", "", ("github", "github.com")),
-        ("https://github.example.com/acme/demo.git", "", ("github", "github.example.com")),
-        ("https://gitlab.example.com/g/p.git", "", ("gitlab", "gitlab.example.com")),
-        ("git@gitlab.internal:g/p.git", "", ("gitlab", "gitlab.internal")),
-        ("/tmp/github.com/acme/demo.git", "", ("github", "")),
-        ("/tmp/github.com/acme/demo.git", "github.com", ("github", "github.com")),
-        ("https://git.example.com/acme/demo.git", "", ("", "git.example.com")),
-        ("/tmp/plain-bare.git", "", ("", "")),
-    ],
-)
-def test_parse_remote(url: str, default_gh: str, expected: tuple[str, str]) -> None:
-    assert parse_remote(url, default_github_host=default_gh) == expected
+from git_forge import detect_default_ref  # noqa: E402
 
 
 def _init_repo_with_remote(tmp_path: Path, branch: str, *, set_origin_head: bool) -> Path:

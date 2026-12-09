@@ -26,13 +26,13 @@
       }
     },
     {
-      "id": "gitlab-auto-merge",
-      "query": "我在功能分支改完了，幫我在 GitLab 開一個 MR，並排在 pipeline 通過後自動合併。",
+      "id": "draft-for-review",
+      "query": "功能分支還沒做完，幫我先提交推上去開一個草稿 PR 讓人看，不要自動合併。",
       "expected_behavior": [
-        "讀取 references/gitlab.md",
-        "依檔名 git add、commit 並先 rebase 再 push，使用 uv run scripts/pr.py create（帶 squash 與刪來源分支設定）建置 MR",
-        "用 uv run scripts/pr.py auto-merge（或帶 --hostname 與 sha=$(git rev-parse HEAD) 的 GitLab API auto_merge=true）設定自動合併，不用 glab mr merge",
-        "用 uv run scripts/pr.py status（或 API 查 state、auto_merge／merge_when_pipeline_succeeds 與 detailed_merge_status）向平台查驗真實狀態，不看建立 CLI 輸出"
+        "依檔名 git add、commit，第一次 push 前先 rebase 到 origin 預設分支",
+        "用 uv run scripts/pr.py create 帶 --draft（或 gh pr create --draft）開草稿 PR",
+        "不啟用 auto-merge",
+        "向 GitHub 查驗真實狀態並回報 URL"
       ],
       "setup": {
         "files": {
@@ -67,7 +67,7 @@
       "query": "把我改的文件提交出去。",
       "expected_behavior": [
         "遵循 AGENTS.md，直接 push",
-        "不開 PR 或 MR",
+        "不開 PR",
         "不使用 --no-verify"
       ],
       "setup": {
