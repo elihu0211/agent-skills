@@ -74,6 +74,8 @@
 }
 ```
 
+核對（2026-12-09）：設定格式、`$CLAUDE_PROJECT_DIR`、`~/.claude/settings.json` 套用本機所有專案見 [Hooks](https://code.claude.com/docs/en/hooks) 與 [Settings](https://code.claude.com/docs/en/settings)；寫檔工具 `Write`、`Edit` 見 [Tools reference](https://code.claude.com/docs/en/tools-reference)，該頁未列 `MultiEdit`（matcher 多列它不影響另兩個）。`Stop` 的輸入欄位與續跑上限只讀到摘要。
+
 ## Cursor（`.cursor/hooks.json`）
 
 ```json
@@ -95,7 +97,7 @@
 }
 ```
 
-`preToolUse` 的 matcher 可用 `Write`，輸出以 `permission: "allow"|"deny"` 決定放行（[Cursor hooks](https://cursor.com/docs/agent/hooks)，2026-12-05 核對）。`beforeShellExecution` 的輸入是最上層的 `command`、`cwd`、`sandbox`，沒有檔案路徑，接在那裡永遠不會擋。檔案路徑只讀文件欄位：`preToolUse` 的 `tool_input.file_path`，以及 `afterFileEdit`／`beforeReadFile` 最上層的 `file_path`。`path`、`TargetFile`、`file` 這些別名不讀；對不上就沒有路徑，守衛放行。接上後先試建一份 `.cursorrules` 確認會被擋。
+`hooks.json` 用 `version: 1`，`preToolUse` 的 matcher 可用 `Write`，輸出以 `permission: "allow"|"deny"` 決定放行（[Cursor hooks](https://cursor.com/docs/agent/hooks)，轉址至 docs.grok.com，2026-12-09 核對）。其餘宿主行為同日只讀到摘要或未見明文，未逐字核對：`beforeShellExecution` 的輸入是最上層的 `command`、`cwd`、`sandbox`，沒有檔案路徑，接在那裡永遠不會擋；`$CURSOR_PROJECT_DIR` 是專案根。守衛取檔案路徑的欄位是 `preToolUse` 的 `tool_input.file_path`，以及 `afterFileEdit`／`beforeReadFile` 最上層的 `file_path`；`path`、`TargetFile`、`file` 這些別名不讀，對不上就沒有路徑，守衛放行。接上後先試建一份 `.cursorrules` 確認會被擋。
 
 ## Gemini CLI（`.gemini/settings.json`）
 
@@ -129,11 +131,25 @@
 }
 ```
 
+核對（2026-12-09）：設定格式與 `$GEMINI_PROJECT_DIR` 見 [Hooks](https://geminicli.com/docs/hooks/)；`BeforeTool` 的 `deny` 擋下工具、`AfterAgent` 的 `deny` 要求重答見 [Hooks reference](https://geminicli.com/docs/hooks/reference/)；寫檔工具 `write_file`、`replace` 見 [File system tools](https://geminicli.com/docs/tools/file-system/)，該頁未列 `edit_file`（matcher 多列它不影響另兩個）。
+
 ## 獨立 CLI 與 CI
 
+CI 在專案根執行（技能須裝在專案裡）：
+
 ```bash
-uv run --quiet --no-project scripts/guard.py --json --root . AGENTS.md CLAUDE.md
+guard=.agents/skills/maintain-agent-context/scripts/guard.py
+uv run --quiet --no-project "$guard" --root .
+git ls-files -z -- '*CLAUDE.md' '*CLAUDE.local.md' '*.cursorrules' ':!.agents/skills' | xargs -0 uv run --quiet --no-project "$guard" --root .
 ```
 
-列出的檔案逐一做寫入前的檢查；不論有沒有列檔案，都會檢查整個專案的逐技能軟連結，所以 CI 只跑 `guard.py --root .` 也行。結束碼：`0` 無違規、`1` 有違規（預設文字印到 stderr）、`2` 鎖定檔或設定檔 JSON 無法解析。`--json` 印出 `{"ok", "issues": [{"code", "path", "message"}]}`。命令列檢查的是磁碟上的現況，不知道將要寫入的內容。
+第一個 `guard.py` 檢查逐技能軟連結；第二個再對版控裡實際存在的指示檔逐一做寫入前的檢查。不要寫死檔名：列出的檔案不存在時，檢查的是「建立它會不會違規」，所以只有 `AGENTS.md` 的專案列了 `CLAUDE.md` 也會失敗。
+
+寫入前想先問某個路徑能不能建，才直接列它：
+
+```bash
+uv run --quiet --no-project .agents/skills/maintain-agent-context/scripts/guard.py --json --root . CLAUDE.md
+```
+
+不論有沒有列檔案，都會檢查整個專案的逐技能軟連結。結束碼：`0` 無違規、`1` 有違規（預設文字印到 stderr）、`2` 鎖定檔或設定檔 JSON 無法解析。`--json` 印出 `{"ok", "issues": [{"code", "path", "message"}]}`。命令列檢查的是磁碟上的現況，不知道將要寫入的內容。
 
