@@ -141,6 +141,14 @@ def _figure_cap_h(t: Theme, it: dict[str, Any], cap_h: float | None) -> float:
     return n * line_height(t.size("shots", "caption"), t.type.line_em, 1.15) + (n - 1) * 4.0 / 72.0
 
 
+def _figure_cap_gap(t: Theme) -> float:
+    """圖說與最後一張卡片之間的距離：卡片間距再加一行圖說高。
+
+    圖說沒有上緣線，只隔一個卡片間距會被讀成最後一張卡片的內文；多留一行才看得出它是圖的說明。
+    """
+    return t.layout.stack_gap + line_height(t.size("shots", "caption"), t.type.line_em, 1.15)
+
+
 def _floor(t: Theme, kw: Mapping[str, Any], ctx: Context) -> float:
     """卡片欄疊起來的高度；大圖另加圖說列與它和卡片之間的距離（圖撐滿區塊高度，卡片欄只拿圖高扣掉這兩項）。"""
     side = kw.get("side")
@@ -152,7 +160,7 @@ def _floor(t: Theme, kw: Mapping[str, Any], ctx: Context) -> float:
             t,
             side,
             side_width(t, side, it),
-            extra=_figure_cap_h(t, it, kw.get("cap_h")) + t.layout.stack_gap,
+            extra=_figure_cap_h(t, it, kw.get("cap_h")) + _figure_cap_gap(t),
             avail=ctx.avail,
         )
     return side_floor(t, side, side_col(t, side, ctx.side_min), avail=ctx.avail)
@@ -199,7 +207,7 @@ def _figure(
             color=t.gray,
             anchor=MSO_ANCHOR.BOTTOM,
         )
-        card_stack(t, slide, sx, y, sw, ih - cap - lay.stack_gap, side, bullet=False)
+        card_stack(t, slide, sx, y, sw, ih - cap - _figure_cap_gap(t), side, bullet=False)
         return ih
     cap = 0.56 if cap_h is None else cap_h
     iw = min((height - cap) / aspect, lay.width)
