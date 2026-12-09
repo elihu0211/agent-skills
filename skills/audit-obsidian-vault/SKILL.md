@@ -42,7 +42,7 @@ metadata:
    - `lead_links_topic`：H1 後第一段的第一個 Wikilink 指向 `topics` 第一項（H1 後緊接標題或程式碼區塊視為沒有首段）。
    - `forbid_topic_tag`：`tags` 不重複所屬主題資料夾名或 `moc`。
    - `chapter_step`（如 `100`）：以 `topics` 第一項把筆記歸到父 MOC。頂層主題 MOC 與總入口以外的父 MOC 是章入口，它的 `order_key`（預設 `order`）須為步長的倍數，子筆記落在 `章號+1`–`章號+步長−1`；同一父 MOC 的子筆記不得重號（總入口底下不比）。直接掛在頂層主題 MOC 下的筆記只比重號，不比區間。
-   - `chapter_name_pattern`：章入口檔名（不含 `.md`）的完整比對正規式，`{topic}` 代入主題資料夾名，例如 `{topic} .+總覽`。
+   - `chapter_name_pattern`：章入口檔名（不含 `.md`）的完整比對正規式，`{topic}` 代入主題資料夾名，例如 `{topic} .+總覽`；要同時設正整數的 `chapter_step`，否則以結束碼 `2` 停下。
 
 ### 連結怎麼解析
 
@@ -88,7 +88,7 @@ uv run scripts/audit.py [vault-path] [--layout template|graph] [--config 檔案]
 | `forbidden_filenames`、`max_depth` | graph | 禁用殼檔名；路徑段數上限（`null` 為預設 3，`0` 不限） |
 | `h1_matches_filename`、`required_sections`、`required_sections_types`、`tail_sections` | 共用 | 正文骨架，預設不查（見稽核維度） |
 | `forbid_platforms_folders`、`lead_links_topic`、`forbid_topic_tag` | graph | 不放 `platforms` 的頂層資料夾；首段連回所屬 MOC；`tags` 不重複主題名，預設不查 |
-| `order_key`、`chapter_step`、`chapter_name_pattern` | graph | 閱讀順序欄位（預設 `order`）；章號步長（`null` 不查）；章入口檔名正規式（無效時結束碼 `2`） |
+| `order_key`、`chapter_step`、`chapter_name_pattern` | graph | 閱讀順序欄位（預設 `order`）；章號步長（`null` 或 `0` 不查，負數結束碼 `2`）；章入口檔名正規式（無效或缺 `chapter_step` 時結束碼 `2`） |
 
 `graph` 模式建議設定範例：
 
@@ -127,5 +127,5 @@ uv run scripts/audit.py [vault-path] [--layout template|graph] [--config 檔案]
 
 ## 規則
 
-- 腳本不改檔；不要為了讓報告通過而刪掉有內容的孤兒筆記，先補連結或 `topics`。
+- 腳本不改檔；不要為了讓報告通過而刪掉有內容的孤兒筆記。孤兒看的是有沒有被連到：從相關筆記（如所屬章首或庫首頁）加一個指向它的 `[[連結]]`，在孤兒自己身上加連結或 `topics` 不會消除。
 - 驗證本技能的腳本：`bash scripts/test.sh`。

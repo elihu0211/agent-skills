@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -42,6 +43,20 @@ def _git(cwd: Path, *args: str) -> subprocess.CompletedProcess[str]:
     return _run(["git", *args], cwd=cwd, timeout=60)
 
 
+def _gh(repo: Path, args: list[str], timeout: int) -> subprocess.CompletedProcess[str]:
+    if shutil.which("gh") is None:
+        raise RuntimeError("找不到 gh：先安裝 GitHub CLI（https://cli.github.com），再執行 gh auth login")
+    return _run(["gh", *args], cwd=repo, timeout=timeout)
+
+
+def _require_github(repo: Path, timeout: int) -> None:
+    """在 commit、push 之前就停下：由 gh 判斷遠端是不是它能操作的 GitHub（含 GHE），不自己猜主機名。"""
+    r = _gh(repo, ["repo", "view", "--json", "url"], timeout)
+    if r.returncode != 0:
+        reason = (r.stderr.strip().splitlines() or [f"結束碼 {r.returncode}"])[0]
+        raise RuntimeError(f"gh 查不到這個 repo（本技能只支援 GitHub）：{reason}")
+
+
 def _ok(r: subprocess.CompletedProcess[str], what: str) -> str:
     if r.returncode != 0:
         raise RuntimeError(r.stderr.strip() or r.stdout.strip() or f"{what} 失敗（結束碼 {r.returncode}）")
@@ -63,15 +78,18 @@ def _detect_default_branch(repo: Path, override: str | None) -> str:
 
 
 def _find_templates(repo: Path) -> list[Path]:
-    candidates = [
-        repo / ".github" / "pull_request_template.md",
-        repo / ".github" / "PULL_REQUEST_TEMPLATE.md",
-        repo / "PULL_REQUEST_TEMPLATE.md",
+    # 比對目錄裡的實際檔名（大小寫不拘）：逐一測候選路徑，在不分大小寫的檔案系統上會把同一份列兩次
+    found = [
+        p
+        for folder in (repo / ".github", repo)
+        if folder.is_dir()
+        for p in sorted(folder.iterdir())
+        if p.name.lower() == "pull_request_template.md"
     ]
     folder = repo / ".github" / "PULL_REQUEST_TEMPLATE"
     if folder.is_dir():
-        candidates.extend(sorted(folder.glob("*.md")))
-    return [p for p in candidates if p.is_file()]
+        found.extend(sorted(folder.glob("*.md")))
+    return [p for p in found if p.is_file()]
 
 
 def _current_branch(repo: Path) -> str:
@@ -79,6 +97,7 @@ def _current_branch(repo: Path) -> str:
 
 
 def cmd_inspect(repo: Path, args: argparse.Namespace) -> dict[str, Any]:
+    _require_github(repo, args.timeout)
     default_branch = _detect_default_branch(repo, args.target)
     status_lines = [ln for ln in _git(repo, "status", "--porcelain=v1").stdout.splitlines() if ln.strip()]
     ahead_res = _git(repo, "log", f"origin/{default_branch}..HEAD", "--oneline")
@@ -103,11 +122,11 @@ def cmd_create(repo: Path, args: argparse.Namespace) -> dict[str, Any]:
     body_path = Path(args.body_file).resolve() if args.body_file else None
     if body_path and not body_path.is_file():
         raise RuntimeError(f"找不到內文檔案: {body_path}")
-    cmd = ["gh", "pr", "create", "--base", target, "--head", branch, "--title", args.title]
+    cmd = ["pr", "create", "--base", target, "--head", branch, "--title", args.title]
     cmd += ["--body-file", str(body_path)] if body_path else ["--body", args.body or ""]
     if args.draft:
         cmd.append("--draft")
-    out = _ok(_run(cmd, cwd=repo, timeout=args.timeout), "gh pr create")
+    out = _ok(_gh(repo, cmd, args.timeout), "gh pr create")
     return {"branch": branch, "target": target, "url": out.strip()}
 
 
@@ -115,22 +134,22 @@ def _resolve_id(repo: Path, args: argparse.Namespace) -> str:
     if args.id:
         return args.id
     branch = _current_branch(repo)
-    r = _run(["gh", "pr", "view", branch, "--json", "number"], cwd=repo, timeout=args.timeout)
+    r = _gh(repo, ["pr", "view", branch, "--json", "number"], args.timeout)
     return str(json.loads(_ok(r, f"查分支 {branch} 的 PR"))["number"])
 
 
 def cmd_auto_merge(repo: Path, args: argparse.Namespace) -> dict[str, Any]:
     item_id = _resolve_id(repo, args)
     sha = args.sha or _git(repo, "rev-parse", "HEAD").stdout.strip()
-    cmd = ["gh", "pr", "merge", item_id, "--auto", f"--{args.strategy}", "--match-head-commit", sha]
+    cmd = ["pr", "merge", item_id, "--auto", f"--{args.strategy}", "--match-head-commit", sha]
     if args.delete_branch:
         cmd.append("--delete-branch")
-    out = _ok(_run(cmd, cwd=repo, timeout=args.timeout), "gh pr merge --auto")
+    out = _ok(_gh(repo, cmd, args.timeout), "gh pr merge --auto")
     return {"id": item_id, "sha": sha, "strategy": args.strategy, "output": out.strip()}
 
 
 def _checks(repo: Path, item_id: str, timeout: int) -> list[dict[str, Any]]:
-    r = _run(["gh", "pr", "checks", item_id, "--json", "name,state,bucket,link"], cwd=repo, timeout=timeout)
+    r = _gh(repo, ["pr", "checks", item_id, "--json", "name,state,bucket,link"], timeout)
     # 沒有任何 check 時 gh 以錯誤結束（cli/cli v2.106.0 pkg/cmd/pr/checks/checks.go）
     if r.returncode != 0 and "no checks reported" in r.stderr:
         return []
@@ -148,7 +167,7 @@ def _summarize_buckets(checks: list[dict[str, Any]]) -> str:
 def cmd_status(repo: Path, args: argparse.Namespace) -> dict[str, Any]:
     item_id = _resolve_id(repo, args)
     fields = "number,url,state,autoMergeRequest,mergeStateStatus,mergeCommit,headRefOid"
-    r = _run(["gh", "pr", "view", item_id, "--json", fields], cwd=repo, timeout=args.timeout)
+    r = _gh(repo, ["pr", "view", item_id, "--json", fields], args.timeout)
     d = json.loads(_ok(r, "gh pr view"))
     checks = _checks(repo, item_id, args.timeout)
     return {

@@ -170,13 +170,20 @@ def test_find_spec_accepts_both_yaml_extensions(tmp_path: Path) -> None:
 
 def test_broken_yaml_names_file_and_line(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     write(tmp_path / "deck.yml", "title: [\n")
-    assert cli.main(["build", str(tmp_path)]) == 2
+    assert cli.main(["build", str(tmp_path)]) == 1  # 規格內容錯誤：hook 以結束碼 1 才擋下，2 只提醒
     assert "deck.yml" in capsys.readouterr().err
+
+
+def test_missing_image_is_a_spec_error_naming_the_page(project: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    spec = one_slide([("shots", {"items": [{"image": "screens/not-there.png", "title": "缺圖"}]})])
+    assert cli.main(["build", str(_deck(project / "d", spec))]) == 1
+    err = capsys.readouterr().err
+    assert "第 2 頁" in err and "not-there" in err
 
 
 def test_non_mapping_deck_is_rejected(tmp_path: Path) -> None:
     write(tmp_path / "deck.yml", "- a\n")
-    assert cli.main(["build", str(tmp_path)]) == 2
+    assert cli.main(["build", str(tmp_path)]) == 1
 
 
 def test_default_output_name_follows_output_file(project: Path) -> None:

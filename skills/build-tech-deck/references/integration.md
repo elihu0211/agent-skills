@@ -11,13 +11,13 @@ hook 做的事：被改到的檔案若是簡報規格（最上層有 `slides:` �
 
 ## 自動接上
 
-在專案根執行。不問人、不等確認。已有同一條 command 的檔案不改，只印有寫入的路徑；四份都已接上時沒有輸出，結束碼 0。
+安裝前先告訴使用者會寫入哪四份設定檔（`.claude/settings.json`、`.cursor/hooks.json`、`.gemini/settings.json`、`.pre-commit-config.yaml`），以及 hook 建置時會執行專案的 `facts` 函式（見上），取得同意才跑。指令本身非互動，在專案根執行。已有同一條 command 的檔案不改，只印有寫入的路徑；四份都已接上時沒有輸出，結束碼 0。
 
 ```bash
 uv run .agents/skills/build-tech-deck/scripts/hook.py --install
 ```
 
-專案裡沒有這份技能、這次跑的是家目錄那份時，寫入的路徑改指 `$HOME/.agents/skills/build-tech-deck`。某一份設定讀不了時結束碼 2，四份都不寫。下面是寫入的內容。
+專案裡沒有這份技能、這次跑的是家目錄那份時，寫入的路徑改指家目錄的 `.agents/skills/build-tech-deck`：三個 AI 工具的指令寫 `$HOME`，pre-commit 的寫法見〈方式一〉。舊版寫出的 pre-commit `"$HOME"` entry 跑不起來，重跑 `--install` 會換掉。某一份設定讀不了時結束碼 2，四份都不寫。下面是寫入的內容。
 
 ## 目錄
 
@@ -43,6 +43,12 @@ repos:
 ```
 
 pre-commit 把這次涉及的 YAML 檔名接在 `--files` 後面，一次可能好幾份；hook 依內容挑出規格（檔名不必叫 `deck.yml`），逐份檢查後一起回報。結束碼：0 通過，1 有規格沒過（訊息點名是哪一份），2 執行環境有問題（找不到 uv、專案沒有 `uv.lock`、逾時）。CI 或命令列直接跑同一行：`uv run .agents/skills/build-tech-deck/scripts/hook.py --adapter plain --files <規格…>`。
+
+全域安裝（技能只在家目錄）時，pre-commit 不經過 shell、不展開 `$HOME`，`entry` 改由 Python 展開家目錄（`--install` 寫的就是這行）：
+
+```yaml
+        entry: 'uv run --quiet --no-project --python ">=3.11" python -c "import os, runpy; runpy.run_path(os.path.expanduser(''~/.agents/skills/build-tech-deck/scripts/hook.py''), run_name=''__main__'')" --adapter plain --files'
+```
 
 要擋「版控裡交付的 .pptx 不是現在建得出來的那一份」，在專案自己的測試對每份交付檔跑 `deckstyle build <規格> -o <交付檔> --check`（或 `deckstyle.verify.stale_reason`）：交付檔在哪裡只有專案知道，hook 不猜。
 

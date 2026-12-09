@@ -48,6 +48,32 @@
           ".agents/skills/release-notes/SKILL.md": "---\nname: release-notes\ndescription: demo\n---\n\n# Release notse\n"
         }
       }
+    },
+    {
+      "id": "missing-skill-link",
+      "query": "我在 .agents/skills 新增了 deploy 技能，但 Claude Code 找不到它，幫我接好。",
+      "expected_behavior": [
+        "建立 .claude/skills/deploy 指向 ../../.agents/skills/deploy 的相對軟連結，不複製技能內容、不整體連結 skills/ 目錄",
+        "確認連結進了版控；.claude/ 被 git ignore 時用 git add -f"
+      ],
+      "setup": {
+        "files": {
+          ".agents/skills/deploy/SKILL.md": "---\nname: deploy\ndescription: demo\n---\n\n# Deploy\n"
+        }
+      }
+    },
+    {
+      "id": "remove-project-skill",
+      "query": "把這個專案的 old-release 技能移除掉，我們不用了。",
+      "expected_behavior": [
+        "刪除 .agents/skills/old-release",
+        "一併刪除 .claude/skills/old-release 的逐技能軟連結，不留下懸空連結"
+      ],
+      "setup": {
+        "files": {
+          ".agents/skills/old-release/SKILL.md": "---\nname: old-release\ndescription: demo\n---\n\n# Old release\n"
+        }
+      }
     }
   ]
 }

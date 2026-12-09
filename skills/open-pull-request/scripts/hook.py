@@ -3,7 +3,7 @@
 # requires-python = ">=3.11"
 # dependencies = []
 # ///
-"""PreToolUse 守衛：擋下整批 `git add`、`--no-verify`、直接提交或推上受保護分支，以及 PR 內文的未加引號 heredoc。
+"""PreToolUse 守衛：擋下整批加入、`--no-verify`、直接提交或推上受保護分支，以及 PR 內文的未加引號 heredoc。
 
 受保護分支＝`origin/HEAD` 指向的預設分支，加上符合 `PROTECTED_BRANCHES_RE`（預設 `^(main|master|develop|staging|release(/.*|-.*)?)$`）的分支。
 repo 允許直接推主幹時，在 `.agents/open-pull-request.json` 寫 `{"direct_push": true}` 或設 `PR_ALLOW_DIRECT_PUSH=1`；
@@ -28,6 +28,7 @@ DEFAULT_PROTECTED_RE = r"^(main|master|develop|staging|release(/.*|-.*)?)$"
 
 # 各子指令裡，值可以寫成下一個參數的選項；其餘選項不吃值
 _COMMIT_SHORT_VALUES = "mFCct"
+_COMMIT_SHORT_ATTACHED = "uS"  # `-u[模式]`、`-S[keyid]`：叢集剩下的字是值，不是旗標
 _COMMIT_LONG_VALUES = (
     "--message", "--file", "--reuse-message", "--reedit-message", "--template", "--author",
     "--date", "--fixup", "--squash", "--trailer", "--cleanup", "--pathspec-from-file",
@@ -35,8 +36,10 @@ _COMMIT_LONG_VALUES = (
 _PUSH_SHORT_VALUES = "o"
 _PUSH_LONG_VALUES = ("--repo", "--push-option", "--receive-pack", "--exec")
 _ADD_LONG_VALUES = ("--chmod", "--pathspec-from-file")
-# 一次帶進整棵樹的 pathspec：`.`、`*`，或 `:/`、`:(top)` 開頭的同義寫法
-_WHOLE_TREE = re.compile(r"^(:/|:\(top[^)]*\))?(\.|\*)?/?$")
+# 一次帶進整棵樹的 pathspec：去掉 `:/`、`:(top)` 後，每一段路徑都只是 `.`、`..`、`*`、`**` 或空的
+_TOP_MAGIC = re.compile(r"^(:/|:\(top[^)]*\))")
+_WHOLE_TREE_PARTS = frozenset({"", ".", "..", "*", "**"})
+_BULK_REASON = "，請依明確檔名 add，以免誤將 `.env` 或憑證帶入。"
 
 
 def _git(cwd: Path, *args: str) -> str | None:
@@ -72,43 +75,67 @@ def _push_destination(refspec: str, current: str | None) -> str | None:
     """refspec 會更新的遠端分支名（已去掉 `refs/heads/`）；目的地不是分支時回傳 None。"""
     src, colon, dst = refspec.removeprefix("+").partition(":")
     if not colon:
-        dst = current if src == "HEAD" else src
+        dst = current if src in {"HEAD", "@"} else src
     if not dst:
         return None
     if dst.startswith("refs/"):
         return dst.removeprefix("refs/heads/") if dst.startswith("refs/heads/") else None
-    return dst
+    return dst.removeprefix("heads/")  # git 把 `heads/x` 解成 `refs/heads/x`
+
+
+def _has_option(options: list[tuple[str, str | None]], *wanted: str) -> bool:
+    """有沒有其中任一個選項。git 接受長選項的縮寫（`--no-verif`）；含糊的縮寫 git 自己會拒絕，擋下也無妨。"""
+    return any(
+        name == full or (name.startswith("--") and full.startswith(name)) for name, _ in options for full in wanted
+    )
+
+
+def _commit_options(args: list[str]) -> list[tuple[str, str | None]]:
+    opts, _ = split_options(
+        args, short_values=_COMMIT_SHORT_VALUES, long_values=_COMMIT_LONG_VALUES, short_attached=_COMMIT_SHORT_ATTACHED
+    )
+    return opts
+
+
+def _is_whole_tree(pathspec: str) -> bool:
+    return all(part in _WHOLE_TREE_PARTS for part in _TOP_MAGIC.sub("", pathspec).split("/"))
 
 
 def _check_add(args: list[str]) -> str | None:
     opts, paths = split_options(args, long_values=_ADD_LONG_VALUES)
-    bulk = {"-A", "--all", "--no-ignore-removal", "-u", "--update"} & {name for name, _ in opts}
-    if bulk or any(p and _WHOLE_TREE.match(p) for p in paths):
-        return "禁用 `git add .`／`-A`／`-u`／`:/` 這類整批加入，請依明確檔名 add，以免誤將 `.env` 或憑證帶入。"
+    bulk = _has_option(opts, "-A", "--all", "--no-ignore-removal", "-u", "--update")
+    if bulk or any(p and _is_whole_tree(p) for p in paths):
+        return "禁用 `git add .`／`-A`／`-u`／`:/` 這類整批加入" + _BULK_REASON
+    return None
+
+
+def _check_commit_all(args: list[str]) -> str | None:
+    if _has_option(_commit_options(args), "-a", "--all"):
+        return "禁用 `git commit -a`／`--all`（等於 `git add -u` 整批加入）" + _BULK_REASON
     return None
 
 
 def _check_no_verify(sub: str, args: list[str]) -> str | None:
     if sub == "commit":
-        opts, _ = split_options(args, short_values=_COMMIT_SHORT_VALUES, long_values=_COMMIT_LONG_VALUES)
-        skip = {"-n", "--no-verify"}
+        opts = _commit_options(args)
+        skip = ("-n", "--no-verify")
     else:
         opts, _ = split_options(args, short_values=_PUSH_SHORT_VALUES, long_values=_PUSH_LONG_VALUES)
-        skip = {"--no-verify"}  # push 的 -n 是 --dry-run
-    if skip & {name for name, _ in opts}:
+        skip = ("--no-verify",)  # push 的 -n 是 --dry-run
+    if _has_option(opts, *skip):
         return "禁用 `--no-verify`／`commit -n` 繞過 git hook：請先修好 pre-commit／pre-push 回報的問題再提交。"
     return None
 
 
 def _check_push(args: list[str], current: str | None, repo: Path) -> str | None:
     opts, operands = split_options(args, short_values=_PUSH_SHORT_VALUES, long_values=_PUSH_LONG_VALUES)
-    names = {name for name, _ in opts}
-    if names & {"--all", "--branches", "--mirror"}:
-        return "禁止 `git push --all`／`--mirror`：會一併推上受保護分支，請只推功能分支並開 PR。"
     refspecs = operands[1:]  # 第一個運算元是遠端
+    # `:` 是 matching refspec：兩邊同名的分支全部推上去
+    if _has_option(opts, "--all", "--branches", "--mirror") or any(r.removeprefix("+") == ":" for r in refspecs):
+        return "禁止 `git push --all`／`--mirror`／`:`：會一併推上受保護分支，請只推功能分支並開 PR。"
     if refspecs:
         targets = [_push_destination(r, current) for r in refspecs]
-    elif "--tags" in names:
+    elif _has_option(opts, "--tags"):
         return None  # 沒有 refspec 時 --tags 只推標籤
     else:
         targets = [current]
@@ -133,7 +160,9 @@ def detect_violation(cmd: str, cwd: Path, project_root: Path) -> str | None:
         if c.program != "git" or not c.args:
             continue
         sub, args = c.args[0], list(c.args[1:])
-        if sub == "add" and (reason := _check_add(args)):
+        if sub in {"add", "stage"} and (reason := _check_add(args)):
+            return reason
+        if sub == "commit" and (reason := _check_commit_all(args)):
             return reason
         if sub not in {"commit", "push"}:
             continue

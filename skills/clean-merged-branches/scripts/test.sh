@@ -487,6 +487,7 @@ GOT=$(awk -F'\t' '$1=="feat/rename"{print $4"|"$3}' "$TMP/out/verdict.tsv")
   || bad "gh adapter 端到端結果不符" "預期 '$MERGE4|SAFE'，實得 '${GOT:-空}'"
 cat > "$TMP/fakebin/gh" <<'FAKE'
 #!/usr/bin/env bash
+[ "$1 $2" = "repo view" ] && { echo '{"url":"x"}'; exit 0; }
 echo "gh: To get started with GitHub CLI, please run:  gh auth login" >&2; exit 4
 FAKE
 rm -rf "$TMP/out"; mkdir -p "$TMP/out"
@@ -494,6 +495,36 @@ PATH="$TMP/fakebin:$PATH" ACTIVE_WINDOW_SECS=0 audit "$REPO" "$TMP/out" >"$TMP/g
 NOTE=$(awk -F'\t' '$1=="feat/rename"{print $3"|"$5}' "$TMP/out/verdict.tsv")
 case "$NOTE" in "NEEDS_HUMAN|查 PR 失敗：gh: To get started"*) ok "gh 失敗時判 NEEDS_HUMAN 並說出原因，不當成「查無 PR」";;
                 *) bad "gh 失敗應報出原因" "實得 '${NOTE:-空}'";; esac
+
+printf '\n非 GitHub 的遠端、沒有 gh\n'
+cat > "$TMP/fakebin/gh" <<FAKE
+#!/usr/bin/env bash
+echo "\$*" >> "$TMP/gh-calls.log"
+echo "none of the git remotes configured for this repository point to a known GitHub host." >&2; exit 1
+FAKE
+rm -rf "$TMP/out"; mkdir -p "$TMP/out"; : > "$TMP/gh-calls.log"
+OUT=$(PATH="$TMP/fakebin:$PATH" ACTIVE_WINDOW_SECS=0 audit "$REPO" "$TMP/out" 2>&1); RC=$?
+[ "$RC" -eq 1 ] && grep -q '只支援 GitHub' <<<"$OUT" && [ ! -e "$TMP/out/plan.sh" ] && ! grep -q '^pr list' "$TMP/gh-calls.log" \
+  && ok "gh 認不出 GitHub repo 時在查任何分支前停下" || bad "非 GitHub 遠端應提早停下" "結束碼 $RC：$(tail -3 <<<"$OUT")"
+
+NOGH="$TMP/nogh"; mkdir -p "$NOGH"; ln -s "$(command -v git)" "$NOGH/git"
+PY="$(uv python find '>=3.11')"
+OUT=$(PATH="$NOGH" ACTIVE_WINDOW_SECS=0 "$PY" "$AUDIT" "$REPO" "$TMP/out" 2>&1); RC=$?
+[ "$RC" -eq 1 ] && grep -q '找不到 gh' <<<"$OUT" && ! grep -q Traceback <<<"$OUT" \
+  && ok "沒裝 gh 時說明原因、不噴 traceback" || bad "沒裝 gh" "結束碼 $RC：$(tail -3 <<<"$OUT")"
+
+# 不必查 PR 就能判定的分支（tip 在主線上），沒有 gh 也照常稽核
+N="$TMP/nogh-repo"; git init -q --bare "$N.git"; git init -q -b main "$N"
+git -C "$N" config user.email t@example.com; git -C "$N" config user.name tester
+git -C "$N" commit -q --allow-empty -m base
+git -C "$N" remote add origin "$N.git"
+git -C "$N" push -q -u origin main
+git -C "$N" branch feat/ff; git -C "$N" push -q -u origin feat/ff; git -C "$N.git" branch -qD feat/ff
+rm -rf "$TMP/out"; mkdir -p "$TMP/out"
+OUT=$(PATH="$NOGH" ACTIVE_WINDOW_SECS=0 "$PY" "$AUDIT" "$N" "$TMP/out" 2>&1); RC=$?
+GOT=$(awk -F'\t' '$1=="feat/ff"{print $3}' "$TMP/out/verdict.tsv" 2>/dev/null)
+[ "$RC" -eq 0 ] && [ "$GOT" = SAFE ] \
+  && ok "主線上的分支不需要 gh" || bad "主線上的分支不需要 gh" "結束碼 $RC，判定 '${GOT:-空}'：$(tail -3 <<<"$OUT")"
 
 printf '\n合併後本機又多了工作（不得判 SAFE）\n'
 L="$TMP/loss"; LO="$TMP/loss-origin.git"; LFIX="$TMP/loss-fix"; mkdir -p "$LFIX"
@@ -790,6 +821,7 @@ guard allow "git push origin feat/x"
 guard allow "git update-ref -d refs/remotes/origin/feat/x"
 guard allow "bash /tmp/out/plan.sh"
 guard allow 'git commit -m "不要用 git branch -D"'
+guard deny  $'git commit -m "$(cat <<\'EOF\'\ndon\'t\nEOF\n)" && git branch -D feat/x'
 
 printf '\n合計：%s passed, %s failed\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]

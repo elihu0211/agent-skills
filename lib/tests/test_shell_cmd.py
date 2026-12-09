@@ -56,6 +56,16 @@ def test_segments(line: str, expected: list[Command]) -> None:
         "{ git add .; }",
         "git status # 先看狀態\ngit add .",
         "bash <<'EOF'\ngit add .\nEOF",
+        # `$(…)` 裡的 heredoc 內文與註解是資料，其中的引號、括號不能打斷配對
+        'git commit -m "$(cat <<\'EOF\'\ndon\'t\nEOF\n)" && git add .',
+        "x=$(cat <<'EOF'\na) don't\nEOF\n); git add .",
+        'x="$(cat <<\'EOF\'\nsay "hi\nEOF\n)"; git add .',
+        'x="$(cat <<-EOF\n\tit\'s\n\tEOF\n)"; git add .',
+        'x="$(cat <<EOF\nit\'s\nEOF)"; git add .',
+        'x="$(echo "$(cat <<\'EOF\'\n\'\nEOF\n)")"; git add .',
+        'x="$(ls # don\'t\n)"; git add .',
+        'x="$(echo $((1<<2))\n)"; git add .',
+        'x="$(wc -c <<<a\n)"; git add .',
     ],
 )
 def test_unwraps_to_git_add(line: str) -> None:
@@ -123,6 +133,12 @@ def test_split_options_values_are_not_flags() -> None:
     )
     assert opts == [("-m", "-n"), ("-a", None), ("-m", "x"), ("--author", "a"), ("--no-verify", None), ("--date", "now")]
     assert operands == ["-q"]
+
+
+def test_split_options_attached_value_never_takes_next_argument() -> None:
+    opts, operands = split_options(["-uall", "-S", "x", "-aSdeadbeef"], short_values="m", short_attached="uS")
+    assert opts == [("-u", "all"), ("-S", None), ("-a", None), ("-S", "deadbeef")]
+    assert operands == ["x"]
 
 
 def test_split_options_clusters() -> None:

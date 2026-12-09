@@ -72,7 +72,7 @@
 <簡報目錄>/deck.yml             文件層：deck.yml 裡的 author、date、lang、lint、output-dir 最後合併
 ```
 
-作者用 Quarto 的結構寫法，封面印「單位 姓名」：
+作者用 Quarto 的結構寫法；封面左下預設印兩行，姓名一行、單位一行：
 
 ```yaml
 author:
@@ -82,7 +82,7 @@ author:
 
 - 簡報讀 `author`、`date`、`lang`、`lint`、`output-dir`；Quarto 其餘的鍵（`format`、`bibliography`…）與作者的其他欄位（`email`、`orcid`…）忽略。`output-dir` 是唯一的例外：它是 Quarto 專案本身的設定，官方格式寫在 `project:` 底下（`project:\n  output-dir: _output`）而不是最上層，真實的 `_quarto.yml` 不會有最上層的 `output-dir`，這裡認的是 `project.output-dir`。
 - 搜尋範圍是簡報目錄往上到含 `.git` 的目錄；找不到就只看簡報目錄自己，不會誤讀無關的上層檔案。
-- 陣列是串接不是取代：下層加一位作者是在上層作者後面加人（小組報告用），同名的作者合併成一位；相鄰且單位相同的作者併成一組：`範例單位 作者甲　作者乙`。
+- 陣列是串接不是取代：下層加一位作者是在上層作者後面加人（小組報告用），同名的作者合併成一位。大綱與 `{{< meta author >}}` 排成一行時，相鄰且單位相同的作者併成一組：`範例單位 作者甲　作者乙`。
 - `lang` 預設 `zh-TW`，標在所有文字與文件屬性。`lint.deny`／`lint.allow` 是白話命名檢查的專案專屬名單，也可以放在這幾層。
 - `output-dir` 不設就用預設：輸出緊鄰簡報來源（`<簡報目錄>/_output/`），不需要知道專案結構，這是套件對外提供時唯一不必知道專案慣例就能用的預設。要讓輸出改成鏡射到專案根（例如與 Quarto 文件的 `_output/` 同一個慣例），在 `_quarto.yml` 的 `project:` 底下設一次 `output-dir: _output`（Quarto 官方格式），往下所有簡報的輸出都變成 `<專案根>/<output-dir>/<簡報目錄相對專案根的路徑>/`，不必逐份簡報重複宣告。
 - `uv run deckstyle inspect deck/` 列出參與合併的檔案與合併後的結果。
@@ -109,7 +109,7 @@ category: "{{< meta course-name >}}｜期末報告"
 鍵用 kebab-case（`short-title`、`col-w`），讀進來後換成內部的 snake_case；只有一種寫法，沒有別名與相容形式。
 
 - 最上層：`title`、`subtitle`、`category`、`short-title`、`slides` 必填；`output-file`、`meta`（封面左下署名，每行一段：第一行粗體墨色、其後輔助灰；預設印作者姓名與單位兩行）、`notes`（封面講稿）、`facts`（佔位符的供值函式）、`cover-figure`（分割封面的架構縮影，見下）選填；`author`、`date`、`lang`、`lint` 可來自分層設定。
-- 每頁是一個 mapping：`type`（`content` 預設、`divider`、`closing`）、`ref`、`title`、`sub`、`meta`、`notes`，內容頁另有 `blocks`；每個區塊是 `{block: 名稱, ...欄位}`，表格儲存格的語義高亮寫成 `[文字, green]`。
+- 每頁是一個 mapping，可用欄位依 `type`，寫了別的建置就停：`content`（預設）收 `title`、`blocks`（必填）與 `ref`、`source`、`notes`；`divider` 收 `title`、`ref`、`sub`、`notes`；`closing` 收 `title`、`sub`、`meta`、`notes`。每個區塊是 `{block: 名稱, ...欄位}`，表格儲存格的語義高亮寫成 `[文字, green]`。
 - 布林、整數與浮點照 YAML 1.2 的核心結構解析（[規格 10.3.2 節](https://yaml.org/spec/1.2.2/#1032-tag-resolution)，2026-12-02 核對），不是 PyYAML 預設的 1.1：`no`、`on` 是字串不是布林，`9:30` 是字串不是六十進位的 570，`010` 是十進位的 10。
 - 由程式算的數字寫成 `{名稱}` 佔位，最上層宣告 `facts: 套件.模組:函式`（從建置環境匯入）或 `facts: 路徑.py:函式`（相對簡報目錄）。函式不帶參數、回傳 `{名稱: 文字}`；引擎解析 YAML 前把佔位符換成文字（可以是一段 YAML，如接在表頭後的一串表格列），規格用到卻沒供應、供應了卻沒用到都停下。數字只有一個來源，不另寫腳本產生或改寫 `deck.yml`。`{名稱}` 只認小寫英數與底線，`{block: x}` 這類流式對應不受影響。
 - 編輯器補全與即時驗證：`uv run deckstyle schema spec -o spec.schema.json`，在 `deck.yml` 檔頭加 `# yaml-language-server: $schema=spec.schema.json`。schema 與建置時的驗證出自同一份欄位表。

@@ -6,6 +6,7 @@
   以及 `if`／`then`／`do`／`{` 這類保留字。
 - 遞迴展開 `bash -c '…'`、`sh -c`、`eval …`，以及不在單引號裡的 `$(…)` 與反引號。
 - heredoc 的內文是資料，不是指令；只有餵給 shell 直譯器（如 `bash <<EOF`）時才當指令解析。
+  `$(…)` 裡的 heredoc 內文與註解同樣略過，其中的引號、括號不影響找結尾。
 - git 的全域選項（`-C`、`-c`、`--git-dir` 等）略過，`Command.args` 從子指令開始；`-C` 的目錄另存 `cwd`。
 
 這不是完整的 shell 解析器：變數展開、別名、函式與 `cd` 之後的目錄都看不到。
@@ -31,6 +32,8 @@ _GIT_GLOBAL_WITH_VALUE = frozenset(
     {"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--super-prefix", "--config-env", "--attr-source"}
 )
 _MAX_DEPTH = 4
+# `<<` 之後的結束字：可混用引號與反斜線
+_HEREDOC_DELIMITER = re.compile(r"""-?[ \t]*((?:\\.|'[^'\n]*'|"[^"\n]*"|[^\s;&|<>()'"\\])+)""")
 
 
 @dataclass(frozen=True)
@@ -54,11 +57,12 @@ def commands(line: str) -> list[Command]:
 
 
 def split_options(
-    args: Iterable[str], *, short_values: str = "", long_values: Iterable[str] = ()
+    args: Iterable[str], *, short_values: str = "", long_values: Iterable[str] = (), short_attached: str = ""
 ) -> tuple[list[tuple[str, str | None]], list[str]]:
     """把參數分成選項與運算元，選項正規化成 `(-x 或 --name, 值)`。
 
     `-abc` 拆成 `-a`、`-b`、`-c`；遇到 `short_values` 裡的字母時，叢集剩下的字或下一個參數是它的值。
+    `short_attached` 裡的字母值可省略（如 `commit -u[模式]`）：只吃叢集剩下的字，不吃下一個參數。
     `long_values` 裡的長選項可寫成 `--name=值` 或 `--name 值`；其他長選項只有 `=` 形式帶值。
     `--` 之後全部是運算元。訊息、路徑這類值因此不會被誤認成旗標（例如 `commit -m "-n"`）。
     """
@@ -84,6 +88,9 @@ def split_options(
                 if ch in short_values:
                     rest = cluster[i + 1 :]
                     options.append((f"-{ch}", rest if rest else next(it, None)))
+                    break
+                if ch in short_attached:
+                    options.append((f"-{ch}", cluster[i + 1 :] or None))
                     break
                 options.append((f"-{ch}", None))
         else:
@@ -407,10 +414,14 @@ def _lex(text: str) -> _Lexed:
 
 
 def _match_paren(text: str, open_at: int) -> int:
-    """`text[open_at]` 是 `(`；回傳對應 `)` 的位置（找不到時是字串尾）。"""
+    """`text[open_at]` 是 `(`；回傳對應 `)` 的位置（找不到時是字串尾）。
+
+    heredoc 內文與註解是資料：裡面的撇號若被當成引號，會一路吃到字串尾，後面的指令就看不到了。
+    """
     depth = 0
     i = open_at
     n = len(text)
+    heredocs: list[tuple[str, bool]] = []  # (結束字, 去掉前導 tab)
     while i < n:
         c = text[i]
         if c == "\\":
@@ -423,8 +434,32 @@ def _match_paren(text: str, open_at: int) -> int:
         if c == '"':
             i += 1
             while i < n and text[i] != '"':
-                i += 2 if text[i] == "\\" else 1
+                if text[i] == "\\":
+                    i += 2
+                elif text.startswith("$(", i) and not text.startswith("$((", i):
+                    i = _match_paren(text, i + 1) + 1
+                elif text[i] == "`":
+                    i = _match_backtick(text, i) + 1
+                else:
+                    i += 1
             i += 1
+            continue
+        if c == "#" and text[i - 1] in " \t\n;&|(":
+            eol = text.find("\n", i)
+            i = n if eol == -1 else eol
+            continue
+        if i > open_at and text.startswith("((", i):
+            i = _skip_arithmetic(text, i)  # 裡面的 `<<` 是位移，不是 heredoc
+            continue
+        if text.startswith("<<<", i):
+            i += 3
+            continue
+        if text.startswith("<<", i) and (m := _HEREDOC_DELIMITER.match(text, i + 2)):
+            heredocs.append((re.sub(r"""\\(.)|['"]""", r"\1", m.group(1)), text.startswith("<<-", i)))
+            i = m.end()
+            continue
+        if c == "\n" and heredocs:
+            i = _skip_heredocs(text, i + 1, heredocs)
             continue
         if c == "(":
             depth += 1
@@ -434,6 +469,35 @@ def _match_paren(text: str, open_at: int) -> int:
                 return i
         i += 1
     return n
+
+
+def _skip_arithmetic(text: str, i: int) -> int:
+    depth = 0
+    while i < len(text):
+        depth += {"(": 1, ")": -1}.get(text[i], 0)
+        i += 1
+        if depth == 0:
+            break
+    return i
+
+
+def _skip_heredocs(text: str, pos: int, heredocs: list[tuple[str, bool]]) -> int:
+    """從 `pos` 起略過各 heredoc 的內文，回傳之後的位置。命令替換裡的結束字可以緊接 `)`（`EOF)`）。"""
+    n = len(text)
+    while heredocs:
+        delim, strip_tabs = heredocs.pop(0)
+        while pos < n:
+            eol = text.find("\n", pos)
+            end = n if eol == -1 else eol
+            line = text[pos:end]
+            body = line.lstrip("\t") if strip_tabs else line
+            if body.startswith(delim) and body[len(delim) :].lstrip().startswith(")"):
+                heredocs.clear()
+                return pos + len(line) - len(body) + len(delim)
+            pos = end + 1
+            if body == delim:
+                break
+    return pos
 
 
 def _match_backtick(text: str, open_at: int) -> int:

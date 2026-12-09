@@ -24,6 +24,8 @@ repos:
 - **Cursor（`.cursor/hooks.json`）**：`stop` 呼叫 `uv run --quiet --no-project "$CURSOR_PROJECT_DIR"/.agents/skills/audit-obsidian-vault/scripts/hook.py --adapter cursor --stop --strict`
 - **Gemini CLI（`.gemini/settings.json`）**：`AfterAgent` 呼叫 `uv run --quiet --no-project "$GEMINI_PROJECT_DIR"/.agents/skills/audit-obsidian-vault/scripts/hook.py --adapter gemini --stop --strict`
 
+**前提：專案根就是 vault 根。** hook 只在專案根有 `.obsidian/`、`.obsidian-audit.json` 或 `.agents/audit.json` 時檢查，其他情況直接放行、沒有任何訊息。vault 放在子目錄時改用方式一，把 `entry` 裡的 `.` 換成 vault 路徑。
+
 hook 的結束碼：`audit.py` 回傳 `1` 時交給 agent 修（plain 模式結束碼 `1`），回傳 `2` 時只提醒、不擋（plain 模式結束碼 `2`）。
 
 路徑以專案安裝（`.agents/skills/audit-obsidian-vault`）為例：`$CLAUDE_PROJECT_DIR`、`$CURSOR_PROJECT_DIR`、`$GEMINI_PROJECT_DIR` 由宿主帶入專案根目錄，agent 切到子目錄也找得到 hook；全域安裝改成 `$HOME/.agents/skills/audit-obsidian-vault`。

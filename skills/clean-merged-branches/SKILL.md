@@ -26,7 +26,7 @@ metadata:
    uv run scripts/audit.py [--json] [--limit N] [REPO_PATH] [OUTDIR]
    ```
 
-   它先 `git fetch --prune origin`，再對每支 upstream 已消失的候選分支查 PR 中繼資料後判定（從未推上的分支不查，tip 在主線上即 `SAFE`）：tip 已落在預設主幹 first-parent 主線即採 `SAFE` 捷徑（忽略查詢失敗、不逐檔比對），否則依 PR head 與 merge commit 逐檔比對（PR 合併後本機又多出的變更只認原封不動進主幹的）；輸出判定（`SAFE` 或 `NEEDS_HUMAN`）與每個 worktree 的五項佔用訊號，並寫出 `OUTDIR/plan.sh`（不執行）。
+   它先 `git fetch --prune origin`，再對每支 upstream 已消失的候選分支查 PR 中繼資料後判定（從未推上的分支不查，tip 在主線上即 `SAFE`）：tip 已落在預設主幹 first-parent 主線即採 `SAFE` 捷徑（忽略查詢失敗、不逐檔比對），否則依 PR head 與 merge commit 逐檔比對（PR 合併後本機又多出的變更只認原封不動進主幹的）；輸出判定（`SAFE` 或 `NEEDS_HUMAN`）與每個 worktree 的五項佔用訊號，並寫出 `OUTDIR/plan.sh`（不執行）。有分支要靠 PR 判定、而 `gh` 沒裝、沒登入或遠端不是 GitHub 時，以錯誤結束、不寫 `plan.sh`。
 2. 向使用者列出 `SAFE` 清單（附 PR 編號，若有）與每個被跳過的項目及理由；使用者已說明全刪時可直接進入下一步，否則先確認。
 3. 執行計畫：
 
@@ -52,7 +52,8 @@ metadata:
 
 ## 規則
 
-- 只刪判定為 `SAFE` 的分支；有開啟中 PR 的分支、保護分支、預設主幹與常駐 worktree 保持原樣。
+- 只刪判定為 `SAFE` 的分支，與停在這些分支上、沒有佔用訊號的 worktree；有開啟中 PR 的分支、保護分支與預設主幹保持原樣。
+- 沒有「常駐 worktree」的設定：要長期保留的，讓它停在保護分支或 detached HEAD，或把它的分支寫進 `PROTECTED_BRANCHES_RE`（取代預設值，要連預設的名稱一起寫）。
 - 從未推上遠端、指向主幹舊 commit 的書籤分支同樣判 `SAFE`（內容都在主幹）；列清單給使用者確認時標出這類分支。
 - 檢查與刪除分屬不同指令，中間隔著人的確認；同一次呼叫先檢查再刪除等於沒有檢查。
 - squash 合併是常態：`git branch -d` 對它回報未合併，不代表分岔。

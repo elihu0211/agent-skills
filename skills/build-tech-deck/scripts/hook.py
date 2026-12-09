@@ -10,7 +10,8 @@
 - Stop（`--stop`）：依 git 列出工作樹裡改過的規格、品牌（`_brand.*`）、設定（`_quarto.*`／`_metadata.*`）
   逐份檢查；依賴指紋（見 `_dependency_stamp`）和上次通過時相同就不重跑。
 - plain（`--adapter plain --files 規格…`）：pre-commit 與命令列用，一次收多份規格，逐份檢查後一起回報。
-- `--install`：把上述接線寫進專案，已有的同一條不重複、不問人。
+- `--install`：把上述接線寫進專案，已有的同一條不重複。指令非互動；
+  執行前由呼叫它的人先向使用者說明寫入的檔案與 `facts` 會被執行，取得同意（見 SKILL.md）。
 
 規格看內容判定：最上層有 `slides:` 的 YAML。本技能目錄裡的範例與測試規格、點開頭的目錄
 （如 `.agents/skills/`）與 `node_modules`、`_output` 裡的 YAML 不是專案的簡報，不檢查。
@@ -391,6 +392,18 @@ def _command(root: Path, var: str | None, adapter: str, stop: bool) -> str:
     return f"uv run --quiet {_script(root, var)} {flags}"
 
 
+# pre-commit（language: system）拆開 entry 後直接執行、不經過 shell，`$HOME` 不會展開；改由 Python 展開家目錄，
+# 設定檔進版控也不帶任何人的絕對路徑
+_HOME_ENTRY = (
+    'uv run --quiet --no-project --python ">=3.11" python -c '
+    '"import os, runpy; runpy.run_path(os.path.expanduser('
+    "'~/.agents/skills/build-tech-deck/scripts/hook.py'"
+    '), run_name=\'__main__\')" --adapter plain --files'
+)
+# 舊版寫出的家目錄 entry（跑不起來），重跑 --install 時換掉
+_STALE_ENTRY = 'uv run --quiet "$HOME"/.agents/skills/build-tech-deck/scripts/hook.py --adapter plain --files'
+
+
 def _yaml_scalar(value: str) -> str:
     plain = value == value.strip() and value and not any(c in value for c in ":#\"'{}[]&*!|>%@`")
     if plain:
@@ -501,7 +514,7 @@ def _install_gemini(data: dict, root: Path) -> str | None:
 def _precommit(root: Path) -> tuple[str | None, str | None]:
     """回傳 (新內容, 錯誤)。新內容為 None 表示這份檔不用改。"""
     path = root / ".pre-commit-config.yaml"
-    entry = _yaml_scalar(_command(root, None, "plain", False))
+    entry = _yaml_scalar(_HOME_ENTRY if _place(root) == "home" else _command(root, None, "plain", False))
     block = (
         "  - repo: local\n"
         "    hooks:\n"
@@ -518,7 +531,8 @@ def _precommit(root: Path) -> tuple[str | None, str | None]:
     except (OSError, UnicodeDecodeError) as e:
         return None, f".pre-commit-config.yaml 讀不了：{e}"
     if _HOOK_ID in text:
-        return None, None
+        stale = _yaml_scalar(_STALE_ENTRY)
+        return (text.replace(stale, _yaml_scalar(_HOME_ENTRY)) if stale in text else None), None
     lines = text.splitlines(keepends=True)
     for index, line in enumerate(lines):
         code = line.split("#", 1)[0].strip()
@@ -622,7 +636,7 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="跨宿主簡報 Hook（PostToolUse / Stop）")
     ap.add_argument("--stop", action="store_true", help="Stop 事件：檢查工作樹裡改過、還沒提交的規格")
     ap.add_argument("--timeout", type=float, default=240, help="總檢查上限秒數（應小於宿主 hook timeout）")
-    ap.add_argument("--install", action="store_true", help="把 Git、Claude Code、Cursor、Gemini 的 hook 寫進專案，已有的不重複、不問人")
+    ap.add_argument("--install", action="store_true", help="把 Git、Claude Code、Cursor、Gemini 的 hook 寫進專案，已有的不重複（先取得使用者同意）")
     ap.add_argument("--root", help="專案根。省略時用 git 工作樹根")
     hr.add_host_args(ap)
     args = ap.parse_args(argv)

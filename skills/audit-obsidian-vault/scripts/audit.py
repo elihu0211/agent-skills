@@ -287,7 +287,7 @@ def validate_base(text: str) -> list[tuple[int | None, str]]:
     if not isinstance(views, list) or not views:
         return [(None, "缺少 views:")]
     errs: list[tuple[int | None, str]] = []
-    if not any(isinstance(v, dict) and v.get("type") in VALID_BASE_VIEWS for v in views):
+    if not any(isinstance(v, dict) and str(v.get("type")) in VALID_BASE_VIEWS for v in views):
         errs.append((None, f"views 沒有內建類型（{'/'.join(sorted(VALID_BASE_VIEWS))}）"))
     for v in views:
         if not isinstance(v, dict):
@@ -295,7 +295,11 @@ def validate_base(text: str) -> list[tuple[int | None, str]]:
         group = v.get("groupBy")
         if isinstance(group, dict) and "direction" in group and group["direction"] not in DIRECTIONS:
             errs.append((None, f"groupBy.direction 須為 ASC 或 DESC（實際：{group['direction']}）"))
-        for s in v.get("sort") or []:
+        sort = v.get("sort")
+        if sort is not None and not isinstance(sort, list):
+            errs.append((None, f"sort 須為清單（實際：{sort}）"))
+            continue
+        for s in sort or []:
             if isinstance(s, dict) and "direction" in s and s["direction"] not in DIRECTIONS:
                 errs.append((None, f"sort direction 須為 ASC 或 DESC（實際：{s['direction']}）"))
     return errs
@@ -428,7 +432,8 @@ def find_themes(vault_dir: Path, theme_home: str, not_themes: set[str]) -> tuple
 def template_findings(vault: Vault, n: dict[str, str], rule: dict[str, Any]) -> tuple[list[AuditFinding], dict[str, int]]:
     root = vault.root
     out: list[AuditFinding] = []
-    areas, themes = find_themes(root, n["theme_home"], set(SKIP_DIRS) | set(rule["ignored_dirs"]))
+    skipped = SKIP_DIRS | set(rule["ignored_dirs"])
+    areas, themes = find_themes(root, n["theme_home"], skipped)
     for theme in themes:
         label = theme.relative_to(root).as_posix()
         if not (theme / n["theme_home"]).is_file():
@@ -436,7 +441,7 @@ def template_findings(vault: Vault, n: dict[str, str], rule: dict[str, Any]) -> 
         overview = theme / n["overview_dir"]
         if not overview.is_dir() or not (overview / n["chapter_home"]).is_file():
             out.append(AuditFinding("structure", label, None, f"缺少 {n['overview_dir']}/{n['chapter_home']}"))
-        for chapter in sorted(c for c in theme.iterdir() if c.is_dir() and not c.name.startswith(".")):
+        for chapter in sorted(c for c in theme.iterdir() if c.is_dir() and not c.name.startswith(".") and c.name not in skipped):
             if not (chapter / n["chapter_home"]).is_file():
                 out.append(AuditFinding("structure", f"{label}/{chapter.name}", None, f"缺少 {n['chapter_home']}"))
 
@@ -680,6 +685,11 @@ def load_rules(vault_dir: Path, config: str | None = None) -> dict[str, Any]:
         re.compile(rule["chapter_name_pattern"].replace("{topic}", "x"))
     except re.error as e:
         raise dc.UsageError(f"chapter_name_pattern 不是有效的正規式：{e}") from None
+    step = rule["chapter_step"]
+    if step is not None and step < 0:
+        raise dc.UsageError(f"chapter_step 須為正整數（null 或 0 表示不查），實際：{step}")
+    if rule["chapter_name_pattern"] and not step:
+        raise dc.UsageError("chapter_name_pattern 需要正整數的 chapter_step，否則章入口檔名不會被檢查")
     return rule
 
 
