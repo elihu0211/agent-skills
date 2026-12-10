@@ -7,6 +7,7 @@
 | 技能 | 用途 |
 |------|------|
 | [`audit-obsidian-vault`](skills/audit-obsidian-vault) | Obsidian 知識庫唯讀稽核（template／graph／Bases、斷鏈、孤兒） |
+| [`build-knowledge-book`](skills/build-knowledge-book) | 七套 Diátaxis 知識筆記模板、百位 `order` 腳手架與成書工作流 |
 | [`build-quarto-docs`](skills/build-quarto-docs) | Quarto＋XeLaTeX 引擎：品牌、TikZ、doclint、環境檢查 |
 | [`build-tech-deck`](skills/build-tech-deck) | 宣告式 YAML 簡報（任何主題，PPTX／可選 PDF）與版面 lint |
 | [`clean-merged-branches`](skills/clean-merged-branches) | 清理遠端已刪、或從未推上已進主幹的本機分支與 worktree（含租約檢查） |
