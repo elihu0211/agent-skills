@@ -8,6 +8,7 @@
     init-templates <target_dir> [--force]
     scaffold-book  <topic_dir> --chapters "章名一,章名二" [--layer 專論] [--with-glossary] [--dry-run]
     check-orders   <topic_dir> [--json] [--limit N]
+    check-notes    <paths...> [--check-architecture] [--check-content] [--all] [--json] [--limit N]
 
 結束碼：0 成功／無問題；1 檢查發現問題；2 用法或環境錯誤。
 """
@@ -23,6 +24,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import _doc_checker as dc
 import _hook_runtime as hr
+import lint_notes
 
 ASSETS_TEMPLATES = Path(__file__).resolve().parent.parent / "assets" / "templates"
 TEMPLATE_NAMES = ("moc.md", "chapter-moc.md", "concept.md", "guide.md", "reference.md", "glossary.md", "postmortem.md")
@@ -130,13 +132,13 @@ def cmd_scaffold_book(args: argparse.Namespace) -> int:
     moc_content = _render_template(
         "moc.md",
         {
+            "| [[<主題名> 第一章總覽\\|第一章]] | | |": "\n".join(chapter_map_rows),
+            "- [[總論筆記]] — 一句說明（order 1–99）": "\n\n".join(chapter_links),
             "# 主題名稱": f"# {topic}",
             "<主題名>": topic,
             "layer: 專論": f"layer: {args.layer}",
             "order: 0": f"order: {args.topic_order}",
             "YYYY-MM-DD": today,
-            "- [[總論筆記]] — 一句說明（order 1–99）": "\n\n".join(chapter_links),
-            "| [[<主題名> 第一章總覽\\|第一章]] | | |": "\n".join(chapter_map_rows),
         },
     )
     files_to_write.insert(0, (moc_path, moc_content))
@@ -301,7 +303,43 @@ def build_parser() -> argparse.ArgumentParser:
     p_chk.add_argument("topic_dir", type=Path, help="要檢查的主題目錄")
     p_chk.add_argument("--json", action="store_true", dest="as_json", help=dc.JSON_HELP)
     p_chk.add_argument("--limit", type=int, default=50, help="文字輸出最多列幾筆（預設 50，0 為全部）")
+
+    p_lint = sub.add_parser("check-notes", help="檢查筆記排版（CJK 粗體定界符、表格管線）、分層與圖文結構")
+    p_lint.add_argument("paths", nargs="+", type=Path, help="要檢查的 .md 檔案或目錄")
+    p_lint.add_argument("--check-architecture", action="store_true", help="啟用 Mermaid 圖表結論句與 look: neo 檢查")
+    p_lint.add_argument("--check-content", action="store_true", help="啟用工作日誌流水帳措辭檢查")
+    p_lint.add_argument("--all", action="store_true", help="啟用全部檢查項目（排版＋架構＋內容）")
+    p_lint.add_argument("--include-templates", action="store_true", help="一併檢查 _templates/ 內檔案")
+    p_lint.add_argument("--json", action="store_true", dest="as_json", help=dc.JSON_HELP)
+    p_lint.add_argument("--limit", type=int, default=50, help="文字輸出最多列幾筆（預設 50，0 為全部）")
     return ap
+
+
+def cmd_check_notes(args: argparse.Namespace) -> int:
+    arch = args.check_architecture or args.all
+    content = args.check_content or args.all
+    files = lint_notes._iter_markdown_files(args.paths, include_templates=args.include_templates)
+    findings: list[dc.Finding] = []
+    for path, display in files:
+        try:
+            findings.extend(
+                lint_notes.check_markdown_file(
+                    path,
+                    display_path=display,
+                    check_architecture=arch,
+                    check_content=content,
+                    include_templates=args.include_templates,
+                )
+            )
+        except (OSError, UnicodeDecodeError) as exc:
+            findings.append(dc.Finding("unreadable", display, None, f"無法讀取：{exc}"))
+    return dc.emit_report(
+        findings,
+        as_json=args.as_json,
+        limit=args.limit,
+        summary=f"檢查 {len(files)} 篇筆記，發現 {len(findings)} 個排版／結構問題",
+        extra={"notes_checked": len(files)},
+    )
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -313,6 +351,8 @@ def main(argv: list[str] | None = None) -> int:
         return cmd_scaffold_book(args)
     if args.command == "check-orders":
         return cmd_check_orders(args)
+    if args.command == "check-notes":
+        return cmd_check_notes(args)
     raise dc.UsageError(f"未知子命令：{args.command}")
 
 

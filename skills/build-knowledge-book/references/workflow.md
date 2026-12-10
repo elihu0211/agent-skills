@@ -22,14 +22,14 @@
 2. **模板與章節起稿**：以 `scaffold_book.py init-templates` 與 `scaffold-book` 產出統一底座，鎖定每個概念的唯一權威出處。
 3. **流程架構圖為主展開**：依照每篇知識形狀選擇 `flowchart LR`（分層架構）、`flowchart TD`（決策分流）、`sequenceDiagram`（互動時序）、`stateDiagram-v2`（生命週期）或 `erDiagram`（實體模型），全面採用 Mermaid 12 `look: neo` 與透明語意邊框。
 4. **組裝動態儀表板與全景畫布**：主入口與章入口掛好 Bases 視圖；以程式化 JSON 序列化生成 `<主題> 全景架構.canvas`，嚴守 `file` 上方 `40 px`、`group` 上方 `56 px` 與 `220+ px` 帶標籤走廊。
-5. **執行離線全套守門**：依序通過 `check-orders`、倉庫導覽檢查、知識庫圖譜稽核（`--strict`）、Mermaid lint（含 `mmdc` 渲染）與 Canvas 幾何守門。
+5. **執行離線全套守門**：依序通過 `check-orders`、`lint_notes.py --all`（修正所有 CJK 粗體 `**` 破版、表格未跳脫管線與圖後缺結論句）、倉庫導覽檢查、知識庫圖譜稽核（`--strict`）、Mermaid lint（含 `mmdc` 渲染）與 Canvas 幾何守門。
 6. **實機抽檢與交付**：推送合併並同步主工作樹後，以 Obsidian CLI 開啟主入口確認 Bases 分組與公式零錯誤，並對全景畫布執行 `zoomToFit()` 截圖目視檢查（若桌面版開啟自動重新格式化 `.canvas` 縮排，記得先還原保持乾淨工作樹）。
 
 ## 跨技能協作與守門分工
 
 | 階段 | 負責技能 | 輸出／驗證結果 |
 | :--- | :--- | :--- |
-| 規範與模板起稿 | `build-knowledge-book` | 7 套模板、`order` 結構與章入口索引檢查通過 |
+| 規範與版面／序號守門 | `build-knowledge-book` | 7 套模板、`order` 與索引、CJK 粗體與符號無破版、`lint_notes.py`／`hook.py` 通過 |
 | 語法、Bases 與 `.canvas` 編寫 | `obsidian-markdown`、`obsidian-bases`、`json-canvas` | 合法 wikilink、callout、Bases YAML 與 JSON Canvas 1.0 |
 | 圖表與畫布幾何守門 | `draw-mermaid-diagrams`、`guard-obsidian-canvas` | 深淺主題自適應、無保留字衝突、零浮動標題與標籤壓疊 |
 | 全庫圖譜與屬性稽核 | `audit-obsidian-vault` | 零斷鏈、零孤兒、受控詞彙與結尾骨架 0 警告 |

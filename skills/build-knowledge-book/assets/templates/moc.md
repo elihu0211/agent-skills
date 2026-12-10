@@ -71,6 +71,7 @@ filters:
   and:
     - 'file.inFolder(this.file.folder)'
     - 'file.name != this.file.name'
+    - 'file.ext == "md"'
 formulas:
   chapter: 'if(order < 100, "00 總論", "第 " + (order / 100).floor().toString() + " 章")'
 properties:

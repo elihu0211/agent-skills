@@ -17,7 +17,7 @@
     },
     {
       "name": "build-knowledge-book",
-      "description": "建立完整的知識筆記模板體系並將知識庫主題建造成結構一致的成書專論：提供七套 Diátaxis 標準模板（moc、chapter-moc、concept、guide、reference、glossary、postmortem）、百位 order 章序腳手架與流程架構圖優先展開規範，串接多視圖 Obsidian Bases 儀表板、零重疊全景畫布與自動化守門驗收。用於在知識庫初始化標準筆記模板、開一本像書籍一樣的多章專論、把散落筆記升級為有章節總覽與術語表的完整專書，或檢查主題內的 order 編碼與章入口索引時。",
+      "description": "建立完整的知識筆記模板體系並將知識庫主題建造成結構一致的成書專論：提供七套 Diátaxis 標準模板（moc、chapter-moc、concept、guide、reference、glossary、postmortem）、百位 order 章序腳手架與流程架構圖優先展開規範，串接多視圖 Obsidian Bases 儀表板、零重疊全景畫布與筆記排版／分層／零異常符號守門。用於在知識庫初始化標準筆記模板、開一本像書籍一樣的多章專論、把散落筆記升級為有章節總覽與術語表的完整專書、檢查 order 與章入口索引，或排查修正中文粗體星號破版（`**` 露出）、表格未跳脫管線與標題跳階時。",
       "source": "./",
       "skills": [
         "./skills/build-knowledge-book"
