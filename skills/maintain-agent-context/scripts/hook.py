@@ -3,11 +3,12 @@
 # requires-python = ">=3.11"
 # dependencies = []
 # ///
-"""跨宿主 hook：寫入前擋下會讓 AGENTS.md 失效的指示檔與鎖定的技能副本，收尾時檢查逐技能軟連結。
+"""跨宿主 hook：寫入前擋下會讓 AGENTS.md 失效的指示檔與鎖定的技能副本，收尾時檢查逐技能軟連結與沒收拾的技能更新。
 
 - PreToolUse（`--guard`）：以 guard.py 的 `check_target` 檢查要寫入或編輯的檔案。
 - Stop（`--stop`）：以 `check_skill_links` 檢查磁碟上的逐技能軟連結。連結要等技能寫好才建得出來，所以不在寫入前
   把關；每次收尾都看整個專案（只掃 `.agents/skills/` 與 `.claude/skills/`，很快），技能在同一輪已提交也抓得到。
+  同時以 `find_update_residue` 看主工作目錄有沒有未提交的技能更新；這項只提醒使用者、不要求 agent 續跑。
 """
 
 from __future__ import annotations
@@ -27,19 +28,32 @@ from _hook_runtime import (  # noqa: E402
     read_context,
     utf8_stdio,
 )
-from guard import ConfigError, check_skill_links, check_target  # noqa: E402
+from guard import ConfigError, check_skill_links, check_target, find_update_residue  # noqa: E402
+
+
+def _residue_note(paths: list[str]) -> str:
+    script = Path(__file__).resolve().with_name("update_skills.py")
+    return (
+        f"主工作目錄有 {len(paths)} 個未提交的技能更新檔（如 `{paths[0]}`）；同一批更新由別處併入後會無法快轉。"
+        f"在專案根執行 `uv run \"{script}\" finish`（只丟掉和遠端相同的改動）；還沒併入的更新改走 `start`。"
+    )
 
 
 def _stop(ctx: HookContext) -> int:
     try:
         issues = check_skill_links(ctx.project_root)
+        residue = find_update_residue(ctx.project_root)
     except ConfigError as e:
         return emit_env(ctx, str(e))
+    note = _residue_note(residue) if residue else None
     if issues:
         lines = ["`.claude/skills/` 的逐技能軟連結不符規則（Claude Code 只從這裡找技能）："]
         lines += [f"- {it['message']}" for it in issues]
+        lines += [note] if note else []
         return emit_fail(ctx, "\n".join(lines))
-    return emit_pass(ctx)
+    if note and ctx.adapter != "plain":
+        return emit_env(ctx, note)  # 可能是使用者自己跑的，只提醒、不要 agent 續跑
+    return emit_pass(ctx, note)
 
 
 def main() -> int:

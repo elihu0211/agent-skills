@@ -34,6 +34,8 @@
 | `dangling-skill-link` | `.claude/skills/` 底下的連結指向不存在的路徑（常見於移除技能後） |
 | `ignored-skill-link` | 連結正確但被 git 忽略且未追蹤（如全域 ignore 的 `.claude/`），不會進版控；以 `git add -f` 加入後放行 |
 
+**沒收拾的技能更新**（只給 `Stop`，只提醒使用者、不要求 agent 續跑）：主工作目錄停在遠端預設分支，卻有未提交的 `skills-lock.json` 或其中列出的副本，提示跑 [`../scripts/update_skills.py`](../scripts/update_skills.py)。連結 worktree、功能分支、沒有遠端的專案不提醒；`.agents/maintain-agent-context.json` 寫 `{"skill_update_residue": false}` 可關閉。
+
 沒有 `SKILL.md` 的目錄不算技能。專案不用 Claude Code 時，在 `.agents/maintain-agent-context.json` 寫 `{"claude_skill_links": false}` 關閉這項檢查。
 
 **不接在 `PreToolUse`**：寫新技能的 `SKILL.md` 時連結還不可能存在，寫入前檢查只會擋住建立技能本身。改在兩處把關：

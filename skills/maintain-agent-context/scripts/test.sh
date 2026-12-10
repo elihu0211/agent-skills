@@ -210,6 +210,37 @@ rm "$C/.claude/skills/maintain-agent-context"
 git -C "$C" rm -rqf CLAUDE.md "my pkg/CLAUDE.md"
 expect_ci fail "沒有任何指示檔可列時仍檢查逐技能連結"
 
+printf '\n沒收拾的技能更新（Stop 提醒）\n'
+export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.com GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.com
+git init -q --bare "$TMP/res.git"
+git clone -q "$TMP/res.git" "$TMP/res" 2>/dev/null
+R="$TMP/res"; git -C "$R" checkout -q -b main 2>/dev/null
+mkdir -p "$R/.agents/skills/demo" "$R/.claude/skills"
+ln -s ../../.agents/skills/demo "$R/.claude/skills/demo"
+printf '{"skills":{"demo":{"source":"o/s"}}}\n' > "$R/skills-lock.json"
+printf -- '---\nname: demo\n---\n' > "$R/.agents/skills/demo/SKILL.md"
+git -C "$R" add -Af; git -C "$R" commit -qm v1; git -C "$R" push -q origin main
+residue() { printf '{"cwd":"%s","hook_event_name":"Stop"}' "$1" | hook_stop --adapter claude 2>&1; }
+quiet() { local out rc; out=$(residue "$2"); rc=$?; [ "$rc" -eq 0 ] && [ -z "$out" ] && ok "$1" || bad "$1" "rc=$rc $out"; }
+quiet "乾淨的主工作目錄不提醒" "$R"
+printf 'note\n' > "$R/other.txt"
+quiet "技能以外的未提交檔不提醒" "$R"
+printf 'v2\n' >> "$R/.agents/skills/demo/SKILL.md"
+OUT=$(residue "$R"); rc=$?
+[ "$rc" -eq 0 ] && grep -q systemMessage <<<"$OUT" && grep -q 'update_skills.py' <<<"$OUT" \
+  && ok "預設分支上未提交的安裝副本：提醒但不阻擋" || bad "應提醒" "rc=$rc $OUT"
+printf '{"skill_update_residue": false}\n' > "$R/.agents/maintain-agent-context.json"
+quiet "設定檔可關閉" "$R"
+rm "$R/.agents/maintain-agent-context.json"
+git -C "$R" checkout -q -b feature
+quiet "功能分支上不提醒" "$R"
+git -C "$R" checkout -q main
+git -C "$R" worktree add -q "$TMP/res-wt" -b upd
+printf 'v3\n' >> "$TMP/res-wt/.agents/skills/demo/SKILL.md"
+quiet "連結 worktree 裡不提醒" "$TMP/res-wt"
+git -C "$R" remote remove origin
+quiet "沒有遠端不提醒" "$R"
+
 bash "$SCRIPTS/test-update-skills.sh" && ok "update_skills.py 測試" || bad "update_skills.py 測試" "見上"
 
 printf '\n合計：%s passed, %s failed\n' "$PASS" "$FAIL"
