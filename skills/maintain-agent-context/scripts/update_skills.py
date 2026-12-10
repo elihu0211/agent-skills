@@ -1,0 +1,249 @@
+#!/usr/bin/env python3
+# /// script
+# requires-python = ">=3.11"
+# dependencies = []
+# ///
+"""在一次性 worktree 更新專案技能，併入後讓主工作目錄跟上遠端。
+
+直接在主工作目錄跑 `npx skills update` 會留下未提交變更；同一批更新由別處（另一個 session、排程 PR）
+併入後，這些變更會擋住快轉，內容相同 git 也拒絕。這裡只做隔離與收尾，不推送、不開 PR：技能以 agent
+的完整權限執行，diff 要先審，落地方式照該 repo 的規範。
+
+  update_skills.py start [-- 更新指令…]  從最新的遠端預設分支開 worktree、更新、提交
+  update_skills.py finish                併入後移除更新 worktree，主工作目錄快轉；手動更新擋住快轉時也用它
+
+結束碼：0 完成｜1 有東西要人處理（尚未併入的更新、和遠端不同的本機改動）｜2 跑不起來
+"""
+
+from __future__ import annotations
+
+import argparse
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+from collections.abc import Sequence
+from dataclasses import dataclass
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from _git_forge import detect_default_ref  # noqa: E402
+from _hook_runtime import utf8_stdio  # noqa: E402
+
+UPDATE_COMMAND = ("npx", "--yes", "skills", "update", "--project", "--yes")
+#: 更新 worktree 的目錄名是 `<主工作目錄名><MARK><亂數>`；用目錄認，改分支名也找得到
+MARK = ".skills-update-"
+BRANCH_PREFIX = "chore/skills-update-"
+COMMIT_MESSAGE = "chore(skills): update shared skills"
+
+
+class CannotRun(Exception):
+    """前提不成立或 git 失敗（結束碼 2）。"""
+
+
+def git(cwd: Path, *args: str, check: bool = True, stdin: str | None = None, index: Path | None = None) -> str:
+    env = os.environ if index is None else {**os.environ, "GIT_INDEX_FILE": str(index)}
+    done = subprocess.run(
+        ["git", *args], cwd=cwd, env=env, input=stdin, capture_output=True, encoding="utf-8", errors="replace"
+    )
+    if check and done.returncode:
+        raise CannotRun(f"git {' '.join(args)}（{cwd}）：{done.stderr.strip()}")
+    return done.stdout
+
+
+def succeeds(cwd: Path, *args: str) -> bool:
+    return subprocess.run(["git", *args], cwd=cwd, capture_output=True).returncode == 0
+
+
+def names(cwd: Path, *args: str, index: Path | None = None) -> set[str]:
+    out = git(cwd, "diff", "--name-only", "--no-renames", "-z", *args, index=index)
+    return {p for p in out.split("\0") if p}
+
+
+def status(cwd: Path) -> list[tuple[str, str]]:
+    out = git(cwd, "status", "--porcelain", "--no-renames", "--untracked-files=all", "-z")
+    return [(row[:2], row[3:]) for row in out.split("\0") if row]
+
+
+@dataclass(frozen=True)
+class Repo:
+    primary: Path
+    #: 遠端預設分支的追蹤參照（如 origin/main）
+    target: str
+    #: 指定目錄相對於其工作樹根的位置（技能專案可能在子目錄）
+    subdir: Path
+
+    @property
+    def branch(self) -> str:
+        return self.target.split("/", 1)[1]
+
+
+def open_repo(root: Path) -> Repo:
+    """找出主工作目錄與遠端預設分支，並 fetch：不在舊基準上做任何事。"""
+    top = Path(git(root, "rev-parse", "--show-toplevel").strip())
+    primary = Path(git(root, "worktree", "list", "--porcelain").splitlines()[0].removeprefix("worktree "))
+    target = detect_default_ref(primary)
+    if not target:
+        raise CannotRun("找不到遠端預設分支：跑 `git remote set-head origin --auto`；沒有遠端就不會撞，直接跑 skills update")
+    remote, branch = target.split("/", 1)
+    git(primary, "fetch", "--quiet", remote, branch)
+    return Repo(primary, target, root.resolve().relative_to(top.resolve()))
+
+
+def update_worktrees(repo: Repo) -> list[tuple[Path, str]]:
+    """（路徑, 分支名；detached 時為空字串）。"""
+    found: list[tuple[Path, str]] = []
+    for block in git(repo.primary, "worktree", "list", "--porcelain").split("\n\n"):
+        fields = dict(line.partition(" ")[::2] for line in block.splitlines())
+        path = Path(fields.get("worktree", ""))
+        if path.name.startswith(repo.primary.name + MARK):
+            found.append((path, fields.get("branch", "").removeprefix("refs/heads/")))
+    return found
+
+
+def is_landed(repo: Repo, tree: Path) -> bool:
+    """更新改過的檔案，是否在遠端預設分支的某個 commit 上一模一樣（直推、squash、rebase 都認得）。"""
+    base = git(tree, "merge-base", "HEAD", repo.target).strip()
+    changed = names(tree, base, "HEAD")
+    if not changed:
+        return True
+    later = git(tree, "rev-list", f"{base}..{repo.target}").split()
+    return any(not changed & names(tree, "HEAD", commit) for commit in later)
+
+
+def differing(cwd: Path, target: str, paths: set[str]) -> set[str]:
+    """工作目錄內容和 target 不同的路徑。借暫存 index 讓 git 自己比（含未追蹤、刪除、連結、檔案模式）。"""
+    index = Path(git(cwd, "rev-parse", "--path-format=absolute", "--git-path", "index").strip())
+    with tempfile.TemporaryDirectory() as tmp:
+        scratch = Path(tmp) / "index"
+        shutil.copy2(index, scratch)  # 保留 mtime，git 的 racy 判斷才有效
+        git(cwd, "update-index", "--add", "--remove", "-z", "--stdin", stdin="\0".join(paths) + "\0", index=scratch)
+        return paths & names(cwd, "--cached", target, index=scratch)
+
+
+def sync_primary(repo: Repo) -> list[str]:
+    """主工作目錄快轉到遠端；擋路的本機改動只有和遠端內容相同的才丟掉。回傳要人處理的事。"""
+    primary, target = repo.primary, repo.target
+    if git(primary, "rev-parse", "--is-bare-repository").strip() == "true":
+        return []
+    current = git(primary, "branch", "--show-current").strip()
+    if current != repo.branch:
+        print(f"主工作目錄在 {current or 'detached HEAD'}，不是 {repo.branch}，沒有動它")
+        return []
+    if not succeeds(primary, "merge-base", "--is-ancestor", "HEAD", target):
+        print(f"主工作目錄有 {target} 沒有的 commit，沒有動它")
+        return []
+
+    incoming = names(primary, "HEAD", target)
+    blocking = [(state, path) for state, path in status(primary) if path in incoming]
+    if blocking:
+        if differ := differing(primary, target, {path for _, path in blocking}):
+            listing = "\n".join(f"  {p}" for p in sorted(differ))
+            return [f"主工作目錄這些改動和 {target} 不同，沒有快轉、也沒有動任何檔案：\n{listing}"]
+        if tracked := [path for state, path in blocking if state != "??"]:
+            spec = "\0".join(tracked) + "\0"
+            git(primary, "--literal-pathspecs", "restore", "--source=HEAD", "--staged", "--worktree",
+                "--pathspec-from-file=-", "--pathspec-file-nul", stdin=spec)  # fmt: skip
+        for state, path in blocking:
+            if state == "??":
+                (primary / path).unlink()
+    git(primary, "merge", "--quiet", "--ff-only", target)
+    print(f"主工作目錄已在 {git(primary, 'log', '-1', '--format=%h %s').strip()}")
+    return []
+
+
+def remove_worktree(repo: Repo, tree: Path, branch: str, *, force: bool = False) -> bool:
+    if not succeeds(repo.primary, "worktree", "remove", *(["--force"] if force else []), str(tree)):
+        return False
+    if branch.startswith(BRANCH_PREFIX):  # 內容已確認併入（或是本腳本剛建的空分支）；squash 併入時 -d 會拒絕
+        git(repo.primary, "branch", "--quiet", "-D", branch)
+    return True
+
+
+def finish(repo: Repo) -> list[str]:
+    problems: list[str] = []
+    for tree, branch in update_worktrees(repo):
+        if not is_landed(repo, tree):
+            problems.append(f"更新尚未併入 {repo.target}：{tree}（併入後再跑 finish；不要了就移除它與分支）")
+        elif remove_worktree(repo, tree, branch):
+            print(f"已移除併入完成的更新 worktree：{tree}")
+        else:
+            problems.append(f"更新 worktree 有未提交的東西，沒有移除：{tree}")
+    return problems + sync_primary(repo)
+
+
+def report(problems: list[str]) -> int:
+    for p in problems:
+        print(p, file=sys.stderr)
+    return 1 if problems else 0
+
+
+def start(repo: Repo, command: Sequence[str], worktree_dir: Path | None) -> int:
+    program = shutil.which(command[0])
+    if not program:
+        raise CannotRun(f"找不到 {command[0]}")
+    problems = finish(repo)
+    if update_worktrees(repo):  # 疊第二份會在併入時互撞
+        return report(problems)
+    report(problems)  # 主工作目錄的本機改動不擋更新：併入後再跑 finish 收斂
+
+    parent = worktree_dir or repo.primary.parent  # 預設和主工作目錄同層，相對路徑查找的結果一致
+    tree = Path(tempfile.mkdtemp(prefix=repo.primary.name + MARK, dir=parent))
+    branch = BRANCH_PREFIX + tree.name.rsplit("-", 1)[1]
+    git(repo.primary, "worktree", "add", "--quiet", "--no-track", "-b", branch, str(tree), repo.target)
+
+    done = False
+    try:
+        failed = subprocess.run([program, *command[1:]], cwd=tree / repo.subdir, stdin=subprocess.DEVNULL).returncode
+        done = not failed
+    finally:  # 失敗或中斷：裡面只有可重新產生的半套更新
+        if not done:
+            remove_worktree(repo, tree, branch, force=True)
+    if failed:
+        raise CannotRun(f"更新指令結束碼 {failed}，已移除 worktree")
+    if not status(tree):
+        remove_worktree(repo, tree, branch)
+        print("技能已是最新")
+        return report(problems)
+    git(tree, "add", "--all")
+    git(tree, "commit", "--quiet", "--message", COMMIT_MESSAGE)  # 失敗時 worktree 留著
+
+    base = git(tree, "rev-parse", "--short", "HEAD~1").strip()
+    print(git(tree, "diff", "--stat", base, "HEAD").rstrip())
+    print(
+        f"\n更新已提交在分支 {branch}：{tree}\n"
+        f"1. 審 diff：git -C {tree} diff {base} HEAD\n"
+        f"2. 依該 repo 的 AGENTS.md 併入 {repo.branch}（直推或開 PR）\n"
+        "3. 併入後執行 finish"
+    )
+    return 0
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    utf8_stdio()
+    sys.stdout.reconfigure(line_buffering=True)  # 接管線時和子行程的輸出不錯序
+    argv = list(sys.argv[1:] if argv is None else argv)
+    command = list(UPDATE_COMMAND)
+    if "--" in argv:
+        cut = argv.index("--")
+        argv, command = argv[:cut], argv[cut + 1 :]
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("action", choices=("start", "finish"))
+    parser.add_argument("--root", type=Path, default=Path.cwd(), help="skills-lock.json 所在目錄（預設目前目錄）")
+    parser.add_argument("--worktree-dir", type=Path, help="更新 worktree 放哪個目錄下（預設主工作目錄的上一層）")
+    args = parser.parse_args(argv)
+    if not command:
+        parser.error("`--` 之後沒有指令")
+    try:
+        repo = open_repo(args.root.resolve())
+        if args.action == "start":
+            return start(repo, command, args.worktree_dir)
+        return report(finish(repo))
+    except (CannotRun, OSError) as e:
+        print(f"update_skills：{e}", file=sys.stderr)
+        return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

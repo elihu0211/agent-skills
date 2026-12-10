@@ -1,7 +1,6 @@
 """預設遠端主幹偵測（只用標準函式庫）。
 
-由 repo 的 `scripts/sync.py` 複製成 `clean-merged-branches` 與 `open-pull-request` 的
-`scripts/_git_forge.py`；技能執行期只匯入自己目錄內的副本，不匯入 repo 根。
+由 repo 的 `scripts/sync.py` 複製成需要它的技能的 `scripts/_git_forge.py`；技能執行期只匯入自己目錄內的副本，不匯入 repo 根。
 """
 
 from __future__ import annotations
