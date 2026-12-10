@@ -65,6 +65,7 @@ jobs:
         run: |
           foreach ($s in @(
             "skills/draw-mermaid-diagrams/scripts/lint_mermaid.py",
+            "skills/guard-obsidian-canvas/scripts/check.py",
             "skills/name-files/scripts/lint_names.py",
             "skills/structure-docs/scripts/check_docs.py"
           )) {
