@@ -17,6 +17,10 @@
 專案根有 `.agents/skills/<name>/SKILL.md` 時，`.claude/skills/<name>` 須是指向 `../../.agents/skills/<name>` 的
 軟連結且未被 git 忽略；`.claude/skills` 不得整體是軟連結；`.claude/skills/` 底下不得有懸空連結。
 沒有 `.agents/skills/`，或 `.agents/maintain-agent-context.json` 寫 `{"claude_skill_links": false}` 時不檢查。
+
+`find_update_residue`（只給 `hook.py --stop` 提醒用，不算違規）：主工作目錄停在遠端預設分支，卻有未提交的安裝副本
+或 `skills-lock.json`。同一批更新由別處併入後會無法快轉。連結 worktree、功能分支、沒有遠端、或設定檔寫
+`{"skill_update_residue": false}` 時不提醒。
 """
 
 from __future__ import annotations
@@ -30,6 +34,7 @@ from pathlib import Path
 from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from _git_forge import detect_default_ref  # noqa: E402
 from _hook_runtime import utf8_stdio  # noqa: E402
 
 
@@ -211,6 +216,35 @@ def check_skill_links(project_root: Path) -> list[dict[str, str]]:
             f"`{rel}` 被 git 忽略（常見於全域 ignore 的 `.claude/`），不會進版控；請以 `git add -f {rel}` 加入。",
         ))
     return issues
+
+
+def _git_out(root: Path, *args: str) -> str | None:
+    try:
+        r = subprocess.run(
+            ["git", *args], cwd=root, capture_output=True, text=True, encoding="utf-8", errors="replace", check=False
+        )
+    except OSError:
+        return None
+    return r.stdout if r.returncode == 0 else None
+
+
+def find_update_residue(project_root: Path) -> list[str]:
+    """主工作目錄停在預設分支時，列在 `skills-lock.json` 的副本與鎖定檔裡尚未提交的路徑。"""
+    root = project_root.resolve()
+    skills = _read_json(root / "skills-lock.json").get("skills")
+    if not isinstance(skills, dict) or not skills:
+        return []
+    if _read_json(root / ".agents" / "maintain-agent-context.json").get("skill_update_residue") is False:
+        return []
+    dirs = _git_out(root, "rev-parse", "--path-format=absolute", "--git-dir", "--git-common-dir")
+    if dirs is None or len(set(dirs.splitlines())) != 1:  # 不在 repo，或在連結 worktree
+        return []
+    default = detect_default_ref(root)
+    if not default or (_git_out(root, "branch", "--show-current") or "").strip() != default.split("/", 1)[1]:
+        return []
+    paths = ["skills-lock.json", *(f".agents/skills/{name}" for name in skills)]
+    out = _git_out(root, "status", "--porcelain", "--no-renames", "--untracked-files=all", "-z", "--", *paths)
+    return [row[3:] for row in (out or "").split("\0") if row]
 
 
 def main() -> int:
