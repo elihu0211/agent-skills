@@ -55,6 +55,20 @@
           "10 專論/主題/A.md": "---\ntype: concept\norder: 1\n---\n# A\n"
         }
       }
+    },
+    {
+      "id": "fix-markdown-layout-and-symbols",
+      "query": "我們的知識筆記在 Obsidian 裡出現中文粗體 `**` 星號直接露出、表格裡有未跳脫的 `|` 導致欄位錯位、標題階層跳級跟 Mermaid 圖後面沒有結論句，怎麼用腳本守門並統一修正排版與符號問題？",
+      "expected_behavior": [
+        "讀 references/style-and-lint.md，說明 CommonMark CJK 定界符規則（將括號或標點移出 `**` 外）與表格 `\\|` 跳脫規範",
+        "執行 lint_notes.py --all 或 scaffold_book.py check-notes 定位全部破版位置並搭配 hook.py 守門",
+        "修正後重新執行 lint_notes.py 確認零問題"
+      ],
+      "setup": {
+        "files": {
+          "10 專論/RAG/切塊策略.md": "# 切塊策略\n\n同一份原文切兩次：**子塊（child chunk）**小，負責被搜到。\n"
+        }
+      }
     }
   ]
 }

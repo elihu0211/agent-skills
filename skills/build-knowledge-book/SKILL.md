@@ -1,8 +1,8 @@
 ---
 name: build-knowledge-book
 description: "建立完整的知識筆記模板體系並將知識庫主題建造成結構一致的成書專論：提供七套 Diátaxis 標準模板（moc、chapter-moc、concept、guide、reference、glossary、postmortem）、\
-  百位 order 章序腳手架與流程架構圖優先展開規範，串接多視圖 Obsidian Bases 儀表板、零重疊全景畫布與自動化守門驗收。\
-  用於在知識庫初始化標準筆記模板、開一本像書籍一樣的多章專論、把散落筆記升級為有章節總覽與術語表的完整專書，或檢查主題內的 order 編碼與章入口索引時。"
+  百位 order 章序腳手架與流程架構圖優先展開規範，串接多視圖 Obsidian Bases 儀表板、零重疊全景畫布與筆記排版／分層／零異常符號守門。\
+  用於在知識庫初始化標準筆記模板、開一本像書籍一樣的多章專論、把散落筆記升級為有章節總覽與術語表的完整專書、檢查 order 與章入口索引，或排查修正中文粗體星號破版（`**` 露出）、表格未跳脫管線與標題跳階時。"
 license: MIT
 compatibility: 需要 python3（>=3.11，僅標準函式庫，亦可用 uv run 執行）；成書完成後可搭配知識庫稽核、Mermaid 與 Canvas 守門腳本驗收。
 metadata:
@@ -17,6 +17,7 @@ metadata:
 
 - 消費端知識庫的 `AGENTS.md`：該庫的目錄分層、Frontmatter 受控詞彙與稽核設定優先於本技能。
 - 七套模板規格、強制骨架、Diátaxis 比重與 Bases 多視圖範本：[references/templates.md](references/templates.md)。
+- 排版（中文粗體 `**`、表格 `\|`）、分層（標題階層）、圖文配對與跨宿主 Hook 規範：[references/style-and-lint.md](references/style-and-lint.md)。
 - 成書六階段工作流、百位 `order` 規則與跨技能守門分工：[references/workflow.md](references/workflow.md)。
 
 ## 步驟
@@ -25,7 +26,7 @@ metadata:
 2. **規劃章節依賴流並建置主題骨架**：依資料流或學習依賴排出 1–99 總論、`N00` 章節入口、`N01..N99` 各節與最後一章術語；執行 `scaffold-book <主題目錄> --chapters "章一,章二,..." --with-glossary`。完成：主入口、章總覽與術語骨架就緒。
 3. **以流程架構圖為主展開每篇正文**：依 [references/templates.md](references/templates.md) 選用對應模板，連線／流程優先用 Mermaid（`look: neo` ＋ 透明語意邊框）且圖後緊接一句結論；成組屬性（3 欄以上）用表；只寫現況與取捨，不寫工作日誌流水帳。完成：每章節內容與圖表完整。
 4. **組裝現代多視圖 Bases 與全景互動畫布**：主入口加入 `formulas.chapter` 三視圖 Bases（依章節分組、全書閱讀順序、章節入口卡片）；章入口保留 `## 筆記索引` 並附 `list(topics).contains(this.file.asLink())` Bases；若主題超過 8 篇筆記，另建 `<主題> 全景架構.canvas`（預留 `file` 上方 `40 px`、`group` 上方 `56 px`）。完成：主入口與全景畫布完成。
-5. **檢查序號並跑齊離線守門**：執行 `uv run <技能目錄>/scripts/scaffold_book.py check-orders <主題目錄>`（以及倉庫的導覽產生器、知識庫稽核、Mermaid lint 與 Canvas 幾何守門），確認全數結束碼 `0`。完成：零斷鏈、零重號、零幾何壓疊。
+5. **檢查序號、排版與全套離線守門**：執行 `uv run <技能目錄>/scripts/scaffold_book.py check-orders <主題目錄>` 與 `uv run <技能目錄>/scripts/lint_notes.py <主題目錄> --all`（亦可經 `scaffold_book.py check-notes` 或 `hook.py` 觸發），並跑齊倉庫導覽、知識庫圖譜、Mermaid 與 Canvas 守門。完成：零斷鏈、零重號、零 `**` 破版或表格錯位、零幾何壓疊。
 6. **實機目視驗收**：在 Obsidian 開啟主入口驗證 Bases 分組與公式無報錯，並在全景畫布執行 `zoomToFit()` 截圖目視確認標籤清晰無壓疊。
 
 ## 七套筆記模板一覽
@@ -47,10 +48,15 @@ metadata:
 | `init-templates <dir>` | 複製 7 套模板到目標 `_templates/` | `--force` 覆寫既有檔案 |
 | `scaffold-book <topic_dir>` | 產生主 MOC、各章總覽與選配術語章 | `--chapters "A,B"`、`--layer 專論`、`--with-glossary`、`--dry-run` |
 | `check-orders <topic_dir>` | 檢查 `order` 整數性、100 倍數章入口、重號與章索引 | `--json`（共用輸出合約）、`--limit N` |
+| `check-notes <paths...>` | 呼叫 `lint_notes.py` 檢查 `**` 定界符、表格管線與階層 | `--check-architecture`、`--check-content`、`--all`、`--json` |
+| `lint_notes.py <paths...>` | 獨立執行排版／分層／架構／內容守門 | `--all`、`--include-templates`、`--json` |
+| `hook.py` | 跨宿主 `PostToolUse`／`Stop` 排版與結構守門 | `--adapter`、`--stop`、`--check-architecture` |
 
-## 規則
+## 排版、分層、架構與內容守則
 
-- **只寫現況與原因，不寫流水帳**：不在正文寫「幾月幾日移除了什麼或修了幾個問題」；變更歷程留給 `git log`，會隨時間變動的基準與版本標註「查證於 YYYY-MM」。
-- **圖表與結論成對出現**：每張 Mermaid 圖緊接一句文字重述結論；圖不寫死填色或字色，跨 `subgraph` 連線只連 `subgraph` ID 本身。
+- **排版零異常符號（CommonMark CJK 規則）**：全形括號或標點移出粗體外，例如 `**子塊**（child chunk）小`（不可寫成 `**子塊（child chunk）**小` 否則 `**` 直接露出）；表格內 Wikilink 必寫 `[[目標\|別名]]`；表格前留空行；正文不放裸 `<br/>`；連續 `*` 遮罩碼用反引號包住。
+- **分層嚴格遞進**：每篇僅保留單一 H1，H2 → H3 不可跳階且標題內不重複加 `**`；章入口（`N00`）管範圍與索引，章內節（`N01+`）寫單一概念。
+- **圖表與結論成對出現**：每張 Mermaid 圖（`look: neo` ＋ 透明語意 `subgraph` 邊框）緊接一句文字重述結論；主入口 Bases 必含 `'file.ext == "md"'`。
+- **只寫現況與原因，不寫流水帳**：不在正文寫「本日修正了什麼或修了幾個問題」；變更歷程留給 `git log`，會隨時間變動的基準與版本標註「查證於 YYYY-MM」。
 - **首尾骨架嚴格對齊**：H1 必與檔名相同；首段第一個連結回連 `topics[0]`；結尾固定順序為 `查證補記（可選） → 待確認事項（必有） → 參考來源（可選）`。
 - **驗證本技能的腳本**：修改腳本或模板後執行 `bash scripts/test.sh`。
