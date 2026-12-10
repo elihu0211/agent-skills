@@ -13,7 +13,7 @@
 | [`draw-layered-diagrams`](skills/draw-layered-diagrams) | YAML 分層架構圖 → 高解析 PNG（品牌、溢位檢查） |
 | [`draw-mermaid-diagrams`](skills/draw-mermaid-diagrams) | 深淺色自動切換的 Mermaid（`look: neo`）與離線 lint |
 | [`guard-tikz-figures`](skills/guard-tikz-figures) | TikZ 逐圖編譯，檢查重疊／溢字／圖寬 |
-| [`maintain-agent-context`](skills/maintain-agent-context) | 以 `AGENTS.md` 為準，擋廠商檔分裂與誤改技能副本 |
+| [`maintain-agent-context`](skills/maintain-agent-context) | 以 `AGENTS.md` 為準，擋廠商檔分裂與誤改技能副本，專案技能隔離更新 |
 | [`name-files`](skills/name-files) | 可攜 ASCII kebab-case 命名與文件庫結構檢查 |
 | [`open-pull-request`](skills/open-pull-request) | GitHub PR 流程、squash auto-merge、狀態查驗 |
 | [`structure-docs`](skills/structure-docs) | Diátaxis 文件結構、索引、斷鏈與 ADR 唯增檢查 |
@@ -63,6 +63,8 @@ Hook 接法：各技能 `references/integration.md`（`build-quarto-docs` → `s
 ## 更新
 
 `npx skills update -p -y` → 有變更開 PR → 人工審 diff 後合併。
+
+本機更新專案技能用 [`maintain-agent-context`](skills/maintain-agent-context) 的 `scripts/update_skills.py`（在隔離 worktree 更新，不弄髒主工作目錄）；排程更新用下列 workflow。
 
 | 設定 | 引用 |
 |------|------|

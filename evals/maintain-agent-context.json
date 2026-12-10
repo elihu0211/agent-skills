@@ -74,6 +74,20 @@
           ".agents/skills/old-release/SKILL.md": "---\nname: old-release\ndescription: demo\n---\n\n# Old release\n"
         }
       }
+    },
+    {
+      "id": "update-project-skills",
+      "query": "幫我更新這個專案裝的技能。上次更新完之後 git pull 一直說本機變更會被覆蓋。",
+      "expected_behavior": [
+        "不在主工作目錄直接跑 npx skills update",
+        "用 update_skills.py finish 收斂主工作目錄，只丟掉和遠端相同的改動",
+        "更新走 start（隔離 worktree）→ 審 diff → 依專案 AGENTS.md 併入 → finish"
+      ],
+      "setup": {
+        "files": {
+          "skills-lock.json": "{\"skills\":{\"release-notes\":{\"source\":\"owner/skills\"}}}\n"
+        }
+      }
     }
   ]
 }

@@ -210,5 +210,7 @@ rm "$C/.claude/skills/maintain-agent-context"
 git -C "$C" rm -rqf CLAUDE.md "my pkg/CLAUDE.md"
 expect_ci fail "沒有任何指示檔可列時仍檢查逐技能連結"
 
+bash "$SCRIPTS/test-update-skills.sh" && ok "update_skills.py 測試" || bad "update_skills.py 測試" "見上"
+
 printf '\n合計：%s passed, %s failed\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]

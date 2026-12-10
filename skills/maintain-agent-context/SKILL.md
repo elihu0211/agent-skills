@@ -5,9 +5,10 @@ description: "決定 agent 指示檔放哪裡並維護它們：專案規範放�
   用於要把給 agent 的指令、專案規範或個人偏好寫進 CLAUDE.md、CLAUDE.local.md、AGENTS.md、.cursorrules 或 .cursor/rules，\
   新增、搬移或整理這些 agent 指示檔，在 .agents/skills 新增、移除專案技能，建立或修正 .claude/skills 的逐技能軟連結\
   （Claude Code 找不到專案技能、懸空連結、missing-skill-link），\
-  或修正 .agents/skills 下已安裝的技能（含錯字、skills-lock.json 登記的技能）時。"
+  修正 .agents/skills 下已安裝的技能（含錯字、skills-lock.json 登記的技能），\
+  更新專案的已安裝技能（npx skills update），或技能更新後 git pull／快轉被本機變更擋住時。"
 license: MIT
-compatibility: 需要 uv（腳本只用 Python 3.11 以上的標準函式庫）；hook 的專案根退路會使用 git；選用 npx skills 管理已安裝技能。
+compatibility: 需要 uv（腳本只用 Python 3.11 以上的標準函式庫）；hook 的專案根退路與 update_skills.py 使用 git（2.31 以上）；選用 npx skills 管理已安裝技能（update_skills.py 預設呼叫它）。
 metadata:
   author: elihu0211
 ---
@@ -30,6 +31,17 @@ metadata:
 4. **技能實檔只存在 `.agents/skills/<name>/`**（該 repo 專屬的流程寫在這裡）；若工具僅掃 `.claude/skills/` 等特定路徑，改建「逐技能」軟連結（`.claude/skills/<name>` → `../../.agents/skills/<name>`），不整體連結 `skills/` 目錄。新增技能時一併建連結並確認進了版控：`.claude/` 被全域 git ignore 時要 `git add -f`；移除技能時一併刪連結。
 5. **共用技能預設全域安裝，改來源不改副本。** 單人本機用 `npx skills add <來源> --skill <name> -g -y`；僅團隊共用或雲端環境無法讀全域目錄時才裝進 `.agents/skills/` 並以 `skills-lock.json` 追蹤來源。列於 `skills-lock.json` 的副本必須回 `source` 修改再更新。
 6. **合併技能更新前審 diff**：技能以 agent 的完整權限執行；更新 pipeline 只開 PR，不直接推上預設主幹。
+7. **專案技能不在主工作目錄跑 `npx skills update`**：留下的未提交變更，在同一批更新由別處併入後會擋住快轉（內容相同 git 也拒絕）。照下節做。
+
+## 更新專案技能
+
+在 `skills-lock.json` 所在目錄執行（`<本技能>` 是本檔所在目錄）：
+
+1. `uv run <本技能>/scripts/update_skills.py start`：從最新的遠端預設分支開 worktree，更新並提交；主工作目錄不動。
+2. 審 diff，依該 repo 的 `AGENTS.md` 併入預設分支（直推或開 PR）。腳本不推送。
+3. `uv run <本技能>/scripts/update_skills.py finish`：移除併入完成的 worktree，主工作目錄快轉。
+
+已經手動跑過、`git pull` 被本機變更擋住時直接跑 `finish`：和遠端相同的改動會丟掉並快轉；有任何不同就列出來、一個檔都不動，改走上面三步。固定 CLI 版本：`start -- npx --yes skills@<版本> update -p -y`。
 
 ## 驗證腳本
 
