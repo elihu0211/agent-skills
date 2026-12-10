@@ -64,6 +64,7 @@ jobs:
         shell: pwsh
         run: |
           foreach ($s in @(
+            "skills/build-knowledge-book/scripts/scaffold_book.py",
             "skills/draw-mermaid-diagrams/scripts/lint_mermaid.py",
             "skills/guard-obsidian-canvas/scripts/check.py",
             "skills/name-files/scripts/lint_names.py",

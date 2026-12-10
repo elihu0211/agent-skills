@@ -1,0 +1,60 @@
+{
+  "skill": "build-knowledge-book",
+  "cases": [
+    {
+      "id": "new-knowledge-book",
+      "query": "我要在 Obsidian 知識庫裡把某個領域主題建成一套像書一樣的完整專書，包含總入口、多章總覽、百位 order 上下篇導覽、多視圖 Bases 儀表板和全景畫布，幫我規劃並建立骨架。",
+      "expected_behavior": [
+        "依照成書結構規劃總論、章入口（N00 總覽）、章內節（N01..N99）與術語章",
+        "套用或呼叫 scaffold_book.py 依七套標準模板起稿，並確保主入口帶多視圖 Bases 與全景架構圖",
+        "最後串接 audit-obsidian-vault、draw-mermaid-diagrams 與 guard-obsidian-canvas 完成驗證"
+      ],
+      "setup": {
+        "files": {
+          "Index.md": "# Index\n",
+          ".obsidian/app.json": "{}"
+        }
+      }
+    },
+    {
+      "id": "setup-note-templates",
+      "query": "我們團隊要建立整套 Obsidian 知識筆記標準模板（concept、guide、reference、moc、chapter-moc、glossary、postmortem），統一正文骨架、Mermaid look: neo 與 DITA/KCS 避坑格式。",
+      "expected_behavior": [
+        "讀 references/templates.md 確認七套模板對應的 Diátaxis 與正文骨架規格",
+        "使用 init-templates 或複製 assets/templates/ 至目標知識庫的 _templates/ 目錄，且預設不覆蓋既有模板"
+      ],
+      "setup": {
+        "files": {
+          "README.md": "# Vault\n"
+        }
+      }
+    },
+    {
+      "id": "scaffold-book-chapters",
+      "query": "請幫我用腳手架建立一個新專書主題資料夾，開好主 MOC、三個章節總覽和術語章，並檢查同章 order 有沒有重號或章入口漏連子節。",
+      "expected_behavior": [
+        "執行 scaffold_book.py scaffold-book 建立主題入口、N00 章入口與術語章",
+        "執行 scaffold_book.py check-orders 驗證 order 為整數、章入口為 100 倍數且無重號與漏連"
+      ],
+      "setup": {
+        "files": {
+          "10 專論/.keep": ""
+        }
+      }
+    },
+    {
+      "id": "upgrade-topic-to-book",
+      "query": "把我們目前散落的幾篇架構筆記升級成一套完整成書專論：補齊章節入口總覽、把純文字段落轉成流程架構圖為主展開，並設定好章內 Bases。",
+      "expected_behavior": [
+        "讀 references/workflow.md，依資料流重排各筆記的 topics 與百位 order",
+        "依七套模板補齊章節總覽的輸入/輸出摘要、筆記索引與 list(topics).contains(this.file.asLink()) Bases 視圖",
+        "將純散文結構轉為 Mermaid 流程／架構圖搭配結論句"
+      ],
+      "setup": {
+        "files": {
+          "10 專論/主題/A.md": "---\ntype: concept\norder: 1\n---\n# A\n"
+        }
+      }
+    }
+  ]
+}

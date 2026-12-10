@@ -16,6 +16,14 @@
       ]
     },
     {
+      "name": "build-knowledge-book",
+      "description": "建立完整的知識筆記模板體系並將知識庫主題建造成結構一致的成書專論：提供七套 Diátaxis 標準模板（moc、chapter-moc、concept、guide、reference、glossary、postmortem）、百位 order 章序腳手架與流程架構圖優先展開規範，串接多視圖 Obsidian Bases 儀表板、零重疊全景畫布與自動化守門驗收。用於在知識庫初始化標準筆記模板、開一本像書籍一樣的多章專論、把散落筆記升級為有章節總覽與術語表的完整專書，或檢查主題內的 order 編碼與章入口索引時。",
+      "source": "./",
+      "skills": [
+        "./skills/build-knowledge-book"
+      ]
+    },
+    {
       "name": "build-quarto-docs",
       "description": "Quarto＋XeLaTeX 報告、論文與專論文件庫的共用引擎：品牌濾鏡讓 PDF 與 TikZ 的字型、色碼讀 _brand.yml，doclint 守來源層與 PDF 產物層，另附書目樣式與跨平台環境檢查。用於新建或整併 Quarto 文件庫，讓 PDF 字型與色碼改讀品牌，修正 doclint 或 push 前文件守門回報的死連結、章節跳號、書目沒有的引用鍵、表格欄被壓扁，修正 PDF 缺字（外文字母不見、重音錯位、上標印成空白），在 Windows 或新電腦確認編得出文件，或把專案自己的文件檢查接到同一套介面時。",
       "source": "./",
