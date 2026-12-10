@@ -3,7 +3,7 @@ name: guard-obsidian-canvas
 description: "以純離線腳本檢查 Obsidian Canvas（.canvas）的 JSON Canvas 1.0 結構與實際渲染幾何邊界，\
   計算 file 卡片上方外部浮動檔名、group 上方標題膠囊、三次貝茲連線與中點邊標籤的碰撞並以非零結束碼擋下；附跨宿主 hook 與 pre-commit 接法。\
   用於建立或修改 .canvas 互動畫布、重排畫布消除卡片重疊、解決浮動檔名或群組標題壓框、\
-  修正 check.py 或 hook 回報的 node-overlap、group-overlap、group-containment、edge-through-node、label-on-node、label-on-label 問題，\
+  修正 check.py 或 hook 回報的 node-overlap、group-overlap、group-containment、edge-through-node、label-on-node、label-on-label、label-wider-than-gap 問題，\
   或替知識庫接上 Obsidian Canvas 版面檢查時。"
 license: MIT
 compatibility: 需要 python3（>=3.11，僅標準函式庫，亦可用 uv run 執行）；選用 Obsidian CLI 做實機 zoomToFit 截圖複核。
@@ -45,7 +45,7 @@ Obsidian 會在 `file` 卡片**框外上方**繪製檔名、在 `group` **框外
 ## 規則碼一覽
 
 - **結構規則（4 條）**：`invalid-json`、`schema-error`、`broken-edge`、`missing-file`（加 `--no-file-check` 略過）。
-- **幾何規則（6 條）**：`node-overlap`、`group-overlap`、`group-containment`、`edge-through-node`、`label-on-node`、`label-on-label`。
+- **幾何規則（7 條）**：`node-overlap`、`group-overlap`、`group-containment`、`edge-through-node`、`label-on-node`、`label-on-label`、`label-wider-than-gap`。
 
 ## 驗證腳本
 
