@@ -92,6 +92,26 @@ assert data["files_checked"] == 1 and data["nodes_checked"] == 7 and data["edges
 print("All 9 non-json rules verified:", sorted(rules))
 PY
 
+# 3b. label-wider-than-gap：標籤比兩端節點間走廊寬時應被抓到，拉寬走廊後通過
+cat >"$TMP/vault/narrow_label.canvas" <<'EOF'
+{
+  "nodes": [
+    {"id": "cccc000000000001", "type": "text", "x": 0, "y": 0, "width": 200, "height": 100, "text": "左"},
+    {"id": "cccc000000000002", "type": "text", "x": 300, "y": 0, "width": 200, "height": 100, "text": "右"}
+  ],
+  "edges": [
+    {"id": "dddd000000000001", "fromNode": "cccc000000000001", "fromSide": "right", "toNode": "cccc000000000002", "toSide": "left", "label": "輸出帶座標文字與信心分數"}
+  ]
+}
+EOF
+set +e
+python3 "$SCRIPT" "$TMP/vault/narrow_label.canvas" --json >"$TMP/narrow.json"
+rc=$?
+set -e
+[ "$rc" -eq 1 ] && grep -q "label-wider-than-gap" "$TMP/narrow.json" || { echo "FAIL: label-wider-than-gap ($rc)" >&2; exit 1; }
+sed 's/"x": 300/"x": 700/' "$TMP/vault/narrow_label.canvas" >"$TMP/vault/wide_label.canvas"
+python3 "$SCRIPT" "$TMP/vault/wide_label.canvas" | grep -q "^OK："
+
 # --no-file-check 應略過 missing-file
 python3 "$SCRIPT" "$TMP/vault/bad_geo.canvas" --no-file-check --json >"$TMP/nofc.json" || true
 python3 -c 'import json, sys; d = json.load(open(sys.argv[1])); assert "missing-file" not in {f["rule"] for f in d["findings"]}' "$TMP/nofc.json"

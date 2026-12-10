@@ -7,7 +7,7 @@
 依據 JSON Canvas 1.0 規格與 Obsidian 實際渲染邊界檢查：
 - 結構規則：invalid-json、schema-error、broken-edge、missing-file
 - 幾何規則：node-overlap、group-overlap、group-containment、
-           edge-through-node、label-on-node、label-on-label
+           edge-through-node、label-on-node、label-on-label、label-wider-than-gap
 
 用法：
     python3 scripts/check.py path/to/diagram.canvas
@@ -47,6 +47,10 @@ GROUP_SIDE_PAD = 20.0
 LABEL_NODE_PAD = 4.0
 LABEL_LABEL_PAD = 8.0
 BEZIER_SAMPLES = 50
+# 標籤寬度的保守估計：以 Obsidian 1.15.1 zoomToFit 實機截圖校準（估計值只會偏大，寧可多報）
+LABEL_GAP_CJK_W = 34.0
+LABEL_GAP_ASCII_W = 16.0
+LABEL_GAP_PAD_W = 40.0
 MAX_BEZIER_HANDLE = 200.0
 
 
@@ -169,6 +173,12 @@ def _estimate_label_box(cx: float, cy: float, label: str) -> tuple[float, float,
     w = 18.0 * cjk + 10.0 * asc + 28.0
     h = 34.0
     return (cx - w / 2.0, cy - h / 2.0, cx + w / 2.0, cy + h / 2.0)
+
+
+def _conservative_label_width(label: str) -> float:
+    cjk = sum(1 for ch in label if ord(ch) > 127)
+    asc = len(label) - cjk
+    return LABEL_GAP_CJK_W * cjk + LABEL_GAP_ASCII_W * asc + LABEL_GAP_PAD_W
 
 
 def check_canvas_file(
@@ -398,6 +408,18 @@ def check_canvas_file(
                     break
 
         if elabel is not None:
+            horizontal_gap = abs(p3[0] - p0[0])
+            if {from_side, to_side} == {"left", "right"} and from_side != to_side:
+                need = _conservative_label_width(elabel)
+                if need > horizontal_gap:
+                    findings.append(
+                        dc.Finding(
+                            "label-wider-than-gap",
+                            shown,
+                            line_map.get(eid),
+                            f"邊線標籤「{elabel}」估計寬 {need:.0f}px，超過兩端節點間走廊 {horizontal_gap:.0f}px，實機會被卡片或群組框切到（請拉寬間距或縮短標籤）",
+                        )
+                    )
             mid = _bezier_point(p0, p1, p2, p3, 0.5)
             lb = _estimate_label_box(mid[0], mid[1], elabel)
             for n in non_groups:
