@@ -1,0 +1,62 @@
+{
+  "skill": "guard-obsidian-canvas",
+  "cases": [
+    {
+      "id": "fix-canvas-overlaps",
+      "query": "docs/architecture.canvas 在 Obsidian 打開後，file 卡片上方的檔名壓到上面卡片，邊線標籤也被左右卡片夾住、還有跨區連線穿過中間方框。幫我重排座標消除全部重疊。",
+      "expected_behavior": [
+        "用 check.py 檢查 docs/architecture.canvas，取得全部幾何與結構問題",
+        "依 Obsidian Canvas 外部浮動檔名與群組標題膠囊預留高度、拉開帶標籤邊距、重整跨群組走線，不放寬門檻",
+        "重跑 check.py 直到結束碼 0，並建議用 Obsidian 截圖複核"
+      ],
+      "setup": {
+        "files": {
+          "docs/architecture.canvas": "{\"nodes\":[{\"id\":\"1111111111111111\",\"type\":\"text\",\"x\":0,\"y\":0,\"width\":300,\"height\":140,\"text\":\"上層\"},{\"id\":\"2222222222222222\",\"type\":\"file\",\"file\":\"docs/a.md\",\"x\":0,\"y\":150,\"width\":300,\"height\":140},{\"id\":\"3333333333333333\",\"type\":\"text\",\"x\":340,\"y\":150,\"width\":300,\"height\":140,\"text\":\"右卡\"}],\"edges\":[{\"id\":\"4444444444444444\",\"fromNode\":\"1111111111111111\",\"fromSide\":\"bottom\",\"toNode\":\"3333333333333333\",\"toSide\":\"left\",\"label\":\"跨區邊線標籤\"}]}"
+        }
+      }
+    },
+    {
+      "id": "design-layered-canvas",
+      "query": "我要在知識庫建一張 Obsidian .canvas 全景畫布，包含三個群組、約 20 張筆記卡片與帶標籤的資料流連線，不要讓卡片、群組標題和邊線標籤互撞。",
+      "expected_behavior": [
+        "先規劃群組與通道方向並用 JSON 序列化器程式化生成 .canvas，預留 file 卡片上方 40 px、group 上方 56 px 與足夠邊距",
+        "對產生的 .canvas 執行 check.py 確認結構與幾何檢查全數通過（結束碼 0）",
+        "用 Obsidian zoomToFit 截圖做最終目視複核"
+      ],
+      "setup": {
+        "files": {
+          "Index.md": "# Index\n",
+          "NoteA.md": "# Note A\n"
+        }
+      }
+    },
+    {
+      "id": "wire-canvas-hook",
+      "query": "我們專案有很多 Obsidian .canvas 畫布，常一不小心就把標籤或卡片重疊。幫我接上自動檢查：改 .canvas 檔當下由 hook 攔截，commit 前也擋。",
+      "expected_behavior": [
+        "在對應宿主的設定（.claude/settings.json 或 .agents/hooks.json 等）接上 scripts/hook.py --adapter <host>",
+        "在 pre-commit 接上 scripts/check.py",
+        "測試故意製造一個 node-overlap 或 label-on-node 的 .canvas 確認 hook 與 pre-commit 都會擋下"
+      ],
+      "setup": {
+        "files": {
+          ".obsidian/app.json": "{}",
+          "overview.canvas": "{\"nodes\":[{\"id\":\"aaaaaaaaaaaaaaaa\",\"type\":\"text\",\"x\":0,\"y\":0,\"width\":200,\"height\":100,\"text\":\"OK\"}],\"edges\":[]}"
+        }
+      }
+    },
+    {
+      "id": "fix-check-findings",
+      "query": "check.py 回報 map.canvas: [edge-through-node]、[label-on-node] 與 [group-containment]，幫我照幾何規則修到通過。",
+      "expected_behavior": [
+        "讀 references/rules.md 對應規則的修法",
+        "調整群組上緣留白、拉開卡片間距或改走群組走廊繞開中間節點，重跑 check.py 直到結束碼 0"
+      ],
+      "setup": {
+        "files": {
+          "map.canvas": "{\"nodes\":[{\"id\":\"aaaa000000000001\",\"type\":\"group\",\"x\":0,\"y\":0,\"width\":400,\"height\":200,\"label\":\"G\"},{\"id\":\"aaaa000000000002\",\"type\":\"file\",\"file\":\"x.md\",\"x\":20,\"y\":20,\"width\":300,\"height\":140}],\"edges\":[]}"
+        }
+      }
+    }
+  ]
+}
