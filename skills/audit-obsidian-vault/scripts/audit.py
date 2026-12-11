@@ -544,7 +544,7 @@ def graph_findings(vault: Vault, index: str, rule: dict[str, Any]) -> tuple[list
         if note.rel != index and rule["lead_links_topic"]:
             out.extend(_lead_findings(vault, note))
         if rule["forbid_topic_tag"] and len(rel.parts) >= 3:
-            banned = {rel.parts[1].casefold(), "moc"}
+            banned = {rel.parts[-2].casefold(), "moc"}
             dup = [t for t in note.lists.get("tags", []) if t.casefold() in banned]
             if dup:
                 out.append(AuditFinding("topic-tag", note.rel, None, f"tags 重複主題名或 moc：{'、'.join(dup)}", "warning"))
@@ -553,9 +553,9 @@ def graph_findings(vault: Vault, index: str, rule: dict[str, Any]) -> tuple[list
 
 
 def _is_topic_moc(rel: str, mocs: set[str]) -> bool:
-    """頂層主題 MOC：<分區>/<主題>/<主題>.md。"""
+    """頂層主題 MOC：<分區>/[分類/]<主題>/<主題>.md。"""
     parts = Path(rel).parts
-    return rel in mocs and len(parts) == 3 and Path(rel).stem == parts[1]
+    return rel in mocs and len(parts) >= 3 and Path(rel).stem == parts[-2]
 
 
 def _first_topic(vault: Vault, note: Note) -> tuple[str, list[str] | None] | None:
@@ -612,8 +612,8 @@ def _order_findings(vault: Vault, index: str, mocs: set[str], rule: dict[str, An
                     if value is not None and not lo <= value <= hi:
                         out.append(AuditFinding("order-mismatch", kid, None, f"{key}: {value} 不在章入口 {name}（{base}）的區間 {lo}–{hi}", "warning"))
             parts = Path(parent).parts
-            if pattern and len(parts) >= 3 and not re.fullmatch(pattern.replace("{topic}", re.escape(parts[1])), name):
-                out.append(AuditFinding("chapter-name", parent, None, f"章入口檔名不符 {pattern}（{{topic}}＝{parts[1]}）", "warning"))
+            if pattern and len(parts) >= 3 and not re.fullmatch(pattern.replace("{topic}", re.escape(parts[-2])), name):
+                out.append(AuditFinding("chapter-name", parent, None, f"章入口檔名不符 {pattern}（{{topic}}＝{parts[-2]}）", "warning"))
         seen: dict[int, str] = {}
         for kid in sorted(kids):
             value = order_of(kid)

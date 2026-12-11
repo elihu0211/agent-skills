@@ -613,6 +613,41 @@ def test_graph_platforms_layer_and_topic_tag_rules():
         assert rules_of(rep, "topic-tag") == [("10 專論/主題A/概念一.md", "tags 重複主題名或 moc：主題a、MOC")]
 
 
+def test_graph_nested_category_topic_moc():
+    with tempfile.TemporaryDirectory() as d:
+        root = Path(d)
+        make_graph_vault(root)
+        nested = root / "10 專論" / "文件辨識與檢索" / "RAG"
+        nested.mkdir(parents=True)
+        (root / "Index.md").write_text(note("type: moc\n", "[[主題A]] [[RAG]]\n"), encoding="utf-8")
+        (nested / "RAG.md").write_text(
+            note('type: moc\ntopics:\n  - "[[Index]]"\nlayer: 專論\norder: 4\n', "[[RAG 第一章總覽]]\n"),
+            encoding="utf-8",
+        )
+        (nested / "RAG 第一章總覽.md").write_text(
+            note('type: moc\ntopics:\n  - "[[RAG]]"\norder: 100\n', "[[一之一]]\n"),
+            encoding="utf-8",
+        )
+        (nested / "一之一.md").write_text(
+            note('type: concept\ntopics:\n  - "[[RAG 第一章總覽]]"\norder: 101\ntags: [rag]\n', ""),
+            encoding="utf-8",
+        )
+        rules = {
+            **GRAPH_RULES,
+            "max_depth": 4,
+            "allowed_keys": [*GRAPH_RULES["allowed_keys"], "order"],
+            "chapter_step": 100,
+            "chapter_name_pattern": "{topic} .+總覽",
+            "forbid_topic_tag": True,
+        }
+        rep = diagnose(root, rules=rules)
+        assert rep.of("stray-layer") == []
+        assert rep.of("missing-layer") == []
+        assert rep.of("order-mismatch") == []
+        assert rep.of("chapter-name") == []
+        assert rules_of(rep, "topic-tag") == [("10 專論/文件辨識與檢索/RAG/一之一.md", "tags 重複主題名或 moc：rag")]
+
+
 def test_bad_chapter_pattern_is_a_usage_error():
     with tempfile.TemporaryDirectory() as d:
         root = Path(d)
