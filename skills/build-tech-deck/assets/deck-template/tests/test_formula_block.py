@@ -11,7 +11,7 @@ from conftest import one_slide
 from pptx import Presentation
 from pptx.enum.shapes import MSO_SHAPE, MSO_SHAPE_TYPE
 from pptx.enum.text import PP_ALIGN
-from pptx.util import Pt
+from pptx.util import Inches, Pt
 
 from deckstyle import lint, outline, schema
 from deckstyle.blocks import REGISTRY
@@ -97,11 +97,29 @@ def test_formula_height_follows_its_content(theme: Theme) -> None:
     assert formula_box_h(theme, FULL) < 3.0
 
 
-def test_formula_stacks_under_a_chart_without_overflowing(build_spec: Build) -> None:
-    """疊在圖下面：引擎先給面板它需要的高度，其餘給圖；整頁不超出可用範圍。"""
+def test_formula_panel_only_wraps_the_expression(theme: Theme) -> None:
+    """面板是輔助：上下內距只包住算式，不留出和第二張主圖一樣高的空白。"""
+    from deckstyle.measure import line_height
+
+    kw = {"expr": ["甲 ＝ 乙", "乙 ＝ 丙"]}
+    content = 2 * line_height(theme.size("formula", "expr"), theme.type.line_em, 1.15)
+    assert formula_box_h(theme, kw) - content == pytest.approx(0.16, abs=0.01)
+
+
+def test_formula_stacks_under_a_chart_without_overflowing(build_spec: Build, theme: Theme) -> None:
+    """疊在圖下面：面板只拿包住算式的高度，其餘給圖；整頁不超出可用範圍。"""
     chart = {"categories": ["甲", "乙"], "series": [{"name": "數量", "values": [1, 2]}], "type": "column"}
-    path = build_spec(one_slide([("chart", chart), ("formula", FULL)]))
+    expr = ["甲 ＝ 乙", "乙 ＝ 丙"]
+    path = build_spec(one_slide([("chart", chart), ("formula", {"expr": expr})]))
     assert lint.lint_wrap(path) == []
+    shapes = _shapes(path)
+    panel = next(
+        s
+        for s in shapes
+        if s.shape_type == MSO_SHAPE_TYPE.AUTO_SHAPE and s.auto_shape_type == MSO_SHAPE.ROUNDED_RECTANGLE
+    )
+    assert panel.height == pytest.approx(formula_box_h(theme, {"expr": expr}) * 914400, abs=2000)
+    assert panel.height < Inches(theme.layout.bottom - theme.layout.top) / 4
 
 
 def test_formula_draws_no_connector_lines(build_spec: Build) -> None:
