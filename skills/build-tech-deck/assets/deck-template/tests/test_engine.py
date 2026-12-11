@@ -354,6 +354,35 @@ def test_figure_side_column_grows_to_fit_long_text(build_spec: Build, theme: The
     assert pic.width < Inches(lay.width - lay.side_gap - lay.side_w)
 
 
+def test_figure_slot_leaves_the_formula_its_panel_and_one_caption_line(theme: Theme) -> None:
+    """程式畫的大圖依這個格子畫，才會以版心寬放進投影片，不會被縮小。"""
+    from deckstyle.blocks.formula import formula_box_h
+    from deckstyle.blocks.shots import figure_caption_h, figure_slot
+
+    expr = {"expr": ["甲 ＝ 乙", "乙 ＝ 丙"]}
+    w, h = figure_slot(theme, expr)
+    lay = theme.layout
+    assert w == pytest.approx(lay.width)
+    assert h == pytest.approx(
+        lay.bottom - lay.top - lay.gap - formula_box_h(theme, expr) - figure_caption_h(theme) - 0.02
+    )
+    assert h > lay.bottom - lay.top - lay.gap - formula_box_h(theme, expr) - 0.56
+
+
+def test_figure_caption_is_one_line_so_the_picture_keeps_the_height(build_spec: Build, theme: Theme) -> None:
+    """沒有側欄的大圖，圖說只留一行；預留半吋會把圖壓矮。"""
+    from deckstyle.blocks.shots import figure_caption_h
+    from deckstyle.measure import line_height
+
+    slide, pic = _figure_slide(build_spec)
+    cap = next(s for s in slide.shapes if s.has_text_frame and s.text_frame.text.startswith("圖"))
+    line = line_height(theme.size("shots", "caption"), theme.type.line_em, 1.15)
+    assert figure_caption_h(theme) == pytest.approx(0.08 + line)
+    assert cap.top - (pic.top + pic.height) == pytest.approx(Inches(0.08), abs=Inches(0.02))
+    assert cap.height == pytest.approx(Inches(line), rel=0.08)
+    assert pic.height > Inches(theme.layout.bottom - theme.layout.top - 0.56)
+
+
 def test_shots_figure_without_side_is_centered(build_spec: Build, theme: Theme) -> None:
     lay = theme.layout
     _, pic = _figure_slide(build_spec)

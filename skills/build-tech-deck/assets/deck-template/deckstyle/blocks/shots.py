@@ -141,6 +141,28 @@ def _figure_cap_h(t: Theme, it: dict[str, Any], cap_h: float | None) -> float:
     return n * line_height(t.size("shots", "caption"), t.type.line_em, 1.15) + (n - 1) * 4.0 / 72.0
 
 
+def figure_caption_h(t: Theme, cap_h: float | None = None) -> float:
+    """沒有側欄的大圖，圖說占的高度：與圖隔 0.08 吋，再加一行圖說。`cap_h` 有寫就用它。"""
+    if cap_h is not None:
+        return cap_h
+    return 0.08 + line_height(t.size("shots", "caption"), t.type.line_em, 1.15)
+
+
+def figure_slot(t: Theme, formula: Mapping[str, Any] | None = None, cap_h: float | None = None) -> tuple[float, float]:
+    """沒有側欄的大圖，畫進投影片時的寬與高（吋）。
+
+    同頁有公式時，公式只拿面板包住算式的高度，其餘給圖；圖說只留一行。少 0.02 吋，
+    避免四捨五入讓圖比格子高一點、又被縮小而左右留白。程式先依這個尺寸畫圖，再交給 `shots`。
+    """
+    from .formula import formula_box_h
+
+    lay = t.layout
+    used = figure_caption_h(t, cap_h)
+    if formula is not None:
+        used += lay.gap + formula_box_h(t, formula)
+    return lay.width, lay.bottom - lay.top - used - 0.02
+
+
 def _figure_cap_gap(t: Theme) -> float:
     """圖說與最後一張卡片之間的距離：卡片間距再加一行圖說高。
 
@@ -180,7 +202,7 @@ def _figure(
 
     有 side 時圖靠左，卡片欄接在圖的右緣、吃掉剩下的寬度，圖說（標題一行、說明一行）放在卡片欄底部、與圖底對齊；
     卡片欄寬由卡片與圖說最長一行算出（`side_width`），大圖拿走其餘。
-    沒有 side 時圖水平置中，圖說照常在圖下（`cap_h` 預設 0.56）。
+    沒有 side 時圖水平置中，圖說在圖下，高度只留一行（`cap_h` 有寫才用那個高度）。
     """
     lay = t.layout
     path = _asset(assets, it["image"])
@@ -209,7 +231,7 @@ def _figure(
         )
         card_stack(t, slide, sx, y, sw, ih - cap - _figure_cap_gap(t), side, bullet=False)
         return ih
-    cap = 0.56 if cap_h is None else cap_h
+    cap = figure_caption_h(t, cap_h)
     iw = min((height - cap) / aspect, lay.width)
     ih = iw * aspect
     ix = lay.left + (lay.width - iw) / 2
