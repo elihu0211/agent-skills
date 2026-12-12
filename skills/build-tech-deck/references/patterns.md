@@ -50,7 +50,7 @@
 | `boxplot` | 箱形圖：幾組分布的中位數、四分位距與離群點 | `groups[{label,values 或 low、q1、median、q3、high,outliers,kind}]`、`refs[{at,label,kind}]`、`y-title`、`fmt`、`vmin`、`vmax`、`side` |
 | `band_chart` | 折線加帶：預測與信賴帶、實際對預測，可畫門檻線 | `x`、`series[{name,values,kind,dash}]`、`band{name,kind,lo,hi}`、`refs`、`y-title`、`fmt`、`vmin`、`vmax`、`side` |
 | `bullet_chart` | 目標達成圖：實際值、目標刻度與優良中差背景帶 | `items[{label,actual,target,ranges,kind}]`、`x-title`、`fmt`、`vmin`、`vmax`、`side` |
-| `fold_timeline` | 滾動起點評估階梯條：訓練期切段，每次模擬考學前幾段、隔離幾天、考下一段 | `segments[{label,days}]`、`folds[{label,learn,exam,gap,rest,caption}]`、`unit`、`legend` |
+| `fold_timeline` | 滾動起點評估階梯條：訓練期切段，每次模擬考學前幾段、隔離幾天、考下一段 | `segments[{label,days,start}]`、`folds[{label,learn,exam,gap,rest,caption}]`、`unit`、`legend` |
 | `heatmap` | 熱圖：相關矩陣、混淆矩陣、星期乘時段 | `rows`、`cols`、`cells`、`scale`（`sequential`、`diverging`）、`kind`、`neg-kind`、`row-title`、`col-title`、`fmt`、`vmin`、`vmax`、`side` |
 | `diagnostic_plot` | 診斷散佈圖：預測對實際（`parity`，畫 y = x）或殘差對預測（`residual`，畫 y = 0） | `type`、`x-axis{title,range}`、`y-axis{title,range}`、`points[[x,y] 或 [x,y,kind]]`、`baseline-label`、`kind`、`fmt`、`side` |
 | `steps` | 輔助：大號序號的步驟或門檻數字 | `items[{num,title,body}]` |
