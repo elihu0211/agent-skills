@@ -383,6 +383,37 @@ def test_figure_caption_is_one_line_so_the_picture_keeps_the_height(build_spec: 
     assert pic.height > Inches(theme.layout.bottom - theme.layout.top - 0.56)
 
 
+def test_figure_cap_below_centers_the_caption_under_the_picture_and_frees_the_card_column(
+    build_spec: Build, theme: Theme
+) -> None:
+    """cap-below：有卡片欄的大圖，圖說在圖下置中；卡片欄與圖等高，圖說不再撐寬卡片欄。"""
+    lay = theme.layout
+    side = [{"kind": "blue", "title": "怎麼看", "body": "x"}]
+    long_cap = {"title": "圖 9", "body": "很長很長很長很長很長很長很長很長很長很長的說明"}
+    slide, pic = _figure_slide(build_spec, long_cap, side=side, cap_below=True)
+    cap = next(s for s in slide.shapes if s.has_text_frame and s.text_frame.text.startswith("圖 9"))
+    assert _near(cap.left, pic.left) and _near(cap.width, pic.width)  # 圖說對齊圖的左右緣、文字置中
+    assert cap.text_frame.paragraphs[0].alignment == PP_ALIGN.CENTER
+    assert cap.top - (pic.top + pic.height) == pytest.approx(Inches(0.08), abs=Inches(0.02))
+    assert cap.top + cap.height <= Inches(lay.bottom) + Inches(0.01)
+    sx = pic.left + pic.width + Inches(lay.side_gap)
+    cards = [s for s in slide.shapes if _near(s.left, sx)]
+    assert cards and max(s.top + s.height for s in cards) <= pic.top + pic.height + Inches(0.01)
+    # 圖說在卡片欄之外：同樣的卡片，圖比 caption 在卡片欄底部的版面更寬
+    _, side_pic = _figure_slide(build_spec, long_cap, side=side)
+    assert pic.width >= side_pic.width
+
+
+def test_figure_cap_below_needs_figure_and_side(build_spec: Build) -> None:
+    item = {"image": "screens/sample.png", "title": "圖"}
+    with pytest.raises(SpecError, match="cap-below"):
+        build_spec(one_slide([("shots", {"items": [item], "figure": True, "cap_below": True})]))
+    with pytest.raises(SpecError, match="cap-below"):
+        build_spec(
+            one_slide([("shots", {"items": [item], "cap_below": True, "side": [{"kind": "blue", "title": "甲"}]})])
+        )
+
+
 def test_shots_figure_without_side_is_centered(build_spec: Build, theme: Theme) -> None:
     lay = theme.layout
     _, pic = _figure_slide(build_spec)

@@ -90,6 +90,7 @@ def draw(
     side: Sequence[dict[str, Any]] | None = None,
     cap_h: float | None = None,
     figure: bool = False,
+    cap_below: bool = False,
 ) -> float:
     """實際畫面截圖列：每張圖外加一圈細框，圖下一行「**標題**　說明」；可在右側放語義卡片。
 
@@ -98,12 +99,15 @@ def draw(
     `trim` 依原圖高度比例裁掉上下緣（圖檔自帶的標題、頁尾與投影片標題重複時用），裁掉後圖照樣撐滿可用空間。
     side：右側卡片（`kind`、`title`、`body`），與 arch_graph 的 side_thesis 同形。
     figure：單張大圖撐滿整個區塊高度，見 `_figure`。
+    cap_below：只配 `figure` 與 `side`：圖說改放圖正下方置中（與沒有卡片欄的大圖一致），卡片欄與圖等高。
     卡片欄取文字所需與 `ctx.side_min`（同頁其他區塊的卡片欄寬）的較寬者：疊放的區塊共用最寬的一欄，卡片左緣對齊。
     """
+    if cap_below and not (figure and side):
+        raise SpecError("shots 的 cap-below 要和 figure、side 一起寫：沒有卡片欄的大圖，圖說本來就在圖下")
     if figure:
         if len(items) != 1:
             raise SpecError(f"shots 的 figure 只放一張圖，這裡有 {len(items)} 張；多張圖並排拿掉 figure")
-        return _figure(t, slide, y, items[0], side, cap_h, height, ctx.assets)
+        return _figure(t, slide, y, items[0], side, cap_h, height, ctx.assets, cap_below)
     has_side = bool(side)
     side_w = side_col(t, side, ctx.side_min)  # 卡片欄取文字所需與同頁最寬者，截圖拿走其餘
     gap_side = t.layout.side_gap if has_side else 0.0
@@ -178,6 +182,8 @@ def _floor(t: Theme, kw: Mapping[str, Any], ctx: Context) -> float:
         return 0.0
     if kw.get("figure"):
         it = kw["items"][0]
+        if kw.get("cap_below"):  # 圖說在圖下，卡片欄不必讓位給它，只是圖少一行高
+            return side_floor(t, side, side_width(t, side), extra=figure_caption_h(t, kw.get("cap_h")), avail=ctx.avail)
         return side_floor(
             t,
             side,
@@ -197,16 +203,38 @@ def _figure(
     cap_h: float | None,
     height: float,
     assets: Path,
+    cap_below: bool = False,
 ) -> float:
     """單張大圖（密集的架構圖、流程圖）：圖撐滿區塊高度，不讓圖下的說明列吃掉高度。
 
     有 side 時圖靠左，卡片欄接在圖的右緣、吃掉剩下的寬度，圖說（標題一行、說明一行）放在卡片欄底部、與圖底對齊；
     卡片欄寬由卡片與圖說最長一行算出（`side_width`），大圖拿走其餘。
     沒有 side 時圖水平置中，圖說在圖下，高度只留一行（`cap_h` 有寫才用那個高度）。
+    `cap_below` 讓有 side 的大圖也把圖說放在圖下置中：圖高少一行圖說，卡片欄與圖等高，圖說不再占卡片欄的寬。
     """
     lay = t.layout
     path = _asset(assets, it["image"])
     full, aspect = _shot_aspect(path, it)
+    if side and cap_below:
+        cap = figure_caption_h(t, cap_h)
+        iw = min((height - cap) / aspect, lay.width - lay.side_gap - side_width(t, side))
+        ih = iw * aspect
+        _shot_picture(t, slide, path, it, (lay.left, y, iw, ih), aspect, full)
+        text_box(
+            t,
+            slide,
+            lay.left,
+            y + ih + 0.08,
+            iw,
+            cap - 0.08,
+            _shot_label(it),
+            size=t.size("shots", "caption"),
+            color=t.gray,
+            align=PP_ALIGN.CENTER,
+        )
+        sx = lay.left + iw + lay.side_gap
+        card_stack(t, slide, sx, y, lay.right - sx, ih, side, bullet=False)
+        return ih + cap
     if side:
         # 卡片欄依字數取最小寬度，大圖拿走其餘；寬圖因此能放大
         need = side_width(t, side, it)
@@ -272,13 +300,14 @@ BLOCK = Block(
     name="shots",
     fields={
         "req": ("items",),
-        "opt": ("side", "cap_h", "figure"),
+        "opt": ("side", "cap_h", "figure", "cap_below"),
         "lists": {"items": {"req": ("image", "title"), "opt": ("body", "crop", "trim", "alt")}, "side": TXT},
     },
     types={
         **dict.fromkeys(("image", "alt"), STR),
         **dict.fromkeys(("cap_h", "crop"), NUM),
         "figure": BOOL,
+        "cap_below": BOOL,
         "trim": {
             "type": "array",
             "items": {"type": "number", "minimum": 0, "exclusiveMaximum": 1},
