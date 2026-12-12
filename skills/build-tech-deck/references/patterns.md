@@ -45,6 +45,13 @@
 | `formula` | 輔助：置中的算式面板，附代入數字與符號白話 | `expr`、`title`、`plug`、`terms[{sym,means}]`、`kind` |
 | `chart` | 原生圖表（可在 PowerPoint 編輯資料） | `type`（`column`、`bar`、`line`、`pie`、`waterfall`）、`categories`、`series[{name,values,kind}]`、`title`、`fmt`、`legend`、`labels`、`vmin`、`vmax`、`highlight`、`totals`、`refs[{at,label,kind}]`、`side` |
 | `scatter` | 散佈圖；寫 `split` 成為 2×2 矩陣 | `x-axis{title,range}`、`y-axis{title,range}`、`items[{label,x,y,kind}]`、`split`、`quadrants`、`fmt`、`side` |
+| `interval_chart` | 區間圖（森林圖）：估計值加信賴區間，比幾組效果與誤差範圍 | `items[{label,est,lo,hi,kind}]`、`baseline`、`baseline-label`、`x-title`、`fmt`、`vmin`、`vmax`、`side` |
+| `histogram` | 直方圖：一組數值的分布，可標中位數、門檻 | `edges`、`counts`（`bins_of` 可由原始值算出）、`marks[{at,label,kind}]`、`x-title`、`y-title`、`kind`、`fmt`、`side` |
+| `boxplot` | 箱形圖：幾組分布的中位數、四分位距與離群點 | `groups[{label,values 或 low、q1、median、q3、high,outliers,kind}]`、`refs[{at,label,kind}]`、`y-title`、`fmt`、`vmin`、`vmax`、`side` |
+| `band_chart` | 折線加帶：預測與信賴帶、實際對預測，可畫門檻線 | `x`、`series[{name,values,kind,dash}]`、`band{name,kind,lo,hi}`、`refs`、`y-title`、`fmt`、`vmin`、`vmax`、`side` |
+| `bullet_chart` | 目標達成圖：實際值、目標刻度與優良中差背景帶 | `items[{label,actual,target,ranges,kind}]`、`x-title`、`fmt`、`vmin`、`vmax`、`side` |
+| `heatmap` | 熱圖：相關矩陣、混淆矩陣、星期乘時段 | `rows`、`cols`、`cells`、`scale`（`sequential`、`diverging`）、`kind`、`neg-kind`、`row-title`、`col-title`、`fmt`、`vmin`、`vmax`、`side` |
+| `diagnostic_plot` | 診斷散佈圖：預測對實際（`parity`，畫 y = x）或殘差對預測（`residual`，畫 y = 0） | `type`、`x-axis{title,range}`、`y-axis{title,range}`、`points[[x,y] 或 [x,y,kind]]`、`baseline-label`、`kind`、`fmt`、`side` |
 | `steps` | 輔助：大號序號的步驟或門檻數字 | `items[{num,title,body}]` |
 | `columns` | 輔助：頂線標題加短條列（取捨、對比） | `cols[{title,kind,items}]` |
 | `flow` | 水平流程與管線 | `items[{kind,title,body}]`、`caption`、`numbered`、`edge-labels`、`align` |
@@ -116,6 +123,18 @@
 `flow`、`arch-graph`、`timeline-diagram` 的方框文字預設靠左；`align: center` 讓整個區塊的節點改為置中（`arch-graph` 的 `zones` 與 `side-thesis` 不受影響）。等寬方框、每行字少時置中，不然方框右半留白；長句的圖維持靠左。
 
 `shots` 的圖依長寬比縮放、靠左；寬度沒用完時右邊留白。密集的架構圖或流程圖整頁只放一張時寫 `figure: true`：圖撐滿區塊高度，有 `side` 時卡片欄接在圖的右緣、延伸到內容區右緣，圖說（標題一行、說明一行）移到卡片欄底部、與圖底對齊（與最後一張卡片之間固定多留一行，才不會被讀成卡片的內文），卡片欄的寬度由引擎依卡片與圖說最長一行算出（照零折行檢查的估寬），大圖拿走其餘，寬圖因此放得最大，規格不寫 `side-w`；沒有 `side` 時圖水平置中、圖說在圖下，圖說只留一行（12 pt 加與圖的 0.08 吋間距）；要更高才寫 `cap-h`。一般截圖列與 `chart` 的右側卡片欄同樣依文字取寬度，同一頁疊放的這類區塊共用最寬的一欄，卡片左緣上下對齊；橫條圖（`type: bar`）的繪圖區由引擎釘位：左側類別標籤欄依最長標籤取寬、同頁疊放的橫條圖共用最寬者，長條起點上下對齊，右側留資料標籤的寬度；`arch-graph` 的論證欄以 `layout.side-w` 為準，文字放不下時才加寬。`figure` 只收一張圖；卡片欄寬由引擎依圖的長寬比算，換圖不必重調。圖檔自帶標題、副標或頁尾結論，又和投影片標題重複時，寫 `trim: [上, 下]` 依原圖高度比例裁掉上下緣（如 `[0.08, 0.04]`）：只裁投影片上的圖、不另存圖檔，文件照樣引用完整的圖，裁掉的高度讓給圖本身放大。
+
+### 統計圖
+
+`interval_chart`、`histogram`、`boxplot`、`band_chart`、`bullet_chart`、`heatmap`、`diagnostic_plot` 與 `scatter` 一樣由引擎依數值繪製（PowerPoint 沒有這些圖，或原生圖在 LibreOffice 渲染不一致），位置全由資料換算，不手填座標：
+
+- 軸的範圍預設由資料取整齊的刻度（1、2、5 倍數），要釘死就寫 `vmin`、`vmax`；軸寫了而資料或參考線超出範圍，建置就停下並說出超出哪一筆。
+- 圖由內容決定高度，並與 `chart` 一樣可帶右側論證欄 `side`（卡片可寫 `badge`）；圖的標籤與軸字級取自 `design.yml` 的 `scale.stat`，不在規格調字級。
+- `histogram` 的 `edges` 比 `counts` 多一個；原始值用 `deckstyle.blocks.histogram.bins_of(values, bins)` 在 `facts` 函式裡分箱，組界取整齊的數。`boxplot` 的每一組寫 `values`（引擎用內含法算四分位數，超過 1.5 倍 IQR 的點畫成離群點）或寫齊 `low`、`q1`、`median`、`q3`、`high`，二選一。
+- `band_chart` 的序列值寫 `null` 表示該點沒有資料，線在該處斷開；線尾的名稱標籤由引擎錯開，不互壓。`band` 是以 `lo`、`hi` 夾出的淡色區域。
+- `heatmap` 的文字色依格底的明度自動選墨色或反白，維持對比；`diverging` 以 0 為中心（資料要跨過 0），正值用 `kind`、負值用 `neg-kind`（預設 `red`）；格子窄到放不下數字時建置停下，改減少欄數或 `fmt`。
+- `bullet_chart` 的 `ranges` 由低到高、最多三段，是背景的品質分級；`target` 畫成短垂線。
+- `diagnostic_plot` 的兩軸範圍相同時對角線才有意義；`residual` 型的零線置中，殘差軸自動對稱。
 
 橫條圖與直條圖要標出門檻、目標或平均時寫 `refs: [{at: 1792, label: "及格門檻 1,792", kind: red}]`（標籤含逗號要加引號）：在該數值畫一條貫穿全部長條的虛線。橫條圖是垂直線、標籤同色印在線頂（靠近圖框邊緣時往內縮）；直條圖是水平線、線的右端接一枚同色判定徽章寫標籤，圖右側留出徽章的寬度。繪圖區位置由引擎釘死，線才對得準長條，因此數值軸也要釘死：必寫 `vmax`（`vmin` 省略時為 0），`at` 須在軸範圍內，只用在 `type: bar`、`column`（直條圖不可關 `labels`）；`kind` 省略時是 `red`。資料標籤印在長條外側，數值貼近參考線的長條，標籤可能壓到線，建置後看成品，必要時調 `vmax`。
 

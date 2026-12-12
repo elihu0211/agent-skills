@@ -150,6 +150,7 @@ blocks:
   formula: {title: md, expr: xl, plug: lg, sym: md, means: sm}   # 公式名稱、算式、代入數字、符號、符號的白話
   chart: {title: md, text: sm, value: sm}   # text：圖例與類別標籤；value：數值軸與資料標籤
   scatter: {axis: sm, tick: xs, label: sm, quadrant: sm}   # 軸名、起訖值、點的名稱、象限名稱
+  stat: {axis: sm, tick: xs, label: sm, value: sm}   # 統計圖（區間、直方、箱形、折線帶、目標達成、熱圖、診斷）：軸名、刻度、列名與標籤、數字
   references: {size: md}
   # 封面的架構縮影是一張縮小的圖：字級跟著圖的比例走，不進字級表
   cover-figure: {tag: 7.5, boundary: 8.5, title: 12.5, sub: 9.0, one-row-title: 10.5, item: 10.0, item-sub: 7.0, caption: 7.0}

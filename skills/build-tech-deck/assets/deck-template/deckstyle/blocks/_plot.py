@@ -1,0 +1,299 @@
+"""統計圖共用的繪圖區：座標換算、好讀的刻度、軸與格線、右側卡片欄，以及規格裡常見的數值檢查。
+
+統計圖區塊（區間圖、直方圖、箱形圖、折線帶圖、目標達成圖、熱圖、診斷散佈圖）和 `scatter` 一樣用形狀畫：每個形狀的位置
+都由規格裡的數值換算，不手擺，所以刻度、參考線與資料點永遠對得上。這裡只放「換算與畫軸」，各區塊自己決定畫什麼。
+字級讀 `design.yml` 的 `blocks.stat`（`axis`、`tick`、`label`、`value`）。
+"""
+
+from __future__ import annotations
+
+import math
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from typing import Any
+
+from pptx.enum.text import MSO_ANCHOR, PP_ALIGN
+
+from ..draw import alt_text, badge_reserve, card_stack, line, rect, text_box
+from ..measure import text_em
+from ..spec import SpecError
+from ..theme import Theme
+from ._base import Context, side_col, side_floor
+from .chart import _draw_column_refs, _value_text
+
+PAD = 0.10  # 軸標籤與繪圖區之間
+TITLE_H = 0.30  # 軸名稱列
+TICK_H = 0.26  # 橫軸刻度列
+GAP_X = 0.14  # 標籤欄與繪圖區之間
+
+
+@dataclass(frozen=True)
+class Plot:
+    """繪圖區（英吋）：左上角 `(x, y)`、寬 `w`、高 `h`，加上由數值換算位置的方法。"""
+
+    x: float
+    y: float
+    w: float
+    h: float
+
+    def px(self, v: float, lo: float, hi: float) -> float:
+        return self.x + self.w * (v - lo) / (hi - lo)
+
+    def py(self, v: float, lo: float, hi: float) -> float:
+        return self.y + self.h * (1 - (v - lo) / (hi - lo))
+
+    @property
+    def right(self) -> float:
+        return self.x + self.w
+
+    @property
+    def bottom(self) -> float:
+        return self.y + self.h
+
+
+def line_h(t: Theme, size: float) -> float:
+    """一行 `size` pt 的字所需的文字框高度（英吋）。"""
+    return size / 72 * t.type.line_em + 0.04
+
+
+def text_w(t: Theme, text: str, size: float, bold: bool = False) -> float:
+    """一段字畫出來所需的框寬（英吋）：與零折行檢查同一個估法，框寬照此給就不會折行。"""
+    return text_em(text) * size / 72 * ((1 + t.lint.bold_extra) if bold else 1) / t.lint.safety + 0.04
+
+
+def color_of(t: Theme, kind: str | None) -> Any:
+    """資料的線色與填色：語義色取本色，`gray` 是淡化的資料。"""
+    if kind is not None and kind in t.tones:
+        return t.tones[kind].line
+    return t.muted
+
+
+def tint_of(t: Theme, kind: str | None) -> Any:
+    """資料的淡底色（區間帶、箱體）。"""
+    return t.tones[kind].tint if kind is not None and kind in t.tones else t.gray_fill
+
+
+def head_of(t: Theme, kind: str | None) -> Any:
+    """白底上的小字色。"""
+    return t.tones[kind].text if kind is not None and kind in t.tones else t.gray
+
+
+def nice_step(raw: float) -> float:
+    """不小於 raw 的「好讀」刻度間距：1、2、5 乘 10 的次方。"""
+    if raw <= 0:
+        return 1.0
+    mag = 10 ** math.floor(math.log10(raw))
+    return next(m * mag for m in (1, 2, 5, 10) if m * mag >= raw - 1e-12)
+
+
+def nice_range(lo: float, hi: float, n: int = 5) -> tuple[float, float, float]:
+    """把資料範圍外擴成好讀的刻度範圍，回 `(軸下限, 軸上限, 刻度間距)`。"""
+    if hi <= lo:
+        hi = lo + 1.0
+    step = nice_step((hi - lo) / n)
+    return math.floor(lo / step + 1e-9) * step, math.ceil(hi / step - 1e-9) * step, step
+
+
+def ticks_of(lo: float, hi: float, step: float) -> list[float]:
+    """軸範圍內、間距 `step` 的刻度值（含兩端對齊的整數倍）。"""
+    first = math.ceil(lo / step - 1e-9)
+    last = math.floor(hi / step + 1e-9)
+    return [round(k * step, 10) for k in range(first, last + 1)]
+
+
+def resolve_axis(
+    values: Sequence[float], vmin: float | None, vmax: float | None, *, zero: bool = False, n: int = 5
+) -> tuple[float, float, float]:
+    """數值軸的 `(下限, 上限, 刻度間距)`：規格寫了 `vmin`、`vmax` 就照寫的（再取好讀的間距），沒寫就由資料外擴。
+    `zero=True` 時範圍一定含 0（長條、目標達成圖）。"""
+    lo, hi = min(values), max(values)
+    if zero:
+        lo, hi = min(lo, 0.0), max(hi, 0.0)
+    if hi == lo:
+        hi = lo + 1.0
+    lo2, hi2, _step = nice_range(lo, hi + (hi - lo) * 0.04, n)
+    if vmin is not None:
+        lo2 = float(vmin)
+    if vmax is not None:
+        hi2 = float(vmax)
+    if not lo2 < hi2:
+        raise SpecError(f"數值軸的範圍 {lo2:g}–{hi2:g} 不成立：vmin 須小於 vmax")
+    return lo2, hi2, nice_step((hi2 - lo2) / n)
+
+
+def check_axis_args(where: str, kw: Mapping[str, Any]) -> None:
+    """`vmin`、`vmax` 的共通檢查。"""
+    lo, hi = kw.get("vmin"), kw.get("vmax")
+    if lo is not None and hi is not None and not float(lo) < float(hi):
+        raise SpecError(f"{where}：vmin 須小於 vmax（{lo}、{hi}）")
+
+
+def check_numbers(where: str, name: str, values: Sequence[Any], *, allow_none: bool = False) -> None:
+    for v in values:
+        if v is None and allow_none:
+            continue
+        if not isinstance(v, (int, float)) or isinstance(v, bool) or not math.isfinite(v):
+            raise SpecError(f"{where}：{name} 只能是數字（拿到 {v!r}）；位置由數值算出，不手擺")
+
+
+def check_refs(where: str, refs: Sequence[Mapping[str, Any]] | None, lo: float, hi: float) -> None:
+    """水平參考線必須落在軸的範圍內。"""
+    for r in refs or ():
+        if not lo <= float(r["at"]) <= hi:
+            raise SpecError(
+                f"{where}：參考線「{r['label']}」的 at {r['at']} 不在軸的範圍 {lo:g}–{hi:g} 內；調 vmin、vmax 或改 at"
+            )
+
+
+REFS = {"req": ("at", "label"), "opt": ("kind",), "kinds": ("kind",)}
+
+
+def refs_reserve(t: Theme, refs: Sequence[Mapping[str, Any]] | None) -> float:
+    """水平參考線右端的判定徽章要占的寬（英吋）：繪圖區右緣要讓出來。"""
+    if not refs:
+        return 0.0
+    size = t.size("chart", "text")
+    return max(badge_reserve(t, r["label"], size)[0] for r in refs) + 0.16
+
+
+def draw_refs(t: Theme, slide: Any, plot: Plot, refs: Sequence[Mapping[str, Any]] | None, lo: float, hi: float) -> None:
+    if refs:
+        _draw_column_refs(
+            t,
+            slide,
+            [dict(r) for r in refs],
+            plot_x=plot.x,
+            plot_w=plot.w,
+            plot_top=plot.y,
+            plot_bottom=plot.bottom,
+            lo=lo,
+            hi=hi,
+        )
+
+
+# ---- 版面：圖與右側卡片欄 ----
+
+
+def box_of(
+    t: Theme, height: float, ctx: Context, side: Sequence[Mapping[str, Any]] | None
+) -> tuple[float, float, float]:
+    """`(圖高, 圖區寬, 卡片欄寬)`：有 `side` 時圖區讓出卡片欄與間距。"""
+    side_w = side_col(t, [dict(c) for c in side] if side else None, ctx.side_min)
+    area_w = t.layout.width - ((side_w + t.layout.side_gap) if side else 0.0)
+    return min(height, t.limits.chart_max_h), area_w, side_w
+
+
+def put_side(
+    t: Theme, slide: Any, y: float, box_h: float, area_w: float, side_w: float, side: Sequence[dict[str, Any]] | None
+) -> None:
+    if side:
+        card_stack(t, slide, t.layout.left + area_w + t.layout.side_gap, y, side_w, box_h, side, bullet=False)
+
+
+def floor_of(t: Theme, kw: Mapping[str, Any], ctx: Context, own: float = 0.0) -> float:
+    """有卡片欄時的最矮高度：卡片欄疊起來的高度與圖自己的最小高度 `own` 取大者；沒有卡片欄就沒有內容下限
+    （撐滿配額的圖縮到太矮時，由 `need_height` 停在建置並說出改法）。"""
+    if not kw.get("side"):
+        return 0.0
+    return max(side_floor(t, kw["side"], side_col(t, kw["side"], ctx.side_min), avail=ctx.avail), own)
+
+
+def height_of(t: Theme, _kw: Mapping[str, Any], share: float) -> float:
+    return min(share, t.limits.chart_max_h)
+
+
+# ---- 軸與格線 ----
+
+
+def y_axis(
+    t: Theme,
+    slide: Any,
+    plot: Plot,
+    lo: float,
+    hi: float,
+    step: float,
+    fmt: str,
+    label_w: float,
+    *,
+    grid: bool = True,
+) -> None:
+    """縱向數值軸：每個刻度一條淡格線，刻度值靠右對齊貼在繪圖區左側。"""
+    tick = t.size("stat", "tick")
+    th = line_h(t, tick)
+    for v in ticks_of(lo, hi, step):
+        yy = plot.py(v, lo, hi)
+        if grid:
+            line(t, slide, plot.x, yy, plot.w)
+        text_box(
+            t,
+            slide,
+            plot.x - PAD - label_w,
+            yy - th / 2,
+            label_w,
+            th,
+            _value_text(v, fmt),
+            size=tick,
+            color=t.gray,
+            align=PP_ALIGN.RIGHT,
+            anchor=MSO_ANCHOR.MIDDLE,
+        )
+
+
+def x_axis(
+    t: Theme, slide: Any, plot: Plot, lo: float, hi: float, step: float, fmt: str, *, grid: bool = False
+) -> float:
+    """橫向數值軸：刻度值置中在每個刻度下方，回傳刻度列的底（軸名稱接在它下面）。"""
+    tick = t.size("stat", "tick")
+    th = line_h(t, tick)
+    for v in ticks_of(lo, hi, step):
+        xx = plot.px(v, lo, hi)
+        if grid:
+            line(t, slide, xx, plot.y, 0.0, vertical=True, h=plot.h)
+        w = text_w(t, _value_text(v, fmt), tick) + 0.1
+        text_box(
+            t,
+            slide,
+            xx - w / 2,
+            plot.bottom + 0.04,
+            w,
+            th,
+            _value_text(v, fmt),
+            size=tick,
+            color=t.gray,
+            align=PP_ALIGN.CENTER,
+        )
+    return plot.bottom + 0.04 + th
+
+
+def axis_title(t: Theme, slide: Any, x: float, y: float, w: float, text: str, align: PP_ALIGN = PP_ALIGN.LEFT) -> None:
+    size = t.size("stat", "axis")
+    text_box(t, slide, x, y, w, TITLE_H - 0.04, text, size=size, color=t.ink, bold=True, align=align)
+
+
+def tick_label_w(t: Theme, values: Sequence[float], fmt: str) -> float:
+    """縱軸刻度欄需要多寬（英吋）。"""
+    tick = t.size("stat", "tick")
+    return max(text_w(t, _value_text(v, fmt), tick) for v in values)
+
+
+def frame(t: Theme, slide: Any, plot: Plot, alt: str) -> Any:
+    """白底繪圖區外框，並寫上替代文字。"""
+    box = rect(t, slide, plot.x, plot.y, plot.w, plot.h, fill=t.white, line_color=t.rule, weight=t.line_hair)
+    alt_text(box, alt)
+    return box
+
+
+def need_height(where: str, plot_h: float, minimum: float = 0.6) -> None:
+    if plot_h < minimum - 1e-6:
+        raise SpecError(f"{where}：繪圖區只剩 {plot_h:.2f} 吋；減少同頁區塊、去掉卡片欄或拆頁")
+
+
+def mix(a: Any, b: Any, f: float) -> Any:
+    """兩個 RGBColor 依比例 f（0＝a、1＝b）混色。"""
+    return type(a)(*(round(x + (y - x) * f) for x, y in zip(tuple(a), tuple(b), strict=True)))
+
+
+def alt_summary(rows: Sequence[str], limit: int = 12) -> str:
+    """替代文字用的資料摘要：太多筆只列前幾筆。"""
+    head = list(rows[:limit])
+    return "；".join(head) + (f"；…共 {len(rows)} 筆" if len(rows) > limit else "")
