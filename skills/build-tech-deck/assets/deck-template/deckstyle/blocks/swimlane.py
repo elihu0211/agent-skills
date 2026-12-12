@@ -38,7 +38,7 @@ def draw(
     thesis_cols = split(t.layout.left, t.layout.width, len(thesis), _THESIS_GAP) if thesis else []
     thesis_h = max(
         (
-            note_height(t, w, tc["title"], tc.get("body"), t.type.panel_title, t.type.panel_body)
+            note_height(t, w, tc["title"], tc.get("body"), t.type.panel_title, t.type.panel_body, badge=tc.get("badge"))
             for (_, w), tc in zip(thesis_cols, thesis or (), strict=True)
         ),
         default=0.0,
@@ -173,6 +173,7 @@ def draw(
             tc.get("body"),
             tfs=t.type.panel_title,
             bfs=t.type.panel_body,
+            badge=tc.get("badge"),
         )
 
     return height

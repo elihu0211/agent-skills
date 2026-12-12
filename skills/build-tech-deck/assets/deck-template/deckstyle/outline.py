@@ -33,7 +33,8 @@ def md_titled(items: Sequence[Mapping[str, Any]], body_key: str = "body") -> str
     out = []
     for it in items:
         body = "；".join(as_lines(it.get(body_key)))
-        out.append(f"- **{it['title']}**" + (f"：{body}" if body else ""))
+        mark = f"（{it['badge']}）" if it.get("badge") else ""
+        out.append(f"- **{it['title']}**{mark}" + (f"：{body}" if body else ""))
     return "\n".join(out)
 
 
