@@ -1,0 +1,257 @@
+"""統計圖區塊（區間圖、直方圖、箱形圖、折線帶圖、目標達成圖、熱圖、診斷散佈圖）：位置由數值換算、規格不合就停在建置。
+
+通用的契約（欄位表、大綱、schema、範本涵蓋、下限）由既有的跨區塊測試守；這裡守每種圖自己的承諾：
+點與長條的位置對得上數值、算出來的四分位數與組界正確、放不下或資料有誤時說出改法。
+"""
+
+from __future__ import annotations
+
+import itertools
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+
+import pytest
+from conftest import one_slide
+from pptx import Presentation
+from pptx.enum.shapes import MSO_SHAPE, MSO_SHAPE_TYPE
+
+from deckstyle.blocks._plot import nice_range, nice_step, resolve_axis, ticks_of
+from deckstyle.blocks.band_chart import _spread
+from deckstyle.blocks.boxplot import five_number
+from deckstyle.blocks.histogram import bins_of
+from deckstyle.spec import SpecError
+
+Build = Callable[..., Path]
+_EMU = 914400
+
+INTERVAL = {
+    "items": [
+        {"label": "甲", "est": -4.0, "lo": -6.0, "hi": -2.0},
+        {"label": "乙", "est": 0.0, "lo": -2.0, "hi": 2.0},
+    ],
+    "vmin": -10,
+    "vmax": 10,
+    "baseline": 0,
+    "baseline_label": "無差異",
+}
+HIST = {"edges": [0, 10, 20, 30], "counts": [10, 5, 1], "marks": [{"at": 15, "label": "中位數"}]}
+BOX = {
+    "groups": [
+        {"label": "甲", "low": 1, "q1": 2, "median": 3, "q3": 4, "high": 5},
+        {"label": "乙", "values": [1, 2, 3, 4, 5, 6, 7, 30]},
+    ],
+    "refs": [{"at": 4, "label": "門檻"}],
+}
+BAND = {
+    "x": ["一", "二", "三", "四"],
+    "series": [{"name": "實際", "values": [1, 2, None, 4]}, {"name": "預測", "values": [1, 2, 3, 4]}],
+    "band": {"name": "帶", "lo": [0.5, 1.5, 2.5, 3.5], "hi": [1.5, 2.5, 3.5, 4.5]},
+}
+BULLET = {
+    "items": [
+        {"label": "甲", "actual": 60, "target": 80, "ranges": [50, 75, 100]},
+        {"label": "乙", "actual": 90, "target": 80},
+    ],
+    "vmax": 100,
+}
+HEAT = {
+    "rows": ["甲", "乙"],
+    "cols": ["子", "丑"],
+    "cells": [[1.0, -0.5], [-0.5, 1.0]],
+    "scale": "diverging",
+    "fmt": "0.00",
+}
+DIAG = {
+    "type": "parity",
+    "x_axis": {"title": "預測", "range": [0, 10]},
+    "y_axis": {"title": "實際", "range": [0, 10]},
+    "points": [[1, 1.5], [5, 4.5], [9, 9.2]],
+}
+ALL: dict[str, dict[str, Any]] = {
+    "interval_chart": INTERVAL,
+    "histogram": HIST,
+    "boxplot": BOX,
+    "band_chart": BAND,
+    "bullet_chart": BULLET,
+    "heatmap": HEAT,
+    "diagnostic_plot": DIAG,
+}
+
+
+def _shapes(path: Path) -> list[Any]:
+    return list(list(Presentation(str(path)).slides)[1].shapes)
+
+
+def _autos(path: Path, kind: Any) -> list[Any]:
+    return [s for s in _shapes(path) if s.shape_type == MSO_SHAPE_TYPE.AUTO_SHAPE and s.auto_shape_type == kind]
+
+
+def _cx(shape: Any) -> float:
+    return (shape.left + shape.width / 2) / _EMU
+
+
+# ---- 刻度與數學輔助 ----
+
+
+def test_nice_ticks_cover_the_range_with_round_steps() -> None:
+    lo, hi, step = nice_range(-1856, 323)
+    assert step in (500, 250) or step % 100 == 0
+    assert lo <= -1856 and hi >= 323
+    assert ticks_of(lo, hi, step)[0] == lo and ticks_of(lo, hi, step)[-1] == hi
+    assert nice_step(0.7) == 1 and nice_step(1.1) == 2 and nice_step(3) == 5
+
+
+def test_resolve_axis_pins_explicit_bounds_and_includes_zero_when_asked() -> None:
+    assert resolve_axis([3, 9], 0, 12)[:2] == (0, 12)
+    lo, hi, _ = resolve_axis([3, 9], None, None, zero=True)
+    assert lo <= 0 < hi
+    with pytest.raises(SpecError, match="vmin 須小於 vmax"):
+        resolve_axis([1, 2], 5, 1)
+
+
+def test_five_number_uses_inclusive_quartiles_and_flags_outliers() -> None:
+    s = five_number([1, 2, 3, 4, 5, 6, 7, 30])
+    assert (s["q1"], s["median"], s["q3"]) == (2.75, 4.5, 6.25)
+    assert s["outliers"] == [30] and s["high"] == 7 and s["low"] == 1
+
+
+def test_bins_of_counts_every_value_once_on_round_edges() -> None:
+    values = [1, 2, 2, 3, 8, 9, 14, 15, 15, 29]
+    edges, counts = bins_of(values, 3)
+    assert sum(counts) == len(values) and len(edges) == len(counts) + 1
+    assert all(b > a for a, b in itertools.pairwise(edges))
+    assert edges[0] <= min(values) and edges[-1] >= max(values)
+
+
+def test_spread_separates_crowded_labels_and_leaves_distant_ones() -> None:
+    out = _spread([5.0, 5.05, 5.1, 1.0], 0.3, 0.0, 6.0)
+    assert out[3] == 1.0  # 遠的不動
+    crowded = sorted(out[:3])
+    assert all(b - a >= 0.3 - 1e-9 for a, b in itertools.pairwise(crowded))
+    assert 4.6 < sum(crowded) / 3 < 5.6  # 以原位置為中心撐開，不是整串往下推
+    low = _spread([0.1, 0.15], 0.3, 0.0, 6.0)
+    assert min(low) >= 0.0  # 撐開後不出框
+
+
+# ---- 每種圖都建得出來，且位置由數值換算 ----
+
+
+@pytest.mark.parametrize("kind", list(ALL))
+def test_each_stat_chart_builds_with_a_card_column(kind: str, build_spec: Build) -> None:
+    side = [{"kind": "green", "title": "結論甲", "body": ["第一行說明"], "badge": "達標"}]
+    path = build_spec(one_slide([(kind, {**ALL[kind], "side": side})]))
+    assert any(s.has_text_frame and s.text_frame.text == "達標" for s in _shapes(path))
+
+
+def test_interval_points_sit_on_the_baseline_when_the_estimate_equals_it(build_spec: Build) -> None:
+    path = build_spec(one_slide([("interval_chart", INTERVAL)]))
+    dots = sorted(_autos(path, MSO_SHAPE.OVAL), key=lambda s: s.top)
+    assert len(dots) == 2
+    dashed = [s for s in _shapes(path) if s.shape_type == MSO_SHAPE_TYPE.LINE and s.line.dash_style is not None]
+    assert len(dashed) == 1
+    assert abs(_cx(dots[1]) - dashed[0].left / _EMU) < 0.01  # est = 0 的那一列，圓點正好壓在 0 的虛線上
+    assert _cx(dots[0]) < _cx(dots[1])
+
+
+def test_histogram_bar_heights_are_proportional_to_counts(build_spec: Build) -> None:
+    path = build_spec(one_slide([("histogram", HIST)]))
+    rects = _autos(path, MSO_SHAPE.RECTANGLE)
+    frame = max(rects, key=lambda s: s.width)
+    bars = sorted((s for s in rects if s is not frame), key=lambda s: s.left)
+    assert len(bars) == 3
+    assert bars[0].height == pytest.approx(2 * bars[1].height, rel=0.01)
+    assert bars[0].height == pytest.approx(10 * bars[2].height, rel=0.01)
+
+
+def test_boxplot_box_spans_the_quartiles(build_spec: Build) -> None:
+    kw = {"groups": [{"label": "甲", "low": 0, "q1": 2, "median": 5, "q3": 8, "high": 10}], "vmin": 0, "vmax": 10}
+    path = build_spec(one_slide([("boxplot", kw)]))
+    boxes = [s for s in _autos(path, MSO_SHAPE.RECTANGLE) if s.width < 2 * _EMU]
+    assert len(boxes) == 1
+    frame = max(_autos(path, MSO_SHAPE.RECTANGLE), key=lambda s: s.width)
+    assert boxes[0].height / frame.height == pytest.approx(0.6, abs=0.01)  # (8 - 2) / (10 - 0)
+
+
+def test_heatmap_picks_a_readable_text_color_on_every_cell(build_spec: Build, theme: Any) -> None:
+    path = build_spec(one_slide([("heatmap", HEAT)]))
+    cells = {s.text_frame.text: s for s in _autos(path, MSO_SHAPE.RECTANGLE) if s.has_text_frame and s.text_frame.text}
+    dark = cells["1.00"].text_frame.paragraphs[0].runs[0].font.color.rgb
+    light = cells["-0.50"].text_frame.paragraphs[0].runs[0].font.color.rgb
+    assert dark == theme.white  # 最深的格子（正的極值）反白
+    assert light == theme.ink  # 淺的格子用墨色
+
+
+def test_diagnostic_residual_draws_a_zero_line_through_the_middle(build_spec: Build) -> None:
+    kw = {
+        "type": "residual",
+        "x_axis": {"title": "預測"},
+        "y_axis": {"title": "殘差"},
+        "points": [[1, 1.0], [2, -2.0], [3, 0.5], [4, -0.5]],
+    }
+    path = build_spec(one_slide([("diagnostic_plot", kw)]))
+    dashed = [s for s in _shapes(path) if s.shape_type == MSO_SHAPE_TYPE.LINE and s.line.dash_style is not None]
+    frame = max(_autos(path, MSO_SHAPE.RECTANGLE), key=lambda s: s.width)
+    assert len(dashed) == 1 and dashed[0].width > 0.9 * frame.width and dashed[0].height == 0
+    assert dashed[0].top == pytest.approx(frame.top + frame.height / 2, abs=_EMU * 0.02)  # 殘差軸對稱，零線在正中
+
+
+def test_band_chart_breaks_the_line_at_null_and_prints_each_name_once(build_spec: Build) -> None:
+    path = build_spec(one_slide([("band_chart", BAND)]))
+    texts = [s.text_frame.text for s in _shapes(path) if s.has_text_frame]
+    assert all(texts.count(name) == 1 for name in ("實際", "預測", "帶"))
+    solid = [s for s in _shapes(path) if s.shape_type == MSO_SHAPE_TYPE.LINE and s.line.dash_style is None]
+    assert len(solid) >= 3  # 預測 3 段加實際 1 段（null 兩側各斷開）
+
+
+# ---- 規格有誤就停在建置並說出改法 ----
+
+
+@pytest.mark.parametrize(
+    ("kind", "edit", "message"),
+    [
+        ("interval_chart", lambda kw: kw["items"][0].update(lo=0), "lo ≤ est ≤ hi"),
+        ("interval_chart", lambda kw: kw.pop("baseline"), "baseline-label 就要寫 baseline"),
+        ("interval_chart", lambda kw: kw.update(vmin=5, vmax=1), "vmin 須小於 vmax"),
+        ("histogram", lambda kw: kw.update(counts=[1, 2]), "多一個"),
+        ("histogram", lambda kw: kw.update(edges=[0, 20, 10, 30]), "嚴格遞增"),
+        ("histogram", lambda kw: kw["marks"][0].update(at=99), "不在橫軸範圍"),
+        ("boxplot", lambda kw: kw["groups"][0].update(values=[1, 2, 3, 4, 5]), "二選一"),
+        ("boxplot", lambda kw: kw["groups"][0].pop("q3"), "五項都寫齊"),
+        ("boxplot", lambda kw: kw["groups"][0].update(q1=9), "low ≤ q1"),
+        ("boxplot", lambda kw: (kw.update(vmax=6), kw["refs"][0].update(at=8)), "不在軸的範圍"),
+        ("band_chart", lambda kw: kw["series"][0].update(values=[1, 2]), "一樣長"),
+        ("band_chart", lambda kw: kw["band"].update(lo=[9, 9, 9, 9]), "lo ≤ hi"),
+        ("band_chart", lambda kw: kw["band"].update(color="red"), "不認得"),
+        ("bullet_chart", lambda kw: kw["items"][0].update(ranges=[75, 50]), "由低到高"),
+        ("bullet_chart", lambda kw: kw["items"][0].update(ranges=[1, 2, 3, 4]), "最多"),
+        ("bullet_chart", lambda kw: kw["items"][0].update(actual=500), "超出軸的範圍"),
+        ("heatmap", lambda kw: kw["cells"].pop(), "要是 2 列 × 2 欄"),
+        ("heatmap", lambda kw: kw.update(vmin=1, vmax=2), "要跨過 0"),
+        ("heatmap", lambda kw: kw.update(cells=[[None, None], [None, None]]), "全是 null"),
+        ("diagnostic_plot", lambda kw: kw["points"].append([50, 50]), "超出軸的範圍"),
+        ("diagnostic_plot", lambda kw: kw.update(points=[[1, 1]]), "個點"),
+        ("diagnostic_plot", lambda kw: kw["points"].append([1, 2, "pink"]), "kind"),
+    ],
+)
+def test_bad_stat_specs_stop_the_build_with_a_fix(
+    kind: str, edit: Callable[[dict[str, Any]], Any], message: str, build_spec: Build
+) -> None:
+    import copy
+
+    kw = copy.deepcopy(ALL[kind])
+    edit(kw)
+    with pytest.raises(SpecError, match=message):
+        build_spec(one_slide([(kind, kw)]))
+
+
+def test_heatmap_refuses_cells_too_narrow_for_their_numbers(build_spec: Build) -> None:
+    n = 14
+    kw = {
+        "rows": [f"列{i}" for i in range(2)],
+        "cols": [f"欄{i}" for i in range(n)],
+        "cells": [[1234.5678] * n for _ in range(2)],
+        "fmt": "#,##0.0000",
+    }
+    with pytest.raises(SpecError, match="格寬"):
+        build_spec(one_slide([("heatmap", kw)]))
