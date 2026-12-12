@@ -31,11 +31,11 @@ from ._plot import (
     line_h,
     need_height,
     nice_range,
+    plot_min_h,
     put_side,
     resolve_axis,
     text_w,
     tick_label_w,
-    ticks_of,
     x_axis_title,
 )
 from ._plot import x_axis as draw_x_axis
@@ -67,10 +67,8 @@ def _axes(kw: Mapping[str, Any]) -> tuple[tuple[float, float, float], tuple[floa
 
 
 def _plot_min(t: Theme, kw: Mapping[str, Any]) -> float:
-    """繪圖區的最矮高度：縱軸每個刻度要有一行字的位置，刻度多時不能壓到 0.6 吋，否則相鄰刻度字互壓。"""
     _, (y0, y1, ystep) = _axes(kw)
-    gaps = len(ticks_of(y0, y1, ystep)) - 1
-    return max(0.6, gaps * line_h(t, t.size("stat", "tick")))
+    return plot_min_h(t, y0, y1, ystep)
 
 
 def _check(where: str, kw: Mapping[str, Any]) -> None:

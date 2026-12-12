@@ -300,6 +300,12 @@ def frame(t: Theme, slide: Any, plot: Plot, alt: str) -> Any:
     return box
 
 
+def plot_min_h(t: Theme, lo: float, hi: float, step: float, floor: float = 0.6) -> float:
+    """繪圖區的最矮高度：縱軸每個刻度要有一行字的位置，刻度多時不能壓到 `floor`，否則相鄰刻度字互壓。"""
+    gaps = len(ticks_of(lo, hi, step)) - 1
+    return max(floor, gaps * line_h(t, t.size("stat", "tick")))
+
+
 def need_height(where: str, plot_h: float, minimum: float = 0.6) -> None:
     if plot_h < minimum - 1e-6:
         raise SpecError(f"{where}：繪圖區只剩 {plot_h:.2f} 吋；減少同頁區塊、去掉卡片欄或拆頁")
