@@ -76,3 +76,16 @@ def test_text_too_wide_for_its_bar_stops_the_build(build_spec: Build) -> None:
 def test_outline_lists_segments_and_folds() -> None:
     text = outline.export(_spec())
     assert "第 4 段" in text and "學前幾段" in text
+
+
+def test_caption_sits_right_of_its_bar_and_too_long_stops_the_build(build_spec: Build) -> None:
+    folds = copy.deepcopy(FOLD["folds"])
+    folds[0]["caption"] = "為什麼分 5 次"
+    slide = list(Presentation(str(build_spec(_spec(folds=folds)))).slides)[1]
+    cap = next(sh for sh in slide.shapes if sh.has_text_frame and sh.text_frame.text == "為什麼分 5 次")
+    exam = next(sh for sh in slide.shapes if sh.has_text_frame and sh.text_frame.text == "考 30 天")
+    assert cap.left > exam.left + exam.width
+    folds[0]["caption"] = "很長的說明" * 20
+    with pytest.raises(SpecError, match="caption"):
+        build_spec(_spec(folds=folds))
+    assert "為什麼分 5 次" in outline.export(_spec(folds=[{**FOLD["folds"][0], "caption": "為什麼分 5 次"}]))
