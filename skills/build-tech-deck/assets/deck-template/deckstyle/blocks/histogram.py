@@ -79,6 +79,32 @@ def _check(where: str, kw: Mapping[str, Any]) -> None:
             raise SpecError(f"{where}：標線「{m['label']}」的 at {m['at']} 不在橫軸範圍 {edges[0]:g}–{edges[-1]:g} 內")
 
 
+def _mark_rows(
+    t: Theme,
+    marks: Sequence[dict[str, Any]] | None,
+    plot_x: float,
+    plot_w: float,
+    x0: float,
+    x1: float,
+    label_fs: float,
+) -> tuple[list[tuple[dict[str, Any], float, float, float, int]], int]:
+    """標線標籤排列：寬度重疊的往下一列放。回傳（各標線的位置與列號, 用了幾列）；下限與繪製共用這一份。"""
+    placed: list[tuple[float, float, int]] = []
+    spans = []
+    rows_used = 0
+    for m in marks or ():
+        w = text_w(t, m["label"], label_fs, bold=True)
+        cx = plot_x + plot_w * (float(m["at"]) - x0) / (x1 - x0)
+        left = min(max(cx - w / 2, plot_x), plot_x + plot_w - w)
+        row = 0
+        while any(r == row and not (left + w + 0.05 <= a or left >= b + 0.05) for a, b, r in placed):
+            row += 1
+        placed.append((left, left + w, row))
+        spans.append((m, cx, left, w, row))
+        rows_used = max(rows_used, row + 1)
+    return spans, rows_used
+
+
 def draw(
     t: Theme,
     slide: Any,
@@ -102,23 +128,10 @@ def draw(
     lh = line_h(t, label_fs)
     ylo, yhi, ystep = nice_range(0.0, max(counts_) * 1.08)
     ylab_w = tick_label_w(t, [ylo, yhi], "#,##0")
-    # 標線標籤排列：寬度重疊的往下一列放
-    placed: list[tuple[float, float, int]] = []
-    rows_used = 0
-    spans = []
     plot_x = t.layout.left + ylab_w + PAD
     plot_w = area_w - ylab_w - PAD
     x0, x1 = edges_[0], edges_[-1]
-    for m in marks or ():
-        w = text_w(t, m["label"], label_fs, bold=True)
-        cx = plot_x + plot_w * (float(m["at"]) - x0) / (x1 - x0)
-        left = min(max(cx - w / 2, plot_x), plot_x + plot_w - w)
-        row = 0
-        while any(r == row and not (left + w + 0.05 <= a or left >= b + 0.05) for a, b, r in placed):
-            row += 1
-        placed.append((left, left + w, row))
-        spans.append((m, cx, left, w, row))
-        rows_used = max(rows_used, row + 1)
+    spans, rows_used = _mark_rows(t, marks, plot_x, plot_w, x0, x1, label_fs)
     top = y + TITLE_H + rows_used * lh
     tick_h = 0.04 + line_h(t, t.size("stat", "tick")) + (TITLE_H if x_title else 0.0)
     plot = Plot(plot_x, top, plot_w, box_h - (top - y) - tick_h)
@@ -212,7 +225,14 @@ def _outline(kw: Mapping[str, Any]) -> str:
 
 
 def _floor(t: Theme, kw: Mapping[str, Any], ctx: Context) -> float:
-    top = TITLE_H + (line_h(t, t.size("stat", "label")) if kw.get("marks") else 0.0)
+    label_fs = t.size("stat", "label")
+    _, area_w, _ = box_of(t, 0.0, ctx, kw.get("side"))
+    edges = [float(e) for e in kw["edges"]]
+    ylo, yhi, _ = nice_range(0.0, max(float(c) for c in kw["counts"]) * 1.08)
+    plot_x = t.layout.left + tick_label_w(t, [ylo, yhi], "#,##0") + PAD
+    plot_w = area_w - (plot_x - t.layout.left)
+    _, rows = _mark_rows(t, kw.get("marks"), plot_x, plot_w, edges[0], edges[-1], label_fs)
+    top = TITLE_H + rows * line_h(t, label_fs)
     bottom = 0.04 + line_h(t, t.size("stat", "tick")) + (TITLE_H if kw.get("x_title") else 0.0)
     return floor_of(t, kw, ctx, top + 0.6 + bottom)
 

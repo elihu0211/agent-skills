@@ -8,7 +8,7 @@ import sys
 from typing import Any
 
 import pytest
-from conftest import one_slide
+from conftest import ALL_TEMPLATES, load_template_spec, one_slide
 
 from deckstyle import blocks
 from deckstyle.spec import (
@@ -35,8 +35,16 @@ def test_every_block_declares_itself_in_one_place() -> None:
     assert blocks.BLOCKS == {name: b.draw for name, b in blocks.REGISTRY.items()}
 
 
-def test_template_exercises_every_block(template_spec: dict[str, Any]) -> None:
-    used = {name for page in slides_of(template_spec) for name, _ in page["blocks"]}
+@pytest.mark.parametrize("name", ALL_TEMPLATES)
+def test_every_template_is_valid(name: str) -> None:
+    validate(load_template_spec(name))
+
+
+def test_templates_exercise_every_block() -> None:
+    """預設範本只示範提案常用的區塊；圖鑑範本補齊其餘，合起來每個區塊都有範例。"""
+    used = {
+        block for name in ALL_TEMPLATES for page in slides_of(load_template_spec(name)) for block, _ in page["blocks"]
+    }
     assert used == set(blocks.BLOCKS), f"範本沒涵蓋區塊：{set(blocks.BLOCKS) - used}"
 
 

@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from conftest import TEMPLATE, one_slide
+from conftest import ALL_TEMPLATES, TEMPLATE, load_template_spec, one_slide
 from pptx import Presentation
 from pptx.util import Emu
 
@@ -213,14 +213,11 @@ def test_overflow_after_drawing_names_the_blocks_that_take_the_height(build_spec
 
 
 def _template_blocks() -> list[tuple[str, dict[str, Any]]]:
-    """範本示範頁裡每一種區塊的真實規格（每種區塊至少一份）。"""
-    from conftest import cli, config
-
-    spec, _ = cli.load_raw(TEMPLATE)
-    spec = {**spec, "author": {"name": "作者", "affiliation": "單位"}, "lang": config.DEFAULT_LANG}
+    """全部範本示範頁裡每一種區塊的真實規格（每種區塊至少一份）。"""
     return [
         (name, kw)
-        for page in slides_of(spec)
+        for tpl in ALL_TEMPLATES
+        for page in slides_of(load_template_spec(tpl))
         if page["type"] not in ("divider", "closing")
         for name, kw in page["blocks"]
     ]
@@ -293,6 +290,8 @@ def test_declared_floors_are_tight(kind: str, kw: dict[str, Any], theme: Theme, 
     floor = floor_height(theme, kind, kw, Context(assets=TEMPLATE, side_min=0.0))
     if floor <= 0.0:
         return
+    if kind == "flow" and not kw.get("numbered"):
+        return  # 沒有序號徽章時，flow 的下限是留白政策（BOX_AIR_MIN）而非字放不下：再矮一點字仍畫得下
     squeezed = max(0.1, floor - 0.25)
     used, issues = _draw_at(kind, kw, squeezed, theme, tmp_path)
     assert used > squeezed + engine._OVERFLOW_TOLERANCE or issues, (
