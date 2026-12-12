@@ -16,7 +16,7 @@ from conftest import one_slide
 from pptx import Presentation
 from pptx.enum.shapes import MSO_SHAPE, MSO_SHAPE_TYPE
 
-from deckstyle.blocks._plot import nice_range, nice_step, resolve_axis, ticks_of
+from deckstyle.blocks._plot import nice_range, nice_step, resolve_axis, ticks_of, value_text
 from deckstyle.blocks.band_chart import _spread
 from deckstyle.blocks.boxplot import five_number
 from deckstyle.blocks.histogram import bins_of
@@ -110,6 +110,13 @@ def test_resolve_axis_pins_explicit_bounds_and_includes_zero_when_asked() -> Non
         resolve_axis([1, 2], 5, 1)
 
 
+def test_value_text_uses_a_true_minus_and_an_optional_plus() -> None:
+    assert value_text(-321, "#,##0") == "−321"
+    assert value_text(323, "+#,##0;−#,##0") == "+323"
+    assert value_text(-1856, "+#,##0;−#,##0") == "−1,856"
+    assert value_text(0, "+#,##0") == "0" and value_text(-0.001, "0.00") == "0.00"  # 四捨五入成 0 不帶號
+
+
 def test_five_number_uses_inclusive_quartiles_and_flags_outliers() -> None:
     s = five_number([1, 2, 3, 4, 5, 6, 7, 30])
     assert (s["q1"], s["median"], s["q3"]) == (2.75, 4.5, 6.25)
@@ -177,7 +184,7 @@ def test_heatmap_picks_a_readable_text_color_on_every_cell(build_spec: Build, th
     path = build_spec(one_slide([("heatmap", HEAT)]))
     cells = {s.text_frame.text: s for s in _autos(path, MSO_SHAPE.RECTANGLE) if s.has_text_frame and s.text_frame.text}
     dark = cells["1.00"].text_frame.paragraphs[0].runs[0].font.color.rgb
-    light = cells["-0.50"].text_frame.paragraphs[0].runs[0].font.color.rgb
+    light = cells["−0.50"].text_frame.paragraphs[0].runs[0].font.color.rgb
     assert dark == theme.white  # 最深的格子（正的極值）反白
     assert light == theme.ink  # 淺的格子用墨色
 
@@ -255,3 +262,18 @@ def test_heatmap_refuses_cells_too_narrow_for_their_numbers(build_spec: Build) -
     }
     with pytest.raises(SpecError, match="格寬"):
         build_spec(one_slide([("heatmap", kw)]))
+
+
+def test_long_axis_title_stays_on_one_line_when_the_plot_is_narrow(build_spec: Build) -> None:
+    """繪圖區窄（列名與數字欄占掉大半）時，橫軸名稱不被繪圖區寬度卡成多行。"""
+    title = "誤差差（照抄上週 − 模型，每週立方公尺）"
+    kw = {
+        **INTERVAL,
+        "x_title": title,
+        "items": [{**it, "label": "很長很長的列名" * 2 + it["label"]} for it in INTERVAL["items"]],
+    }
+    path = build_spec(one_slide([("interval_chart", kw)]))
+    box = next(s for s in _shapes(path) if s.has_text_frame and s.text_frame.text == title)
+    plot = max(_autos(path, MSO_SHAPE.RECTANGLE), key=lambda s: s.width)
+    assert box.width > plot.width
+    assert abs(_cx(box) - _cx(plot)) < 0.02  # 仍對齊繪圖區中心

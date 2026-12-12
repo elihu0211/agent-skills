@@ -38,10 +38,11 @@ from ._plot import (
     put_side,
     text_w,
     tick_label_w,
+    value_text,
     x_axis,
+    x_axis_title,
     y_axis,
 )
-from .chart import _value_text
 
 _MARK_PT = 2.0
 _BAR_GAP = 0.02  # 長條之間的細縫（英吋）
@@ -173,7 +174,7 @@ def draw(
     else:
         tick_bottom = x_axis(t, slide, plot, x0, x1, max(step, nice_step(edges_[1] - edges_[0])), fmt)
     if x_title:
-        axis_title(t, slide, plot.x, tick_bottom, plot.w, x_title, PP_ALIGN.CENTER)
+        x_axis_title(t, slide, plot, tick_bottom, x_title, t.layout.left, t.layout.left + area_w)
     put_side(t, slide, y, box_h, area_w, side_w, side)
     return box_h
 
@@ -182,7 +183,7 @@ def _edge_ticks(t: Theme, slide: Any, plot: Plot, edges: Sequence[float], x0: fl
     tick = t.size("stat", "tick")
     th = line_h(t, tick)
     for e in edges:
-        text = _value_text(e, fmt)
+        text = value_text(e, fmt)
         w = text_w(t, text, tick) + 0.1
         text_box(
             t,

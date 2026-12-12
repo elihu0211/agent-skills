@@ -9,7 +9,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from pptx.enum.text import MSO_ANCHOR, PP_ALIGN
+from pptx.enum.text import MSO_ANCHOR
 
 from ..draw import rect, seg, text_box
 from ..outline import md_table, md_titled
@@ -21,7 +21,6 @@ from ._plot import (
     GAP_X,
     TITLE_H,
     Plot,
-    axis_title,
     box_of,
     check_axis_args,
     check_numbers,
@@ -36,9 +35,10 @@ from ._plot import (
     put_side,
     resolve_axis,
     text_w,
+    value_text,
     x_axis,
+    x_axis_title,
 )
-from .chart import _value_text
 
 _MAX_ROW_H = 0.78
 _MAX_RANGES = 3
@@ -82,8 +82,8 @@ def _range(kw: Mapping[str, Any]) -> tuple[float, float, float]:
 
 
 def _text(it: Mapping[str, Any], fmt: str) -> str:
-    tail = f"／目標 {_value_text(float(it['target']), fmt)}" if it.get("target") is not None else ""
-    return _value_text(float(it["actual"]), fmt) + tail
+    tail = f"／目標 {value_text(float(it['target']), fmt)}" if it.get("target") is not None else ""
+    return value_text(float(it["actual"]), fmt) + tail
 
 
 def draw(
@@ -163,7 +163,7 @@ def draw(
         )
     tick_bottom = x_axis(t, slide, plot, lo, hi, step, fmt)
     if x_title:
-        axis_title(t, slide, plot.x, tick_bottom, plot.w, x_title, PP_ALIGN.CENTER)
+        x_axis_title(t, slide, plot, tick_bottom, x_title, t.layout.left, t.layout.left + area_w)
     put_side(t, slide, y, box_h, area_w, side_w, side)
     return box_h
 

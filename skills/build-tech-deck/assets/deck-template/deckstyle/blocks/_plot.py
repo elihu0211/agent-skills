@@ -231,7 +231,7 @@ def y_axis(
             yy - th / 2,
             label_w,
             th,
-            _value_text(v, fmt),
+            value_text(v, fmt),
             size=tick,
             color=t.gray,
             align=PP_ALIGN.RIGHT,
@@ -249,7 +249,7 @@ def x_axis(
         xx = plot.px(v, lo, hi)
         if grid:
             line(t, slide, xx, plot.y, 0.0, vertical=True, h=plot.h)
-        w = text_w(t, _value_text(v, fmt), tick) + 0.1
+        w = text_w(t, value_text(v, fmt), tick) + 0.1
         text_box(
             t,
             slide,
@@ -257,7 +257,7 @@ def x_axis(
             plot.bottom + 0.04,
             w,
             th,
-            _value_text(v, fmt),
+            value_text(v, fmt),
             size=tick,
             color=t.gray,
             align=PP_ALIGN.CENTER,
@@ -270,10 +270,27 @@ def axis_title(t: Theme, slide: Any, x: float, y: float, w: float, text: str, al
     text_box(t, slide, x, y, w, TITLE_H - 0.04, text, size=size, color=t.ink, bold=True, align=align)
 
 
+def value_text(v: float, fmt: str) -> str:
+    """統計圖上的數字：負號用「−」（與全簡報一致），格式以 `+` 開頭時正數帶 `+`；位數與千分位照 `fmt`。"""
+    text = _value_text(v, fmt)
+    if not text.strip("-+0.,%"):
+        return text.lstrip("-+")  # 四捨五入成 0 的不帶正負號
+    if text.startswith("-"):
+        return "−" + text[1:]
+    return "+" + text if fmt.lstrip().startswith("+") and v > 0 else text
+
+
+def x_axis_title(t: Theme, slide: Any, plot: Plot, y: float, text: str, left: float, right: float) -> None:
+    """橫軸名稱：以繪圖區中心置中，寬度取左右離邊界較近的一側的兩倍，所以繪圖區窄時也不折行。"""
+    cx = plot.x + plot.w / 2
+    half = max(plot.w / 2, min(cx - left, right - cx))
+    axis_title(t, slide, cx - half, y, 2 * half, text, PP_ALIGN.CENTER)
+
+
 def tick_label_w(t: Theme, values: Sequence[float], fmt: str) -> float:
     """縱軸刻度欄需要多寬（英吋）。"""
     tick = t.size("stat", "tick")
-    return max(text_w(t, _value_text(v, fmt), tick) for v in values)
+    return max(text_w(t, value_text(v, fmt), tick) for v in values)
 
 
 def frame(t: Theme, slide: Any, plot: Plot, alt: str) -> Any:
