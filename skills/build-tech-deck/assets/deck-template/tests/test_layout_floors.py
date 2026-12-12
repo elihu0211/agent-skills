@@ -283,6 +283,48 @@ def test_every_declared_floor_is_enough_to_draw(kind: str, kw: dict[str, Any], t
     assert not issues, f"{kind} 在下限 {floor:.2f} 吋裡：{issues[:2]}"
 
 
+# 圖鑑才有的組合：圖自己的最矮高度要算進下限，不只卡片欄。每筆都曾低估過下限，個案固定在這裡。
+_HIST_MARKS = {
+    "edges": [0, 2, 4, 6, 8, 10],
+    "counts": [3, 8, 14, 9, 4],
+    "marks": [{"at": 5.0, "label": "中位數"}, {"at": 5.2, "label": "平均值"}, {"at": 5.4, "label": "門檻"}],
+    "side": SIDE3[:1],
+}
+_DIAG_TICKS = {
+    "type": "parity",
+    "x_axis": {"title": "預測（m3）"},
+    "y_axis": {"title": "實際（m3）"},
+    "points": [[0, 1], [5, 6], [10, 9], [15, 16], [20, 19], [25, 24]],
+    "side": SIDE3[:1],
+}
+_ARCH_BADGES = {
+    "cols": 2,
+    "rows": 2,
+    "nodes": [
+        {"id": "a", "title": "掃碼終端", "sub": "現場掃機台碼", "col": 0, "row": 0, "badges": ["1", "2"]},
+        {"id": "b", "title": "判定服務", "sub": "雲端比對工單", "col": 1, "row": 0, "badge": "必經"},
+        {"id": "c", "title": "留存", "sub": "寫入事件", "col": 1, "row": 1},
+    ],
+    "edges": [{"from": "a", "to": "b"}, {"from": "b", "to": "c"}],
+    "side_thesis": SIDE3[:1],
+}
+
+
+@pytest.mark.parametrize(
+    ("kind", "kw"),
+    [("histogram", _HIST_MARKS), ("diagnostic_plot", _DIAG_TICKS), ("arch_graph", _ARCH_BADGES)],
+)
+def test_floor_counts_the_chart_itself_not_only_the_side_cards(
+    kind: str, kw: dict[str, Any], theme: Theme, tmp_path: Path
+) -> None:
+    """標線標籤錯開成多列、縱軸刻度多、節點帶徽章：這些圖本身的最矮高度大於卡片欄，下限要取較大者。"""
+    floor = floor_height(theme, kind, kw, Context(assets=TEMPLATE, side_min=0.0))
+    assert floor > 0.0
+    used, issues = _draw_at(kind, kw, floor, theme, tmp_path)
+    assert used <= floor + engine._OVERFLOW_TOLERANCE, f"{kind} 在下限 {floor:.2f} 吋裡畫了 {used:.2f} 吋"
+    assert not issues, f"{kind} 在下限 {floor:.2f} 吋裡：{issues[:2]}"
+
+
 @pytest.mark.parametrize(("kind", "kw"), _floored_blocks(), ids=_ids(_floored_blocks()))
 def test_declared_floors_are_tight(kind: str, kw: dict[str, Any], theme: Theme, tmp_path: Path) -> None:
     """契約（小）：下限不是保守的估計。比下限再矮一點，區塊就放不下（停在建置、畫得比給的高、或字溢出框）；

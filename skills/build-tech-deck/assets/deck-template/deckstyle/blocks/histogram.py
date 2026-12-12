@@ -35,6 +35,7 @@ from ._plot import (
     need_height,
     nice_range,
     nice_step,
+    plot_min_h,
     put_side,
     text_w,
     tick_label_w,
@@ -135,7 +136,7 @@ def draw(
     top = y + TITLE_H + rows_used * lh
     tick_h = 0.04 + line_h(t, t.size("stat", "tick")) + (TITLE_H if x_title else 0.0)
     plot = Plot(plot_x, top, plot_w, box_h - (top - y) - tick_h)
-    need_height("直方圖", plot.h)
+    need_height("直方圖", plot.h, plot_min_h(t, ylo, yhi, ystep))
     axis_title(t, slide, t.layout.left, y, area_w, y_title)
     frame(
         t,
@@ -228,13 +229,13 @@ def _floor(t: Theme, kw: Mapping[str, Any], ctx: Context) -> float:
     label_fs = t.size("stat", "label")
     _, area_w, _ = box_of(t, 0.0, ctx, kw.get("side"))
     edges = [float(e) for e in kw["edges"]]
-    ylo, yhi, _ = nice_range(0.0, max(float(c) for c in kw["counts"]) * 1.08)
+    ylo, yhi, ystep = nice_range(0.0, max(float(c) for c in kw["counts"]) * 1.08)
     plot_x = t.layout.left + tick_label_w(t, [ylo, yhi], "#,##0") + PAD
     plot_w = area_w - (plot_x - t.layout.left)
     _, rows = _mark_rows(t, kw.get("marks"), plot_x, plot_w, edges[0], edges[-1], label_fs)
     top = TITLE_H + rows * line_h(t, label_fs)
     bottom = 0.04 + line_h(t, t.size("stat", "tick")) + (TITLE_H if kw.get("x_title") else 0.0)
-    return floor_of(t, kw, ctx, top + 0.6 + bottom)
+    return floor_of(t, kw, ctx, top + plot_min_h(t, ylo, yhi, ystep) + bottom)
 
 
 BLOCK = Block(
