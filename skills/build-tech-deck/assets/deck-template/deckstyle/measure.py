@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import unicodedata
 
+from .spec import SpecError
+
 # 允許自動折行的文字框名稱：區塊把這種框命名成它，`lint_wrap` 就不把其中的折行當違規（如參考文獻的長書目）。
 REFLOW = "可折行文字"
 
@@ -70,3 +72,24 @@ def wrap_count(text: str, size: float, width_in: float, first_in: float | None =
 def line_height(size: float, line_em: float, spacing: float) -> float:
     """一行文字的高（英吋）：字級 × 字型單倍行高 × 行距倍數。"""
     return size * line_em * spacing / 72.0
+
+
+class FitError(SpecError):
+    """一段文字放不進它的空位（是 `SpecError`：建置時與規格錯誤同樣停下）。訊息固定寫出：哪一處、文字、實際寬、空位、怎麼改。"""
+
+
+def text_width_in(text: str, size: float) -> float:
+    """一行文字（不含換行）在字級 `size` pt 的估寬（英吋），與 `wrap_count` 同一套估法。"""
+    return text_em(text) * size / 72.0
+
+
+def require_fit(text: str, size: float, avail_in: float, what: str, *, width_in: float | None = None) -> float:
+    """`text` 一行放得進 `avail_in` 英吋就回傳它的寬，放不下丟 `FitError`。
+
+    預設用 `text_width_in` 估寬；自己畫圖的程式（如 matplotlib）有實際字型量出來的寬就由 `width_in` 帶入，
+    判斷與訊息仍在這裡，各簡報不必各寫一份。縮短文字，不要縮小字級。
+    """
+    width = text_width_in(text, size) if width_in is None else width_in
+    if width > avail_in:
+        raise FitError(f"{what}「{text}」寬 {width:.2f} 吋，空位只有 {avail_in:.2f} 吋；縮短這句，不要把字縮小。")
+    return width

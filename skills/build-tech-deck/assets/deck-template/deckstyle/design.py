@@ -49,6 +49,7 @@ class Layout:
     footer_text: float
     note_h: float
     source_h: float
+    lede_h: float
     gap: float
     side_w: float
     side_gap: float
@@ -75,6 +76,7 @@ class Frame:
     ref_y: float
     title_y: float
     title_h: float
+    lede_y: float
     cover_category_y: float
     cover_title_y: float
     cover_title_h: float
@@ -113,6 +115,7 @@ class Type:
     footer: float
     note: float
     source: float
+    lede: float
     panel_title: float
     panel_body: float
     label: float
@@ -287,6 +290,8 @@ def parse(data: Any) -> Design:
     fr = design.frame
     if not (fr.ref_y < fr.title_y and fr.title_y + fr.title_h < design.layout.top):
         raise DesignError("frame：須滿足 ref-y < title-y，且 title-y + title-h < layout 的 top")
+    if not fr.title_y < fr.lede_y < design.layout.top + design.layout.lede_h:
+        raise DesignError("frame：須滿足 title-y < lede-y < layout 的 top + lede-h（資料列在標題之下、內容之上）")
     return design
 
 

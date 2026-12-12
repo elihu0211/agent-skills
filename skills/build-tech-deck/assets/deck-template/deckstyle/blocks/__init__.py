@@ -25,6 +25,7 @@ from . import (
     diagnostic_plot,
     flow,
     flowchart,
+    fold_timeline,
     formula,
     heatmap,
     histogram,
@@ -32,6 +33,7 @@ from . import (
     kpi,
     layers,
     note,
+    panel,
     references,
     scatter,
     shots,
@@ -71,9 +73,11 @@ REGISTRY: dict[str, Block] = {
         boxplot,
         band_chart,
         bullet_chart,
+        fold_timeline,
         heatmap,
         diagnostic_plot,
         references,
+        panel,
         note,
     )
 }

@@ -107,6 +107,8 @@ def export(spec: Mapping[str, Any]) -> str:
     for page in slides_of(spec):
         label = f"{page['ref']}　" if page["ref"] else ""
         out += [f"## {label}{page['title']}", ""]
+        if page.get("lede"):
+            out += [page["lede"], ""]
         if page["type"] == "divider" and page["sub"]:
             out += [page["sub"], ""]
         if page["type"] == "closing":

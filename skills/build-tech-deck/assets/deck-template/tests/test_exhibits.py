@@ -182,6 +182,49 @@ def test_source_appears_in_the_outline() -> None:
     assert "<small>資料來源：甲</small>" in outline.export(spec)
 
 
+# ---- 標題下資料列 ----
+
+
+def test_lede_sits_under_the_title_and_pushes_content_down(build_spec: Build, theme: Theme) -> None:
+    plain = one_slide([("cards", {"items": [{"title": "卡"}]})])
+    withl = one_slide([("cards", {"items": [{"title": "卡"}]})])
+    withl["slides"][0]["lede"] = "資料劃分：日報 292 天"
+    box = next(sh for sh in _slide(build_spec(withl)).shapes if sh.name == "標題下資料列")
+    assert box.text_frame.text == "資料劃分：日報 292 天"
+    assert Emu(box.top).inches == pytest.approx(theme.frame.lede_y, abs=0.01)
+    assert not any(sh.name == "標題下資料列" for sh in _slide(build_spec(plain)).shapes)
+
+    def top_of_cards(spec: dict[str, Any]) -> float:
+        shapes = [sh for sh in _slide(build_spec(spec)).shapes if sh.has_text_frame and sh.text_frame.text == "卡"]
+        return Emu(shapes[0].top).inches
+
+    assert top_of_cards(withl) >= top_of_cards(plain)  # 內容區上緣不會比沒有資料列時高
+
+
+def test_lede_must_be_text_and_appears_in_the_outline() -> None:
+    spec = one_slide([("note", {"lines": ["結論"]})])
+    spec["slides"][0]["lede"] = "前提：只看訓練期"
+    assert "前提：只看訓練期" in outline.export(spec)
+    spec["slides"][0]["lede"] = 5
+    with pytest.raises(SpecError, match="lede 須為字串"):
+        validate(spec)
+
+
+def test_lede_only_on_content_pages() -> None:
+    spec = {**one_slide([("note", {"lines": ["結論"]})])}
+    spec["slides"].append({"type": "divider", "title": "章", "lede": "不收"})
+    with pytest.raises(SpecError, match="未知欄位 lede"):
+        validate(spec)
+
+
+def test_figure_slot_shrinks_by_the_lede_height(theme: Theme) -> None:
+    from deckstyle.blocks.shots import figure_slot
+
+    w0, h0 = figure_slot(theme)
+    w1, h1 = figure_slot(theme, lede=True)
+    assert w0 == w1 and h0 - h1 == pytest.approx(theme.layout.lede_h)
+
+
 # ---- 故事線 ----
 
 

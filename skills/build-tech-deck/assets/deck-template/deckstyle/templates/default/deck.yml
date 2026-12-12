@@ -448,6 +448,54 @@ slides:
     - {label: D 線, actual: 72, target: 95, ranges: [60, 85, 100], kind: red}
   source: 資料來源：試點期間各線的掃碼事件與應掃工單；示例數據
   notes: 粗條是覆蓋率，豎線是九十五的目標。底帶分三級，六十以下最深。D 線還在中間那一級，缺口最大。
+# 並排分組面板：每個面板帶標題與一組註記，weight 決定相對寬度（預設等寬）。
+- ref: 附錄
+  title: 自建三年總成本較低，代價是人力與上線時間
+  blocks:
+  - block: table
+    col-w: [2, 2, 2]
+    rows:
+    - [項目, 自建, 外購]
+    - [首年成本（萬元）, '320', '180']
+    - [三年總成本（萬元）, '560', '610']
+  - block: panel
+    panels:
+    - title: 自建
+      kind: blue
+      weight: 1.2
+      items:
+      - {title: 控制力高, body: 流程與資料自己掌握}
+      - {title: 人力成本高, body: 需要三人維運}
+      - {title: 上線較慢, body: 約六個月}
+    - title: 外購
+      kind: amber
+      items:
+      - {title: 上線快, body: 約兩個月}
+      - {title: 客製受限, body: 依廠商路線圖}
+      - {title: 年費固定, body: 隨用量調整}
+  source: 資料來源：示例數據
+  notes: 左邊自建，右邊外購。兩邊都列三項，重點在自建的人力成本。
+# 滾動起點評估：訓練期切段，每次模擬考學前幾段、隔離幾天、考下一段，條的位置由天數換算。
+- ref: 附錄
+  title: 模擬考五次，每次只用考前的資料學
+  lede: 訓練期 233 天切成 6 段；每次考下一段，考前隔離 6 天
+  blocks:
+  - block: fold-timeline
+    segments:
+    - {label: 第 1 段, days: 43}
+    - {label: 第 2 段, days: 38}
+    - {label: 第 3 段, days: 38}
+    - {label: 第 4 段, days: 38}
+    - {label: 第 5 段, days: 38}
+    - {label: 第 6 段, days: 38}
+    folds:
+    - {label: 第 1 次, learn: 1, gap: 6, exam: 31, rest: 7}
+    - {label: 第 2 次, learn: 2, gap: 6, exam: 31, rest: 7}
+    - {label: 第 3 次, learn: 3, gap: 6, exam: 31, rest: 7}
+    - {label: 第 4 次, learn: 4, gap: 6, exam: 31, rest: 7}
+    - {label: 第 5 次, learn: 5, gap: 6, exam: 31, rest: 7}
+  source: 資料來源：示例數據
+  notes: 每一列是一次模擬考。灰條是這次拿來學的日子，斜線是隔離的日子，深綠是出題日，淺綠是不出題的日子。
 # 熱圖：格色深淺對應數值，diverging 以 0 為中心、正負兩色；格內字色依底色自動選墨色或白色。
 - ref: 附錄
   title: 掃碼越多漏刷越少，漏刷、延遲與重工成本同升

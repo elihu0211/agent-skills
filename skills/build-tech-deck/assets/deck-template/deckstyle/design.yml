@@ -22,6 +22,7 @@ layout:
   footer-text: 7.08   # 頁尾文字（簡報短名、頁碼）的 y
   note-h: 0.56        # 底部結論列的高度
   source-h: 0.30      # 資料來源列的高度：寫了 source 的頁面，來源釘在內容區最下緣，內容區縮短這麼多
+  lede-h: 0.30        # 標題下資料列的高度：寫了 lede 的頁面，內容區上緣下移這麼多
   gap: 0.18           # 區塊與區塊之間
   side-w: 3.85        # 右側論證卡片欄的寬
   side-gap: 0.28      # 主圖與右側欄之間
@@ -32,6 +33,7 @@ frame:
   ref-y: 0.38              # 內容頁章節標籤
   title-y: 0.70            # 內容頁標題
   title-h: 0.80
+  lede-y: 1.46             # 內容頁標題下的一行資料列（lede）
   cover-category-y: 0.70   # 封面眉標（主色粗體小字）：頂部安全邊距
   cover-title-y: 2.25      # 標題框（靠下對齊：一行或兩行都緊貼副標，標題與副標合起來落在頁面中段）
   cover-title-h: 1.55
@@ -78,6 +80,7 @@ type:
   footer: xs
   note: md
   source: xs          # 資料來源列（輔助灰）
+  lede: sm            # 標題下資料列（輔助灰）：標題補一句前提或範圍，一行
   panel-title: md     # 右側論證註記與泳道圖下方的論證（arch_graph、bench_chart、shots、chart、swimlane 共用）
   panel-body: sm
   label: xs           # 連線標籤與序號徽章的小字
@@ -152,5 +155,6 @@ blocks:
   scatter: {axis: sm, tick: xs, label: sm, quadrant: sm}   # 軸名、起訖值、點的名稱、象限名稱
   stat: {axis: sm, tick: xs, label: sm, value: sm}   # 統計圖（區間、直方、箱形、折線帶、目標達成、熱圖、診斷）：軸名、刻度、列名與標籤、數字
   references: {size: md}
+  panel: {title: lg}   # 並排分組面板的面板標題
   # 封面的架構縮影是一張縮小的圖：字級跟著圖的比例走，不進字級表
   cover-figure: {tag: 7.5, boundary: 8.5, title: 12.5, sub: 9.0, one-row-title: 10.5, item: 10.0, item-sub: 7.0, caption: 7.0}

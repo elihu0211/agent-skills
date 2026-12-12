@@ -109,7 +109,7 @@ category: "{{< meta course-name >}}｜期末報告"
 鍵用 kebab-case（`short-title`、`col-w`），讀進來後換成內部的 snake_case；只有一種寫法，沒有別名與相容形式。
 
 - 最上層：`title`、`subtitle`、`category`、`short-title`、`slides` 必填；`output-file`、`meta`（封面左下署名，每行一段：第一行粗體墨色、其後輔助灰；預設印作者姓名與單位兩行）、`notes`（封面講稿）、`facts`（佔位符的供值函式）、`cover-figure`（分割封面的架構縮影，見下）選填；`author`、`date`、`lang`、`lint` 可來自分層設定。
-- 每頁是一個 mapping，可用欄位依 `type`，寫了別的建置就停：`content`（預設）收 `title`、`blocks`（必填）與 `ref`、`source`、`notes`；`divider` 收 `title`、`ref`、`sub`、`notes`；`closing` 收 `title`、`sub`、`meta`、`notes`。每個區塊是 `{block: 名稱, ...欄位}`，表格儲存格的語義高亮寫成 `[文字, green]`。
+- 每頁是一個 mapping，可用欄位依 `type`，寫了別的建置就停：`content`（預設）收 `title`、`blocks`（必填）與 `ref`、`lede`、`source`、`notes`；`divider` 收 `title`、`ref`、`sub`、`notes`；`closing` 收 `title`、`sub`、`meta`、`notes`。每個區塊是 `{block: 名稱, ...欄位}`，表格儲存格的語義高亮寫成 `[文字, green]`。
 - 布林、整數與浮點照 YAML 1.2 的核心結構解析（[規格 10.3.2 節](https://yaml.org/spec/1.2.2/#1032-tag-resolution)，2026-12-02 核對），不是 PyYAML 預設的 1.1：`no`、`on` 是字串不是布林，`9:30` 是字串不是六十進位的 570，`010` 是十進位的 10。
 - 由程式算的數字寫成 `{名稱}` 佔位，最上層宣告 `facts: 套件.模組:函式`（從建置環境匯入）或 `facts: 路徑.py:函式`（相對簡報目錄）。函式不帶參數、回傳 `{名稱: 文字}`；引擎解析 YAML 前把佔位符換成文字（可以是一段 YAML，如接在表頭後的一串表格列），規格用到卻沒供應、供應了卻沒用到都停下。數字只有一個來源，不另寫腳本產生或改寫 `deck.yml`。`{名稱}` 只認小寫英數與底線，`{block: x}` 這類流式對應不受影響。
 - 編輯器補全與即時驗證：`uv run deckstyle schema spec -o spec.schema.json`，在 `deck.yml` 檔頭加 `# yaml-language-server: $schema=spec.schema.json`。schema 與建置時的驗證出自同一份欄位表。

@@ -152,11 +152,14 @@ def figure_caption_h(t: Theme, cap_h: float | None = None) -> float:
     return 0.08 + line_height(t.size("shots", "caption"), t.type.line_em, 1.15)
 
 
-def figure_slot(t: Theme, formula: Mapping[str, Any] | None = None, cap_h: float | None = None) -> tuple[float, float]:
+def figure_slot(
+    t: Theme, formula: Mapping[str, Any] | None = None, cap_h: float | None = None, lede: bool = False
+) -> tuple[float, float]:
     """沒有側欄的大圖，畫進投影片時的寬與高（吋）。
 
     同頁有公式時，公式只拿面板包住算式的高度，其餘給圖；圖說只留一行。少 0.02 吋，
-    避免四捨五入讓圖比格子高一點、又被縮小而左右留白。程式先依這個尺寸畫圖，再交給 `shots`。
+    避免四捨五入讓圖比格子高一點、又被縮小而左右留白。同頁寫了 `lede`（標題下資料列）時傳 `lede=True`，高度少 `layout.lede-h`。
+    程式先依這個尺寸畫圖，再交給 `shots`。
     """
     from .formula import formula_box_h
 
@@ -164,7 +167,7 @@ def figure_slot(t: Theme, formula: Mapping[str, Any] | None = None, cap_h: float
     used = figure_caption_h(t, cap_h)
     if formula is not None:
         used += lay.gap + formula_box_h(t, formula)
-    return lay.width, lay.bottom - lay.top - used - 0.02
+    return lay.width, lay.bottom - lay.top - (lay.lede_h if lede else 0.0) - used - 0.02
 
 
 def _figure_cap_gap(t: Theme) -> float:
