@@ -62,7 +62,7 @@
 | `bench-chart` | 幾組實測的原生橫條圖疊放，右側論證欄 | `groups[{title,categories,values,fmt,kind,highlight}]`（欄位同 `chart`）、`thesis` |
 | `table` | 比較與對照 | `rows`、`col-w`、`aligns`（省略時數字欄靠右）、`highlight`；儲存格可寫 `[文字, green]` |
 | `layers` | 分層金字塔（責任分界） | `tiers[{name,sub,kind,title,body}]`、`left-w` |
-| `shots` | 實際畫面截圖列；`figure: true` 放單張大圖 | `items[{image,title,body,alt,crop,trim}]`、`side`、`cap-h`、`figure` |
+| `shots` | 實際畫面截圖列；`figure: true` 放單張大圖 | `items[{image,title,body,alt,crop,trim}]`、`side`、`cap-h`、`figure`、`cap-below` |
 | `references` | 參考文獻（書目自動折行、懸掛縮排） | `items`（每筆一個字串）、`title`、`size` |
 | `note` | 輔助：底部一行延伸影響（這個發現對建議的意義、對策或取捨）；一頁最多一個 | `lines`（只放一項）、`bold`、`size` |
 
@@ -123,6 +123,8 @@
 `flow`、`arch-graph`、`timeline-diagram` 的方框文字預設靠左；`align: center` 讓整個區塊的節點改為置中（`arch-graph` 的 `zones` 與 `side-thesis` 不受影響）。等寬方框、每行字少時置中，不然方框右半留白；長句的圖維持靠左。
 
 `shots` 的圖依長寬比縮放、靠左；寬度沒用完時右邊留白。密集的架構圖或流程圖整頁只放一張時寫 `figure: true`：圖撐滿區塊高度，有 `side` 時卡片欄接在圖的右緣、延伸到內容區右緣，圖說（標題一行、說明一行）移到卡片欄底部、與圖底對齊（與最後一張卡片之間固定多留一行，才不會被讀成卡片的內文），卡片欄的寬度由引擎依卡片與圖說最長一行算出（照零折行檢查的估寬），大圖拿走其餘，寬圖因此放得最大，規格不寫 `side-w`；沒有 `side` 時圖水平置中、圖說在圖下，圖說只留一行（12 pt 加與圖的 0.08 吋間距）；要更高才寫 `cap-h`。一般截圖列與 `chart` 的右側卡片欄同樣依文字取寬度，同一頁疊放的這類區塊共用最寬的一欄，卡片左緣上下對齊；橫條圖（`type: bar`）的繪圖區由引擎釘位：左側類別標籤欄依最長標籤取寬、同頁疊放的橫條圖共用最寬者，長條起點上下對齊，右側留資料標籤的寬度；`arch-graph` 的論證欄以 `layout.side-w` 為準，文字放不下時才加寬。`figure` 只收一張圖；卡片欄寬由引擎依圖的長寬比算，換圖不必重調。圖檔自帶標題、副標或頁尾結論，又和投影片標題重複時，寫 `trim: [上, 下]` 依原圖高度比例裁掉上下緣（如 `[0.08, 0.04]`）：只裁投影片上的圖、不另存圖檔，文件照樣引用完整的圖，裁掉的高度讓給圖本身放大。
+
+有卡片欄的大圖想讓圖說像沒有卡片欄時一樣放在圖正下方置中，寫 `cap-below: true`（只配 `figure` 與 `side`）：圖少一行高，卡片欄與圖等高、不再為圖說讓寬。
 
 ### 統計圖
 
