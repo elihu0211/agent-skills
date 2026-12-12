@@ -2,7 +2,7 @@
 
 訓練期切成若干段（`segments`，寬度依天數），第 k 次模擬考學前 `learn` 段、考緊接著的下一段。學習條在該段交界前
 `gap` 天結束（這幾天畫斜線，答案落進考試段、不拿來學），考試條從交界起 `exam` 天，之後 `rest` 天不再出題。
-所有位置由天數換算，不手擺。每次模擬考可寫一句 `caption`：放在該列條的右側、階梯留出的空位（單行、放不下就停；段界虛線畫到說明左緣為止）。同一頁的資料劃分（訓練期、測試期）與回測由旁邊的 `kpi`、`cards` 或 `banner` 說明。
+所有位置由天數換算，不手擺。段可寫 `start`（段首日，顯示在天數前）。每次模擬考可寫一句 `caption`：放在該列條的右側、階梯留出的空位（單行、放不下就停；段界虛線畫到說明左緣為止）。同一頁的資料劃分（訓練期、測試期）與回測由旁邊的 `kpi`、`cards` 或 `banner` 說明。
 """
 
 from __future__ import annotations
@@ -37,6 +37,8 @@ def _check(where: str, kw: Mapping[str, Any]) -> None:
     if len(segs) < 2:
         raise SpecError(f"{where}：segments 至少兩段（學的一段、考的一段）")
     for i, s in enumerate(segs, 1):
+        if s.get("start") is not None and not str(s["start"]).strip():
+            raise SpecError(f"{where}：第 {i} 段的 start 不能是空字串，不需要就整個拿掉")
         if not _pos_int(s["days"]):
             raise SpecError(f"{where}：第 {i} 段的 days 須為正整數：{s['days']!r}")
     labels = [str(f["label"]) for f in folds]
@@ -142,6 +144,8 @@ def draw(
     for i, s in enumerate(segments):
         cell_w = px(bounds[i + 1]) - px(bounds[i])
         label, days = str(s["label"]), f"{s['days']} {unit}"
+        if s.get("start"):  # 段首日寫在天數前，讀者看得出虛線與出題起點是哪一天
+            days = f"{s['start']} 起｜{days}"
         for text, size, bold in ((label, label_fs, True), (days, tick_fs, False)):
             if text_w(t, text, size, bold) > cell_w:
                 raise SpecError(
@@ -271,7 +275,11 @@ def _draw_legend(
 
 def _outline(kw: Mapping[str, Any]) -> str:
     unit = kw.get("unit", "天")
-    segs = md_table([["段", f"天數（{unit}）"]] + [[str(s["label"]), str(s["days"])] for s in kw["segments"]])
+    start = any(s.get("start") for s in kw["segments"])
+    segs = md_table(
+        [["段", f"天數（{unit}）", *(["起日"] if start else [])]]
+        + [[str(s["label"]), str(s["days"]), *([str(s.get("start", ""))] if start else [])] for s in kw["segments"]]
+    )
     cap = any(f.get("caption") for f in kw["folds"])
     rows = [
         ["模擬考", "學前幾段", f"隔離（{unit}）", f"出題（{unit}）", f"不出題（{unit}）", *(["說明"] if cap else [])]
@@ -295,7 +303,7 @@ BLOCK = Block(
         "req": ("segments", "folds"),
         "opt": ("unit", "legend"),
         "lists": {
-            "segments": {"req": ("label", "days")},
+            "segments": {"req": ("label", "days"), "opt": ("start",)},
             "folds": {"req": ("label", "learn", "exam"), "opt": ("gap", "rest", "caption")},
         },
     },

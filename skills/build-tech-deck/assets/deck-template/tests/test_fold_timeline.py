@@ -89,3 +89,13 @@ def test_caption_sits_right_of_its_bar_and_too_long_stops_the_build(build_spec: 
     with pytest.raises(SpecError, match="caption"):
         build_spec(_spec(folds=folds))
     assert "為什麼分 5 次" in outline.export(_spec(folds=[{**FOLD["folds"][0], "caption": "為什麼分 5 次"}]))
+
+
+def test_segment_start_shows_before_days_and_outline_lists_it(build_spec: Build) -> None:
+    segs = copy.deepcopy(FOLD["segments"])
+    segs[1]["start"] = "02-13"
+    slide = list(Presentation(str(build_spec(_spec(segments=segs)))).slides)[1]
+    assert any(sh.has_text_frame and sh.text_frame.text == "02-13 起｜40 天" for sh in slide.shapes)
+    assert "02-13" in outline.export(_spec(segments=segs))
+    with pytest.raises(SpecError, match="start"):
+        validate(_spec(segments=[{"label": "甲", "days": 5, "start": " "}, {"label": "乙", "days": 5}]))
