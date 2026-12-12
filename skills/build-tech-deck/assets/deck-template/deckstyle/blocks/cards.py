@@ -25,7 +25,9 @@ def cards_box_h(t: Theme, items: Sequence[dict[str, Any]], bullet: bool = True, 
     n = len(items)
     tfs, bfs = _cards_fonts(t, n, small=small)
     cw = split(t.layout.left, t.layout.width, n, _GAP)[0][1]
-    need = max(note_height(t, cw, it["title"], it.get("body"), tfs, bfs, bullet=bullet) for it in items)
+    need = max(
+        note_height(t, cw, it["title"], it.get("body"), tfs, bfs, bullet=bullet, badge=it.get("badge")) for it in items
+    )
     return min(t.limits.card_max_h, need)
 
 
@@ -46,7 +48,18 @@ def draw(
     used = 0.0
     for (x, cw), it in zip(split(t.layout.left, t.layout.width, n, _GAP), items, strict=True):
         h = note(
-            t, slide, x, y, cw, it.get("kind", "gray"), it["title"], it.get("body"), tfs=tfs, bfs=bfs, bullet=bullet
+            t,
+            slide,
+            x,
+            y,
+            cw,
+            it.get("kind", "gray"),
+            it["title"],
+            it.get("body"),
+            tfs=tfs,
+            bfs=bfs,
+            bullet=bullet,
+            badge=it.get("badge"),
         )
         used = max(used, h)
     return min(height, used)

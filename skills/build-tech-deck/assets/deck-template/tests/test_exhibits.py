@@ -249,3 +249,116 @@ def test_storyline_flags_pages_without_a_figure_or_table(
     spec = one_slide(blocks, title="乙是甲的兩倍")
     spec["slides"][0]["source"] = "資料來源：甲"
     assert ("沒有圖或表" in outline.storyline(spec)) is hollow
+
+
+# ---- 橫條圖的參考線 ----
+
+BAR = {
+    "type": "bar",
+    "categories": ["甲", "乙", "丙"],
+    "series": [{"name": "值", "values": [2400, 2100, 1900]}],
+    "vmax": 3000,
+}
+
+
+def _ref_lines(path: Path) -> list[Any]:
+    """投影片上的虛線連接線（參考線）。"""
+    return [sh for sh in _slide(path).shapes if sh.shape_type is not None and sh.shape_type == 9 and sh.line.dash_style]
+
+
+def test_bar_ref_lines_sit_at_their_value_on_the_pinned_axis(build_spec: Build) -> None:
+    """軸 0–3000 釘死：1500 的線在 0 與 3000 的正中間；線垂直、虛線，標籤印在線頂。"""
+    refs = [{"at": v, "label": f"線{v}"} for v in (0, 1500, 3000)]
+    path = build_spec(one_slide([("chart", {**BAR, "refs": refs})]))
+    lines = sorted(_ref_lines(path), key=lambda sh: sh.left)
+    assert len(lines) == 3
+    assert all(sh.width == 0 and sh.height > 0 for sh in lines)  # 垂直
+    assert lines[1].left - lines[0].left == pytest.approx(lines[2].left - lines[1].left, abs=2)
+    texts = [sh.text_frame.text for sh in _slide(path).shapes if sh.has_text_frame]
+    assert {"線0", "線1500", "線3000"} <= set(texts)
+
+
+def test_bar_ref_line_defaults_to_red_and_follows_kind(build_spec: Build, theme: Theme) -> None:
+    path = build_spec(
+        one_slide(
+            [
+                (
+                    "chart",
+                    {
+                        **BAR,
+                        "refs": [{"at": 1800, "label": "門檻"}, {"at": 900, "label": "目標", "kind": "green"}],
+                    },
+                )
+            ]
+        )
+    )
+    colors = {sh.line.color.rgb for sh in _ref_lines(path)}
+    assert colors == {theme.tones["red"].line, theme.tones["green"].line}
+
+
+@pytest.mark.parametrize(
+    ("edit", "message"),
+    [
+        (lambda kw: kw.update(type="column"), "只用在橫條圖"),
+        (lambda kw: kw.pop("vmax"), "要寫 vmax"),
+        (lambda kw: kw["refs"][0].update(at=3500), "不在軸的範圍"),
+        (lambda kw: kw["refs"][0].update(at=-1), "不在軸的範圍"),
+    ],
+)
+def test_bar_refs_reject_what_cannot_be_placed(
+    edit: Callable[[dict[str, Any]], Any], message: str, build_spec: Build
+) -> None:
+    kw = {**BAR, "refs": [{"at": 1800, "label": "門檻"}]}
+    edit(kw)
+    with pytest.raises(SpecError, match=message):
+        build_spec(one_slide([("chart", kw)]))
+
+
+# ---- 卡片的判定徽章 ----
+
+
+def _badges(path: Path, text: str) -> list[Any]:
+    return [sh for sh in _slide(path).shapes if sh.has_text_frame and sh.text_frame.text == text and sh.shape_type == 1]
+
+
+def test_card_badge_sits_at_the_right_edge_of_its_card_and_clear_of_the_title(build_spec: Build) -> None:
+    items = [
+        {"kind": "red", "title": "① 及格門檻檢定", "body": ["及格標準：1,792 m³ 以下"], "badge": "未達標"},
+        {"kind": "blue", "title": "② 誤差幅度評估", "body": ["誤差占比：43%"], "badge": "偏高：占 43%"},
+    ]
+    path = build_spec(one_slide([("cards", {"items": items})]))
+    slide = _slide(path)
+    for it in items:
+        (pill,) = _badges(path, it["badge"])
+        title = next(sh for sh in slide.shapes if sh.has_text_frame and sh.text_frame.paragraphs[0].text == it["title"])
+        assert pill.left + pill.width == pytest.approx(title.left + title.width, abs=2)  # 靠卡片右緣
+        reserve = int(title.text_frame.paragraphs[0]._p.pPr.get("marR"))
+        assert title.left + title.width - reserve >= title.left  # 標題讓出徽章，沒有負寬
+        assert pill.left >= title.left + title.width - reserve - 2  # 徽章不進標題的文字區
+        assert pill.top >= title.top and pill.top + pill.height <= title.top + title.height + 2
+
+
+def test_card_badge_takes_the_semantic_color(build_spec: Build, theme: Theme) -> None:
+    path = build_spec(
+        one_slide([("cards", {"items": [{"kind": "amber", "title": "③ 統計顯著檢定", "badge": "未通過"}]})])
+    )
+    (pill,) = _badges(path, "未通過")
+    assert pill.fill.fore_color.rgb == theme.cards["amber_fill"].fill
+
+
+def test_side_column_widens_for_the_badge(theme: Theme) -> None:
+    from deckstyle.blocks._base import side_width
+
+    plain = [{"title": "及格門檻檢定及格門檻檢定及格門檻檢定", "kind": "red"}]
+    badged = [{**plain[0], "badge": "未達標"}]
+    assert side_width(theme, badged) > side_width(theme, plain)
+
+
+def test_chart_side_cards_accept_a_badge(build_spec: Build) -> None:
+    kw = {
+        **BAR,
+        "refs": [{"at": 1800, "label": "門檻"}],
+        "side": [{"kind": "red", "title": "未過關", "badge": "未達標"}],
+    }
+    path = build_spec(one_slide([("chart", kw)]))
+    assert _badges(path, "未達標")

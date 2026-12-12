@@ -14,7 +14,7 @@ from typing import Any, Literal
 
 from pptx.enum.text import PP_ALIGN
 
-from ..draw import SIDE_PAD, card_text_height, stack_need, stack_too_tall
+from ..draw import SIDE_PAD, badge_reserve, card_text_height, stack_need, stack_too_tall
 from ..measure import text_em
 from ..spec import SpecError, as_lines
 from ..theme import Theme
@@ -66,8 +66,8 @@ class Block:
     exhibit: bool = False
 
 
-#: 帶標題的卡片（右側論證欄、泳道圖下方的論證卡片）
-TXT = {"req": ("title",), "opt": ("kind", "body"), "kinds": ("kind",)}
+#: 帶標題的卡片（右側論證欄、泳道圖下方的論證卡片）；`badge` 是標題右側的判定徽章（如「未達標」），顏色跟著 `kind`
+TXT = {"req": ("title",), "opt": ("kind", "body", "badge"), "kinds": ("kind",)}
 #: 圖框區塊（流程、拓撲、時序圖）方框內文字的水平對齊
 NODE_ALIGNS = ("left", "center")
 
@@ -154,7 +154,8 @@ def side_width(
     widths = []
     for item in side:
         mark = "・" if bullet else ""
-        widths.append(text_em(str(item.get("title", ""))) * t.type.panel_title * bold / 72 + 2 * SIDE_PAD)
+        cut = badge_reserve(t, item["badge"], t.type.panel_title)[2] if item.get("badge") else 0.0  # 標題右側讓給徽章
+        widths.append(text_em(str(item.get("title", ""))) * t.type.panel_title * bold / 72 + 2 * SIDE_PAD + cut)
         widths += [
             text_em(mark + line.replace("**", ""))
             * t.type.panel_body
