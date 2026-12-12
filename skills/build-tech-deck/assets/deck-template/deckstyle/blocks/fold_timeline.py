@@ -20,11 +20,11 @@ from ..theme import Theme
 from ._base import Block, Context
 from ._plot import GAP_X, line_h, need_height, text_w
 
-_MIN_ROW_H = 0.34
+_MIN_ROW_H = 0.30
 _MAX_ROW_H = 0.52
-_BAR_FRAC = 0.66
+_BAR_FRAC = 0.70
 _BAR_MAX = 0.30
-_STRIP_GAP = 0.08  # 段落條與第一列之間
+_STRIP_GAP = 0.06  # 段落條與第一列之間
 _LEGEND_GAP = 0.12  # 最後一列與圖例之間
 _SWATCH = 0.18
 _LEGEND_ITEM_GAP = 0.28
