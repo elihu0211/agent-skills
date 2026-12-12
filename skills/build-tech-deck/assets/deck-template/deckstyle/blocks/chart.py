@@ -3,7 +3,7 @@
 瀑布圖建置時勾稽：總計須等於前面的累加（`waterfall_steps`）。`highlight` 讓重點類別保留系列色、其餘淡化。
 
 橫條圖的繪圖區由引擎釘位：左側類別標籤欄、右側資料標籤，同頁疊放的橫條圖共用最寬的標籤欄（`Context.label_min`）。
-繪圖區位置已知，橫條圖因此能在指定數值畫貫穿全部長條的參考線（`refs`，如及格門檻）：數值軸範圍須由 `vmax` 釘死。"""
+繪圖區位置已知，橫條圖與直條圖因此能在指定數值畫貫穿全部長條的參考線（`refs`，如及格門檻）：數值軸範圍須由 `vmax` 釘死。"""
 
 from __future__ import annotations
 
@@ -26,8 +26,8 @@ from pptx.util import Inches, Pt
 from .. import design
 from .._brand_common import contrast_ratio
 from ..chartdata import StableChartData, stable
-from ..draw import alt_text, card_stack, kind_head, kind_line, seg, text_box
-from ..measure import text_em
+from ..draw import alt_text, badge_reserve, card_stack, kind_head, kind_line, pill, pill_kind, seg, text_box
+from ..measure import line_height, text_em, wrap_count
 from ..outline import md_table, md_titled
 from ..schema import BOOL, NUM, STR, STRS
 from ..spec import SpecError
@@ -131,9 +131,10 @@ def draw(
     橫條圖的繪圖區位置由引擎算定：左側留類別標籤欄、右側留資料標籤，不交給 PowerPoint 自動排，
     同頁疊放的橫條圖因此長條起點對齊：卡片欄與類別標籤欄各取自己所需與 `ctx.side_min`、`ctx.label_min`
     （同頁其他區塊的欄寬）的較寬者。
-    `refs` 只用在橫條圖：`{"at": 數值, "label": 標籤, "kind": 語義色（預設 red）}`，在該數值畫一條貫穿所有長條的虛線，
-    標籤印在線的頂端；繪圖區位置由引擎釘死，數值軸必須也釘死，所以要寫 `vmax`（`vmin` 省略時為 0），
-    `at` 須落在軸的範圍內。資料標籤印在長條外側，數值貼近參考線的長條，標籤可能壓到線，調 `vmax` 或換標籤位置前先看成品。
+    `refs` 用在橫條圖與直條圖：`{"at": 數值, "label": 標籤, "kind": 語義色（預設 red）}`，在該數值畫一條貫穿所有長條的虛線：
+    橫條圖是垂直線、標籤印在線頂；直條圖是水平線、標籤是線右端的徽章（右側留出徽章的寬度）。繪圖區位置由引擎釘死，
+    數值軸必須也釘死，所以要寫 `vmax`（`vmin` 省略時為 0），`at` 須落在軸的範圍內；直條圖另須印資料標籤（`labels` 不可關）。
+    資料標籤印在長條外側，數值貼近參考線的長條，標籤可能壓到線，調 `vmax` 前先看成品。
     """
     if type not in _CHART_TYPES:
         raise SpecError(f"chart 的 type 須為 {', '.join(_CHART_TYPES)}：{type!r}")
@@ -159,7 +160,7 @@ def draw(
         raise SpecError(f"highlight 有不在 categories 的類別：{'、'.join(unknown)}")
     if (type == "waterfall") != bool(totals):
         raise SpecError("totals 只用在瀑布圖，而瀑布圖一定要寫 totals（起點、終點與小計的類別）")
-    check_refs(type, refs, vmin, vmax)
+    check_refs(type, refs, vmin, vmax, labels)
     box_h = min(height, t.limits.chart_max_h)
     side_w = side_col(t, side, ctx.side_min)  # 卡片欄取文字所需與同頁最寬者，圖表拿走其餘
     area_w = t.layout.width - ((side_w + t.layout.side_gap) if side else 0.0)
@@ -333,18 +334,46 @@ def plot(
                 lo=vmin if vmin is not None else 0.0,
                 hi=vmax,
             )
+    elif type == "column" and refs:
+        frame_h = box_h - (top - y)
+        tag_w = max(badge_reserve(t, r["label"], t.size("chart", "text"))[0] for r in refs) + _CHART_PAD
+        left, plot_w = _CHART_PAD, area_w - _CHART_PAD - tag_w
+        cat_size = t.size("chart", "text")
+        cat_lines = max(wrap_count(c, cat_size, plot_w / len(categories) - 0.12) for c in categories)
+        bottom = cat_lines * line_height(cat_size, t.type.line_em, 1.0) + 2 * _CHART_PAD
+        if ch.has_legend:
+            bottom += _CHART_LEGEND_H
+        pad_top = t.size("chart", "value") / 72 * 1.8 + _CHART_PAD  # 最高長條的資料標籤要放得下
+        _plot_layout(gf, area_w, frame_h, left, pad_top, tag_w, bottom)
+        _draw_column_refs(
+            t,
+            slide,
+            refs,
+            plot_x=x + left,
+            plot_w=plot_w,
+            plot_top=top + pad_top,
+            plot_bottom=top + frame_h - bottom,
+            lo=vmin if vmin is not None else 0.0,
+            hi=vmax,
+        )
 
 
 _REF_LABEL_H = 0.34  # 參考線標籤列高（英吋）：標籤放在繪圖區上緣之上
 _REF_LINE_PT = 2.0  # 參考線粗細（pt）：比長條的資料標籤醒目，但不蓋過長條
 
 
-def check_refs(type: str, refs: Sequence[dict[str, Any]] | None, vmin: float | None, vmax: float | None) -> None:
-    """`refs` 的規則：只用在橫條圖、數值軸要由 `vmax` 釘死、每條線落在軸的範圍內。不合就停在建置並說出改法。"""
+def check_refs(
+    type: str, refs: Sequence[dict[str, Any]] | None, vmin: float | None, vmax: float | None, labels: bool = True
+) -> None:
+    """`refs` 的規則：只用在橫條圖與直條圖、數值軸要由 `vmax` 釘死、每條線落在軸的範圍內。不合就停在建置並說出改法。"""
     if not refs:
         return
-    if type != "bar":
-        raise SpecError(f"refs（參考線）只用在橫條圖（type: bar），拿到 {type!r}；直條與折線圖的軸位置不由引擎釘死")
+    if type not in ("bar", "column"):
+        raise SpecError(
+            f"refs（參考線）只用在橫條圖與直條圖（type: bar、column），拿到 {type!r}；其他圖的軸位置不由引擎釘死"
+        )
+    if type == "column" and not labels:
+        raise SpecError("直條圖的 refs 要印資料標籤（labels 不可關）：關掉後數值軸標籤會佔位，繪圖區位置就對不準")
     if vmax is None:
         raise SpecError("refs 要寫 vmax：參考線的位置由數值軸範圍換算，軸不釘死就和長條對不上")
     lo = vmin if vmin is not None else 0.0
@@ -400,6 +429,50 @@ def _draw_refs(
             bold=True,
             align=PP_ALIGN.CENTER,
             anchor=MSO_ANCHOR.BOTTOM,
+        )
+
+
+def _draw_column_refs(
+    t: Theme,
+    slide: Any,
+    refs: Sequence[dict[str, Any]],
+    *,
+    plot_x: float,
+    plot_w: float,
+    plot_top: float,
+    plot_bottom: float,
+    lo: float,
+    hi: float | None,
+) -> None:
+    """直條圖的參考線：依數值換算高度，畫橫跨繪圖區的水平虛線，線的右端接一枚同色判定徽章寫標籤。"""
+    assert hi is not None
+    size = t.size("chart", "text")
+    for r in refs:
+        ly = plot_bottom - (float(r["at"]) - lo) / (hi - lo) * (plot_bottom - plot_top)
+        kind = r.get("kind", "red")
+        bw, bh, _ = badge_reserve(t, r["label"], size)
+        seg(
+            t,
+            slide,
+            plot_x,
+            ly,
+            plot_x + plot_w + 0.08,
+            ly,
+            color=kind_line(t, kind),
+            weight=_REF_LINE_PT,
+            dash=True,
+            arrow=False,
+        )
+        pill(
+            t,
+            slide,
+            plot_x + plot_w + 0.08,
+            ly - bh / 2,
+            bw,
+            bh,
+            r["label"],
+            kind=pill_kind(kind),
+            fs=min(t.type.label, size),
         )
 
 

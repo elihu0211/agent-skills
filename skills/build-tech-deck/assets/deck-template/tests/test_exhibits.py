@@ -299,7 +299,8 @@ def test_bar_ref_line_defaults_to_red_and_follows_kind(build_spec: Build, theme:
 @pytest.mark.parametrize(
     ("edit", "message"),
     [
-        (lambda kw: kw.update(type="column"), "只用在橫條圖"),
+        (lambda kw: kw.update(type="line"), "只用在橫條圖與直條圖"),
+        (lambda kw: kw.update(type="column", labels=False), "labels 不可關"),
         (lambda kw: kw.pop("vmax"), "要寫 vmax"),
         (lambda kw: kw["refs"][0].update(at=3500), "不在軸的範圍"),
         (lambda kw: kw["refs"][0].update(at=-1), "不在軸的範圍"),
@@ -362,3 +363,17 @@ def test_chart_side_cards_accept_a_badge(build_spec: Build) -> None:
     }
     path = build_spec(one_slide([("chart", kw)]))
     assert _badges(path, "未達標")
+
+
+def test_column_ref_line_is_horizontal_at_its_height_with_a_tag_at_the_right_end(build_spec: Build) -> None:
+    """直條圖：軸 0–3000 釘死，1500 的線在 0 與 3000 的正中間高度；線橫向、虛線，右端接徽章寫標籤。"""
+    kw = {**BAR, "type": "column", "refs": [{"at": v, "label": f"線{v}"} for v in (0, 1500, 3000)]}
+    path = build_spec(one_slide([("chart", kw)]))
+    lines = sorted(_ref_lines(path), key=lambda sh: sh.top)
+    assert len(lines) == 3
+    assert all(sh.height == 0 and sh.width > 0 for sh in lines)  # 水平
+    assert lines[1].top - lines[0].top == pytest.approx(lines[2].top - lines[1].top, abs=2)
+    for v in (0, 1500, 3000):
+        (tag,) = _badges(path, f"線{v}")
+        line = next(sh for sh in lines if abs((sh.top) - (tag.top + tag.height / 2)) < 3)
+        assert tag.left >= line.left + line.width - 2  # 徽章接在線的右端
