@@ -2,7 +2,7 @@
 
 訓練期切成若干段（`segments`，寬度依天數），第 k 次模擬考學前 `learn` 段、考緊接著的下一段。學習條在該段交界前
 `gap` 天結束（這幾天畫斜線，答案落進考試段、不拿來學），考試條從交界起 `exam` 天，之後 `rest` 天不再出題。
-所有位置由天數換算，不手擺。同一頁的資料劃分（訓練期、測試期）與回測由旁邊的 `kpi`、`cards` 或 `banner` 說明。
+所有位置由天數換算，不手擺。每次模擬考可寫一句 `caption`：放在該列條的右側、階梯留出的空位（單行、放不下就停；段界虛線畫到說明左緣為止）。同一頁的資料劃分（訓練期、測試期）與回測由旁邊的 `kpi`、`cards` 或 `banner` 說明。
 """
 
 from __future__ import annotations
@@ -47,6 +47,8 @@ def _check(where: str, kw: Mapping[str, Any]) -> None:
         learn = f["learn"]
         if not _pos_int(learn) or learn >= len(segs):
             raise SpecError(f"{name}：learn 須為 1 到 {len(segs) - 1} 的整數（後面要留一段考試）：{learn!r}")
+        if f.get("caption") is not None and not str(f["caption"]).strip():
+            raise SpecError(f"{name}：caption 不能是空字串，不需要就整個拿掉")
         if not _pos_int(f["exam"]):
             raise SpecError(f"{name}：exam 須為正整數：{f['exam']!r}")
         for key in ("gap", "rest"):
@@ -160,19 +162,26 @@ def draw(
     tail = (_LEGEND_GAP + legend_h) if legend else 0.0
     row_h = min((box_h - strip_h - _STRIP_GAP - tail) / n, _MAX_ROW_H)
     bar_h = min(row_h * _BAR_FRAC, _BAR_MAX)
-    for b in bounds[1:-1]:  # 段界的細虛線，讓每列的條對得上上面的段
-        seg(
-            t,
-            slide,
-            px(b),
-            rows_top,
-            px(b),
-            rows_top + row_h * n,
-            color=t.rule,
-            weight=t.line_hair,
-            dash=True,
-            arrow=False,
-        )
+    cap_x = [  # 每列說明的左緣：條（含不出題段）右端再空一點；沒寫說明的列為 None
+        px(bounds[f["learn"]] + f["exam"] + f.get("rest", 0)) + 0.10 if f.get("caption") else None for f in folds
+    ]
+    for b in bounds[1:-1]:  # 段界的細虛線，讓每列的條對得上上面的段；說明占住的那一列只畫到說明左緣
+        for i in range(n):
+            left = cap_x[i]
+            if left is not None and px(b) >= left:
+                continue
+            seg(
+                t,
+                slide,
+                px(b),
+                rows_top + row_h * i,
+                px(b),
+                rows_top + row_h * (i + 1),
+                color=t.rule,
+                weight=t.line_hair,
+                dash=True,
+                arrow=False,
+            )
     green = t.tones["green"]
     for i, f in enumerate(folds):
         cy = rows_top + (i + 0.5) * row_h
@@ -200,6 +209,18 @@ def draw(
         _bar(t, slide, px(bounds[k]), px(exam_end), top, bar_h, green.line, f"考 {f['exam']} {unit}", t.white, label_fs)
         if f.get("rest", 0):
             rect(t, slide, px(exam_end), top, px(exam_end + f["rest"]) - px(exam_end), bar_h, fill=green.tint)
+        cap_left = cap_x[i]
+        if cap_left is not None:
+            cap = str(f["caption"])
+            room = x0 + w - cap_left
+            if text_w(t, cap, tick_fs) > room:
+                raise SpecError(
+                    f"「{f['label']}」的 caption 寬 {text_w(t, cap, tick_fs):.2f} 吋，條右側只剩 {room:.2f} 吋；縮短說明"
+                )
+            text_box(
+                t, slide, cap_left, cy - line_h(t, tick_fs) / 2, room, line_h(t, tick_fs), cap,
+                size=tick_fs, color=t.gray, anchor=MSO_ANCHOR.MIDDLE, space=0,
+            )  # fmt: skip
     if legend:
         _draw_legend(t, slide, x0, x0 + w, rows_top + row_h * n + _LEGEND_GAP, folds, unit, tick_fs)
     return box_h
@@ -251,8 +272,18 @@ def _draw_legend(
 def _outline(kw: Mapping[str, Any]) -> str:
     unit = kw.get("unit", "天")
     segs = md_table([["段", f"天數（{unit}）"]] + [[str(s["label"]), str(s["days"])] for s in kw["segments"]])
-    rows = [["模擬考", "學前幾段", f"隔離（{unit}）", f"出題（{unit}）", f"不出題（{unit}）"]] + [
-        [str(f["label"]), str(f["learn"]), str(f.get("gap", 0)), str(f["exam"]), str(f.get("rest", 0))]
+    cap = any(f.get("caption") for f in kw["folds"])
+    rows = [
+        ["模擬考", "學前幾段", f"隔離（{unit}）", f"出題（{unit}）", f"不出題（{unit}）", *(["說明"] if cap else [])]
+    ] + [
+        [
+            str(f["label"]),
+            str(f["learn"]),
+            str(f.get("gap", 0)),
+            str(f["exam"]),
+            str(f.get("rest", 0)),
+            *([str(f.get("caption", ""))] if cap else []),
+        ]
         for f in kw["folds"]
     ]
     return segs + "\n\n" + md_table(rows)
@@ -265,7 +296,7 @@ BLOCK = Block(
         "opt": ("unit", "legend"),
         "lists": {
             "segments": {"req": ("label", "days")},
-            "folds": {"req": ("label", "learn", "exam"), "opt": ("gap", "rest")},
+            "folds": {"req": ("label", "learn", "exam"), "opt": ("gap", "rest", "caption")},
         },
     },
     types={
