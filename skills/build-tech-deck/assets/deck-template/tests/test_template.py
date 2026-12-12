@@ -275,9 +275,11 @@ def test_picture_alt_text_defaults_to_title_and_body(build_spec: Build) -> None:
     assert pic._element.xpath(".//p:cNvPr")[0].get("descr") == "標題：說明"
 
 
-def test_template_survives_engine_round_trip(tmp_path: Path, template_spec: dict[str, Any], theme: Theme) -> None:
-    from conftest import TEMPLATE
+@pytest.mark.parametrize("name", ["default", "gallery"])
+def test_template_survives_engine_round_trip(name: str, tmp_path: Path, theme: Theme) -> None:
+    from conftest import TEMPLATES, load_template_spec
 
+    spec = load_template_spec(name)
     out = tmp_path / "x.pptx"
-    engine.build(template_spec, out, TEMPLATE, theme)
-    assert len(Presentation(str(out)).slides) == len(template_spec["slides"]) + 1
+    engine.build(spec, out, TEMPLATES / name, theme)
+    assert len(Presentation(str(out)).slides) == len(spec["slides"]) + 1

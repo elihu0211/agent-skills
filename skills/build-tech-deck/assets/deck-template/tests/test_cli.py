@@ -317,10 +317,18 @@ def test_outline_covers_every_block(template_spec: dict[str, Any]) -> None:
 
 
 @pytest.mark.parametrize("kind", list(REGISTRY))
-def test_outline_handles_each_block(kind: str, template_spec: dict[str, Any]) -> None:
+def test_outline_handles_each_block(kind: str) -> None:
+    from conftest import ALL_TEMPLATES, load_template_spec
+
     from deckstyle.spec import slides_of
 
-    sample = next(kw for page in slides_of(template_spec) for name, kw in page["blocks"] if name == kind)
+    sample = next(
+        kw
+        for tpl in ALL_TEMPLATES
+        for page in slides_of(load_template_spec(tpl))
+        for name, kw in page["blocks"]
+        if name == kind
+    )
     assert REGISTRY[kind].outline(sample).strip()
 
 

@@ -35,6 +35,7 @@ from ._plot import (
     resolve_axis,
     text_w,
     tick_label_w,
+    ticks_of,
     x_axis_title,
 )
 from ._plot import x_axis as draw_x_axis
@@ -63,6 +64,13 @@ def _axes(kw: Mapping[str, Any]) -> tuple[tuple[float, float, float], tuple[floa
         resolve_axis(xs, *(xr or (None, None))),
         resolve_axis([-top, top], *(yr or (None, None))),
     )
+
+
+def _plot_min(t: Theme, kw: Mapping[str, Any]) -> float:
+    """繪圖區的最矮高度：縱軸每個刻度要有一行字的位置，刻度多時不能壓到 0.6 吋，否則相鄰刻度字互壓。"""
+    _, (y0, y1, ystep) = _axes(kw)
+    gaps = len(ticks_of(y0, y1, ystep)) - 1
+    return max(0.6, gaps * line_h(t, t.size("stat", "tick")))
 
 
 def _check(where: str, kw: Mapping[str, Any]) -> None:
@@ -116,7 +124,7 @@ def draw(
     top = y + TITLE_H
     x_h = 0.04 + line_h(t, t.size("stat", "tick")) + TITLE_H
     plot = Plot(t.layout.left + ylab_w + PAD, top, area_w - ylab_w - PAD, box_h - TITLE_H - x_h)
-    need_height("診斷散佈圖", plot.h)
+    need_height("診斷散佈圖", plot.h, _plot_min(t, kw))
     name = "預測對實際" if type == "parity" else "殘差對預測"
     frame(
         t,
@@ -197,7 +205,7 @@ _AXIS = {
 
 
 def _floor(t: Theme, kw: Mapping[str, Any], ctx: Context) -> float:
-    return floor_of(t, kw, ctx, TITLE_H + 0.04 + line_h(t, t.size("stat", "tick")) + TITLE_H + 0.6)
+    return floor_of(t, kw, ctx, TITLE_H + 0.04 + line_h(t, t.size("stat", "tick")) + TITLE_H + _plot_min(t, kw))
 
 
 BLOCK = Block(

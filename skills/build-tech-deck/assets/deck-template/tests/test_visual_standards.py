@@ -263,10 +263,12 @@ def test_every_design_size_is_a_scale_step(theme: Theme) -> None:
     assert {k: v for k, v in sizes.items() if v not in steps} == {}
 
 
-def test_template_content_pages_use_only_scale_steps(template_pptx: Path, theme: Theme) -> None:
-    """範本內容頁實際寫進 PPTX 的字級（文字框與表格）都在字級表上。"""
+@pytest.mark.parametrize("deck", ["template_pptx", "gallery_pptx"])
+def test_template_content_pages_use_only_scale_steps(deck: str, request: pytest.FixtureRequest, theme: Theme) -> None:
+    """範本內容頁實際寫進 PPTX 的字級（文字框與表格）都在字級表上；圖鑑的字級覆寫也不例外。"""
+    pptx: Path = request.getfixturevalue(deck)
     found: set[float] = set()
-    for slide in list(Presentation(str(template_pptx)).slides)[1:]:  # 封面的架構縮影不跟字級表
+    for slide in list(Presentation(str(pptx)).slides)[1:]:  # 封面的架構縮影不跟字級表
         for sh in _walk(slide.shapes):
             frames = [c.text_frame for row in sh.table.rows for c in row.cells] if sh.has_table else []
             frames += [sh.text_frame] if sh.has_text_frame else []

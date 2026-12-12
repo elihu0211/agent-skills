@@ -38,7 +38,9 @@ from ..spec import KINDS, SpecError, as_lines
 from ..theme import Theme
 from ._base import (
     ALIGN,
+    BADGE_GAP,
     BOX_AIR,
+    BOX_AIR_MIN,
     DOT_D,
     EDGE_INSET,
     NODE_ALIGNS,
@@ -890,6 +892,57 @@ EDGE_ARROWS = ("forward", "both")
 
 _BADGE = {"type": "array", "prefixItems": [{"oneOf": [STR, INT]}, {"enum": list(KINDS)}], "items": False, "minItems": 2}
 
+
+def _node_min_h(t: Theme, nd: Mapping[str, Any], w: float, has_side: bool) -> float:
+    """節點壓到最矮的高度：方框用最小留白；有徽章時上緣另讓出徽章，與 `pad_top_below_badge` 的放得下條件一致。"""
+    if nd.get("shape") == "decision":
+        return _node_need_h(t, nd, w, has_side)
+    need = card_text_height(t, w, pad_x=0.10, **_node_text(t, nd, has_side))
+    h = need + 2 * BOX_AIR_MIN
+    b_str = str(nd["badge"]) if nd.get("badge") else ""
+    if badge_items(nd) or b_str:
+        drop = _PILL_H / 2 if len(b_str) > 2 else 0.02 + DOT_D / 2
+        h = max(h, need + drop + BADGE_GAP + 0.06)
+    return h
+
+
+def _floor(t: Theme, kw: Mapping[str, Any], ctx: Context) -> float:
+    """有論證欄時的最矮高度：卡片欄疊起來的高度與圖自己的最矮高度（各列節點壓到最矮加列距）取大者。
+    沒有論證欄就沒有內容下限（撐滿配額的圖縮太矮時，由繪製停在建置並說出改法）。"""
+    side = kw.get("side_thesis")
+    floor = side_floor(t, side, side_col(t, side, bullet=True, min_w=t.layout.side_w), bullet=True, avail=ctx.avail)
+    if not side:
+        return floor
+    nodes, edges, cols, rows = kw["nodes"], kw.get("edges") or (), kw.get("cols", 3), kw.get("rows", 3)
+    placed = {nd["id"]: nd for nd in nodes}
+    side_w = side_col(t, side, bullet=True, min_w=t.layout.side_w)
+    graph_w = t.layout.width - side_w - t.layout.side_gap
+    c_gaps = _column_gaps(t, placed, edges, kw.get("zones"), cols, True)
+    cw = (graph_w - sum(c_gaps)) / cols
+    row_min = max(
+        (_node_min_h(t, nd, cw * nd.get("col_span", 1), True) for nd in nodes if nd.get("row_span", 1) == 1),
+        default=2 * BOX_AIR_MIN,
+    )
+
+    def center_x(nd: Mapping[str, Any]) -> float:
+        c, span = nd["col"], nd.get("col_span", 1)
+        return c * cw + sum(c_gaps[:c]) + (span * cw + sum(c_gaps[c : c + span - 1])) / 2
+
+    r_gap = 0.34 if rows >= 3 else 0.42
+    for ed in edges:  # 與 `draw` 同一條件：同欄的直向阻斷邊，列間要放得下「✕」與箭頭
+        a, b = placed.get(ed["from"]), placed.get(ed["to"])
+        if (
+            ed.get("kind") == "blocked"
+            and a
+            and b
+            and a["row"] != b["row"]
+            and abs(center_x(a) - center_x(b)) < _SAME_COLUMN
+        ):
+            r_gap = max(r_gap, _BLOCKED_ROW_GAP)
+    own = (0.42 if kw.get("col_headers") else 0.0) + rows * row_min + r_gap * (rows - 1)
+    return max(floor, own)
+
+
 BLOCK = Block(
     name="arch_graph",
     fields={
@@ -928,12 +981,6 @@ BLOCK = Block(
     draw=draw,
     outline=_outline,
     check=_check,
-    floor=lambda t, kw, ctx: side_floor(
-        t,
-        kw.get("side_thesis"),
-        side_col(t, kw.get("side_thesis"), bullet=True, min_w=t.layout.side_w),
-        bullet=True,
-        avail=ctx.avail,
-    ),
+    floor=_floor,
     exhibit=True,
 )

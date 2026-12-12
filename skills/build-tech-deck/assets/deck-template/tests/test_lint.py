@@ -29,6 +29,11 @@ def test_template_is_clean(template_pptx: Path, template_spec: dict[str, Any]) -
     assert lint.lint_names(template_pptx, deny) == []
 
 
+def test_gallery_is_clean(gallery_pptx: Path, gallery_spec: dict[str, Any]) -> None:
+    assert lint.lint_wrap(gallery_pptx) == []
+    assert lint.lint_names(gallery_pptx, gallery_spec["lint"]["deny"]) == []
+
+
 def test_short_text_passes(build_spec: Build) -> None:
     assert lint.lint_wrap(build_spec(_cards("短短一行"))) == []
 

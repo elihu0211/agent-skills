@@ -15,7 +15,11 @@ import pytest
 from deckstyle import brand, cli, config, engine
 from deckstyle.theme import Theme
 
-TEMPLATE = Path(engine.__file__).parent / "templates" / "default"
+TEMPLATES = Path(engine.__file__).parent / "templates"
+TEMPLATE = TEMPLATES / "default"
+GALLERY = TEMPLATES / "gallery"
+#: 內建的全部範本（`deckstyle new --list` 列的就是這些目錄）；涵蓋率與建置檢查逐一走過
+ALL_TEMPLATES = tuple(sorted(p.name for p in TEMPLATES.iterdir() if (p / "deck.yml").is_file()))
 # 範本自帶的品牌與作者設定（使用者複製到自己專案根再改的那兩份），與 pyproject.toml 同一層
 BRAND_FILE = Path(__file__).resolve().parents[1] / "_brand.yml"
 QUARTO_FILE = BRAND_FILE.with_name("_quarto.yml")
@@ -27,17 +31,35 @@ def theme() -> Theme:
     return Theme.build(brand.load(BRAND_FILE))
 
 
+def load_template_spec(name: str) -> dict[str, Any]:
+    """內建範本 deck.yml 讀成內部形狀；作者固定，不依賴專案根的 _quarto.yml。"""
+    spec, _ = cli.load_raw(TEMPLATES / name)
+    return {**spec, "author": {"name": "範例作者", "affiliation": "範例單位"}, "lang": config.DEFAULT_LANG}
+
+
 @pytest.fixture(scope="session")
 def template_spec() -> dict[str, Any]:
-    """範本 deck.yml 讀成內部形狀；作者固定，不依賴專案根的 _quarto.yml。"""
-    spec, _ = cli.load_raw(TEMPLATE)
-    return {**spec, "author": {"name": "範例作者", "affiliation": "範例單位"}, "lang": config.DEFAULT_LANG}
+    """預設範本（提案常用的寫法）。"""
+    return load_template_spec("default")
+
+
+@pytest.fixture(scope="session")
+def gallery_spec() -> dict[str, Any]:
+    """圖鑑範本（每個區塊與選填欄位的寫法）。"""
+    return load_template_spec("gallery")
 
 
 @pytest.fixture(scope="session")
 def template_pptx(tmp_path_factory: pytest.TempPathFactory, template_spec: dict[str, Any], theme: Theme) -> Path:
     out = tmp_path_factory.mktemp("deck") / "t.pptx"
     engine.build(template_spec, out, TEMPLATE, theme)
+    return out
+
+
+@pytest.fixture(scope="session")
+def gallery_pptx(tmp_path_factory: pytest.TempPathFactory, gallery_spec: dict[str, Any], theme: Theme) -> Path:
+    out = tmp_path_factory.mktemp("gallery") / "g.pptx"
+    engine.build(gallery_spec, out, GALLERY, theme)
     return out
 
 

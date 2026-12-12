@@ -1,4 +1,5 @@
-# 範本：技術提案全套（摘要、現況、做法、成效、下一步、附錄），每個區塊都示範一次
+# 範本：技術提案全套（摘要、現況、做法、成效、下一步、附錄），提案常用的區塊與寫法各示範一次
+# 其他統計圖、診斷圖與每個區塊的選填欄位在圖鑑範本：`uv run deckstyle new deck/ --template gallery`。
 # 簡報來源：只改這個檔案，其他由引擎產生。建置：`uv run deckstyle build .`（加 `--pdf` 另以 PowerPoint 匯出向量 PDF）。
 # 編輯器補全：`uv run deckstyle schema spec -o spec.schema.json`，再在檔頭加一行
 # `# yaml-language-server: $schema=spec.schema.json`（VS Code 的 YAML 延伸套件）。
@@ -84,12 +85,15 @@ slides:
     - {kind: gray, title: 追溯中斷 18 件, body: 塗改覆蓋了原始歷程}
   source: 資料來源：產線近三個月的異常單與補登紀錄，取月平均；示例數據
   notes: 四類異常互不重疊，合起來就是現場的全部損失。最多的是工時誤報，96 件幾乎都來自下班憑記憶補登。
-# 比較表的綠色儲存格是選擇的理由；columns 把取捨講白，疊在表下方當輔助。
+# 比較表的綠色儲存格是選擇的理由；highlight 填列的序號（表頭是 0）加底並粗體，aligns 每欄一個對齊（省略時數字欄靠右）。
+# columns 把取捨講白，疊在表下方當輔助。
 - ref: 做法
   title: 三案中只有雙碼掃描能即時攔截並完整追溯
   blocks:
   - block: table
     col-w: [2, 3, 3, 3]
+    aligns: [left, center, center, center]
+    highlight: [2]
     rows:
     - [面向, 紙本補登, 桌面報表, 雙碼即時掃描]
     - - 時效
@@ -174,6 +178,7 @@ slides:
   title: 我們負責應用與平台兩層，主機與機房由供應商管
   blocks:
   - block: layers
+    left-w: 4.4
     tiers:
     - name: 應用
       sub: 我們提供
@@ -245,6 +250,7 @@ slides:
     y-axis: {title: 每月撞單與跳站（次）, range: [0, 60]}
     split: [20, 30]
     quadrants: [優先導入, 規劃導入, 順手導入, 暫緩]
+    fmt: '0'
     items:
     - {label: A 線, x: 8, y: 48, kind: green}
     - {label: C 線, x: 12, y: 41, kind: green}
@@ -253,7 +259,7 @@ slides:
     - {label: E 線, x: 27, y: 9, kind: gray}
     - {label: F 線, x: 35, y: 22, kind: gray}
     side:
-    - {kind: green, title: A、C 線第一波上線, body: 改造 20 台，每月可攔 89 次}
+    - {kind: green, title: A、C 線第一波上線, badge: 優先, body: 改造 20 台，每月可攔 89 次}
     - {kind: blue, title: B、D 線第二波接續, body: B 線改造 31 台，D 線順手導入}
     - {kind: gray, title: E、F 線第 5 月再評估, body: 錯誤少又難改}
   source: 資料來源：各產線近三個月的異常紀錄與設備盤點；示例數據
@@ -308,12 +314,12 @@ slides:
     steps:
     - {lane: 0, kind: dark, title: 掃兩碼, sub: 機台與工單}
     - {lane: 1, kind: dark, title: 送出事件, sub: 帶時間戳記}
-    - {lane: 2, kind: green, title: 規則判定, sub: 重播流水}
+    - {lane: 2, kind: green, title: 規則判定, sub: 重播流水, edge: green}
     - {lane: 2, kind: red, title: 發現撞單, sub: 擋下並告警, edge: blocked}
     - {lane: 3, kind: amber, title: 人工裁決, sub: 放行或退回}
     thesis:
-    - {kind: green, title: 確定的由系統判, body: 同樣輸入恆得同樣結果}
-    - {kind: red, title: 例外交給人, body: 系統只攔截，不代替裁決}
+    - {kind: green, title: 確定的由系統判, badge: 系統, body: 同樣輸入恆得同樣結果}
+    - {kind: red, title: 例外交給人, badge: 人工, body: 系統只攔截，不代替裁決}
   notes: 沿著編號走一遍：作業員掃兩碼，終端送出事件，雲端重播流水判定；撞單在這一步被擋下，交給主管放行或退回。
 # flowchart 自動排版：只寫節點與邊，位置、繞線與標籤位置由引擎算。每個節點規格裡的第一條出邊是主線（直走），
 # 判斷的其他分支往旁邊開；shape 用 ISO 5807 符號（terminal、decision、io、manual……），direction 是 TB、BT、LR、RL。
@@ -358,173 +364,14 @@ slides:
     thesis:
     - kind: green
       title: 單線四週兩項達標
+      badge: 達標
       body: [工時延遲與漏刷率, 都低於驗收門檻]
     - kind: amber
       title: 全廠與離線尚未量測
+      badge: 未量測
       body: [全廠長期穩定度, 離線補送的實際比例]
   source: 資料來源：試點產線四週的掃碼事件與工時紀錄；示例數據
   notes: 兩項指標都達標，但只在一條產線、四週內；全廠的長期穩定度與離線補送的實際比例還沒量到，第一波上線時一起量。
-# 統計圖：區間圖回答「差異是不是隨機的」；區間跨過參考線（這裡是 0）就看不出差異，數字同時印在右側。
-- ref: 附錄
-  title: A、B 線的漏刷率降幅確定，D 線還看不出差異
-  blocks:
-  - block: interval-chart
-    x-title: 漏刷率變化（百分點，95% 信賴區間）
-    fmt: '0.0'
-    vmin: -8
-    vmax: 2
-    baseline: 0
-    baseline-label: 無差異
-    items:
-    - {label: A 線, est: -4.9, lo: -6.1, hi: -3.7, kind: green}
-    - {label: B 線, est: -5.2, lo: -7.4, hi: -3.0, kind: green}
-    - {label: D 線, est: -1.1, lo: -2.9, hi: 0.7, kind: gray}
-    side:
-    - {kind: green, title: A、B 線可以直接推, badge: 顯著, body: 區間整段在 0 的左邊}
-    - {kind: gray, title: D 線再觀察兩週, badge: 未達標, body: 區間跨過 0，樣本還不夠}
-  source: 資料來源：試點前後各四週的漏刷紀錄，信賴區間以週為單位估計；示例數據
-  notes: 三條線漏刷率都下降，但 D 線的區間從負兩點九延伸到正零點七，跨過零，現有資料不能排除只是隨機波動。A、B 線整段都在零的左邊，可以直接推。
-# 直方圖看分布形狀：中位數與平均的距離就是長尾的證據；標線位置由數值決定，標籤重疊時自動錯開。
-- ref: 附錄
-  title: 多數工單 20 分內補登，長尾把平均拉到 22 分
-  blocks:
-  - block: histogram
-    x-title: 補登延遲（分鐘）
-    y-title: 工單數（張）
-    edges: [0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100, 110, 120]
-    counts: [112, 86, 54, 31, 19, 11, 7, 4, 3, 2, 1, 1]
-    marks:
-    - {at: 16, label: 中位數 16 分, kind: green}
-    - {at: 22, label: 平均 22 分, kind: red}
-  source: 資料來源：試點前一個月 330 張補登工單的時間戳；示例數據
-  notes: 一半的工單十六分鐘內就補登了，但超過一小時的十幾張把平均拉到二十二分鐘。要改善的是長尾，不是整體。
-# 箱形圖比較多組分布：組可以給原始數值（引擎算四分位數），也可以給算好的五個位置；水平參考線標門檻。
-- ref: 附錄
-  title: A、B 線的補登延遲多在 30 分內，D 線一半超標
-  blocks:
-  - block: boxplot
-    y-title: 補登延遲（分鐘）
-    fmt: '#,##0'
-    vmax: 90
-    refs:
-    - {at: 30, label: 驗收門檻 30 分, kind: red}
-    groups:
-    - {label: A 線, low: 1, q1: 4, median: 9, q3: 18, high: 38, outliers: [62, 75], kind: green}
-    - {label: B 線, low: 1, q1: 5, median: 11, q3: 21, high: 44, outliers: [68], kind: green}
-    - {label: C 線, values: [3, 5, 8, 11, 14, 17, 20, 24, 27, 31, 36, 52], kind: blue}
-    - {label: D 線, low: 6, q1: 19, median: 35, q3: 52, high: 81, kind: red}
-  source: 資料來源：試點前一個月四條產線的補登工單；示例數據
-  notes: 箱子是中間一半工單的範圍，粗線是中位數，鬚是不算離群的最遠點，圓點是離群值。D 線的中位數三十五分鐘，已經在門檻之上。
-# 折線帶圖：折線名稱寫在線尾，不用圖例；實際值落在帶外才是異常。值寫 null 就在該處斷線。
-- ref: 附錄
-  title: 前七週實際漏刷率都在預測帶內，第五週起低於 1%
-  blocks:
-  - block: band-chart
-    y-title: 漏刷率（%）
-    fmt: '0.0'
-    vmin: 0
-    vmax: 7
-    x: [第 1 週, 第 2 週, 第 3 週, 第 4 週, 第 5 週, 第 6 週, 第 7 週, 第 8 週]
-    series:
-    - {name: 實際, values: [6.0, 4.1, 2.3, 1.4, 0.9, 0.8, 0.7, null], kind: blue}
-    - {name: 預測, values: [5.5, 3.8, 2.6, 1.6, 1.1, 0.9, 0.8, 0.8], kind: amber, dash: true}
-    band: {name: 預測帶, kind: amber, lo: [4.5, 2.9, 1.8, 1.0, 0.6, 0.5, 0.4, 0.4], hi: [6.5, 4.7, 3.4, 2.2, 1.6, 1.3, 1.2, 1.2]}
-    refs:
-    - {at: 1.0, label: 驗收門檻 1%, kind: red}
-  source: 資料來源：試點產線的週漏刷率與預測模型；第 8 週實際值尚未結算；示例數據
-  notes: 淡色帶是預測的區間，藍線是實際。前七週實際值都在帶內，沒有失控的週；第八週實際值還沒結算，只有預測。
-# 目標達成圖：粗條是實際值，豎線是目標，底帶是分級（越低越深）；整張圖共用一條數值軸。
-- ref: 附錄
-  title: A、C 線掃碼覆蓋率達標，B、D 線差 7 與 23 點
-  blocks:
-  - block: bullet-chart
-    x-title: 掃碼覆蓋率（%）
-    fmt: '0'
-    vmax: 100
-    items:
-    - {label: A 線, actual: 96, target: 95, ranges: [60, 85, 100], kind: green}
-    - {label: B 線, actual: 88, target: 95, ranges: [60, 85, 100], kind: amber}
-    - {label: C 線, actual: 97, target: 95, ranges: [60, 85, 100], kind: green}
-    - {label: D 線, actual: 72, target: 95, ranges: [60, 85, 100], kind: red}
-  source: 資料來源：試點期間各線的掃碼事件與應掃工單；示例數據
-  notes: 粗條是覆蓋率，豎線是九十五的目標。底帶分三級，六十以下最深。D 線還在中間那一級，缺口最大。
-# 並排分組面板：每個面板帶標題與一組註記，weight 決定相對寬度（預設等寬）。
-- ref: 附錄
-  title: 自建三年總成本較低，代價是人力與上線時間
-  blocks:
-  - block: table
-    col-w: [2, 2, 2]
-    rows:
-    - [項目, 自建, 外購]
-    - [首年成本（萬元）, '320', '180']
-    - [三年總成本（萬元）, '560', '610']
-  - block: panel
-    panels:
-    - title: 自建
-      kind: blue
-      weight: 1.2
-      items:
-      - {title: 控制力高, body: 流程與資料自己掌握}
-      - {title: 人力成本高, body: 需要三人維運}
-      - {title: 上線較慢, body: 約六個月}
-    - title: 外購
-      kind: amber
-      items:
-      - {title: 上線快, body: 約兩個月}
-      - {title: 客製受限, body: 依廠商路線圖}
-      - {title: 年費固定, body: 隨用量調整}
-  source: 資料來源：示例數據
-  notes: 左邊自建，右邊外購。兩邊都列三項，重點在自建的人力成本。
-# 滾動起點評估：訓練期切段，每次模擬考學前幾段、隔離幾天、考下一段，條的位置由天數換算。
-- ref: 附錄
-  title: 模擬考五次，每次只用考前的資料學
-  lede: 訓練期 233 天切成 6 段；每次考下一段，考前隔離 6 天
-  blocks:
-  - block: fold-timeline
-    segments:
-    - {label: 第 1 段, days: 43}
-    - {label: 第 2 段, days: 38}
-    - {label: 第 3 段, days: 38}
-    - {label: 第 4 段, days: 38}
-    - {label: 第 5 段, days: 38}
-    - {label: 第 6 段, days: 38}
-    folds:
-    - {label: 第 1 次, learn: 1, gap: 6, exam: 31, rest: 7}
-    - {label: 第 2 次, learn: 2, gap: 6, exam: 31, rest: 7}
-    - {label: 第 3 次, learn: 3, gap: 6, exam: 31, rest: 7}
-    - {label: 第 4 次, learn: 4, gap: 6, exam: 31, rest: 7}
-    - {label: 第 5 次, learn: 5, gap: 6, exam: 31, rest: 7}
-  source: 資料來源：示例數據
-  notes: 每一列是一次模擬考。灰條是這次拿來學的日子，斜線是隔離的日子，深綠是出題日，淺綠是不出題的日子。
-# 熱圖：格色深淺對應數值，diverging 以 0 為中心、正負兩色；格內字色依底色自動選墨色或白色。
-- ref: 附錄
-  title: 掃碼越多漏刷越少，漏刷、延遲與重工成本同升
-  blocks:
-  - block: heatmap
-    scale: diverging
-    fmt: '0.00'
-    row-title: 相關係數
-    rows: [掃碼次數, 漏刷件數, 補登延遲, 重工成本]
-    cols: [掃碼次數, 漏刷件數, 補登延遲, 重工成本]
-    cells:
-    - [1.00, -0.34, -0.22, -0.18]
-    - [-0.34, 1.00, 0.71, 0.64]
-    - [-0.22, 0.71, 1.00, 0.58]
-    - [-0.18, 0.64, 0.58, 1.00]
-  source: 資料來源：試點 28 天的逐日彙整；皮爾森相關係數；示例數據
-  notes: 藍色是同向、紅色是反向。漏刷件數和補登延遲、重工成本的相關都在零點六以上，是一條因果鏈的三個環節；掃碼次數和它們都是負相關，掃得越多漏得越少。相關不等於因果，這裡只用來決定先看哪個指標。
-# 診斷圖：parity 看預測貼不貼著 y = x 對角線；residual 看殘差有沒有規律。點數上限 600，更多先抽樣。
-- ref: 附錄
-  title: 28 天預測貼著對角線，平均誤差 1.1 件
-  blocks:
-  - block: diagnostic-plot
-    type: parity
-    x-axis: {title: 預測異常件數（件／天）, range: [0, 25]}
-    y-axis: {title: 實際異常件數（件／天）, range: [0, 25]}
-    fmt: '0'
-    points: [[2.5, 1.7], [3.0, 2.9], [3.3, 2.2], [3.4, 2.2], [3.6, 3.3], [4.6, 4.5], [4.6, 5.1], [5.2, 4.0], [5.3, 4.2], [6.9, 8.3], [8.3, 8.4], [9.1, 8.3], [11.3, 11.7], [11.5, 8.7], [14.6, 15.6], [14.7, 15.3], [14.9, 14.2], [15.1, 15.4], [16.1, 15.5], [16.2, 19.8], [16.6, 14.5], [16.7, 18.5], [17.0, 16.1], [18.0, 17.8], [19.5, 20.3], [20.0, 17.9], [20.5, 23.7], [21.3, 20.3]]
-  source: 資料來源：試點 28 天的異常件數預測與日報；示例數據
-  notes: 每個點是一天，橫軸是預測、縱軸是實際，虛線是預測等於實際。點大致沿著線散開，沒有明顯偏上或偏下；件數越大離線越遠，是之後要盯的地方。
 # 參考文獻頁的標題也寫成斷言；書目照原文寫成一整行，折行與懸掛縮排交給引擎。
 - ref: 附錄
   title: 分層與術語依循 ISA-95 製造營運管理標準

@@ -9,7 +9,7 @@ from typing import Any
 
 import pytest
 import yaml
-from conftest import TEMPLATE, write
+from conftest import ALL_TEMPLATES, TEMPLATE, TEMPLATES, write
 from PIL import Image
 from pptx import Presentation
 
@@ -61,17 +61,20 @@ def test_schema_is_json_serializable() -> None:
     json.dumps(schema.schemas(), ensure_ascii=False)
 
 
-def test_template_validates_against_schema(template_spec: dict[str, Any]) -> None:
+@pytest.mark.parametrize("spec_fixture", ["template_spec", "gallery_spec"])
+def test_template_validates_against_schema(spec_fixture: str, request: pytest.FixtureRequest) -> None:
     jsonschema = pytest.importorskip("jsonschema")
     s = schema.spec_schema()
     jsonschema.Draft202012Validator.check_schema(s)
-    assert list(jsonschema.Draft202012Validator(s).iter_errors(_deck_data(template_spec))) == []
+    data = _deck_data(request.getfixturevalue(spec_fixture))
+    assert list(jsonschema.Draft202012Validator(s).iter_errors(data)) == []
 
 
-def test_template_yaml_file_validates_as_written() -> None:
-    """範本 deck.yml 本身（不經內部轉換）符合 schema。"""
+@pytest.mark.parametrize("name", ALL_TEMPLATES)
+def test_template_yaml_file_validates_as_written(name: str) -> None:
+    """每份範本 deck.yml 本身（不經內部轉換）符合 schema。"""
     jsonschema = pytest.importorskip("jsonschema")
-    data = yaml.safe_load((TEMPLATE / "deck.yml").read_text(encoding="utf-8"))
+    data = yaml.safe_load((TEMPLATES / name / "deck.yml").read_text(encoding="utf-8"))
     assert list(jsonschema.Draft202012Validator(schema.spec_schema()).iter_errors(data)) == []
 
 
