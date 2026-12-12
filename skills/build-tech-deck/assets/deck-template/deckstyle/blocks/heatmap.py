@@ -33,8 +33,8 @@ from ._plot import (
     need_height,
     put_side,
     text_w,
+    value_text,
 )
-from .chart import _value_text
 
 _MAX_CELL_H = 0.72
 _LEGEND_W = 0.22
@@ -120,7 +120,7 @@ def draw(
     label_fs, value_fs, axis_fs = t.size("stat", "label"), t.size("stat", "value"), t.size("stat", "axis")
     lh = line_h(t, label_fs)
     row_w = max(text_w(t, str(r), label_fs, bold=True) for r in [*rows, row_title or ""])
-    leg_labels = [_value_text(lo, fmt), _value_text(hi, fmt)]
+    leg_labels = [value_text(lo, fmt), value_text(hi, fmt)]
     leg_w = _LEGEND_W + 0.08 + max(text_w(t, s, t.size("stat", "tick")) for s in leg_labels)
     head_h = TITLE_H if col_title else 0.0
     x0 = t.layout.left + row_w + GAP_X
@@ -128,7 +128,7 @@ def draw(
     top = y + head_h + lh + 0.06
     cell_h = min((box_h - head_h - lh - 0.06) / len(rows), _MAX_CELL_H)
     need_height("熱圖", cell_h * len(rows), 0.28 * len(rows))
-    texts = [[("" if v is None else _value_text(float(v), fmt)) for v in r] for r in cells]
+    texts = [[("" if v is None else value_text(float(v), fmt)) for v in r] for r in cells]
     widest = max(text_w(t, s, value_fs, bold=True) for r in texts for s in r)
     if widest + 0.04 > cell_w - _CELL_GAP:
         raise SpecError(

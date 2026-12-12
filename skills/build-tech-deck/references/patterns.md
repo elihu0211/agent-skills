@@ -129,6 +129,7 @@
 `interval_chart`、`histogram`、`boxplot`、`band_chart`、`bullet_chart`、`heatmap`、`diagnostic_plot` 與 `scatter` 一樣由引擎依數值繪製（PowerPoint 沒有這些圖，或原生圖在 LibreOffice 渲染不一致），位置全由資料換算，不手填座標：
 
 - 軸的範圍預設由資料取整齊的刻度（1、2、5 倍數），要釘死就寫 `vmin`、`vmax`；軸寫了而資料或參考線超出範圍，建置就停下並說出超出哪一筆。
+- 數字的負號印成「−」；`fmt` 以 `+` 開頭（如 `+#,##0;−#,##0`）時正數帶 `+`。橫軸名稱以繪圖區中心置中，列名與數字欄占掉繪圖區時也不折行。
 - 圖由內容決定高度，並與 `chart` 一樣可帶右側論證欄 `side`（卡片可寫 `badge`）；圖的標籤與軸字級取自 `design.yml` 的 `scale.stat`，不在規格調字級。
 - `histogram` 的 `edges` 比 `counts` 多一個；原始值用 `deckstyle.blocks.histogram.bins_of(values, bins)` 在 `facts` 函式裡分箱，組界取整齊的數。`boxplot` 的每一組寫 `values`（引擎用內含法算四分位數，超過 1.5 倍 IQR 的點畫成離群點）或寫齊 `low`、`q1`、`median`、`q3`、`high`，二選一。
 - `band_chart` 的序列值寫 `null` 表示該點沒有資料，線在該處斷開；線尾的名稱標籤由引擎錯開，不互壓。`band` 是以 `lo`、`hi` 夾出的淡色區域。

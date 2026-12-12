@@ -41,9 +41,9 @@ from ._plot import (
     text_w,
     tick_label_w,
     tint_of,
+    value_text,
     y_axis,
 )
-from .chart import _value_text
 
 _STATS = ("low", "q1", "median", "q3", "high")
 _OUT_D = 0.09
@@ -147,8 +147,8 @@ def draw(
         plot,
         "箱形圖："
         + "；".join(
-            f"{g['label']} 中位數 {_value_text(s['median'], fmt)}，四分位距 {_value_text(s['q1'], fmt)}–{_value_text(s['q3'], fmt)}，"
-            f"範圍 {_value_text(s['low'], fmt)}–{_value_text(s['high'], fmt)}，離群 {len(s['outliers'])} 筆"
+            f"{g['label']} 中位數 {value_text(s['median'], fmt)}，四分位距 {value_text(s['q1'], fmt)}–{value_text(s['q3'], fmt)}，"
+            f"範圍 {value_text(s['low'], fmt)}–{value_text(s['high'], fmt)}，離群 {len(s['outliers'])} 筆"
             for g, s in zip(groups, stats, strict=True)
         ),
     )
@@ -189,7 +189,7 @@ def draw(
         )
         for v in s["outliers"]:
             badge(t, slide, cx, y_of(v), "", d=_OUT_D, fs=label_fs, fill=col, line_color=t.white)
-        mt = _value_text(s["median"], fmt)
+        mt = value_text(s["median"], fmt)
         if (
             text_w(t, mt, value_fs, bold=True) + 0.1 <= slot * 0.54
         ):  # 組距太窄放不下中位數的數字就不印，數字仍在替代文字裡

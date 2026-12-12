@@ -44,9 +44,9 @@ from ._plot import (
     text_w,
     tick_label_w,
     tint_of,
+    value_text,
     y_axis,
 )
-from .chart import _value_text
 
 _LINE_PT = 2.5
 _DOT_D = 0.11
@@ -172,7 +172,7 @@ def draw(
     xs = [plot.x + plot.w * (k + 0.5) / n for k in range(n)]
     desc = "；".join(
         f"{s['name']}："
-        + "、".join("無" if v is None else _value_text(float(v), fmt) for v in s["values"][:8])
+        + "、".join("無" if v is None else value_text(float(v), fmt) for v in s["values"][:8])
         + ("…" if n > 8 else "")
         for s in series
     )

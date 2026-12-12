@@ -35,6 +35,7 @@ from ._plot import (
     resolve_axis,
     text_w,
     tick_label_w,
+    x_axis_title,
 )
 from ._plot import x_axis as draw_x_axis
 from ._plot import y_axis as draw_y_axis
@@ -126,7 +127,7 @@ def draw(
     axis_title(t, slide, t.layout.left, y, area_w, y_axis["title"])
     draw_y_axis(t, slide, plot, y0, y1, ystep, fmt, ylab_w)
     tick_bottom = draw_x_axis(t, slide, plot, x0, x1, xstep, fmt)
-    axis_title(t, slide, plot.x, tick_bottom, plot.w, x_axis["title"], PP_ALIGN.CENTER)
+    x_axis_title(t, slide, plot, tick_bottom, x_axis["title"], t.layout.left, t.layout.left + area_w)
     # 基準線：parity 取兩軸範圍的交集畫對角線，residual 畫 y = 0
     if type == "parity":
         a, b = max(x0, y0), min(x1, y1)

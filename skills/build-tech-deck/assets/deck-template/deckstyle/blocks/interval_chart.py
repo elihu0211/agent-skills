@@ -21,7 +21,6 @@ from ._plot import (
     GAP_X,
     TITLE_H,
     Plot,
-    axis_title,
     box_of,
     check_axis_args,
     check_numbers,
@@ -35,9 +34,10 @@ from ._plot import (
     put_side,
     resolve_axis,
     text_w,
+    value_text,
     x_axis,
+    x_axis_title,
 )
-from .chart import _value_text
 
 _DOT = 0.20
 _CAP = 0.12
@@ -68,7 +68,7 @@ def _range(kw: Mapping[str, Any]) -> tuple[float, float, float]:
 
 
 def _text(it: Mapping[str, Any], fmt: str) -> str:
-    return f"{_value_text(it['est'], fmt)}（{_value_text(it['lo'], fmt)} ～ {_value_text(it['hi'], fmt)}）"
+    return f"{value_text(it['est'], fmt)}（{value_text(it['lo'], fmt)} ～ {value_text(it['hi'], fmt)}）"
 
 
 def draw(
@@ -167,7 +167,7 @@ def draw(
         )
     tick_bottom = x_axis(t, slide, plot, lo, hi, step, fmt)
     if x_title:
-        axis_title(t, slide, plot.x, tick_bottom, plot.w, x_title, PP_ALIGN.CENTER)
+        x_axis_title(t, slide, plot, tick_bottom, x_title, t.layout.left, t.layout.left + area_w)
     put_side(t, slide, y, box_h, area_w, side_w, side)
     return box_h
 
