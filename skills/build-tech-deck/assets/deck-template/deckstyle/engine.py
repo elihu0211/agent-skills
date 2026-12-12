@@ -247,10 +247,16 @@ class Deck:
         _fill_meta(self.t, s, meta)
 
     def slide(
-        self, ref: str, title: str, blocks: Sequence[tuple[str, dict[str, Any]]], notes: str = "", source: str = ""
+        self,
+        ref: str,
+        title: str,
+        blocks: Sequence[tuple[str, dict[str, Any]]],
+        notes: str = "",
+        source: str = "",
+        lede: str = "",
     ) -> None:
         """內容頁：區塊依序疊放、整組垂直置中，`note` 釘在內容區底部；有 `source` 時資料來源釘在內容區最下緣，
-        每頁同一位置，內容區與 `note` 一起上移 `layout.source-h`。"""
+        每頁同一位置，內容區與 `note` 一起上移 `layout.source-h`；有 `lede` 時標題下多一行資料列，內容區上緣下移 `layout.lede-h`。"""
         t, lay = self.t, self.t.layout
         s = self._new("Title Only", title, notes)
         _fill(t, s, template.IDX_REF, ref)
@@ -259,13 +265,14 @@ class Deck:
         tail = [b for b in blocks if REGISTRY[b[0]].placement == "bottom"]  # 驗證保證最多一個
         tail_h = (lay.note_h + lay.gap) if tail else 0.0
         bottom = lay.bottom - (lay.source_h if source else 0.0)
-        avail = bottom - lay.top - tail_h
+        top = lay.top + (lay.lede_h if lede else 0.0)
+        avail = bottom - top - tail_h
 
         ctx = _context(t, main, self.assets, avail)
         floors = _floors(t, main, ctx, where)
         shares = _shares(t, main, avail, lay.gap, floors, where)
         first = len(s.shapes)
-        y = lay.top
+        y = top
         used_by: list[float] = []
         for (kind, kw), share in zip(main, shares, strict=True):
             try:
@@ -274,16 +281,21 @@ class Deck:
                 raise SpecError(f"{where}的 {kind} 區塊：{e}") from None
             used_by.append(h)
             y += h + lay.gap
-        used = y - lay.gap - lay.top if main else 0.0
+        used = y - lay.gap - top if main else 0.0
         if used > avail + _OVERFLOW_TOLERANCE:
             raise SpecError(
-                f"{where}：內容畫到 y={lay.top + used:.2f} in，超出可用範圍（到 {lay.top + avail:.2f} in）："
+                f"{where}：內容畫到 y={top + used:.2f} in，超出可用範圍（到 {top + avail:.2f} in）："
                 f"{_blame(main, used_by, shares)}；減少區塊、精簡內容或拆頁"
             )
         _shift(list(s.shapes)[first:], (avail - used) / 2)  # 內容比可用高度矮時整組垂直置中
 
         for kind, kw in tail:
             REGISTRY[kind].draw(t, s, bottom - lay.note_h, lay.note_h, ctx, **kw)
+        if lede:
+            box = text_box(
+                t, s, lay.left, t.frame.lede_y, lay.width, lay.lede_h, lede, size=t.type.lede, color=t.gray, space=0
+            )
+            box.name = "標題下資料列"
         if source:
             pad = lay.source_h - t.type.source / 72 * t.type.line_em
             box = text_box(
@@ -331,7 +343,7 @@ def render(spec: Mapping[str, Any], base_dir: Path | None = None, theme: Theme |
             case "closing":
                 d.closing(page["title"], page["sub"], page["meta"], page["notes"])
             case _:
-                d.slide(page["ref"], page["title"], page["blocks"], page["notes"], page["source"])
+                d.slide(page["ref"], page["title"], page["blocks"], page["notes"], page["source"], page["lede"])
     props = d.prs.core_properties
     props.title = str(spec["title"]).replace("\n", "")
     props.author = config.author_names(authors)

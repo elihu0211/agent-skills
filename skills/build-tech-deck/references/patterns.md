@@ -50,10 +50,12 @@
 | `boxplot` | 箱形圖：幾組分布的中位數、四分位距與離群點 | `groups[{label,values 或 low、q1、median、q3、high,outliers,kind}]`、`refs[{at,label,kind}]`、`y-title`、`fmt`、`vmin`、`vmax`、`side` |
 | `band_chart` | 折線加帶：預測與信賴帶、實際對預測，可畫門檻線 | `x`、`series[{name,values,kind,dash}]`、`band{name,kind,lo,hi}`、`refs`、`y-title`、`fmt`、`vmin`、`vmax`、`side` |
 | `bullet_chart` | 目標達成圖：實際值、目標刻度與優良中差背景帶 | `items[{label,actual,target,ranges,kind}]`、`x-title`、`fmt`、`vmin`、`vmax`、`side` |
+| `fold_timeline` | 滾動起點評估階梯條：訓練期切段，每次模擬考學前幾段、隔離幾天、考下一段 | `segments[{label,days}]`、`folds[{label,learn,exam,gap,rest}]`、`unit`、`legend` |
 | `heatmap` | 熱圖：相關矩陣、混淆矩陣、星期乘時段 | `rows`、`cols`、`cells`、`scale`（`sequential`、`diverging`）、`kind`、`neg-kind`、`row-title`、`col-title`、`fmt`、`vmin`、`vmax`、`side` |
 | `diagnostic_plot` | 診斷散佈圖：預測對實際（`parity`，畫 y = x）或殘差對預測（`residual`，畫 y = 0） | `type`、`x-axis{title,range}`、`y-axis{title,range}`、`points[[x,y] 或 [x,y,kind]]`、`baseline-label`、`kind`、`fmt`、`side` |
 | `steps` | 輔助：大號序號的步驟或門檻數字 | `items[{num,title,body}]` |
 | `columns` | 輔助：頂線標題加短條列（取捨、對比） | `cols[{title,kind,items}]` |
+| `panel` | 輔助：並排的分組面板，各帶標題與一組註記（左右兩組各三點的對照） | `panels[{title,kind,weight,items[{kind,title,body,badge}]}]`、`bullet` |
 | `flow` | 水平流程與管線 | `items[{kind,title,body}]`、`caption`、`numbered`、`edge-labels`、`align` |
 | `swimlane` | 跨角色時序 | `lanes[{name,sub}]`、`steps[{lane,title,sub,kind,edge}]`、`thesis` |
 | `flowchart` | 自動排版的流程圖：判斷、回圈、分岔匯流、分組 | `nodes[{id,title,shape,kind,sub,badge,rank}]`、`edges[{from,to,label,kind,arrow}]`、`groups[{title,members,kind}]`、`direction` |
@@ -90,6 +92,8 @@
 - `note` 的 `bold: true`：結論改成墨色粗體，與一般的輔助灰總結區分。
 - 字級覆寫：`banner` 與 `arch-graph` 節點的 `tfs`／`bfs`（標題／內文 pt）、`note` 與 `references` 的 `size`（pt）。預設字級由引擎依區塊與欄數決定；放不下時的規則仍是先縮短文字或拆頁，不調字級。覆寫只留給內容本身就密、改寫也省不掉的頁：一頁十幾個節點的完整架構圖、整頁書目、一句拆不開的結論。零折行檢查照實際字級量，覆寫了仍要通過；橫幅、節點與書目的高度照覆寫後的字級估，`note` 固定一行高。
 
+頁面層級的 `lede`（內容頁選填）是標題下的一行資料列：輔助灰小字，補一句前提或範圍（如「資料劃分：日報 292 天 ＝ 訓練 233 天＋測試 59 天」），須一行放得下（零折行檢查照量）；寫了它，內容區上緣下移 `layout.lede-h`，程式自己畫圖要算尺寸時用 `figure_slot(..., lede=True)`。標題才是結論，`lede` 只放標題裡放不下的前提，不重述結論。
+
 頁面層級的 `source`（內容頁選填）是資料來源：一行輔助灰小字，釘在內容區最下緣，每頁同一位置；寫了它，內容區與 `note` 一起上移 `layout.source-h`。有 `chart`、`scatter`、`kpi`、`bench-chart` 這類數據區塊的頁都寫，格式見 [style.md](style.md)〈讓視線落在論點上〉。
 
 `chart` 的三個選填欄位：
@@ -118,7 +122,7 @@
 - `terms` 每項一個符號與一句白話（最多 5 項）；縮寫與英文指標第一次出現就附中文名稱（平均絕對誤差 MAE）。
 - `title` 是公式名稱，`kind` 選面板的語義色（預設 `gray`，要淡底加色寫 `blue_fill`）。
 - 面板與版心等寬、一律置中，高度依內容；放不下一行就縮短，或把 `expr` 寫成兩行，不調字級。字數上限見〈字數上限速查表〉。
-- 面板上下各留 0.08 吋，只包住算式，不做成和第二張主圖一樣高的方塊；頁面擠的時候收到 0.04 吋，字級不動。多出來的高度讓給同頁的主圖。程式畫的大圖要先知道格子，用 `shots.figure_slot(theme, formula={"expr": ...})`：寬是版心，高是內容區扣掉公式面板、區塊間距與一行圖說。
+- 面板上下各留 0.08 吋，只包住算式，不做成和第二張主圖一樣高的方塊；頁面擠的時候收到 0.04 吋，字級不動。多出來的高度讓給同頁的主圖。程式畫的大圖要先知道格子，用 `shots.figure_slot(theme, formula={"expr": ...})`：寬是版心，高是內容區扣掉公式面板、區塊間距與一行圖說。頁面寫了 `lede` 時加 `lede=True`，高度再扣一行資料列。程式自己用 matplotlib 畫圖、要確認字放得進格子時，用 `deckstyle.measure.require_fit(text, size, avail_in, what)`（字寬用實際字型量，與零折行檢查同一套 `text_width_in`）：放不下拋 `FitError`（`SpecError` 的子類），訊息寫出文字、實際寬、空位與建議改法，圖端不必自己手寫量字與判斷。
 
 `flow`、`arch-graph`、`timeline-diagram` 的方框文字預設靠左；`align: center` 讓整個區塊的節點改為置中（`arch-graph` 的 `zones` 與 `side-thesis` 不受影響）。等寬方框、每行字少時置中，不然方框右半留白；長句的圖維持靠左。
 
@@ -137,6 +141,8 @@
 - `band_chart` 的序列值寫 `null` 表示該點沒有資料，線在該處斷開；線尾的名稱標籤由引擎錯開，不互壓。`band` 是以 `lo`、`hi` 夾出的淡色區域。
 - `heatmap` 的文字色依格底的明度自動選墨色或反白，維持對比；`diverging` 以 0 為中心（資料要跨過 0），正值用 `kind`、負值用 `neg-kind`（預設 `red`）；格子窄到放不下數字時建置停下，改減少欄數或 `fmt`。
 - `bullet_chart` 的 `ranges` 由低到高、最多三段，是背景的品質分級；`target` 畫成短垂線。
+- `fold_timeline` 的 `segments` 依 `days` 比例畫段落條，每次模擬考學前 `learn` 段、考緊接著的下一段：學習條在段界前 `gap` 天結束（斜線是隔離），考試條從段界起 `exam` 天，之後 `rest` 天不出題；`exam`＋`rest` 不得超過考試段的天數。條上的字放不下時建置停下，改縮短段名或減少段數。位置全由天數換算，日期寫在 `lede` 或旁邊的卡片。
+- `panel` 的 `weight` 決定面板相對寬度（預設等寬）；外框只有細線、方角，上緣一條語義色線。面板高度依字最多的那個面板、最多再鬆 0.4 吋；標題放不下時建置停下。
 - `diagnostic_plot` 的兩軸範圍相同時對角線才有意義；`residual` 型的零線置中，殘差軸自動對稱。
 
 橫條圖與直條圖要標出門檻、目標或平均時寫 `refs: [{at: 1792, label: "及格門檻 1,792", kind: red}]`（標籤含逗號要加引號）：在該數值畫一條貫穿全部長條的虛線。橫條圖是垂直線、標籤同色印在線頂（靠近圖框邊緣時往內縮）；直條圖是水平線、線的右端接一枚同色判定徽章寫標籤，圖右側留出徽章的寬度。繪圖區位置由引擎釘死，線才對得準長條，因此數值軸也要釘死：必寫 `vmax`（`vmin` 省略時為 0），`at` 須在軸範圍內，只用在 `type: bar`、`column`（直條圖不可關 `labels`）；`kind` 省略時是 `red`。資料標籤印在長條外側，數值貼近參考線的長條，標籤可能壓到線，建置後看成品，必要時調 `vmax`。

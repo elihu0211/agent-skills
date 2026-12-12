@@ -143,6 +143,16 @@ def line(
     )
 
 
+def hatch(t: Theme, slide: Any, x: float, y: float, w: float, h: float, pitch: float = 0.17) -> None:
+    """斜線底紋：由左下往右上的細線，裁在框內；`pitch` 是相鄰兩線的水平間距（英吋）。"""
+    k = -h
+    while k < w:
+        s0, s1 = max(0.0, -k), min(h, w - k)
+        if s1 - s0 > 0.02:
+            seg(t, slide, x + k + s0, y + h - s0, x + k + s1, y + h - s1, color=t.rule, weight=t.line_hair, arrow=False)
+        k += pitch
+
+
 # ---- 形狀 ----
 
 

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from deckstyle.measure import char_em, line_height, text_em, wrap_count
+from deckstyle.measure import FitError, char_em, line_height, require_fit, text_em, text_width_in, wrap_count
 
 
 def test_char_widths() -> None:
@@ -39,3 +39,21 @@ def test_overlong_word_is_split() -> None:
 
 def test_line_height() -> None:
     assert line_height(72, 1.4, 1.0) == pytest.approx(1.4)
+
+
+def test_text_width_in_matches_the_estimate() -> None:
+    assert text_width_in("中a ", 72) == pytest.approx(1.85)
+
+
+def test_require_fit_returns_width_when_it_fits() -> None:
+    assert require_fit("一二三", 72, 3.0, "標題") == pytest.approx(3.0)
+    assert require_fit("一二三", 72, 3.0, "標題", width_in=2.0) == 2.0  # 呼叫端自己量到的寬
+
+
+def test_require_fit_names_text_width_and_room() -> None:
+    with pytest.raises(FitError) as err:
+        require_fit("一二三", 72, 2.0, "回測說明")
+    msg = str(err.value)
+    assert "回測說明「一二三」" in msg and "3.00" in msg and "2.00" in msg and "縮短" in msg
+    with pytest.raises(FitError):
+        require_fit("短", 12, 1.0, "圖", width_in=1.02)  # 實量比空位寬就停

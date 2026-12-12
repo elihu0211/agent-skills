@@ -31,7 +31,7 @@ from pptx.enum.dml import MSO_LINE
 from pptx.enum.text import MSO_ANCHOR, PP_ALIGN
 from pptx.oxml.ns import qn
 
-from .draw import rect, seg, split, text_box
+from .draw import hatch, rect, seg, split, text_box
 from .measure import char_em, text_em
 from .outline import md_table
 from .spec import SpecError, check_fields
@@ -273,12 +273,7 @@ def _height(t: Theme, layer: Mapping[str, Any], inner: float) -> float:
 
 def _hatch(t: Theme, slide: Any, x: float, y: float, w: float, h: float) -> None:
     """斜線底紋：由左下往右上的細線，裁在框內。"""
-    k = -h
-    while k < w:
-        s0, s1 = max(0.0, -k), min(h, w - k)
-        if s1 - s0 > 0.02:
-            seg(t, slide, x + k + s0, y + h - s0, x + k + s1, y + h - s1, color=t.rule, weight=t.line_hair, arrow=False)
-        k += _HATCH
+    hatch(t, slide, x, y, w, h, _HATCH)
 
 
 def _header(t: Theme, slide: Any, x: float, y: float, w: float, layer: Mapping[str, Any], ink: RGBColor) -> None:
