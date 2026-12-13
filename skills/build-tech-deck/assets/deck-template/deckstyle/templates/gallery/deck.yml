@@ -122,25 +122,28 @@ slides:
   source: 資料來源：試點期間各線的掃碼事件與應掃工單；示例數據
   notes: 粗條是覆蓋率，豎線是九十五的目標。底帶分三級，六十以下最深。D 線還在中間那一級，缺口最大。
 # 統計圖：區間圖回答「差異是不是隨機的」；區間跨過參考線（這裡是 0）就看不出差異，數字同時印在右側。
+# 主推論列寫 highlight: true、小字寫 sub，需要與敏感度或待觀察列分隔時在該列寫 section，並在參考線兩側標方向提示（dir-left／dir-right）。
 - ref: 比較
   title: A、B 線的漏刷率降幅確定，D 線還看不出差異
   blocks:
   - block: interval-chart
     x-title: 漏刷率變化（百分點，95% 信賴區間）
-    fmt: '0.0'
+    fmt: '+0.0'
     vmin: -8
     vmax: 2
     baseline: 0
-    baseline-label: 無差異
+    baseline-label: 無差異（0）
+    dir-left: ← 漏刷減少
+    dir-right: 漏刷增加 →
     items:
-    - {label: A 線, est: -4.9, lo: -6.1, hi: -3.7, kind: green}
-    - {label: B 線, est: -5.2, lo: -7.4, hi: -3.0, kind: green}
-    - {label: D 線, est: -1.1, lo: -2.9, hi: 0.7, kind: gray}
+    - {label: A 線（主試點）, sub: 試點四週（28 天）, est: -4.9, lo: -6.1, hi: -3.7, kind: green, highlight: true}
+    - {label: B 線, sub: 試點四週（24 天）, est: -5.2, lo: -7.4, hi: -3.0, kind: green}
+    - {label: D 線, sub: 樣本較少（12 天）, est: -1.1, lo: -2.9, hi: 0.7, kind: gray, section: 待觀察產線}
     side:
     - {kind: green, title: A、B 線可以直接推, badge: 顯著, body: 區間整段在 0 的左邊}
     - {kind: gray, title: D 線再觀察兩週, badge: 未達標, body: 區間跨過 0，樣本還不夠}
   source: 資料來源：試點前後各四週的漏刷紀錄，信賴區間以週為單位估計；示例數據
-  notes: 三條線漏刷率都下降，但 D 線的區間從負兩點九延伸到正零點七，跨過零，現有資料不能排除只是隨機波動。A、B 線整段都在零的左邊，可以直接推。
+  notes: 主試點 A 線以淺綠底色高亮，下方分區列出樣本較少的待觀察產線。三條線漏刷率都下降，但 D 線的區間從負二點九延伸到正零點七，跨過零，現有資料不能排除只是隨機波動；A、B 線整段都在零的左邊，可以直接推。
 # 並排分組面板：每個面板帶標題與一組註記，weight 決定相對寬度（預設等寬）。
 - ref: 比較
   title: 自建三年總成本較低，代價是人力與上線時間

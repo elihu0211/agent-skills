@@ -45,7 +45,7 @@
 | `formula` | 輔助：置中的算式面板，附代入數字與符號白話 | `expr`、`title`、`plug`、`terms[{sym,means}]`、`kind` |
 | `chart` | 原生圖表（可在 PowerPoint 編輯資料） | `type`（`column`、`bar`、`line`、`pie`、`waterfall`）、`categories`、`series[{name,values,kind}]`、`title`、`fmt`、`legend`、`labels`、`vmin`、`vmax`、`highlight`、`totals`、`refs[{at,label,kind}]`、`side` |
 | `scatter` | 散佈圖；寫 `split` 成為 2×2 矩陣 | `x-axis{title,range}`、`y-axis{title,range}`、`items[{label,x,y,kind}]`、`split`、`quadrants`、`fmt`、`side` |
-| `interval_chart` | 區間圖（森林圖）：估計值加信賴區間，比幾組效果與誤差範圍 | `items[{label,est,lo,hi,kind}]`、`baseline`、`baseline-label`、`x-title`、`fmt`、`vmin`、`vmax`、`side` |
+| `interval_chart` | 區間圖（森林圖）：估計值加信賴區間，可高亮主推論、分區對照與標示方向 | `items[{label,sub,est,lo,hi,kind,highlight,section}]`、`baseline`、`baseline-label`、`dir-left`、`dir-right`、`x-title`、`fmt`、`vmin`、`vmax`、`side` |
 | `histogram` | 直方圖：一組數值的分布，可標中位數、門檻 | `edges`、`counts`（`bins_of` 可由原始值算出）、`marks[{at,label,kind}]`、`x-title`、`y-title`、`kind`、`fmt`、`side` |
 | `boxplot` | 箱形圖：幾組分布的中位數、四分位距與離群點 | `groups[{label,values 或 low、q1、median、q3、high,outliers,kind}]`、`refs[{at,label,kind}]`、`y-title`、`fmt`、`vmin`、`vmax`、`side` |
 | `band_chart` | 折線加帶：預測與信賴帶、實際對預測，可畫門檻線與點／差距標註 | `x`、`series[{name,values,kind,dash}]`、`band{name,kind,lo,hi}`、`refs`、`annotations[{point,series,to-series,label,kind}]`、`x-title`、`y-title`、`fmt`、`vmin`、`vmax`、`side` |
