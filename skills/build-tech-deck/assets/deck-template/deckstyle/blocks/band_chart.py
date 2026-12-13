@@ -61,6 +61,7 @@ _SWATCH = 0.10
 _SWATCH_GAP = 0.05
 _MAX_DOTS = 16  # 點數在這之內才畫資料點
 _MIN_POINTS = 3
+_MAX_PLOT_RATIO = 0.58  # 繪圖區最大高寬比，避免窄圖把時間序列拉成尖刺正方形
 
 
 def _resolve_point(where: str, x: Sequence[Any], point: Any) -> int:
@@ -206,15 +207,15 @@ def draw(
     top = y + (TITLE_H if y_title else 0.0) + (0.1 if refs else 0.0)
     tick_lh = line_h(t, tick)
     x_h = 0.04 + tick_lh + (TITLE_H if x_title else 0.0)
-    plot = Plot(
-        t.layout.left + ylab_w + PAD,
-        top,
-        area_w - ylab_w - PAD - name_w - GAP_X - refs_reserve(t, refs),
-        box_h - (top - y) - x_h,
-    )
-    need_height("折線帶圖", plot.h, plot_min_h(t, lo, hi, step))
+    min_h = plot_min_h(t, lo, hi, step)
+    raw_plot_h = box_h - (top - y) - x_h
+    need_height("折線帶圖", raw_plot_h, min_h)
+    plot_w = area_w - ylab_w - PAD - name_w - GAP_X - refs_reserve(t, refs)
+    plot_h = min(raw_plot_h, max(min_h, plot_w * _MAX_PLOT_RATIO))
+    y_off = (raw_plot_h - plot_h) / 2
+    plot = Plot(t.layout.left + ylab_w + PAD, top + y_off, plot_w, plot_h)
     if y_title:
-        axis_title(t, slide, t.layout.left, y, area_w, y_title)
+        axis_title(t, slide, t.layout.left, y + y_off, area_w, y_title)
     n = len(x)
     xs = [plot.x + plot.w * (k + 0.5) / n for k in range(n)]
     desc = "；".join(
