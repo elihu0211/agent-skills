@@ -349,7 +349,7 @@ def draw(
                 bold=True,
                 anchor=MSO_ANCHOR.MIDDLE,
             )
-    # 橫軸類別：太密時隔幾個印一個，第一個與最後一個一定印，並檢查右緣兩標籤不互撞
+    # 橫軸類別：太密時隔幾個印一個，第一個與最後一個一定印，並檢查左右兩緣標籤不與鄰居互撞
     slot = plot.w / n
     widest = max(text_w(t, str(v), tick) for v in x) + 0.08
     every = max(1, math.ceil(widest / slot))
@@ -362,6 +362,8 @@ def draw(
         (min(max(xs[k] - (w := text_w(t, str(x[k]), tick) + 0.06) / 2, plot.x), plot.right - w), w, str(x[k]))
         for k in shown
     ]
+    if len(tick_boxes) >= 2 and tick_boxes[0][0] + tick_boxes[0][1] + 0.06 > tick_boxes[1][0]:
+        tick_boxes.pop(1)
     if len(tick_boxes) >= 2 and tick_boxes[-2][0] + tick_boxes[-2][1] + 0.06 > tick_boxes[-1][0]:
         tick_boxes.pop(-2)
     for left, w, lbl in tick_boxes:

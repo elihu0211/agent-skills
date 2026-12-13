@@ -307,6 +307,28 @@ def test_place_callout_avoids_data_lines_and_prior_callouts() -> None:
     assert b2x + bw <= b1x or b1x + bw <= b2x or b2y + bh <= b1y or b1y + bh <= b2y
 
 
+def test_place_callout_prefers_near_zero_crossing_over_band_avoidance() -> None:
+    """目標下方有淡色帶但上方被多條線擋住時，優先選就近且零穿線的位置，不跨線跑到遠端。"""
+    plot = Plot(1.0, 2.0, 6.0, 4.0)
+    segments = [(1.2, 4.5, 6.8, 4.5), (1.2, 3.0, 6.8, 3.0)]
+    band_spans = [(x, 3.5, 5.8) for x in [1.5, 2.0, 2.5, 3.0]]
+    bw, bh = 1.2, 0.45
+    _, by = place_callout(plot, bw, bh, (2.2, 5.7), segments=segments, band_spans=band_spans)
+    assert by + bh > 4.6  # 留在下區（目標附近），不跨越兩條線跑到 y < 3.0 的上區
+
+
+def test_band_chart_dense_x_ticks_do_not_overlap_at_edges(build_spec: Build) -> None:
+    from deckstyle import lint
+
+    kw = {
+        "x": [f"{8 + i // 30:02d}-{i % 30 + 1:02d}" for i in range(53)],
+        "series": [{"name": "實際", "values": [5000 + (i % 7) * 200 for i in range(53)], "kind": "dark"}],
+        "side": [{"kind": "red", "title": "說明", "body": ["內容文字"]}],
+    }
+    path = build_spec(one_slide([("band_chart", kw)]))
+    assert lint.lint_overlap(path) == []
+
+
 def test_band_chart_with_x_title_dark_kind_and_annotations_has_no_overlap(build_spec: Build) -> None:
     from deckstyle import lint
 
