@@ -219,6 +219,11 @@ def test_band_chart_breaks_the_line_at_null_and_prints_each_name_once(build_spec
     [
         ("interval_chart", lambda kw: kw["items"][0].update(lo=0), "lo ≤ est ≤ hi"),
         ("interval_chart", lambda kw: kw.pop("baseline"), "baseline-label 就要寫 baseline"),
+        (
+            "interval_chart",
+            lambda kw: (kw.pop("baseline"), kw.pop("baseline_label"), kw.update(dir_left="← 較準")),
+            "dir-left 或 dir-right 就要寫 baseline",
+        ),
         ("interval_chart", lambda kw: kw.update(vmin=5, vmax=1), "vmin 須小於 vmax"),
         ("histogram", lambda kw: kw.update(counts=[1, 2]), "多一個"),
         ("histogram", lambda kw: kw.update(edges=[0, 20, 10, 30]), "嚴格遞增"),
@@ -379,3 +384,51 @@ def test_band_chart_with_x_title_dark_kind_and_annotations_has_no_overlap(build_
     assert "預測起點日期" in texts
     assert any("實際多高於模型" in t for t in texts)
     assert any("前週全停工" in t for t in texts)
+
+
+def test_interval_chart_highlight_sub_section_and_dirs_have_no_overlap(build_spec: Build) -> None:
+    """區間圖高亮主列、加副標、分區標題與方向提示時，不互壓且虛線分段避開分區標題。"""
+    from deckstyle import lint
+
+    kw = {
+        "x_title": "誤差差距（m³／週，95% 信賴區間）",
+        "fmt": "+#,##0",
+        "vmin": -2000,
+        "vmax": 2000,
+        "baseline": 0,
+        "baseline_label": "0（無差異）",
+        "dir_left": "← 模型較準",
+        "dir_right": "模型較差 →",
+        "items": [
+            {
+                "label": "主要：14 天區塊重抽",
+                "sub": "校正相鄰重疊",
+                "est": 321,
+                "lo": -323,
+                "hi": 1856,
+                "kind": "amber",
+                "highlight": True,
+            },
+            {
+                "label": "換法：7 天區塊重抽",
+                "sub": "不同窗長",
+                "est": 321,
+                "lo": -866,
+                "hi": 1508,
+                "kind": "gray",
+                "section": "敏感度分析：更換重抽法",
+            },
+            {"label": "對照：獨立假設", "sub": "未校正自相關", "est": 321, "lo": -318, "hi": 943, "kind": "gray"},
+        ],
+        "side": [
+            {"kind": "amber", "title": "區間全跨過 0", "badge": "含 0", "body": ["無法排除隨機波動"]},
+        ],
+    }
+    path = build_spec(one_slide([("interval_chart", kw)]))
+    assert lint.lint_wrap(path) == []
+    assert lint.lint_overlap(path) == []
+    texts = [s.text_frame.text for s in _shapes(path) if s.has_text_frame]
+    assert "← 模型較準" in texts and "模型較差 →" in texts
+    assert "校正相鄰重疊" in texts and "敏感度分析：更換重抽法" in texts
+    dashed = [s for s in _shapes(path) if s.shape_type == MSO_SHAPE_TYPE.LINE and s.line.dash_style is not None]
+    assert len(dashed) == 2  # 分區標題上下兩段，不貫穿分區文字
