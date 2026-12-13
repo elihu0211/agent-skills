@@ -16,7 +16,7 @@ from conftest import one_slide
 from pptx import Presentation
 from pptx.enum.shapes import MSO_SHAPE, MSO_SHAPE_TYPE
 
-from deckstyle.blocks._plot import nice_range, nice_step, resolve_axis, ticks_of, value_text
+from deckstyle.blocks._plot import Plot, nice_range, nice_step, place_callout, resolve_axis, ticks_of, value_text
 from deckstyle.blocks.band_chart import _spread
 from deckstyle.blocks.boxplot import five_number
 from deckstyle.blocks.histogram import bins_of
@@ -239,6 +239,22 @@ def test_band_chart_breaks_the_line_at_null_and_prints_each_name_once(build_spec
         ("diagnostic_plot", lambda kw: kw["points"].append([50, 50]), "超出軸的範圍"),
         ("diagnostic_plot", lambda kw: kw.update(points=[[1, 1]]), "個點"),
         ("diagnostic_plot", lambda kw: kw["points"].append([1, 2, "pink"]), "kind"),
+        (
+            "band_chart",
+            lambda kw: kw.update(annotations=[{"point": 99, "series": "實際", "label": "超界"}]),
+            "超出範圍",
+        ),
+        (
+            "band_chart",
+            lambda kw: kw.update(annotations=[{"point": 0, "series": "無此線", "label": "錯"}]),
+            "不在折線名單",
+        ),
+        ("band_chart", lambda kw: kw.update(annotations=[{"point": 2, "series": "實際", "label": "缺值"}]), "null"),
+        (
+            "band_chart",
+            lambda kw: kw.update(annotations=[{"point": 0, "series": "實際", "to_series": "實際", "label": "同線"}]),
+            "不能相同",
+        ),
     ],
 )
 def test_bad_stat_specs_stop_the_build_with_a_fix(
@@ -277,3 +293,53 @@ def test_long_axis_title_stays_on_one_line_when_the_plot_is_narrow(build_spec: B
     plot = max(_autos(path, MSO_SHAPE.RECTANGLE), key=lambda s: s.width)
     assert box.width > plot.width
     assert abs(_cx(box) - _cx(plot)) < 0.02  # 仍對齊繪圖區中心
+
+
+def test_place_callout_avoids_data_lines_and_prior_callouts() -> None:
+    plot = Plot(1.0, 2.0, 6.0, 4.0)
+    segments = [(1.2, 2.5, 6.8, 2.5), (1.2, 3.8, 6.8, 3.8)]  # 兩條橫跨繪圖區的資料線
+    bw, bh = 1.4, 0.45
+    b1x, b1y = place_callout(plot, bw, bh, (4.0, 2.5), segments=segments)
+    for y_line in (2.5, 3.8):
+        assert not (b1y - 0.04 <= y_line <= b1y + bh + 0.04)  # 不壓線
+    b2x, b2y = place_callout(plot, bw, bh, (4.1, 2.5), segments=segments, occupied=[(b1x, b1y, b1x + bw, b1y + bh)])
+    # 與第一個標註框不重疊
+    assert b2x + bw <= b1x or b1x + bw <= b2x or b2y + bh <= b1y or b1y + bh <= b2y
+
+
+def test_band_chart_with_x_title_dark_kind_and_annotations_has_no_overlap(build_spec: Build) -> None:
+    from deckstyle import lint
+
+    kw = {
+        "x": ["08-22", "09-01", "09-08", "09-15", "09-22", "10-01", "10-08"],
+        "x_title": "預測起點日期",
+        "y_title": "總量",
+        "series": [
+            {"name": "實際", "values": [5000, 6200, 7100, 5800, 6900, 4200, 5500], "kind": "dark"},
+            {"name": "模型", "values": [3200, 3500, 4000, 3600, 2100, 3800, 3700], "kind": "amber"},
+            {"name": "照抄", "values": [0, 6000, 6500, 6200, 6000, 5900, 4500], "kind": "blue", "dash": True},
+        ],
+        "band": {
+            "name": "80% 區間",
+            "kind": "amber",
+            "lo": [2000, 2200, 2400, 2200, 1200, 2400, 2300],
+            "hi": [4500, 4800, 5200, 4900, 3500, 5000, 4900],
+        },
+        "annotations": [
+            {
+                "point": "09-22",
+                "series": "模型",
+                "to_series": "實際",
+                "label": "實際多高於模型\n平均低估 2,118 m³",
+                "kind": "red",
+            },
+            {"point": 0, "series": "照抄", "label": "前週全停工\n照抄歸 0", "kind": "blue"},
+        ],
+    }
+    path = build_spec(one_slide([("band_chart", kw)]))
+    assert lint.lint_wrap(path) == []
+    assert lint.lint_overlap(path) == []
+    texts = [s.text_frame.text for s in _shapes(path) if s.has_text_frame]
+    assert "預測起點日期" in texts
+    assert any("實際多高於模型" in t for t in texts)
+    assert any("前週全停工" in t for t in texts)
