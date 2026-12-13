@@ -432,7 +432,7 @@ def place_callout(
         (-box_w / 2, 0.25),
     ):
         cands.append(clamp(tx + ox, ty + oy))
-    nx, ny = 9, 7
+    nx, ny = 13, 9
     for ix in range(nx):
         fx = xmin + (xmax - xmin) * ix / max(1, nx - 1)
         for iy in range(ny):
@@ -465,12 +465,12 @@ def place_callout(
                 if bx <= sx <= bx + box_w
             ]
             if inside:
-                band_pen = 50.0 * (sum(inside) / len(inside))
+                band_pen = 15.0 * (sum(inside) / len(inside))
 
         ax, ay = _nearest_anchor(bx, by, box_w, box_h, tx, ty)
         crossings = sum(1 for x1, y1, x2, y2 in non_target_segs if _segs_cross(ax, ay, tx, ty, x1, y1, x2, y2))
         dist = math.hypot(ax - tx, ay - ty)
-        return occ_pen + hit_pen + band_pen + 20.0 * crossings + dist
+        return occ_pen + hit_pen + band_pen + 150.0 * crossings + 25.0 * dist
 
     return min(cands, key=cost)
 
