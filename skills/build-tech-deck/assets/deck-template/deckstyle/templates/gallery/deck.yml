@@ -82,17 +82,21 @@ slides:
   title: 前七週實際漏刷率都在預測帶內，第五週起低於 1%
   blocks:
   - block: band-chart
+    x-title: 試點週次
     y-title: 漏刷率（%）
     fmt: '0.0'
     vmin: 0
     vmax: 7
     x: [第 1 週, 第 2 週, 第 3 週, 第 4 週, 第 5 週, 第 6 週, 第 7 週, 第 8 週]
     series:
-    - {name: 實際, values: [6.0, 4.1, 2.3, 1.4, 0.9, 0.8, 0.7, null], kind: blue}
+    - {name: 實際, values: [6.0, 4.1, 2.3, 1.4, 0.9, 0.8, 0.7, null], kind: dark}
     - {name: 預測, values: [5.5, 3.8, 2.6, 1.6, 1.1, 0.9, 0.8, 0.8], kind: amber, dash: true}
     band: {name: 預測帶, kind: amber, lo: [4.5, 2.9, 1.8, 1.0, 0.6, 0.5, 0.4, 0.4], hi: [6.5, 4.7, 3.4, 2.2, 1.6, 1.3, 1.2, 1.2]}
     refs:
     - {at: 1.0, label: 驗收門檻 1%, kind: red}
+    annotations:
+    - {point: 第 2 週, series: 預測, to-series: 實際, label: 差異 0.3 點, kind: red}
+    - {point: 第 5 週, series: 實際, label: 首次達標, kind: green}
     side:
     - {kind: green, title: 前七週都在預測帶內, badge: 正常, body: 沒有失控的週。}
     - {kind: amber, title: 第 8 週尚未結算, badge: 未結算, body: 只有預測，實際值下週補上。}

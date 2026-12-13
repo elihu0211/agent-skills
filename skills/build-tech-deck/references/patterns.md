@@ -48,7 +48,7 @@
 | `interval_chart` | 區間圖（森林圖）：估計值加信賴區間，比幾組效果與誤差範圍 | `items[{label,est,lo,hi,kind}]`、`baseline`、`baseline-label`、`x-title`、`fmt`、`vmin`、`vmax`、`side` |
 | `histogram` | 直方圖：一組數值的分布，可標中位數、門檻 | `edges`、`counts`（`bins_of` 可由原始值算出）、`marks[{at,label,kind}]`、`x-title`、`y-title`、`kind`、`fmt`、`side` |
 | `boxplot` | 箱形圖：幾組分布的中位數、四分位距與離群點 | `groups[{label,values 或 low、q1、median、q3、high,outliers,kind}]`、`refs[{at,label,kind}]`、`y-title`、`fmt`、`vmin`、`vmax`、`side` |
-| `band_chart` | 折線加帶：預測與信賴帶、實際對預測，可畫門檻線 | `x`、`series[{name,values,kind,dash}]`、`band{name,kind,lo,hi}`、`refs`、`y-title`、`fmt`、`vmin`、`vmax`、`side` |
+| `band_chart` | 折線加帶：預測與信賴帶、實際對預測，可畫門檻線與點／差距標註 | `x`、`series[{name,values,kind,dash}]`、`band{name,kind,lo,hi}`、`refs`、`annotations[{point,series,to-series,label,kind}]`、`x-title`、`y-title`、`fmt`、`vmin`、`vmax`、`side` |
 | `bullet_chart` | 目標達成圖：實際值、目標刻度與優良中差背景帶 | `items[{label,actual,target,ranges,kind}]`、`x-title`、`fmt`、`vmin`、`vmax`、`side` |
 | `fold_timeline` | 滾動起點評估階梯條：訓練期切段，每次模擬考學前幾段、隔離幾天、考下一段 | `segments[{label,days,start}]`、`folds[{label,learn,exam,gap,rest,caption}]`、`unit`、`legend` |
 | `heatmap` | 熱圖：相關矩陣、混淆矩陣、星期乘時段 | `rows`、`cols`、`cells`、`scale`（`sequential`、`diverging`）、`kind`、`neg-kind`、`row-title`、`col-title`、`fmt`、`vmin`、`vmax`、`side` |
@@ -138,7 +138,7 @@
 - 數字的負號印成「−」；`fmt` 以 `+` 開頭（如 `+#,##0;−#,##0`）時正數帶 `+`。橫軸名稱以繪圖區中心置中，列名與數字欄占掉繪圖區時也不折行。
 - 圖由內容決定高度，並與 `chart` 一樣可帶右側論證欄 `side`（卡片可寫 `badge`）；圖的標籤與軸字級取自 `design.yml` 的 `scale.stat`，不在規格調字級。
 - `histogram` 的 `edges` 比 `counts` 多一個；原始值用 `deckstyle.blocks.histogram.bins_of(values, bins)` 在 `facts` 函式裡分箱，組界取整齊的數。`boxplot` 的每一組寫 `values`（引擎用內含法算四分位數，超過 1.5 倍 IQR 的點畫成離群點）或寫齊 `low`、`q1`、`median`、`q3`、`high`，二選一。
-- `band_chart` 的序列值寫 `null` 表示該點沒有資料，線在該處斷開；線尾的名稱標籤由引擎錯開，不互壓。`band` 是以 `lo`、`hi` 夾出的淡色區域。
+- `band_chart` 的序列值寫 `null` 表示該點沒有資料，線在該處斷開；線尾的名稱標籤由引擎錯開，靠太近時補細導線連回線尾，不互壓。`band` 是以 `lo`、`hi` 夾出的淡色區域。`annotations` 在指定 `point`（整數索引或 `x` 名稱）加單點標註，或寫 `to-series` 畫兩線間的雙向差距箭頭，標註框由引擎自動避開資料線、色帶與其他標註。`series[].kind` 支援 `dark`（墨色實線）呈現實際值。
 - `heatmap` 的文字色依格底的明度自動選墨色或反白，維持對比；`diverging` 以 0 為中心（資料要跨過 0），正值用 `kind`、負值用 `neg-kind`（預設 `red`）；格子窄到放不下數字時建置停下，改減少欄數或 `fmt`。
 - `bullet_chart` 的 `ranges` 由低到高、最多三段，是背景的品質分級；`target` 畫成短垂線。
 - `fold_timeline` 的 `segments` 依 `days` 比例畫段落條，每次模擬考學前 `learn` 段、考緊接著的下一段：學習條在段界前 `gap` 天結束（斜線是隔離），考試條從段界起 `exam` 天，之後 `rest` 天不出題；`exam`＋`rest` 不得超過考試段的天數。條上的字放不下時建置停下，改縮短段名或減少段數。每列可寫一句 `caption`，畫在該列條右側、階梯留出的空位（單行；放不下建置停下，下面幾列空位少，說明寫在上面幾列）。位置全由天數換算，日期寫在 `lede` 或旁邊的卡片。

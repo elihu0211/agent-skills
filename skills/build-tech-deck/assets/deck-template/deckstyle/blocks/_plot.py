@@ -14,7 +14,7 @@ from typing import Any
 
 from pptx.enum.text import MSO_ANCHOR, PP_ALIGN
 
-from ..draw import alt_text, badge_reserve, card_stack, line, rect, text_box
+from ..draw import alt_text, badge_reserve, card_stack, line, rect, seg, text_box
 from ..measure import text_em
 from ..spec import SpecError
 from ..theme import Theme
@@ -62,7 +62,9 @@ def text_w(t: Theme, text: str, size: float, bold: bool = False) -> float:
 
 
 def color_of(t: Theme, kind: str | None) -> Any:
-    """資料的線色與填色：語義色取本色，`gray` 是淡化的資料。"""
+    """資料的線色與填色：語義色取本色、`dark` 取墨色，`gray` 是淡化的資料。"""
+    if kind == "dark":
+        return t.ink
     if kind is not None and kind in t.tones:
         return t.tones[kind].line
     return t.muted
@@ -75,6 +77,8 @@ def tint_of(t: Theme, kind: str | None) -> Any:
 
 def head_of(t: Theme, kind: str | None) -> Any:
     """白底上的小字色。"""
+    if kind == "dark":
+        return t.ink
     return t.tones[kind].text if kind is not None and kind in t.tones else t.gray
 
 
@@ -320,3 +324,187 @@ def alt_summary(rows: Sequence[str], limit: int = 12) -> str:
     """替代文字用的資料摘要：太多筆只列前幾筆。"""
     head = list(rows[:limit])
     return "；".join(head) + (f"；…共 {len(rows)} 筆" if len(rows) > limit else "")
+
+
+# ---- 無碰撞標註配置與繪製 ----
+
+_CALLOUT_PAD_X = 0.07
+_CALLOUT_PAD_Y = 0.04
+
+
+def _seg_hits_box(x1: float, y1: float, x2: float, y2: float, box: tuple[float, float, float, float]) -> bool:
+    """Liang–Barsky 線段與軸對齊矩形相交判定。"""
+    bx0, by0, bx1, by1 = box
+    dx, dy = x2 - x1, y2 - y1
+    t0, t1 = 0.0, 1.0
+    for p, q in ((-dx, x1 - bx0), (dx, bx1 - x1), (-dy, y1 - by0), (dy, by1 - y1)):
+        if abs(p) < 1e-12:
+            if q < 0:
+                return False
+        else:
+            r = q / p
+            if p < 0:
+                if r > t1:
+                    return False
+                t0 = max(t0, r)
+            else:
+                if r < t0:
+                    return False
+                t1 = min(t1, r)
+    return t0 <= t1
+
+
+def _segs_cross(ax: float, ay: float, bx: float, by: float, cx: float, cy: float, dx: float, dy: float) -> bool:
+    """兩線段是否相交。"""
+    if max(ax, bx) < min(cx, dx) or max(cx, dx) < min(ax, bx):
+        return False
+    if max(ay, by) < min(cy, dy) or max(cy, dy) < min(ay, by):
+        return False
+
+    def cross(px: float, py: float, qx: float, qy: float, rx: float, ry: float) -> float:
+        return (qx - px) * (ry - py) - (qy - py) * (rx - px)
+
+    d1 = cross(cx, cy, dx, dy, ax, ay)
+    d2 = cross(cx, cy, dx, dy, bx, by)
+    d3 = cross(ax, ay, bx, by, cx, cy)
+    d4 = cross(ax, ay, bx, by, dx, dy)
+    if ((d1 > 0 and d2 < 0) or (d1 < 0 and d2 > 0)) and ((d3 > 0 and d4 < 0) or (d3 < 0 and d4 > 0)):
+        return True
+    eps = 1e-12
+    on = lambda px, py, qx, qy, rx, ry: (
+        min(px, qx) - eps <= rx <= max(px, qx) + eps and min(py, qy) - eps <= ry <= max(py, qy) + eps
+    )
+    return (
+        (abs(d1) <= eps and on(cx, cy, dx, dy, ax, ay))
+        or (abs(d2) <= eps and on(cx, cy, dx, dy, bx, by))
+        or (abs(d3) <= eps and on(ax, ay, bx, by, cx, cy))
+        or (abs(d4) <= eps and on(ax, ay, bx, by, dx, dy))
+    )
+
+
+def _nearest_anchor(bx: float, by: float, bw: float, bh: float, tx: float, ty: float) -> tuple[float, float]:
+    """從標註框四邊中點選離目標最近者作為導引箭頭起點。"""
+    mids = (
+        (bx + bw / 2, by),
+        (bx + bw / 2, by + bh),
+        (bx, by + bh / 2),
+        (bx + bw, by + bh / 2),
+    )
+    return min(mids, key=lambda p: math.hypot(p[0] - tx, p[1] - ty))
+
+
+def callout_size(t: Theme, lines: Sequence[str]) -> tuple[float, float]:
+    """依統計圖字級計算標註框的 `(寬, 高)`（英吋），確保零折行與不溢出。"""
+    fs = t.size("stat", "tick")
+    inner_w = max(text_w(t, ln, fs, bold=True) for ln in lines)
+    line_step = fs / 72.0 * t.type.line_em
+    return inner_w + 2 * _CALLOUT_PAD_X, len(lines) * line_step + 2 * _CALLOUT_PAD_Y + 0.02
+
+
+def place_callout(
+    plot: Plot,
+    box_w: float,
+    box_h: float,
+    target: tuple[float, float],
+    *,
+    segments: Sequence[tuple[float, float, float, float]],
+    band_spans: Sequence[tuple[float, float, float]] = (),
+    occupied: Sequence[tuple[float, float, float, float]] = (),
+) -> tuple[float, float]:
+    """在繪圖區內自動尋找不遮擋資料線、色帶與既有標註的標註框位置 `(bx, by)`。"""
+    margin = 0.06
+    xmin, xmax = plot.x + margin, max(plot.x + margin, plot.right - margin - box_w)
+    ymin, ymax = plot.y + margin, max(plot.y + margin, plot.bottom - margin - box_h)
+    tx, ty = target
+
+    def clamp(cx: float, cy: float) -> tuple[float, float]:
+        return min(max(cx, xmin), xmax), min(max(cy, ymin), ymax)
+
+    cands: list[tuple[float, float]] = []
+    for ox, oy in (
+        (0.28, -box_h / 2),
+        (-box_w - 0.28, -box_h / 2),
+        (0.24, -box_h - 0.20),
+        (-box_w - 0.24, -box_h - 0.20),
+        (0.24, 0.20),
+        (-box_w - 0.24, 0.20),
+        (-box_w / 2, -box_h - 0.25),
+        (-box_w / 2, 0.25),
+    ):
+        cands.append(clamp(tx + ox, ty + oy))
+    nx, ny = 9, 7
+    for ix in range(nx):
+        fx = xmin + (xmax - xmin) * ix / max(1, nx - 1)
+        for iy in range(ny):
+            fy = ymin + (ymax - ymin) * iy / max(1, ny - 1)
+            cands.append((fx, fy))
+
+    # 預先過濾與目標點直接相接的線段，避免導引線因連到目標點而被當作穿線
+    non_target_segs = [
+        s for s in segments if math.hypot(s[0] - tx, s[1] - ty) > 0.06 and math.hypot(s[2] - tx, s[3] - ty) > 0.06
+    ]
+    occ_pad, line_pad = 0.06, 0.05
+
+    def cost(pos: tuple[float, float]) -> float:
+        bx, by = pos
+        occ_pen = 0.0
+        for ox0, oy0, ox1, oy1 in occupied:
+            iw = min(bx + box_w, ox1 + occ_pad) - max(bx, ox0 - occ_pad)
+            ih = min(by + box_h, oy1 + occ_pad) - max(by, oy0 - occ_pad)
+            if iw > 0 and ih > 0:
+                occ_pen += 1e6 + iw * ih * 1e6
+
+        safe_box = (bx - line_pad, by - line_pad, bx + box_w + line_pad, by + box_h + line_pad)
+        hit_pen = sum(1e4 for x1, y1, x2, y2 in segments if _seg_hits_box(x1, y1, x2, y2, safe_box))
+
+        band_pen = 0.0
+        if band_spans:
+            inside = [
+                max(0.0, min(by + box_h, y_lo) - max(by, y_hi)) / max(1e-6, box_h)
+                for sx, y_hi, y_lo in band_spans
+                if bx <= sx <= bx + box_w
+            ]
+            if inside:
+                band_pen = 50.0 * (sum(inside) / len(inside))
+
+        ax, ay = _nearest_anchor(bx, by, box_w, box_h, tx, ty)
+        crossings = sum(1 for x1, y1, x2, y2 in non_target_segs if _segs_cross(ax, ay, tx, ty, x1, y1, x2, y2))
+        dist = math.hypot(ax - tx, ay - ty)
+        return occ_pen + hit_pen + band_pen + 20.0 * crossings + dist
+
+    return min(cands, key=cost)
+
+
+def draw_callout(
+    t: Theme,
+    slide: Any,
+    bx: float,
+    by: float,
+    bw: float,
+    bh: float,
+    target: tuple[float, float],
+    lines: Sequence[str],
+    kind: str | None,
+) -> tuple[float, float, float, float]:
+    """繪製白底細框標註與導引箭頭，回傳占用的 `(x0, y0, x1, y1)` 矩形。"""
+    col = color_of(t, kind)
+    text_col = head_of(t, kind)
+    ax, ay = _nearest_anchor(bx, by, bw, bh, target[0], target[1])
+    seg(t, slide, ax, ay, target[0], target[1], color=col, weight=t.line_normal, arrow=True)
+    rect(t, slide, bx, by, bw, bh, fill=t.white, line_color=col, weight=t.line_hair)
+    text_box(
+        t,
+        slide,
+        bx + _CALLOUT_PAD_X,
+        by + _CALLOUT_PAD_Y,
+        bw - 2 * _CALLOUT_PAD_X,
+        bh - 2 * _CALLOUT_PAD_Y,
+        list(lines),
+        size=t.size("stat", "tick"),
+        color=text_col,
+        bold=True,
+        align=PP_ALIGN.LEFT,
+        anchor=MSO_ANCHOR.MIDDLE,
+        space=0,
+    )
+    return (bx, by, bx + bw, by + bh)
