@@ -201,7 +201,7 @@ slides:
 
 `spec.py`、`design.py`、`config.py`、`yamlio.py`、`facts.py`、`outline.py`、`schema.py` 匯入時不載入 python-pptx（測試會檢查）：只讀設定與作者的工具不必帶簡報套件。驗證區塊、輸出大綱與 schema 要讀區塊登記表，登記表和繪圖程式在一起，真正呼叫時才載入 python-pptx。
 
-專案自己的建置腳本（在程式裡組規格、或要一次建好幾份）用 `deckstyle.pipeline`：`build(spec, out, base)` 建置並檢查，`check(spec, 交付檔, base)` 另比對交付檔，回傳的 `Result` 有違規清單、`ok`、`issues()`（每處一行）與 `summary()`；規格先以 `config.resolve` 分層合併。不另把引擎與 lint 組一遍。
+專案自己的建置腳本（在程式裡組規格、或要一次建好幾份）用 `deckstyle.pipeline`：`build(spec, out, base)` 建置並檢查，`check(spec, 交付檔, base)` 另比對交付檔，回傳的 `Result` 有違規清單、`ok`、`issues()`（每處一行）與 `summary()`；規格先以 `config.resolve` 分層合併。不另把引擎與 lint 組一遍：檢查項目（折行、白話命名、文字互壓…）只在 `pipeline` 接線，自己呼叫 `engine.build` 再逐項呼叫 `lint` 的建置腳本，之後新增的檢查就不會跑到。
 
 ## 範本：佈景主題、母片、版面
 
