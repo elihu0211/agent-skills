@@ -64,9 +64,12 @@ Hook 接法：各技能 `references/integration.md`（`build-quarto-docs` → `s
 
 ## 更新
 
-`npx skills update -p -y` → 有變更開 PR → 人工審 diff 後合併。
+更新有兩條路徑，**一個專案只選一條**（兩條各釘一個版本，後併入的會把前者降版）：
 
-本機更新專案技能用 [`maintain-agent-context`](skills/maintain-agent-context) 的 `scripts/update_skills.py`（在隔離 worktree 更新，不弄髒主工作目錄）；排程更新用下列 workflow。
+| 路徑 | 做法 | 適用 |
+|------|------|------|
+| 本機 | [`maintain-agent-context`](skills/maintain-agent-context) 的 `scripts/update_skills.py`：`start`（隔離 worktree 更新並提交）→ 審 diff 並依該 repo 規範併入 → `finish`。不在主工作目錄跑 `npx skills update -p -y` | 直推 `main` 的 repo；要在併入前跑專案驗證的 repo |
+| 排程 | 下列 workflow：`npx skills update -p -y` → 有變更開 PR → 人工審 diff 後合併 | 走 PR 的 GitHub repo |
 
 | 設定 | 引用 |
 |------|------|

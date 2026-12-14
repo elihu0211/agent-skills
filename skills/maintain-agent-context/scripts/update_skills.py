@@ -161,11 +161,25 @@ def remove_worktree(repo: Repo, tree: Path, branch: str, *, force: bool = False)
     return True
 
 
+def pending_message(repo: Repo, tree: Path, branch: str) -> str:
+    """尚未併入的更新：給出審、併、收尾的具體指令，不要讓人只看到「尚未併入」就卡住。"""
+    base = git(tree, "merge-base", "HEAD", repo.target).strip()[:7]
+    lines = [
+        f"更新尚未併入 {repo.target}：{tree}",
+        f"  1. 審 diff：git -C {tree} diff {base} HEAD",
+        f"  2. 依該 repo 的 AGENTS.md 併入 {repo.branch}（直推：git -C {tree} push origin HEAD:{repo.branch}；或開 PR）",
+        "  3. 併入後再跑 finish",
+    ]
+    if branch:
+        lines.append(f"  不要這份更新：git worktree remove --force {tree} && git branch -D {branch}")
+    return "\n".join(lines)
+
+
 def finish(repo: Repo) -> list[str]:
     problems: list[str] = []
     for tree, branch in update_worktrees(repo):
         if not is_landed(repo, tree):
-            problems.append(f"更新尚未併入 {repo.target}：{tree}（併入後再跑 finish；不要了就移除它與分支）")
+            problems.append(pending_message(repo, tree, branch))
         elif remove_worktree(repo, tree, branch):
             print(f"已移除併入完成的更新 worktree：{tree}")
         else:

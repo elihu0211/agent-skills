@@ -51,6 +51,11 @@ run finish >/dev/null 2>&1; rc=$?
 check "尚未併入時 finish 以 1 結束並保留 worktree" test "$rc" -eq 1 -a "$(count)" = 2
 start >/dev/null 2>&1; rc=$?
 check "有未併入的更新時 start 不疊第二份" test "$rc" -eq 1 -a "$(count)" = 2
+msg="$(start 2>&1)"
+check "未併入時說明審 diff、併入、finish 與捨棄的具體指令" bash -c '
+  m="$1"; t="$2"
+  [[ "$m" == *"git -C $t diff "* && "$m" == *"git -C $t push origin HEAD:trunk"* && "$m" == *"finish"* \
+     && "$m" == *"git worktree remove --force $t"* && "$m" == *"git branch -D chore/skills-update-"* ]]' _ "$msg" "$(tree)"
 git -C "$(tree)" push -q origin HEAD:trunk
 check "直推併入後 finish 成功" run finish
 check "worktree 與分支已移除" test "$(count)" = 1 -a -z "$(git -C "$P" branch --list 'chore/*')"
