@@ -197,11 +197,12 @@ def put_side(
 
 
 def floor_of(t: Theme, kw: Mapping[str, Any], ctx: Context, own: float = 0.0) -> float:
-    """有卡片欄時的最矮高度：卡片欄疊起來的高度與圖自己的最小高度 `own` 取大者；沒有卡片欄就沒有內容下限
-    （撐滿配額的圖縮到太矮時，由 `need_height` 停在建置並說出改法）。"""
-    if not kw.get("side"):
-        return 0.0
-    return max(side_floor(t, kw["side"], side_col(t, kw["side"], ctx.side_min), avail=ctx.avail), own)
+    """最矮高度：卡片欄疊起來的高度與圖自己讀得清楚的最小高度 `own` 取大者（沒有卡片欄就只有 `own`）。
+    `own` 比整頁可用高度還高時停在建置並說出改法，不讓圖被壓扁。"""
+    if own > ctx.avail + 1e-6:
+        raise SpecError(f"圖要讀得清楚至少 {own:.2f} 吋，整頁只有 {ctx.avail:.2f} 吋：減少同頁區塊、去掉卡片欄或拆頁")
+    side = kw.get("side")
+    return max(side_floor(t, side, side_col(t, side, ctx.side_min), avail=ctx.avail) if side else 0.0, own)
 
 
 def height_of(t: Theme, _kw: Mapping[str, Any], share: float) -> float:
@@ -329,10 +330,11 @@ def frame(t: Theme, slide: Any, plot: Plot, alt: str) -> Any:
     return box
 
 
-def plot_min_h(t: Theme, lo: float, hi: float, step: float, floor: float = 0.6) -> float:
-    """繪圖區的最矮高度：縱軸每個刻度要有一行字的位置，刻度多時不能壓到 `floor`，否則相鄰刻度字互壓。"""
+def plot_min_h(t: Theme, lo: float, hi: float, step: float, floor: float | None = None) -> float:
+    """繪圖區的最矮高度：不低於 `limits.chart-min-plot-h`（再矮就看不清楚），縱軸每個刻度要有一行字的位置，
+    刻度多時再往上加，否則相鄰刻度字互壓。"""
     gaps = len(ticks_of(lo, hi, step)) - 1
-    return max(floor, gaps * line_h(t, t.size("stat", "tick")))
+    return max(t.limits.chart_min_plot_h if floor is None else floor, gaps * line_h(t, t.size("stat", "tick")))
 
 
 def need_height(where: str, plot_h: float, minimum: float = 0.6) -> None:

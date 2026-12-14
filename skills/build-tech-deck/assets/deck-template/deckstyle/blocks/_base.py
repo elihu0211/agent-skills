@@ -123,8 +123,26 @@ def side_col(
     t: Theme, side: Sequence[dict[str, Any]] | None, side_min: float = 0.0, bullet: bool = False, min_w: float = 0.0
 ) -> float:
     """右側卡片欄的寬（英吋）：卡片文字所需、同頁最寬的卡片欄 `side_min`（`Context.side_min`）與 `min_w` 取最寬者，
-    圖表拿走其餘；沒有卡片回 0。區塊畫卡片欄與向引擎宣告下限（`side_floor`）用同一個寬，估出來的高才與畫出來的一樣。"""
-    return max(side_width(t, side, bullet=bullet), side_min, min_w) if side else 0.0
+    圖表拿走其餘；沒有卡片回 0。區塊畫卡片欄與向引擎宣告下限（`side_floor`）用同一個寬，估出來的高才與畫出來的一樣。
+
+    卡片欄最寬只到內容寬的 `limits.side-max-frac`：再寬圖就被擠成一小塊看不清楚，停在建置並點名最長的一行。"""
+    if not side:
+        return 0.0
+    own = side_width(t, side, bullet=bullet)
+    w = max(own, side_min, min_w)
+    cap = t.limits.side_max_frac * t.layout.width
+    if w > cap + 1e-6:
+        text, need = side_longest(t, side, bullet=bullet)
+        fix = (
+            f"縮短最長的一行（「{text}」要 {need:.2f} 吋）或把說明移到講稿備註"
+            if own >= w - 1e-6
+            else f"同頁疊放的區塊共用最寬的卡片欄（{w:.2f} 吋），縮短同頁其他卡片最長的一行"
+        )
+        raise SpecError(
+            f"右側卡片欄需要 {w:.2f} 吋，超過內容寬 {t.layout.width:.2f} 吋的 {t.limits.side_max_frac:.0%}（{cap:.2f} 吋），"
+            f"圖只剩 {t.layout.width - w - t.layout.side_gap:.2f} 吋、看不清楚：{fix}"
+        )
+    return w
 
 
 def side_floor(
@@ -146,26 +164,39 @@ def side_floor(
     return need
 
 
+def _side_lines(
+    t: Theme, side: Sequence[dict[str, Any]], it: dict[str, Any] | None = None, bullet: bool = False
+) -> list[tuple[float, str]]:
+    """卡片欄每一行（卡片標題、說明與大圖圖說）不折行所需的估寬（英吋，未除安全係數）與原文。"""
+    bold = 1 + t.lint.bold_extra
+    out: list[tuple[float, str]] = []
+    for item in side:
+        mark = "・" if bullet else ""
+        cut = badge_reserve(t, item["badge"], t.type.panel_title)[2] if item.get("badge") else 0.0  # 標題右側讓給徽章
+        title = str(item.get("title", ""))
+        out.append((text_em(title) * t.type.panel_title * bold / 72 + 2 * SIDE_PAD + cut, title))
+        for line in as_lines(item.get("body")):
+            em = text_em(mark + line.replace("**", "")) * t.type.panel_body
+            out.append(
+                (em * ((1 + t.lint.bold_extra) if "**" in line else 1) / 72 + 2 * SIDE_PAD, line.replace("**", ""))
+            )
+    if it is not None:
+        cap = t.size("shots", "caption")
+        title = str(it.get("title", ""))
+        out.append((text_em(title) * cap * bold / 72, title))
+        out += [(text_em(line) * cap / 72, line) for line in as_lines(it.get("body"))]
+    return out
+
+
 def side_width(
     t: Theme, side: Sequence[dict[str, Any]], it: dict[str, Any] | None = None, bullet: bool = False
 ) -> float:
     """卡片欄放得下每一行（卡片標題、說明與大圖圖說）不折行的最小寬度（英吋），照 lint 的估寬與安全係數算。"""
-    bold = 1 + t.lint.bold_extra
-    widths = []
-    for item in side:
-        mark = "・" if bullet else ""
-        cut = badge_reserve(t, item["badge"], t.type.panel_title)[2] if item.get("badge") else 0.0  # 標題右側讓給徽章
-        widths.append(text_em(str(item.get("title", ""))) * t.type.panel_title * bold / 72 + 2 * SIDE_PAD + cut)
-        widths += [
-            text_em(mark + line.replace("**", ""))
-            * t.type.panel_body
-            * ((1 + t.lint.bold_extra) if "**" in line else 1)
-            / 72
-            + 2 * SIDE_PAD
-            for line in as_lines(item.get("body"))
-        ]
-    if it is not None:
-        cap = t.size("shots", "caption")
-        widths.append(text_em(str(it.get("title", ""))) * cap * bold / 72)
-        widths += [text_em(line) * cap / 72 for line in as_lines(it.get("body"))]
+    widths = [w for w, _ in _side_lines(t, side, it, bullet)]
     return max(SIDE_MIN, max(widths, default=0.0) / t.lint.safety + 0.05)
+
+
+def side_longest(t: Theme, side: Sequence[dict[str, Any]], bullet: bool = False) -> tuple[str, float]:
+    """決定卡片欄寬的那一行：`(原文, 需要的欄寬英吋)`，卡片欄太寬時用來點名要縮短哪一行。"""
+    w, text = max(_side_lines(t, side, None, bullet), key=lambda p: p[0], default=(0.0, ""))
+    return text, w / t.lint.safety + 0.05

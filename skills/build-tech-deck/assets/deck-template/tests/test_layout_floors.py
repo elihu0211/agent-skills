@@ -130,12 +130,14 @@ def test_a_block_held_at_its_floor_takes_back_the_height_nobody_else_uses(theme:
 
 def test_content_blocks_keep_their_minimum_when_the_even_split_is_too_small(theme: Theme) -> None:
     """表格比均分份額高時，表格先拿最矮高度，剩下的給圖表；不是各拿一半讓表格被壓到放不下。"""
-    floor = floor_height(theme, "table", TABLE, Context(assets=TEMPLATE))
-    avail = floor + GAP + 1.5
+    ctx = Context(assets=TEMPLATE)
+    floor = floor_height(theme, "table", TABLE, ctx)
+    chart_floor = floor_height(theme, "chart", CHART, ctx)
+    avail = floor + GAP + chart_floor + 0.2
     assert (avail - GAP) / 2 < floor, "測試情境要讓均分份額比表格的最矮高度小"
     table_h, chart_h = _alloc(theme, [("table", TABLE), ("chart", CHART)], avail)
     assert table_h >= floor - 1e-6
-    assert chart_h == pytest.approx(1.5)
+    assert chart_h == pytest.approx(chart_floor + 0.2)
 
 
 FLOOR_FREE = [
@@ -334,6 +336,8 @@ def test_declared_floors_are_tight(kind: str, kw: dict[str, Any], theme: Theme, 
         return
     if kind == "flow" and not kw.get("numbered"):
         return  # 沒有序號徽章時，flow 的下限是留白政策（BOX_AIR_MIN）而非字放不下：再矮一點字仍畫得下
+    if kind in ("chart", "scatter"):
+        return  # 圖的下限是「讀得清楚」的政策（limits.chart-min-*），不是再矮就畫不下：再矮仍畫得出來，只是壓扁
     squeezed = max(0.1, floor - 0.25)
     used, issues = _draw_at(kind, kw, squeezed, theme, tmp_path)
     assert used > squeezed + engine._OVERFLOW_TOLERANCE or issues, (
@@ -386,7 +390,10 @@ def test_blocks_with_a_side_column_declare_the_stack_as_their_floor(
     bare = {k: v for k, v in kw.items() if k not in ("side", "thesis", "side_thesis")}
     if kind == "bench_chart":
         bare["thesis"] = []
-    assert floor_height(theme, kind, bare, ctx) == 0.0
+    if kind in ("chart", "scatter"):  # 沒有卡片欄也有「讀得清楚」的下限，且不高於卡片欄疊起來的下限
+        assert 0.0 < floor_height(theme, kind, bare, ctx) <= floor_height(theme, kind, kw, ctx)
+    else:
+        assert floor_height(theme, kind, bare, ctx) == 0.0
 
 
 def test_columns_and_steps_floors_follow_their_text(theme: Theme) -> None:
@@ -397,3 +404,62 @@ def test_columns_and_steps_floors_follow_their_text(theme: Theme) -> None:
     one = floor_height(theme, "steps", {"items": [{"title": "步", "body": "一行"}]}, ctx)
     two = floor_height(theme, "steps", {"items": [{"title": "步", "body": ["一行", "兩行"]}]}, ctx)
     assert 1.5 < one < two <= theme.limits.steps_max_h
+
+
+# ---- 圖不被壓扁：讀得清楚的下限與卡片欄寬上限 ----
+
+BARS4 = {
+    "type": "bar",
+    "categories": ["甲", "乙", "丙", "丁"],
+    "series": [{"name": "誤差", "values": [2445, 2429, 2100, 1900]}],
+}
+
+
+def test_bar_chart_floor_gives_every_bar_a_legible_row(theme: Theme) -> None:
+    """橫條圖每根長條至少 `chart-min-row-h`：長條多的圖下限跟著長，多系列每多一條再加一條的高。"""
+    ctx = Context(assets=TEMPLATE)
+    few = floor_height(theme, "chart", BARS4, ctx)
+    many = floor_height(
+        theme,
+        "chart",
+        {**BARS4, "categories": list("甲乙丙丁戊己"), "series": [{"name": "誤", "values": [1] * 6}]},
+        ctx,
+    )
+    two = floor_height(
+        theme, "chart", {**BARS4, "series": [{"name": "一", "values": [1] * 4}, {"name": "二", "values": [2] * 4}]}, ctx
+    )
+    assert few >= 4 * theme.limits.chart_min_row_h
+    assert many - few == pytest.approx(2 * theme.limits.chart_min_row_h)
+    assert two > few
+
+
+def test_column_and_scatter_floor_keep_the_plot_area_legible(theme: Theme) -> None:
+    ctx = Context(assets=TEMPLATE)
+    assert floor_height(theme, "chart", CHART, ctx) >= theme.limits.chart_min_plot_h
+    scatter = {"x_axis": {"title": "橫"}, "y_axis": {"title": "縱"}, "items": [{"label": "甲", "x": 1, "y": 2}]}
+    assert floor_height(theme, "scatter", scatter, ctx) >= theme.limits.chart_min_plot_h
+
+
+def test_page_that_would_squeeze_a_chart_stops_instead(theme: Theme) -> None:
+    """圖與別的區塊搶不到讀得清楚的高度時停在建置、點名圖，不畫出壓成幾條細線的圖。"""
+    ctx = Context(assets=TEMPLATE, avail=3.0)
+    main: list[tuple[str, dict[str, Any]]] = [("chart", BARS4), ("table", TABLE)]
+    with pytest.raises(SpecError, match="區塊疊起來最矮也要"):
+        engine._shares(theme, main, 3.0, GAP, engine._floors(theme, main, ctx))
+
+
+def test_chart_taller_than_the_page_names_the_fix(theme: Theme) -> None:
+    ctx = Context(assets=TEMPLATE, avail=3.0)
+    many = {**BARS4, "categories": [f"類{i}" for i in range(12)], "series": [{"name": "數", "values": [1] * 12}]}
+    with pytest.raises(SpecError, match=r"橫條圖要讀得清楚至少.*減少類別"):
+        floor_height(theme, "chart", many, ctx)
+
+
+def test_side_column_wider_than_the_cap_stops_and_names_the_line(theme: Theme) -> None:
+    """卡片欄最寬 `side-max-frac`：寬到把圖擠成一小塊時停下，點名決定欄寬的那一行。"""
+    long_line = "這是一行寫得太長太長太長太長太長太長太長太長太長太長的說明"
+    side = [{"kind": "blue", "title": "結論", "body": [long_line]}]
+    with pytest.raises(SpecError, match=r"超過內容寬.*40%.*這是一行寫得太長"):
+        floor_height(theme, "chart", {**CHART, "side": side}, Context(assets=TEMPLATE))
+    ok = [{"kind": "blue", "title": "結論", "body": ["短短一行"]}]
+    assert floor_height(theme, "chart", {**CHART, "side": ok}, Context(assets=TEMPLATE)) > 0

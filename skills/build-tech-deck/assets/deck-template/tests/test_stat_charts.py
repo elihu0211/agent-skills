@@ -341,7 +341,7 @@ def test_band_chart_caps_plot_aspect_ratio_when_side_narrows_the_plot(build_spec
     kw = {
         "x": [f"08-{i + 1:02d}" for i in range(30)],
         "series": [{"name": "實際產量", "values": [5000 + (i % 5) * 300 for i in range(30)], "kind": "dark"}],
-        "side": [{"kind": "red", "title": "這是一段較長的卡片標題用來壓縮左側寬度", "body": ["內容說明文字"]}],
+        "side": [{"kind": "red", "title": "較長的卡片標題用來壓縮左側繪圖區", "body": ["內容說明文字"]}],
     }
     path = build_spec(one_slide([("band_chart", kw)]))
     frame = max(_autos(path, MSO_SHAPE.RECTANGLE), key=lambda s: s.width)

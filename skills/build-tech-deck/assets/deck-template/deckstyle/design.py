@@ -137,6 +137,9 @@ class Limits:
     steps_max_h: float
     columns_max_h: float
     chart_max_h: float
+    chart_min_row_h: float
+    chart_min_plot_h: float
+    side_max_frac: float
     flow_max_h: float
     caption_h: float
 
