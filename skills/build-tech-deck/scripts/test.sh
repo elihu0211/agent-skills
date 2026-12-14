@@ -76,6 +76,40 @@ cp "$tmp/good-deck.yml" "$hp/deck/deck.yml"
 hook --stop <<<"{}"
 [ "$rc" -eq 0 ] || { echo "FAIL: 規格修好後 Stop 應通過（$rc）：$(cat "$tmp/hook.err")" >&2; exit 1; }
 uv run scripts/hook.py --help > /dev/null
+# hook 印的違規清單取自引擎的 `issues`（折行、白話命名、文字互壓一視同仁），不自己逐項格式化而漏掉新檢查
+uv run --isolated --project "$TEMPLATE" python - "$skill" <<'PY'
+import json, subprocess, sys, tempfile
+from pathlib import Path
+from types import SimpleNamespace
+from unittest import mock
+
+from pptx import Presentation
+from pptx.util import Inches
+
+from deckstyle import lint, pipeline
+
+sys.path.insert(0, str(Path(sys.argv[1]) / "scripts"))
+import hook
+
+with tempfile.TemporaryDirectory() as tmp:
+    out = Path(tmp) / "o.pptx"
+    prs = Presentation()
+    slide = prs.slides.add_slide(prs.slide_layouts[6])
+    for top, text in ((1.0, "第一張卡片的說明文字"), (1.2, "第二張卡片壓上來")):
+        slide.shapes.add_textbox(Inches(1), Inches(top), Inches(4), Inches(0.5)).text_frame.text = text
+    prs.save(out)
+    result = pipeline.Result(out, 1, overlap=lint.lint_overlap(out))
+    assert result.overlap, "測試用的簡報要真的有文字互壓"
+    fake = SimpleNamespace(returncode=1, stdout=json.dumps(result.as_dict()), stderr="")
+    spec = Path(tmp) / "deck.yml"
+    spec.write_text("slides: []\n", encoding="utf-8")
+    proj = Path(tmp) / "proj"
+    proj.mkdir()
+    with mock.patch.object(hook.subprocess, "run", return_value=fake):
+        status, msg = hook.check(spec, proj, 30)
+    assert status == "fail" and "文字互壓" in msg, (status, msg)
+print("ok   hook 轉述引擎的違規清單")
+PY
 hook "--adapter plain --files $hp/deck/deck.yml" <<<""
 [ "$rc" -eq 0 ] || { echo "FAIL: plain adapter 應通過（$rc）" >&2; exit 1; }
 

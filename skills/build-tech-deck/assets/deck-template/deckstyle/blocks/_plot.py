@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+import itertools
 import math
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -25,6 +26,7 @@ PAD = 0.10  # 軸標籤與繪圖區之間
 TITLE_H = 0.30  # 軸名稱列
 TICK_H = 0.26  # 橫軸刻度列
 GAP_X = 0.14  # 標籤欄與繪圖區之間
+_TICK_GAP = 0.0  # 相鄰橫軸刻度字框之間至少留的空隙；字框已含左右各 0.05 的內距，框相接時字距仍有 0.1
 
 
 @dataclass(frozen=True)
@@ -243,13 +245,36 @@ def y_axis(
         )
 
 
+def fit_step(t: Theme, plot: Plot, lo: float, hi: float, step: float, fmt: str) -> float:
+    """橫軸刻度間距：從 `step` 起往上換成下一個好讀的間距（1、2、5 乘 10 的次方），直到相鄰兩個刻度字不互壓。
+
+    刻度字的寬由數值與格式決定、繪圖區的寬要等版面算完才知道（列名與數字欄先占掉），所以間距在畫的當下依實際寬度選，
+    而不是畫完再靠 lint 抓。剩兩個刻度時不再往上換（兩端的字距由繪圖區寬決定，不是刻度太密）。
+    """
+    tick = t.size("stat", "tick")
+
+    def collides(s: float) -> bool:
+        spans = []
+        for v in ticks_of(lo, hi, s):
+            half = (text_w(t, value_text(v, fmt), tick) + 0.1) / 2  # 與 `x_axis` 畫的字框同寬
+            spans.append((plot.px(v, lo, hi) - half, plot.px(v, lo, hi) + half))
+        return any(nxt[0] < cur[1] + _TICK_GAP for cur, nxt in itertools.pairwise(spans))
+
+    while len(ticks_of(lo, hi, step)) > 2 and collides(step):
+        step = nice_step(step * 1.01)
+    return step
+
+
 def x_axis(
     t: Theme, slide: Any, plot: Plot, lo: float, hi: float, step: float, fmt: str, *, grid: bool = False
 ) -> float:
-    """橫向數值軸：刻度值置中在每個刻度下方，回傳刻度列的底（軸名稱接在它下面）。"""
+    """橫向數值軸：刻度值置中在每個刻度下方，回傳刻度列的底（軸名稱接在它下面）。
+
+    繪圖區窄到相鄰刻度字會互壓時，自動改用較大的刻度間距（`fit_step`），刻度變少但每個都讀得到。
+    """
     tick = t.size("stat", "tick")
     th = line_h(t, tick)
-    for v in ticks_of(lo, hi, step):
+    for v in ticks_of(lo, hi, fit_step(t, plot, lo, hi, step, fmt)):
         xx = plot.px(v, lo, hi)
         if grid:
             line(t, slide, xx, plot.y, 0.0, vertical=True, h=plot.h)

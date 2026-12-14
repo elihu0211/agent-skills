@@ -432,3 +432,36 @@ def test_interval_chart_highlight_sub_section_and_dirs_have_no_overlap(build_spe
     assert "校正相鄰重疊" in texts and "敏感度分析：更換重抽法" in texts
     dashed = [s for s in _shapes(path) if s.shape_type == MSO_SHAPE_TYPE.LINE and s.line.dash_style is not None]
     assert len(dashed) == 2  # 分區標題上下兩段，不貫穿分區文字
+
+
+def test_interval_chart_thins_ticks_instead_of_overlapping_them(build_spec: Build) -> None:
+    """列名、數字欄與卡片欄把繪圖區擠窄時，橫軸刻度改用較大的間距，相鄰刻度字不互壓（不靠 lint 事後抓）。"""
+    from deckstyle import lint
+
+    kw = {
+        "x_title": "模型比照抄上週多差幾 m³（每週，95% 信賴區間）",
+        "fmt": "+#,##0",
+        "vmin": -2000,
+        "vmax": 2000,
+        "baseline": 0,
+        "dir_left": "← 較準",
+        "dir_right": "較差 →",
+        "items": [
+            {"label": "主要：每 14 天一組重抽", "est": 321, "lo": -323, "hi": 1856, "kind": "amber", "highlight": True},
+            {"label": "換法檢查：平均 14 天一組", "est": 321, "lo": -874, "hi": 1544, "kind": "gray"},
+            {"label": "對照：每週當獨立", "est": 321, "lo": -318, "hi": 943, "kind": "gray"},
+        ],
+        "side": [
+            {
+                "kind": "amber",
+                "title": "驗收 ②：95% 信賴區間含 0",
+                "badge": "無法判定",
+                "body": ["模型比照抄上週差 +321 m³（2,429 − 2,108）"],
+            },
+        ],
+    }
+    path = build_spec(one_slide([("interval_chart", kw)]))
+    assert lint.lint_overlap(path) == []
+    texts = {s.text_frame.text for s in _shapes(path) if s.has_text_frame}
+    assert "0" in texts  # 參考線的刻度留著
+    assert not {"−2,000", "−1,000"} <= texts  # 相鄰兩個擠不下，換成較大的間距

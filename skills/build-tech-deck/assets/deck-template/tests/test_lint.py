@@ -239,4 +239,6 @@ def test_overlap_is_part_of_the_result_and_the_cli(tmp_path: Path, capsys: pytes
     assert '"overlap": [' in capsys.readouterr().out
     result = pipeline.Result(out, 1, overlap=lint.lint_overlap(out))
     assert not result.ok and result.as_dict()["overlap"]
+    assert result.as_dict()["issues"] == result.issues()  # hook 直接印這份，新檢查不必另外接線
+    assert any("文字互壓" in line for line in result.as_dict()["issues"])
     assert any("文字互壓" in line for line in result.summary())

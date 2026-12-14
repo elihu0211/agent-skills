@@ -47,6 +47,7 @@ class Result:
             "wrap": self.wrap,
             "names": self.names,
             "overlap": self.overlap,
+            "issues": self.issues(),  # 給 hook 等外部流程直接印：新增的檢查跟著進來，呼叫端不必逐項認得
             "stale_reason": self.stale,
         }
 

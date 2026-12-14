@@ -208,13 +208,8 @@ def check(spec: Path, root: Path, timeout: float) -> tuple[str, str]:
         except ValueError:
             payload = None
         if isinstance(payload, dict) and not payload.get("ok", True):
-            lines: list[str] = []
-            for w in payload.get("wrap", []):
-                lines.append(
-                    f"第 {w['slide']} 頁 {w['where']}：{w['type']}（估 {w['width_pt']}pt > {w['limit_pt']}pt）「{w['text']}」"
-                )
-            for n in payload.get("names", []):
-                lines.append(f"第 {n['slide']} 頁 {n['where']}：{n['type']}「{n['text']}」，改成白話的功能名稱")
+            # 違規清單由引擎自己格式化（`Result.issues()`）：檢查項目增減不必改這裡，也不會漏報
+            lines = [x for x in payload.get("issues", []) if isinstance(x, str)]
             if lines:
                 more = f"\n…另有 {len(lines) - LIMIT} 行" if len(lines) > LIMIT else ""
                 return "fail", "\n".join(lines[:LIMIT]) + more
