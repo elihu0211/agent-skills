@@ -223,6 +223,15 @@ _AXIS = {
     "additionalProperties": False,
 }
 
+
+def _floor(t: Theme, kw: Mapping[str, Any], ctx: Context) -> float:
+    """卡片欄疊起來的高度與繪圖區至少 `chart-min-plot-h` 的圖高取大者。"""
+    own = _TITLE_H + t.limits.chart_min_plot_h + _TICK_H + _AXIS_H
+    if own > ctx.avail + 1e-6:
+        raise SpecError(f"散佈圖要讀得清楚至少 {own:.2f} 吋，整頁只有 {ctx.avail:.2f} 吋：減少同頁區塊或拆頁")
+    return max(side_floor(t, kw.get("side"), side_col(t, kw.get("side"), ctx.side_min), avail=ctx.avail), own)
+
+
 BLOCK = Block(
     name="scatter",
     fields={
@@ -243,7 +252,7 @@ BLOCK = Block(
     check=_check,
     height=lambda t, kw, share: min(share, t.limits.chart_max_h),
     side=lambda t, kw: side_width(t, kw["side"]) if kw.get("side") else 0.0,
-    floor=lambda t, kw, ctx: side_floor(t, kw.get("side"), side_col(t, kw.get("side"), ctx.side_min), avail=ctx.avail),
+    floor=_floor,
     data=True,
     exhibit=True,
 )

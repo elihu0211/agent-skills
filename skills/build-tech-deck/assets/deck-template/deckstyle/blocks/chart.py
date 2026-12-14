@@ -582,6 +582,34 @@ def _outline(kw: Mapping[str, Any]) -> str:
     return "\n\n".join(out)
 
 
+def _own_floor(t: Theme, kw: Mapping[str, Any]) -> tuple[float, str]:
+    """圖自己最矮能畫到多高（英吋）才讀得清楚，與算法的說明：橫條圖每根長條至少 `chart-min-row-h`、
+    多系列每多一條再加一條的高；其餘圖的繪圖區至少 `chart-min-plot-h`。不含右側卡片欄。"""
+    kind, cats, series = kw.get("type", "column"), kw["categories"], kw["series"]
+    legend = kw.get("legend")
+    legend = (len(series) > 1 or kind == "pie") if legend is None else legend
+    bottom = _CHART_LEGEND_H if legend and kind != "waterfall" else _CHART_PAD
+    head = 0.34 if kw.get("title") else 0.0
+    if kind == "bar":
+        top = _REF_LABEL_H if kw.get("refs") else (_CHART_PAD if kw.get("labels", True) else _CHART_AXIS_H)
+        band = t.limits.chart_min_row_h + (len(series) - 1) * 0.24
+        return head + top + band * len(cats) + bottom, f"{len(cats)} 個類別，每個類別至少 {band:.2f} 吋"
+    axis = t.size("chart", "text") / 72 * t.type.line_em + 0.04 + _CHART_PAD  # 繪圖區下方的類別標籤列
+    return head + t.limits.chart_min_plot_h + axis + bottom, f"繪圖區至少 {t.limits.chart_min_plot_h:.2f} 吋"
+
+
+def _floor(t: Theme, kw: Mapping[str, Any], ctx: Context) -> float:
+    """卡片欄疊起來的高度與圖自己的最矮高度取大者；圖自己就比整頁還高，點名類別數並說出改法。"""
+    own, how = _own_floor(t, kw)
+    if own > ctx.avail + 1e-6:
+        kind = _CHART_NAMES[kw.get("type", "column")]
+        raise SpecError(
+            f"{kind}要讀得清楚至少 {own:.2f} 吋（{how}），整頁只有 {ctx.avail:.2f} 吋："
+            "減少類別（合併成「其他」）、改成直條圖或拆成兩頁"
+        )
+    return max(side_floor(t, kw.get("side"), side_col(t, kw.get("side"), ctx.side_min), avail=ctx.avail), own)
+
+
 BLOCK = Block(
     name="chart",
     fields={
@@ -606,7 +634,7 @@ BLOCK = Block(
     height=lambda t, kw, share: min(share, t.limits.chart_max_h),
     data=True,
     side=lambda t, kw: side_width(t, kw["side"]) if kw.get("side") else 0.0,
-    floor=lambda t, kw, ctx: side_floor(t, kw.get("side"), side_col(t, kw.get("side"), ctx.side_min), avail=ctx.avail),
+    floor=_floor,
     label=lambda t, kw: bar_label_need(kw["categories"], t.size("chart", "text")) if kw.get("type") == "bar" else 0.0,
     exhibit=True,
 )

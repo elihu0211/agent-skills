@@ -138,7 +138,7 @@ def draw(
     plot = Plot(
         t.layout.left + ylab_w + PAD, top, area_w - ylab_w - PAD - refs_reserve(t, refs), box_h - (top - y) - cat_h
     )
-    need_height("箱形圖", plot.h)
+    need_height("箱形圖", plot.h, t.limits.chart_min_plot_h)
     if y_title:
         axis_title(t, slide, t.layout.left, y, area_w, y_title)
     frame(
@@ -240,7 +240,7 @@ def _outline(kw: Mapping[str, Any]) -> str:
 
 def _floor(t: Theme, kw: Mapping[str, Any], ctx: Context) -> float:
     top = (TITLE_H if kw.get("y_title") else 0.0) + (0.1 if kw.get("refs") else 0.0)
-    return floor_of(t, kw, ctx, top + line_h(t, t.size("stat", "label")) + 0.06 + 0.6)
+    return floor_of(t, kw, ctx, top + line_h(t, t.size("stat", "label")) + 0.06 + t.limits.chart_min_plot_h)
 
 
 BLOCK = Block(
