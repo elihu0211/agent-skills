@@ -1,0 +1,298 @@
+"""圖解的集中設定與意圖欄位：佈局、外形、線條只來自 `design.yml`，規格只寫誰在哪一格、誰疊成金字塔。"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from dataclasses import replace
+from pathlib import Path
+from typing import Any
+
+import pytest
+from conftest import ALL_TEMPLATES, TEMPLATES, load_template_spec, one_slide
+from pptx import Presentation
+from pptx.enum.shapes import MSO_SHAPE, MSO_SHAPE_TYPE
+from pptx.util import Inches
+
+from deckstyle import design, engine, lint, yamlio
+from deckstyle.draw import edge_label_color, edge_style, note_colors
+from deckstyle.spec import SEMANTIC, SpecError
+from deckstyle.theme import Theme
+
+Build = Callable[..., Path]
+
+TIERS = [
+    {"id": "a", "col": 0, "row": 0, "kind": "blue", "title": "計畫"},
+    {"id": "b", "col": 0, "row": 1, "kind": "indigo", "title": "執行"},
+    {"id": "c", "col": 0, "row": 2, "kind": "green", "title": "現場"},
+]
+
+
+def _graph(nodes: list[dict[str, Any]], **kw: Any) -> dict[str, Any]:
+    return one_slide([("arch_graph", {"nodes": nodes, "cols": 2, "rows": 3, **kw})])
+
+
+def _shapes(out: Path) -> list[Any]:
+    return list(Presentation(str(out)).slides[1].shapes)
+
+
+def _box(out: Path, title: str) -> Any:
+    return next(s for s in _shapes(out) if s.has_text_frame and s.text_frame.text.startswith(title))
+
+
+def _auto(out: Path, kind: MSO_SHAPE) -> Any:
+    return next(s for s in _shapes(out) if s.shape_type == MSO_SHAPE_TYPE.AUTO_SHAPE and s.auto_shape_type == kind)
+
+
+def _with(theme: Theme, **diagram: float) -> Theme:
+    """改掉 `design.yml` 的幾個 diagram 值後的佈景主題。"""
+    return replace(theme, design=replace(theme.design, diagram=replace(theme.diagram, **diagram)))
+
+
+def _luminance(rgb: Any) -> float:
+    parts = [v / 255 for v in rgb]
+    r, g, b = (v / 12.92 if v <= 0.04045 else ((v + 0.055) / 1.055) ** 2.4 for v in parts)
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b
+
+
+def _contrast(a: Any, b: Any) -> float:
+    hi, lo = sorted((_luminance(a), _luminance(b)), reverse=True)
+    return (hi + 0.05) / (lo + 0.05)
+
+
+# ---- 集中設定 ----
+@pytest.mark.parametrize(
+    ("edit", "message"),
+    [
+        (lambda d: d.pop("diagram"), "diagram"),
+        (lambda d: d["diagram"].pop("row-gap"), "缺 row_gap"),
+        (lambda d: d["diagram"].update(extra=1), "未知 extra"),
+        (lambda d: d["diagram"].update(**{"pyramid-top": 1.2}), "pyramid-top"),
+        (lambda d: d["diagram"].update(**{"arrow-shaft": 1}), "arrow-shaft"),
+        (lambda d: d["edges"].pop("dashed"), "edges"),
+        (lambda d: d["edges"].update(dotted={"tone": "ink", "dash": True}), "edges"),
+        (lambda d: d["edges"]["green"].update(tone="#00FF00"), "tone"),
+    ],
+)
+def test_invalid_diagram_settings_are_rejected(edit: Any, message: str) -> None:
+    data = yamlio.load(design.DESIGN_PATH)
+    edit(data)
+    with pytest.raises(design.DesignError, match=message):
+        design.parse(data)
+
+
+@pytest.mark.parametrize("kind", design.EDGE_KINDS)
+def test_edges_meet_non_text_contrast_on_paper_and_white(kind: str, theme: Theme) -> None:
+    """線條是讀圖必需的資訊：對紙色與白底都至少 3:1（WCAG 2.2 的 1.4.11）。"""
+    color, _ = edge_style(theme, kind)
+    paper = type(theme.ink).from_string(theme.brand.hex("paper"))
+    assert min(_contrast(color, paper), _contrast(color, theme.white)) >= 3
+
+
+def test_edge_kinds_do_not_rely_on_colour_alone(theme: Theme) -> None:
+    """候選與攔截用虛線，和一般、確定的實線在黑白列印時也分得開。"""
+    assert {k: edge_style(theme, k)[1] for k in design.EDGE_KINDS} == {
+        "forward": False,
+        "green": False,
+        "dashed": True,
+        "blocked": True,
+    }
+
+
+def test_unwritten_edge_kind_is_forward(theme: Theme) -> None:
+    assert edge_style(theme, None) == edge_style(theme, "forward")
+
+
+def test_changing_the_setting_changes_the_drawing(build_spec: Build, theme: Theme) -> None:
+    """改 `design.yml` 一處就改到圖：金字塔上層的寬跟著 `pyramid-top` 走。"""
+    spec = _graph(TIERS, pyramid=["a", "b", "c"])
+    narrow = _box(build_spec(spec, _with(theme, pyramid_top=0.4)), "計畫").width
+    wide = _box(build_spec(spec, _with(theme, pyramid_top=0.8)), "計畫").width
+    assert wide == pytest.approx(2 * narrow, rel=0.01)
+
+
+# ---- 配色與線條 ----
+@pytest.mark.parametrize("kind", SEMANTIC)
+def test_titles_share_one_ink_whatever_the_kind(kind: str, theme: Theme) -> None:
+    """語義只由框線與淡底表示；標題若有的上色、有的墨色，同一張圖看起來就像兩套樣式。"""
+    assert {theme.cards[k].head for k in (kind, f"{kind}_fill")} == {theme.ink}
+    assert note_colors(theme, kind)[1] == theme.ink
+
+
+def test_flow_arrows_follow_the_central_edge_style(build_spec: Build, theme: Theme) -> None:
+    """流程區塊的箭頭不另外取色，和架構圖的一般連線同一個設定。"""
+    flow = {"items": [{"title": "收單"}, {"title": "結案"}]}
+    arrow = next(s for s in _shapes(build_spec(one_slide([("flow", flow)]))) if s.shape_type == MSO_SHAPE_TYPE.LINE)
+    assert arrow.line.color.rgb == edge_style(theme, "forward")[0]
+
+
+def test_boxes_are_lighter_than_the_arrows(theme: Theme) -> None:
+    """框線比連線細：視線先落在字與流向，不落在框。"""
+    assert all(theme.cards[k].weight < theme.line_strong for k in (*SEMANTIC, "gray", "white"))
+
+
+def test_neutral_box_has_a_visible_outline(theme: Theme) -> None:
+    """灰底和紙色幾乎同亮度，沒有邊線就看不出是一個方框。"""
+    assert theme.cards["gray"].line != theme.cards["gray"].fill
+
+
+@pytest.mark.parametrize("kind", design.EDGE_KINDS)
+def test_edge_labels_meet_text_contrast(kind: str, theme: Theme) -> None:
+    paper = type(theme.ink).from_string(theme.brand.hex("paper"))
+    assert min(_contrast(edge_label_color(theme, kind), bg) for bg in (paper, theme.white)) >= 4.5
+
+
+# ---- 金字塔 ----
+def test_pyramid_widens_evenly_and_stays_centred(build_spec: Build, theme: Theme) -> None:
+    out = build_spec(_graph(TIERS, pyramid=["a", "b", "c"]))
+    a, b, c = (_box(out, n) for n in ("計畫", "執行", "現場"))
+    assert a.width == pytest.approx(c.width * theme.diagram.pyramid_top, rel=0.01)
+    assert b.width - a.width == pytest.approx(c.width - b.width, abs=Inches(0.01))
+    centres = [s.left + s.width / 2 for s in (a, b, c)]
+    assert max(centres) - min(centres) <= Inches(0.01)
+
+
+def test_pyramid_grows_when_the_top_tier_needs_room(build_spec: Build, theme: Theme) -> None:
+    """上層的字比設定的寬度長時整座加寬，不讓字折行；規格不必寫寬度。"""
+    nodes = [{**TIERS[0], "title": "企業資源規劃與銷售預測計畫系統平台"}, *TIERS[1:]]
+    spec = _graph(nodes, pyramid=["a", "b", "c"])
+    out = build_spec(spec)
+    top, base = _box(out, "企業"), _box(out, "現場")
+    assert theme.diagram.pyramid_top * base.width < top.width <= base.width
+    assert lint.lint_wrap(out) == []
+
+
+@pytest.mark.parametrize(
+    ("change", "pyramid"),
+    [
+        ({}, ["a", "x"]),  # 不存在的節點
+        ({}, ["a"]),  # 只有一層
+        ({}, ["c", "b", "a"]),  # 由下而上
+        ({"col": 1}, ["a", "b", "c"]),  # 不同欄
+        ({"shape": "roof"}, ["a", "b", "c"]),  # 不是方框
+    ],
+)
+def test_malformed_pyramid_is_rejected(build_spec: Build, change: dict[str, Any], pyramid: list[str]) -> None:
+    with pytest.raises(SpecError, match="pyramid"):
+        build_spec(_graph([{**TIERS[0], **change}, *TIERS[1:]], pyramid=pyramid))
+
+
+# ---- 同格並排、方向箭頭與屋頂 ----
+def _arrows() -> list[dict[str, Any]]:
+    cell = {"col": 1, "row": 0, "row_span": 3}
+    return [
+        {"id": "down", **cell, "shape": "arrow-down", "kind": "blue", "title": "指令"},
+        {"id": "up", **cell, "shape": "arrow-up", "kind": "green", "title": "實績"},
+    ]
+
+
+def test_nodes_in_one_cell_share_it_side_by_side(build_spec: Build, theme: Theme) -> None:
+    out = build_spec(_graph([*TIERS, *_arrows()]))
+    down, up = _auto(out, MSO_SHAPE.DOWN_ARROW), _auto(out, MSO_SHAPE.UP_ARROW)
+    assert down.width == pytest.approx(up.width, abs=Inches(0.01))
+    assert up.left - (down.left + down.width) == pytest.approx(Inches(theme.diagram.cell_gap), abs=Inches(0.01))
+
+
+def test_arrow_text_stays_inside_the_shaft(build_spec: Build, theme: Theme) -> None:
+    """字只放在箭桿：不進箭頭頭部，寬度是箭頭寬乘 `arrow-shaft`。"""
+    out = build_spec(_graph([*TIERS, *_arrows()]))
+    arrow, text = _auto(out, MSO_SHAPE.DOWN_ARROW), _box(out, "指令")
+    head = arrow.adjustments[1] * min(arrow.width, arrow.height)
+    assert text.width == pytest.approx(arrow.width * theme.diagram.arrow_shaft, rel=0.01)
+    assert text.top + text.height <= arrow.top + arrow.height - head + Inches(0.01)
+    assert head <= Inches(theme.diagram.arrow_head_h) + Inches(0.01)
+
+
+def test_roof_is_a_trapezoid_with_text_between_the_slopes(build_spec: Build, theme: Theme) -> None:
+    roof = {"id": "r", "col": 0, "row": 0, "col_span": 2, "shape": "roof", "kind": "solid_dark", "title": "準時交貨"}
+    out = build_spec(_graph([roof, *[{**n, "row": n["row"] + 1} for n in TIERS[:2]]]))
+    shape, text = _auto(out, MSO_SHAPE.TRAPEZOID), _box(out, "準時")
+    inset = shape.height * theme.diagram.roof_slope
+    assert text.left == pytest.approx(shape.left + inset, abs=Inches(0.01))
+    assert text.width == pytest.approx(shape.width - 2 * inset, abs=Inches(0.01))
+
+
+@pytest.mark.parametrize("extra", [{"badge": "1"}, {"badges": ["雲"]}])
+def test_silhouettes_take_no_badge(build_spec: Build, extra: dict[str, Any]) -> None:
+    arrows = _arrows()
+    with pytest.raises(SpecError, match="徽章"):
+        build_spec(_graph([*TIERS, {**arrows[0], **extra}]))
+
+
+def test_direction_arrows_take_no_edges(build_spec: Build) -> None:
+    with pytest.raises(SpecError, match="不接連線"):
+        build_spec(_graph([*TIERS, *_arrows()], edges=[{"from": "a", "to": "down"}]))
+
+
+def test_side_by_side_nodes_take_no_edge_between_them(build_spec: Build) -> None:
+    pair = [{"id": n, "col": 0, "row": 0, "title": n} for n in ("左", "右")]
+    with pytest.raises(SpecError, match="同一格"):
+        build_spec(_graph(pair, edges=[{"from": "左", "to": "右"}]))
+
+
+def test_text_too_tall_for_an_arrow_stops_the_build(build_spec: Build) -> None:
+    arrow = {**_arrows()[0], "row_span": 1, "sub": "\n".join("一二三四五六七八九十甲乙")}
+    with pytest.raises(SpecError, match="放不下文字"):
+        build_spec(_graph([*TIERS, arrow, *[{**n, "id": n["id"] + "2", "col": 1} for n in TIERS[1:]]]))
+
+
+# ---- 泳道的箭頭標籤 ----
+def _lanes(label: str, step: int = 1) -> dict[str, Any]:
+    steps: list[dict[str, Any]] = [
+        {"lane": 0, "title": "接單", "kind": "blue"},
+        {"lane": 1, "title": "派工", "kind": "indigo"},
+        {"lane": 0, "title": "結案", "kind": "green"},
+    ]
+    steps[step]["edge_label"] = label
+    return one_slide([("swimlane", {"lanes": [{"name": "計畫"}, {"name": "現場"}], "steps": steps})])
+
+
+def test_swimlane_label_sits_clear_of_its_line(build_spec: Build, theme: Theme) -> None:
+    out = build_spec(_lanes("製令"))
+    label = _box(out, "製令")
+    step = _box(out, "接單")
+    line_y = step.top + step.height / 2
+    assert label.left >= step.left + step.width
+    assert line_y - (label.top + label.height) == pytest.approx(Inches(theme.diagram.label_lift), abs=Inches(0.01))
+    assert lint.lint_overlap(out) == []
+
+
+def test_swimlane_first_step_has_no_incoming_arrow_to_label(build_spec: Build) -> None:
+    with pytest.raises(SpecError, match="第一步"):
+        build_spec(_lanes("製令", step=0))
+
+
+def test_swimlane_label_too_long_stops_the_build(build_spec: Build) -> None:
+    with pytest.raises(SpecError, match="edge-label"):
+        build_spec(_lanes("這一條箭頭上的標籤寫得比兩個方框之間的空隙長得多所以放不下"))
+
+
+# ---- 範本 ----
+@pytest.mark.parametrize("name", ALL_TEMPLATES)
+def test_every_template_builds_clean(name: str, tmp_path: Path, theme: Theme) -> None:
+    spec = load_template_spec(name)
+    out = tmp_path / "t.pptx"
+    engine.build(spec, out, TEMPLATES / name, theme)
+    assert lint.lint_wrap(out) == []
+    assert lint.lint_overlap(out) == []
+    assert lint.lint_names(out, spec["lint"]["deny"]) == []
+
+
+def test_architecture_template_keeps_few_colours_per_page() -> None:
+    """一頁最多三種語義色；並列的元件不各給一色（style.md〈色票語義〉）。"""
+    for page in load_template_spec("architecture")["slides"]:
+        for block in page["blocks"]:
+            kinds = {it.get("kind") for it in (*block.get("nodes", ()), *block.get("steps", ()))} & set(SEMANTIC)
+            assert len(kinds) <= 3, page["title"]
+
+
+def test_architecture_template_writes_no_sizes() -> None:
+    """架構圖範本示範「只寫意圖」：節點不覆寫字級，圖上沒有任何寬度或比例。"""
+    nodes = [
+        nd
+        for page in load_template_spec("architecture")["slides"]
+        for block in page["blocks"]
+        for nd in block.get("nodes", ())
+    ]
+    assert nodes
+    assert all(isinstance(v, (str, int)) for nd in nodes for v in nd.values())
+    assert not any({"tfs", "bfs"} & nd.keys() for nd in nodes)

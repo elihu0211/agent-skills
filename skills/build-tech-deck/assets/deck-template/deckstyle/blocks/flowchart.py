@@ -21,7 +21,20 @@ from typing import Any
 from pptx.enum.shapes import MSO_SHAPE
 from pptx.enum.text import MSO_ANCHOR, PP_ALIGN
 
-from ..draw import badge, badge_fill, card, card_text_height, edge_style, outline, pill, pill_kind, seg, text_box
+from ..design import EDGE_KINDS
+from ..draw import (
+    badge,
+    badge_fill,
+    card,
+    card_text_height,
+    edge_label_color,
+    edge_style,
+    outline,
+    pill,
+    pill_kind,
+    seg,
+    text_box,
+)
 from ..flowlayout import DIRECTIONS, Edge, Layout, Node, Rect, Spacing, layout
 from ..measure import line_height, text_em
 from ..outline import md_table
@@ -43,7 +56,6 @@ SHAPES: dict[str, Any] = {
     "preparation": MSO_SHAPE.FLOWCHART_PREPARATION,
     "connector": MSO_SHAPE.FLOWCHART_CONNECTOR,
 }
-EDGE_KINDS = ("forward", "green", "dashed", "blocked")
 EDGE_ARROWS = ("forward", "both", "none")
 
 #: 各符號的字能用的內框：左右各內縮寬的比例、上緣與下緣各內縮高的比例（照 PowerPoint 圖案的斜邊與曲線）
@@ -61,12 +73,9 @@ _INSET: dict[str, tuple[float, float, float]] = {
 }
 _PAD_X = 0.10  # 內框左右再留的空白（英吋）
 _AIR = 0.12  # 方框類符號文字上下的空白（英吋）
-_DIAMOND_AIR = 0.08
 _MIN_W = 1.25  # 一般節點最窄（英吋）：字少的節點也留得出符號的樣子
 _CONNECTOR_D = 0.46  # 接點的直徑
-_PILL_H = 0.22
 _SLACK = 0.02  # 估寬剛好等於可用寬時，浮點誤差會讓零折行檢查判成超出
-_BLOCK_MARK_D = 0.22
 _SPACING = Spacing()
 
 
@@ -121,7 +130,7 @@ def _need_h(t: Theme, shape: str, tx: _Text, w: float) -> float:
     _, _, iw, _ = _inner(shape, 0, 0, w, 1.0)
     th = _text_h(t, tx, iw)
     if shape == "decision":
-        return (th + 2 * _DIAMOND_AIR) / (1 - 2 * _INSET["decision"][1])
+        return (th + 2 * t.diagram.diamond_air) / (1 - 2 * _INSET["decision"][1])
     if shape == "database":
         # 圓柱上弧占 min(寬, 高)／4、下弧占／8：比寬矮時字的內框是高的 5/8，比寬高時是高減 3·寬／8
         tall = (th + 2 * _AIR) / (1 - 3 / 8)
@@ -375,7 +384,7 @@ def draw(
                 "✕",
                 fill=t.tones["red"].line,
                 ink=t.white,
-                d=_BLOCK_MARK_D,
+                d=t.diagram.blocked_mark_d,
                 fs=t.size("flowchart", "blocked_mark"),
             )
         if not ed.get("label"):
@@ -396,7 +405,16 @@ def draw(
         rect, j = spot
         placed_labels.append(rect)
         align = PP_ALIGN.RIGHT if rect[0] + rect[2] <= min(segs[j][0][0], segs[j][1][0]) + 1e-6 else PP_ALIGN.LEFT
-        text_box(t, slide, *rect, ed["label"], size=t.type.label, color=color, bold=True, align=align)
+        text_box(
+            t,
+            slide,
+            *rect,
+            ed["label"],
+            size=t.type.label,
+            color=edge_label_color(t, ed.get("kind")),
+            bold=True,
+            align=align,
+        )
 
     # 3. 節點（畫在連線之上；連線端點離邊框一小段，不會被蓋住）
     for nd in nodes:
@@ -451,7 +469,15 @@ def draw(
         else:
             pw = 0.16 + 0.11 * sum(1.35 if ord(c) > 127 else 0.72 for c in b_str)
             pill(
-                t, slide, x, yy - _PILL_H / 2, pw, _PILL_H, b_str, kind=pill_kind(kind), fs=t.size("flowchart", "pill")
+                t,
+                slide,
+                x,
+                yy - t.diagram.pill_h / 2,
+                pw,
+                t.diagram.pill_h,
+                b_str,
+                kind=pill_kind(kind),
+                fs=t.size("flowchart", "pill"),
             )
     return lay.height
 

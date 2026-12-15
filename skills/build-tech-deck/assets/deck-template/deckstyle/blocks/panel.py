@@ -10,7 +10,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from ..draw import card_stack, kind_head, kind_line, line, rect, stack_need, text_box
+from ..draw import card_stack, kind_line, line, rect, stack_need, text_box
 from ..measure import require_fit
 from ..outline import md_titled
 from ..schema import BOOL, NUM
@@ -81,7 +81,7 @@ def draw(
         line(t, slide, x, y, w, color=kind_line(t, kind), weight=2.0)
         text_box(
             t, slide, x + _PAD, y + 0.08, w - 2 * _PAD, head - 0.08, p["title"],
-            size=t.size("panel", "title"), color=kind_head(t, kind), bold=True,
+            size=t.size("panel", "title"), color=t.ink, bold=True,
         )  # fmt: skip
         top = y + head + _HEAD_GAP
         card_stack(t, slide, x + _PAD, top, w - 2 * _PAD, y + h - _PAD - top, p["items"], bullet)

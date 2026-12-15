@@ -22,7 +22,7 @@ from . import brand as brand_mod
 from . import design as design_mod
 from .brand import Brand, Typeface
 from .config import DEFAULT_LANG
-from .design import Design, Frame, Layout, Limits, Lint, Page, Type
+from .design import Design, Diagram, Frame, Layout, Limits, Lint, Page, Type
 from .spec import SEMANTIC
 
 # 語義 kind 與色票色族不同名的：kind 的 `red` 取色族 `rose`（品牌語義色 `danger` 預設也指向它）
@@ -97,6 +97,14 @@ class Theme:
         return self.design.limits
 
     @property
+    def diagram(self) -> Diagram:
+        return self.design.diagram
+
+    def edge_tone(self, tone: str) -> RGBColor:
+        """連線的顏色角色（`design.yml` 的 `edges`）→ 品牌色。"""
+        return {"ink": self.ink, "gray": self.gray, "muted": self.muted}.get(tone) or self.tones[tone].line
+
+    @property
     def page(self) -> Page:
         return self.design.page
 
@@ -147,14 +155,15 @@ class Theme:
         tones = {k: Tone(c(f), c(f"{f}-text"), c(f"{f}-lite")) for k, f in family.items()}
         weight = design.geometry
         cards = {
-            "gray": Card(gray_fill, gray_fill, ink, ink, weight.normal_pt),  # neutral
+            "gray": Card(gray_fill, rule, ink, ink, weight.hair_pt),  # 中性：細灰邊，在暖白紙底上才看得出框
             "white": Card(white, rule, ink, ink, weight.normal_pt),
             "dark": Card(white, ink, ink, ink, weight.strong_pt),
             "solid_dark": Card(ink, ink, rule, white, weight.strong_pt),
         }
         for kind, tone in tones.items():  # blue＝system、indigo＝auth、green＝success、amber＝external、red＝error
-            cards[kind] = Card(white, tone.line, ink, tone.text, weight.strong_pt)
-            cards[f"{kind}_fill"] = Card(tone.tint, tone.line, ink, tone.text, weight.strong_pt)
+            # 標題一律墨色，語義只由框線（與淡底）表示；框線比連線細，視線先落在字與流向
+            cards[kind] = Card(white, tone.line, ink, ink, weight.normal_pt)
+            cards[f"{kind}_fill"] = Card(tone.tint, tone.line, ink, ink, weight.normal_pt)
         muted = c("slate-mute")
         return cls(
             brand=brand,

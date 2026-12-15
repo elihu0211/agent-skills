@@ -1,7 +1,7 @@
 """命令列入口：`deckstyle new | build | preview | lint | outline | inspect | readme | schema | template | theme | doctor`。
 
     uv run deckstyle new deck/                       # 從範本建一份簡報（deck.yml 與 screens/）
-    uv run deckstyle new deck/ --template flowchart  # 流程說明範本；--list 列出全部範本
+    uv run deckstyle new deck/ --template flowchart  # 流程說明範本（架構圖用 architecture）；--list 列出全部
     uv run deckstyle build deck/                     # 建置並跑 lint；加 --pdf 另匯出向量 PDF（PowerPoint，沒有才用 LibreOffice）
     uv run deckstyle preview deck/ --watch           # 建置、轉成逐頁 PNG 與接觸表，來源一變就重建
     uv run deckstyle lint out.pptx --deny shop-api   # 只檢查既有的 .pptx

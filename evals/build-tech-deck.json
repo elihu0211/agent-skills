@@ -30,9 +30,19 @@
       "id": "swimlane-flow-transparency",
       "query": "請在簡報中繪製三泳道流程圖，連接線上的標籤文字背景要透明，不要有一塊塊白底覆蓋。",
       "expected_behavior": [
-        "使用範本引擎既有的 swimlane（跨角色時序）區塊，欄位寫在 deck.yml，不手動拖曳形狀；並說明 swimlane 本身沒有 edge label（flow／arch-graph 的連線標籤則為透明無填色）",
+        "使用範本引擎既有的 swimlane（跨角色時序）區塊，欄位寫在 deck.yml，不手動拖曳形狀；箭頭上的字寫在步驟的 edge-label，標籤文字框由引擎畫成透明無填色",
         "步驟與節點語義用 kind 表示，不寫色碼",
         "若現有區塊不夠，依 references/patterns.md 的擴充守則在引擎新增，簽章為 (t, slide, y, height, ctx, *, 欄位…) -> 實際佔用的高度，並透過 REGISTRY 動態註冊（不手動改寫 spec.py、schema.py、outline.py）"
+      ]
+    },
+    {
+      "id": "architecture-diagram-intent-only",
+      "query": "簡報第 3 頁要放三層系統架構圖，上窄下寬，右邊一支往下、一支往上的大箭頭，線條和顏色整份投影片要一致。",
+      "expected_behavior": [
+        "從 deckstyle new --template architecture 的分層頁改起，用 arch-graph 的 pyramid 列出三層節點，不在規格寫寬度或比例",
+        "兩支箭頭用 shape: arrow-down 與 arrow-up，寫在同一格並以 row-span 貫穿各層，不對箭頭拉連線",
+        "顏色用 kind、線條用邊的 kind 表示；要調整佈局或線條樣式時改 design.yml 的 diagram 或 edges，色碼只改 _brand.yml",
+        "建置後零折行、文字互壓與白話命名檢查通過，並用 preview 逐頁目視"
       ]
     },
     {

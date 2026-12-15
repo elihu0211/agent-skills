@@ -145,6 +145,59 @@ class Limits:
 
 
 @dataclass(frozen=True)
+class Diagram:
+    """圖解的佈局與外形（英吋與比例）；各值的意義見 `design.yml` 的 `diagram`。"""
+
+    col_gap: float
+    col_gap_3: float
+    col_gap_flow: float
+    col_gap_min: float
+    row_gap: float
+    row_gap_2: float
+    header_h: float
+    zone_pad: float
+    cell_gap: float
+    pyramid_top: float
+    tier_gap: float
+    tier_max_h: float
+    lane_label_w: float
+    step_max_w: float
+    step_max_h: float
+    arrow_shaft: float
+    arrow_head_h: float
+    arrow_head_frac: float
+    roof_slope: float
+    shape_pad: float
+    diamond_air: float
+    pill_h: float
+    blocked_mark_d: float
+    label_margin: float
+    label_pad: float
+    label_lift: float
+
+    def __post_init__(self) -> None:
+        for name in ("pyramid_top", "arrow_shaft", "arrow_head_frac"):
+            if not 0 < getattr(self, name) < 1:
+                raise DesignError(f"diagram：{name.replace('_', '-')} 是比例，須在 (0, 1)：{getattr(self, name)!r}")
+
+
+#: 邊的種類：一般、確定、候選、攔截（帶 ✕）；`design.yml` 的 `edges` 每種各給一個樣式
+EDGE_KINDS = ("forward", "green", "dashed", "blocked")
+#: 連線可用的顏色角色：墨色、深灰、輔助灰與語義色
+EDGE_TONES = ("ink", "gray", "muted", "blue", "indigo", "green", "amber", "red")
+
+
+@dataclass(frozen=True)
+class EdgeStyle:
+    tone: str
+    dash: bool
+
+    def __post_init__(self) -> None:
+        if self.tone not in EDGE_TONES:
+            raise DesignError(f"edges：tone 須為 {'、'.join(EDGE_TONES)}：{self.tone!r}")
+
+
+@dataclass(frozen=True)
 class Page:
     transition: str
     footer: bool
@@ -179,6 +232,8 @@ class Design:
     frame: Frame
     type: Type
     limits: Limits
+    diagram: Diagram
+    edges: Mapping[str, EdgeStyle]  # 邊的 kind → 顏色角色與虛實
     page: Page
     lint: Lint
     blocks: Mapping[str, Mapping[str, Size]]  # 區塊（kebab-case 名稱）→ 局部字級名稱（snake_case）→ pt
@@ -269,13 +324,20 @@ def _sizes(table: Any, scale: Mapping[str, float]) -> Mapping[str, Mapping[str, 
     return MappingProxyType(out)
 
 
+def _edges(table: Any) -> Mapping[str, EdgeStyle]:
+    """`edges` 區段：每種邊各一個樣式，不多不少。"""
+    if not isinstance(table, Mapping) or set(table) != set(EDGE_KINDS):
+        raise DesignError(f"edges 須剛好有 {'、'.join(EDGE_KINDS)} 四種")
+    return MappingProxyType({kind: _build(EdgeStyle, table[kind], f"edges {kind}") for kind in EDGE_KINDS})
+
+
 def parse(data: Any) -> Design:
     """驗證已解析的 YAML 並建出 `Design`；任何不合規格都丟 `DesignError`。"""
     if not isinstance(data, Mapping):
         raise DesignError("最上層須為對應表")
     if data.get("schema") != SCHEMA:
         raise DesignError(f"schema 須為 {SCHEMA}：{data.get('schema')!r}")
-    sections = {"geometry", "layout", "frame", "scale", "type", "limits", "page", "lint", "blocks"}
+    sections = {"geometry", "layout", "frame", "scale", "type", "limits", "diagram", "edges", "page", "lint", "blocks"}
     if unknown := set(data) - sections - {"schema"}:
         raise DesignError(f"未知的區段 {', '.join(sorted(map(str, unknown)))}")
     scale = _scale(data.get("scale"))
@@ -285,6 +347,8 @@ def parse(data: Any) -> Design:
         frame=_build(Frame, data.get("frame"), "frame"),
         type=_build(Type, data.get("type"), "type", scale),
         limits=_build(Limits, data.get("limits"), "limits"),
+        diagram=_build(Diagram, data.get("diagram"), "diagram"),
+        edges=_edges(data.get("edges")),
         page=_build(Page, data.get("page"), "page"),
         lint=_build(Lint, data.get("lint"), "lint"),
         blocks=_sizes(data.get("blocks"), scale),

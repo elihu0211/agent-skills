@@ -57,9 +57,9 @@
 | `columns` | 輔助：頂線標題加短條列（取捨、對比） | `cols[{title,kind,items}]` |
 | `panel` | 輔助：並排的分組面板，各帶標題與一組註記（左右兩組各三點的對照） | `panels[{title,kind,weight,items[{kind,title,body,badge}]}]`、`bullet` |
 | `flow` | 水平流程與管線 | `items[{kind,title,body}]`、`caption`、`numbered`、`edge-labels`、`align` |
-| `swimlane` | 跨角色時序 | `lanes[{name,sub}]`、`steps[{lane,title,sub,kind,edge}]`、`thesis` |
+| `swimlane` | 跨角色時序 | `lanes[{name,sub}]`、`steps[{lane,title,sub,kind,edge,edge-label}]`、`thesis` |
 | `flowchart` | 自動排版的流程圖：判斷、回圈、分岔匯流、分組 | `nodes[{id,title,shape,kind,sub,badge,rank}]`、`edges[{from,to,label,kind,arrow}]`、`groups[{title,members,kind}]`、`direction` |
-| `arch-graph` | 系統拓撲、狀態圖、要逐格指定位置的流程圖 | `nodes[{id,col,row,col-span,row-span,kind,shape,title,en,sub,badge,badges,tfs,bfs}]`、`edges[{from,to,kind,label,arrow,from-side,to-side}]`、`cols`、`rows`、`col-headers`、`zones[{col,row,col-span,row-span,kind,title,sub,dash}]`、`side-thesis`、`align` |
+| `arch-graph` | 系統拓撲、狀態圖、要逐格指定位置的流程圖 | `nodes[{id,col,row,col-span,row-span,kind,shape,title,en,sub,badge,badges,tfs,bfs}]`、`edges[{from,to,kind,label,arrow,from-side,to-side}]`、`cols`、`rows`、`col-headers`、`zones[{col,row,col-span,row-span,kind,title,sub,dash}]`、`side-thesis`、`align`、`pyramid` |
 | `timeline-diagram` | 多軌時間軸 | `tracks[{title,phases[{time,kind,title,body}]}]`、`align` |
 | `bench-chart` | 幾組實測的原生橫條圖疊放，右側論證欄 | `groups[{title,categories,values,fmt,kind,highlight}]`（欄位同 `chart`）、`thesis` |
 | `table` | 比較與對照 | `rows`、`col-w`、`aligns`（省略時數字欄靠右）、`highlight`；儲存格可寫 `[文字, green]` |
@@ -71,6 +71,14 @@
 標「輔助」的是文字區塊，疊在一個圖、表或圖解的主圖旁或下方，不單獨撐一頁；一頁只有它們時 `outline --titles` 會標 ⚠（[storyline.md](storyline.md)〈不放鋪陳頁〉）。
 
 邊的 `kind`：`forward`（一般，預設）、`green`（確定）、`dashed`（候選）、`blocked`（攔截，帶 ✕）。同一對節點之間有來回兩個方向時寫一條邊加 `arrow: both`（雙向箭頭），不要疊兩條。節點可用 `row-span` 跨列（如代表整台主機的高方框）：它和左右鄰居的邊畫在鄰居的中心高度，每個鄰居一條水平線。`arch-graph` 的欄距與列距由版面上要放的東西決定：橫向邊的標籤比欄距寬時欄距加大，有直向的 `blocked` 邊時列距加大到放得下「✕」與箭頭，節點尺寸隨之略減。`arch-graph` 的節點兩行副標在 `rows: 4` 時會頂到框外，列數多就寫單行；`zones` 的標題會壓到第一列節點，自己留一列。節點的 `en` 是標題下一行小字英文（中英並列的專有名詞），整張圖要嘛每個節點都寫、要嘛都不寫；有 `en` 的節點副標寫一行。節點的 `badge` 壓在卡片上緣：文字離上緣太近時引擎會把整塊文字往下推到徽章下方，推了仍放不下（常見於三列圖的四行卡片：標題、`en`、兩行副標）就在建置時報錯，少放一行或少放一列。一個節點要標好幾種屬性（如部署位置：雲端、邊緣、兩端都有）時改寫 `badges: [[雲, blue], [邊, green]]`：每項一個圓形徽章，由左往右排在左上角，`[文字, kind]` 取該 kind 的線色、只寫文字的沿用節點顏色，每個徽章帶白色外圈，深色徽章壓在深底卡片上也分得開；每項最多兩個字，與 `badge` 擇一，代號的意思寫在備註或圖例。流程圖 `numbered` 與泳道圖的序號圓點同樣處理。
+
+架構圖先複製 `deckstyle new --template architecture` 裡最接近的一頁再換文字：分層金字塔、屋型圖、樞紐整合、跨角色交接各一頁。規格只寫意圖，不寫寬度、比例、色碼或線寬：
+
+- `pyramid: [上層, 中層, 下層]`：由上而下列出同一欄的節點 id，引擎疊成上窄下寬、置中的金字塔；最上層的字較長時整座自動加寬。
+- 幾個節點寫同一組 `col`、`row`（跨欄跨列也相同）：在那一格裡左右平分並排，彼此不能拉連線。
+- `shape: arrow-down`／`arrow-up`：貫穿多列的方向箭頭，字只放在箭桿，配 `row-span` 用；本身就表示流向，不接連線、不放徽章。`shape: roof`：屋頂，放屋型圖最上面的目標。
+- `swimlane` 步驟的 `edge-label`：寫在進到這一步的箭頭上，說明交出去的是什麼；第一步沒有，放不下時建置停下。
+- 數值集中在 `design.yml`：`diagram` 放佈局（欄距、列距、金字塔斜度、並排間距）、外形（箭桿、箭頭、屋頂）與標籤留白，`edges` 放每種邊的顏色角色與虛實。改一處，每份簡報的圖一起變；色碼仍只在 `_brand.yml`。
 
 流程圖用 `flowchart`：寫法比照 Mermaid flowchart，只寫節點、邊與分組，位置與連線由引擎照 Graphviz dot、dagre 的分層法自動排（分層、減少交叉、對齊主線、正交繞線）。
 
@@ -88,7 +96,7 @@
 
 - `cards` 的 `bullet`：預設每行內文前加「・」條列符號；內文是一句話而不是條列時寫 `bullet: false`。
 - 節點與 `zones` 的 `col-span`、`row-span`：橫跨幾欄、幾列（預設 1）。
-- `zones` 的 `dash: true`：外框改虛線，用於無狀態節點池這類分組框；`kind: gray` 的框線色等於底色本來不可見，寫了 `dash` 會改用備用框線色讓虛線畫得出來。
+- `zones` 的 `dash: true`：外框改虛線，用於無狀態節點池這類分組框；`kind: gray` 的分組只有淡底、不畫框，寫了 `dash` 才畫出較深的虛線框。
 - `note` 的 `bold: true`：結論改成墨色粗體，與一般的輔助灰總結區分。
 - 字級覆寫：`banner` 與 `arch-graph` 節點的 `tfs`／`bfs`（標題／內文 pt）、`note` 與 `references` 的 `size`（pt）。預設字級由引擎依區塊與欄數決定；放不下時的規則仍是先縮短文字或拆頁，不調字級。覆寫只留給內容本身就密、改寫也省不掉的頁：一頁十幾個節點的完整架構圖、整頁書目、一句拆不開的結論。零折行檢查照實際字級量，覆寫了仍要通過；橫幅、節點與書目的高度照覆寫後的字級估，`note` 固定一行高。
 
@@ -236,11 +244,11 @@ slides:
 2. `draw`：簽章 `(t, slide, y, height, ctx, *, 欄位…) -> 實際佔用的高度`；`height` 是頁面配給它的高度上限，`ctx`（`Context`）帶簡報目錄 `assets` 與同頁共用的卡片欄寬 `side_min`、類別標籤欄寬 `label_min`，規格不寫。
 3. `outline`：這個區塊在 Markdown 大綱裡的一段。
 4. 需要時：`check`（欄位表以外的驗證，如表格形狀）、`height`（配到某個高度時實際畫多高；不給就撐滿配額）、`side`（右側卡片欄要多寬）、`floor`（最矮能畫到多高而不壓疊、不截字，如右側卡片欄疊起來的高度；引擎先保證它，下限比整頁還高時由它自己拋出改法，見〈區塊欄位速查〉的配高段；測試對範本裡的每種區塊驗證畫得進下限）、`label`（橫條圖類別標籤欄寬）、`placement`（`fixed` 先拿自己的高度，`bottom` 釘在頁底）、`data`（畫的是量測或統計數據：故事線會標出沒寫 `source` 的頁）、`exhibit`（圖、表或圖解，能當一頁的主圖；文字區塊不設，只有文字區塊的頁故事線會標出）。
-5. 在 `deckstyle/templates/` 加示範：核心用法放 `default/deck.yml`，選填欄位與列舉值放 `gallery/deck.yml`。`tests/test_template_coverage.py` 要求內建範本聯集用到每個區塊的每個選填欄位與每個非顏色列舉值，漏了會列出缺哪個；確實不適合示範的寫進該測試的 `EXEMPT` 並註明理由。
+5. 在 `deckstyle/templates/` 加示範：核心用法放 `default/deck.yml`，選填欄位與列舉值放 `gallery/deck.yml`，架構圖的畫法放 `architecture/deck.yml`。`tests/test_template_coverage.py` 要求內建範本聯集用到每個區塊的每個選填欄位與每個非顏色列舉值，漏了會列出缺哪個；確實不適合示範的寫進該測試的 `EXEMPT` 並註明理由。
 
 其餘規則：
 
-- 顏色、字型、圓角、線寬一律取自 `Theme`（品牌來自 `_brand.yml`，其餘來自 `design.yml`），不在區塊內寫死色碼（測試會擋）；連線標籤的文字框透明，直角連線。
+- 顏色、字型、圓角、線寬一律取自 `Theme`（品牌來自 `_brand.yml`，其餘來自 `design.yml`），不在區塊內寫死色碼（測試會擋）；圖解的佈局、外形與線條樣式取自 `design.yml` 的 `diagram` 與 `edges`，新的圖解數值加在那裡，不在模組另設常數；連線標籤的文字框透明，直角連線。
 - 圖片放在消費端專案，引擎只收路徑，不內嵌二進位資料；缺檔要在建置時停下。
 - 改了引擎行為就跑 `tests/test_limits.py`，字數上限表跟著更新。
 - 改執行期依賴前，先想用到這個引擎的專案的鎖定檔會跟著變。

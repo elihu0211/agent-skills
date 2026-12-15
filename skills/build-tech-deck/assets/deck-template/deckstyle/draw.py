@@ -102,9 +102,9 @@ def seg(
     arrow: bool = True,
     start_arrow: bool = False,
 ) -> Any:
-    """繪製由 (x1, y1) 指向 (x2, y2) 的直線或箭頭連線；`arrow` 是終點箭頭，`start_arrow` 另在起點加箭頭。"""
+    """繪製由 (x1, y1) 指向 (x2, y2) 的直線或箭頭連線；沒給顏色就是 `design.yml` 一般連線（`forward`）的顏色；`arrow` 是終點箭頭，`start_arrow` 另在起點加箭頭。"""
     c = slide.shapes.add_connector(MSO_CONNECTOR.STRAIGHT, Inches(x1), Inches(y1), Inches(x2), Inches(y2))
-    c.line.color.rgb = color or t.ink
+    c.line.color.rgb = color or edge_style(t, None)[0]
     c.line.width = Pt(weight if weight is not None else t.line_strong)
     if dash:
         c.line.dash_style = MSO_LINE.DASH
@@ -307,7 +307,7 @@ def card(
     字級是字級表最小一階（`type.label`）、不加粗、灰字（深底卡片用內文色），與標題之間不留段距。
     `pad_top` 單獨指定上邊界（英吋），預設同 `pad_y`；卡片上緣疊著徽章時，用它把文字推到徽章下方。
     `align` 是標題、英文名與內文共用的水平對齊。`dash` 把外框改虛線（如無狀態節點池的分組框）；
-    有些 `kind`（如 gray）框線色等於底色、視覺上不可見，這類情形用 `line_color` 另外指定框線色。
+    中性 `kind`（如 gray）的框線很淺，虛線看不清楚，這類情形用 `line_color` 另外指定框線色。
     `diamond` 改畫流程圖的判斷菱形：色票與文字排法同卡片；文字放在菱形中央、寬為 `w - 2 * pad_x` 的透明方框，回傳該方框。
     `bare` 只畫文字：透明、無框的方框，字色照 `kind`；流程圖的其他符號先用 `outline` 畫外形，再把字疊在符號的內框。
     """
@@ -402,11 +402,11 @@ _NOTE_GAP_MIN = 0.12  # 註記之間的距離下限（英吋）：再擠，上�
 
 
 def note_colors(t: Theme, kind: str | None) -> tuple[RGBColor, RGBColor]:
-    """註記的（上緣線色, 標題色）：語義 kind（含 `_fill`）取色族的本色與 `-text`，`dark`、`solid_dark` 取墨色，
-    其餘（gray、white）是中性灰線與墨色標題。"""
+    """註記的（上緣線色, 標題色）：語義 kind（含 `_fill`）上緣線取色族本色，`dark`、`solid_dark` 取墨色，
+    其餘（gray、white）是中性灰線；標題一律墨色，同方框（`Card.head`）。"""
     base = (kind or "gray").removesuffix("_fill")
     if base in t.tones:
-        return t.tones[base].line, t.tones[base].text
+        return t.tones[base].line, t.ink
     return (t.ink, t.ink) if base in ("dark", "solid_dark") else (t.muted, t.ink)
 
 
@@ -578,12 +578,16 @@ def card_stack(
 
 
 def edge_style(t: Theme, kind: str | None) -> tuple[RGBColor, bool]:
-    """連線的（顏色, 是否虛線）：`blocked` 紅色虛線、`green` 綠色、`dashed` 次要灰虛線，其餘（`forward`）墨色實線。"""
-    if kind == "blocked":
-        return t.tones["red"].line, True
-    if kind == "green":
-        return t.tones["green"].line, False
-    return (t.muted, True) if kind == "dashed" else (t.ink, False)
+    """連線的（顏色, 是否虛線），取自 `design.yml` 的 `edges`；沒寫 kind 就是 `forward`。"""
+    style = t.design.edges[kind or "forward"]
+    return t.edge_tone(style.tone), style.dash
+
+
+def edge_label_color(t: Theme, kind: str | None) -> RGBColor:
+    """連線標籤的字色：小字要 4.5:1，本色如綠只有 3.6:1，所以語義色取 `-text` 深色
+    （藍、綠的粗體再由 `runs` 轉成墨色），其餘同線色。"""
+    tone = t.design.edges[kind or "forward"].tone
+    return t.tones[tone].text if tone in t.tones else t.edge_tone(tone)
 
 
 def kind_line(t: Theme, kind: str | None) -> RGBColor:
