@@ -598,6 +598,21 @@ def test_graph_order_and_chapter_entries():
         assert diagnose(root, rules={**rules, "chapter_step": None}).of("order-mismatch") == []
 
 
+def test_platforms_rules_follow_layer_declared_by_topic_moc():
+    """資料夾屬於哪一層由底下主題 MOC 的 layer 推得；設定只寫層名，資料夾改名或重新編號都不必動設定。"""
+    with tempfile.TemporaryDirectory() as d:
+        root = Path(d)
+        make_graph_vault(root)
+        note_path = root / "10 專論" / "主題A" / "概念一.md"
+        note_path.write_text(note('type: concept\ntopics:\n  - "[[主題A]]"\nplatforms: [macOS]\n', ""), encoding="utf-8")
+        rep = diagnose(root, rules={**GRAPH_RULES, "forbid_platforms_layers": ["專論"]})
+        assert files_of(rep, "bad-platforms") == ["10 專論/主題A/概念一.md"]
+        assert diagnose(root, rules={**GRAPH_RULES, "forbid_platforms_layers": ["別層"]}).of("bad-platforms") == []
+        note_path.write_text(note('type: concept\ntopics:\n  - "[[主題A]]"\n', ""), encoding="utf-8")
+        rep = diagnose(root, rules={**GRAPH_RULES, "require_platforms_layers": ["專論"]})
+        assert ("10 專論/主題A/概念一.md", "缺 platforms") in rules_of(rep, "bad-platforms")
+
+
 def test_graph_platforms_layer_and_topic_tag_rules():
     with tempfile.TemporaryDirectory() as d:
         root = Path(d)
