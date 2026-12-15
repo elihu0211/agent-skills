@@ -31,6 +31,14 @@ def find(
     return _machine.find_tool(spec["names"], spec["homes"].get(_machine.system(platform), []), env, home)
 
 
+def powerpoint_font_dirs(
+    platform: str = sys.platform, env: Mapping[str, str] = os.environ, home: Path | None = None
+) -> list[Path]:
+    """PowerPoint 自帶的字型目錄（資料檔的 `powerpoint.fonts`），只收存在的。"""
+    patterns = data()["powerpoint"]["fonts"].get(_machine.system(platform), [])
+    return [p for p in _machine.paths(patterns, env, home) if p.is_dir()]
+
+
 def env(tool: str, platform: str = sys.platform) -> dict[str, str]:
     """執行 `tool` 時另加的環境變數（資料檔的 `env`）；沒寫就是 {}。"""
     return {str(k): str(v) for k, v in (data()[tool].get("env", {}).get(_machine.system(platform)) or {}).items()}

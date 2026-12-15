@@ -55,6 +55,7 @@ def fonts_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     d = tmp_path / "fonts"
     d.mkdir()
     monkeypatch.setattr(_machine, "font_dirs", lambda *_a, **_k: [d])
+    monkeypatch.setattr(platforms, "powerpoint_font_dirs", lambda *_a, **_k: [])
     monkeypatch.setattr(doctor, "pdf_export", lambda *_a, **_k: doctor.Tool(True, "PowerPoint"))
     monkeypatch.setattr(doctor, "pdftoppm", lambda *_a, **_k: doctor.Tool(True, "pdftoppm"))
     return d
@@ -203,3 +204,26 @@ def test_cli_without_brand_says_where_to_put_it(tmp_path: Path, capsys: pytest.C
     (tmp_path / ".git").mkdir()
     assert cli.main(["doctor", str(tmp_path)]) == 1
     assert "找不到 _brand.yml" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(("backend", "found"), [("powerpoint", True), ("libreoffice", False)])
+def test_fonts_shipped_inside_powerpoint_count_only_when_it_exports(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, backend: str, found: bool
+) -> None:
+    """Mac 版 PowerPoint 的微軟正黑體只在應用程式套件裡：由它匯出才讀得到，LibreOffice 匯出仍算缺。"""
+    bundled = tmp_path / "DFonts"
+    _font(bundled / "MSJH.ttf", "Microsoft JhengHei")
+    monkeypatch.setattr(_machine, "font_dirs", lambda *_a, **_k: [])
+    monkeypatch.setattr(platforms, "powerpoint_font_dirs", lambda *_a, **_k: [bundled])
+    monkeypatch.setattr(export, "choose", lambda *_a, **_k: export.Backend(backend, "x", backend))
+
+    dirs = doctor.font_dirs("darwin")
+
+    assert _machine.installed(["Microsoft JhengHei"], dirs) == {"Microsoft JhengHei": found}
+
+
+def test_powerpoint_font_dirs_are_declared_for_macos_only(tmp_path: Path) -> None:
+    app = tmp_path / "Applications/Microsoft PowerPoint.app/Contents/Resources/DFonts"
+    app.mkdir(parents=True)
+    assert app in platforms.powerpoint_font_dirs("darwin", env={}, home=tmp_path)
+    assert platforms.powerpoint_font_dirs("linux", env={}, home=tmp_path) == []
