@@ -11,7 +11,8 @@ geometry:
   strong-pt: 1.5
   cell-pt: 0.5        # 表格儲存格的框線
 
-# 版面（英吋）：版心、區塊間距與頁尾。區塊內的局部尺寸（卡片內距、圖內間距）留在各區塊的模組（deckstyle/blocks/）。
+# 版面（英吋）：版心、區塊間距與頁尾。圖解的佈局、外形與線條在下方 diagram、edges；其餘區塊內的局部尺寸
+# （卡片內距、圖內間距）留在各區塊的模組（deckstyle/blocks/）。
 layout:
   slide-w: 13.333
   slide-h: 7.5
@@ -109,6 +110,48 @@ limits:
   side-max-frac: 0.40
   flow-max-h: 2.20
   caption-h: 0.30     # flow 的圖說列
+
+# 圖解（arch-graph、swimlane、layers、flowchart）的佈局與外形，單位英吋；-frac、-shaft、-slope、-top 是比例。
+# 規格只寫意圖（哪幾個節點疊成金字塔、哪兩個共用一格），寬度由引擎照這裡的值與文字算。
+diagram:
+  # 佈局：欄距與列距。兩欄之間要放連線與標籤，標籤較寬時欄距自動加大
+  col-gap: 0.68
+  col-gap-3: 0.78          # 三欄、沒有右側論證欄時
+  col-gap-flow: 0.46       # 有判斷菱形的流程圖：菱形吃寬度，標籤多是一兩個字
+  col-gap-min: 0.50        # 別欄的標籤較寬時，其他欄距最多縮到這裡
+  row-gap: 0.34            # 三列以上
+  row-gap-2: 0.42          # 兩列以內
+  header-h: 0.42           # 欄標題列
+  zone-pad: 0.10           # 分組框外擴
+  cell-gap: 0.16           # 共用一格、左右並排的節點之間
+  pyramid-top: 0.50        # 金字塔最上層占最下層的寬；文字需要時自動加寬
+  tier-gap: 0.10           # layers 的層距
+  tier-max-h: 1.30
+  lane-label-w: 1.75       # 泳道左側的角色欄
+  step-max-w: 1.72         # 泳道的步驟方框
+  step-max-h: 0.78
+  # 外形：方向箭頭、屋頂、菱形、徽章
+  arrow-shaft: 0.78        # 箭桿占箭頭寬的比例，字只放在箭桿裡
+  arrow-head-h: 0.46       # 箭頭頭部高的上限
+  arrow-head-frac: 0.30    # 頭部最多占整支箭頭高的比例，矮箭頭才不會只剩頭
+  roof-slope: 0.42         # 屋頂每側內縮 = 屋頂高 × 此值
+  shape-pad: 0.06          # 箭桿與屋頂裡文字的左右內距
+  diamond-air: 0.08        # 菱形文字上下的空白
+  pill-h: 0.22             # 三字以上的徽章
+  blocked-mark-d: 0.22     # 阻斷邊中點的「✕」
+  # 連線標籤
+  label-margin: 0.05       # 標籤與左右節點
+  label-pad: 0.06          # 泳道的標籤與方框、轉角
+  label-lift: 0.04         # 泳道的標籤與下方連線
+
+# 連線樣式：規格裡邊的 kind → 顏色角色與虛實（線寬是 geometry 的 strong-pt）。角色是 ink、gray、muted 或語義色，
+# 色碼仍在 _brand.yml。線條是讀圖必需的資訊，對底色至少 3:1（WCAG 2.2 的 1.4.11；tests/test_diagram_design.py 守），
+# 而且不只靠顏色分：候選與阻斷另用虛線，阻斷再加「✕」。
+edges:
+  forward: {tone: gray, dash: false}   # 深灰：比墨色的字退一階，流向看得清楚又不搶字
+  green: {tone: green, dash: false}
+  dashed: {tone: muted, dash: true}
+  blocked: {tone: red, dash: true}
 
 # 頁面行為。transition：none 或 fade；footer：每頁下方是否印簡報短名與頁碼。
 # 預設不轉場：換頁的動態不傳達內容，只把注意力從論點拉走（style.md〈讓視線落在論點上〉）。

@@ -1,0 +1,111 @@
+# 範本：架構圖（分層金字塔、屋型圖、樞紐整合、跨角色交接），每頁示範一種架構圖畫法
+# 簡報來源：只改這個檔案。建置：`uv run deckstyle build .`；預覽：`uv run deckstyle preview .`。
+# 範例內容為虛構的連鎖倉儲，數字皆為示例。挑最接近的一頁，換掉節點文字就能用。
+#
+# 規格只寫「誰在哪一格、誰連誰」，不寫寬度、色碼與線寬：
+# - 顏色：節點寫語義 kind，同一種角色整份用同一色（這裡訂單系統藍、倉儲系統靛、現場綠），其餘留 gray 或 white；
+#   並列的元件用同一色，不為了好看各給一色。色碼在 _brand.yml。
+# - 線條：邊寫 kind（forward 一般、green 標準或確定、dashed 候選或專屬、blocked 攔截），樣式在引擎 design.yml 的 edges。
+# - 佈局：欄距、列距、金字塔的斜度、箭頭與屋頂的比例在引擎 design.yml 的 diagram，改一處全部簡報一起變。
+title: |-
+  倉儲系統分四種圖
+  一頁只講一個結構
+subtitle: 分層、支柱、樞紐與交接各有對應的畫法
+category: 資訊處｜系統架構
+short-title: 倉儲系統 · 架構圖範本
+output-file: architecture-demo
+lint:
+  deny: []
+  allow: []
+notes: 四頁各示範一種架構圖：上下分層、目標與支柱、多對多整合、跨角色交接。
+slides:
+# 分層金字塔：pyramid 由上而下列出節點，引擎依文字算出上窄下寬；連線標籤寫清楚往下與往上各傳什麼。
+# 方向箭頭 shape: arrow-down／arrow-up 用 row-span 貫穿各層；兩支寫在同一格，引擎左右平分。箭頭不接連線、不放徽章。
+- ref: 分層
+  title: 計畫往下傳、實績往上報，越靠現場設備越多
+  blocks:
+  - block: arch-graph
+    cols: 4
+    rows: 3
+    col-headers: [集中運算, 三層系統, "", 資料流向]
+    nodes:
+    - {id: cloud, col: 0, row: 0, row-span: 3, kind: gray, title: 雲端平台, sub: "跨倉資料集中\n需求預測"}
+    - {id: plan, col: 1, row: 0, col-span: 2, kind: blue, title: 訂單系統, sub: 訂單與庫存計畫}
+    - {id: run, col: 1, row: 1, col-span: 2, kind: indigo, title: 倉儲系統, sub: 波次、儲位與揀貨}
+    - {id: site, col: 1, row: 2, col-span: 2, kind: green, title: 設備控制, sub: 輸送帶、堆高機與感測器}
+    - {id: down, col: 3, row: 0, row-span: 3, shape: arrow-down, kind: blue, title: 計畫, sub: "指令\n向下"}
+    - {id: up, col: 3, row: 0, row-span: 3, shape: arrow-up, kind: green, title: 實績, sub: "資料\n向上"}
+    pyramid: [plan, run, site]
+    edges:
+    - {from: cloud, to: plan, kind: dashed, arrow: both}
+    - {from: cloud, to: run, kind: dashed, arrow: both}
+    - {from: cloud, to: site, kind: dashed, arrow: both}
+    - {from: plan, to: run, label: 出貨單↓ 庫存↑, arrow: both}
+    - {from: run, to: site, label: 指令↓ 狀態↑, arrow: both}
+  - block: note
+    lines: [中間層同時接得到計畫與現場，導入時先做這一層]
+  notes: 由上往下是計畫變成指令，由下往上是狀態變成實績。越下層設備越多，所以畫得越寬。
+# 屋型圖：屋頂是目標（shape: roof）、中間是支柱、底下是地基；層與層之間靠位置說明關係，不拉連線。
+- ref: 支柱
+  title: 準時出貨靠兩根支柱，地基是儲位與盤點紀律
+  blocks:
+  - block: arch-graph
+    cols: 3
+    rows: 4
+    nodes:
+    - {id: goal, col: 0, row: 0, col-span: 3, shape: roof, kind: solid_dark, title: 當日訂單當日出貨, sub: 錯發、漏發與破損同時下降}
+    - {id: flow, col: 0, row: 1, row-span: 2, kind: blue, title: 順流揀貨, sub: "依波次合併訂單\n路線不折返\n缺貨先補再揀"}
+    - {id: team, col: 1, row: 1, row-span: 2, kind: white, title: 現場人員, sub: "一人會兩站\n異常當場回報"}
+    - {id: check, col: 2, row: 1, row-span: 2, kind: blue, title: 當站檢核, sub: "掃碼比對品項\n重量不符即停\n封箱前拍照"}
+    - {id: slot, col: 0, row: 3, kind: gray, title: 儲位管理, sub: 一物一位}
+    - {id: count, col: 1, row: 3, kind: gray, title: 循環盤點, sub: 每日盤一區}
+    - {id: std, col: 2, row: 3, kind: gray, title: 標準作業, sub: 圖示貼在站點}
+  - block: note
+    lines: [地基不穩時，加人加設備只會更快揀錯]
+  notes: 屋頂是目標，兩側是做法，中間是執行的人，底下是三項日常紀律。
+# 樞紐整合：左邊來源各說各話（dashed），中間轉成同一種介面，右邊用戶端只學一種（green）。
+- ref: 樞紐
+  title: 設備先轉成共通介面，新系統只要接一次
+  blocks:
+  - block: arch-graph
+    cols: 4
+    rows: 3
+    col-headers: [現場設備, 轉換, 共通介面, 使用端]
+    nodes:
+    - {id: belt, col: 0, row: 0, kind: gray, title: 輸送帶, sub: 專屬協定}
+    - {id: lift, col: 0, row: 1, kind: gray, title: 堆高機, sub: 廠商程式介面}
+    - {id: scale, col: 0, row: 2, kind: gray, title: 電子秤, sub: 序列埠}
+    - {id: gate, col: 1, row: 0, row-span: 3, kind: white, title: 邊緣閘道, sub: "協定轉換\n斷網暫存"}
+    - {id: hub, col: 2, row: 0, row-span: 3, kind: solid_dark, title: 設備資料服務, sub: "統一命名與單位\n讀寫與訂閱\n身分驗證"}
+    - {id: wms, col: 3, row: 0, kind: indigo, title: 倉儲系統, sub: 揀貨與儲位}
+    - {id: dash, col: 3, row: 1, kind: white, title: 戰情看板, sub: 即時狀態}
+    - {id: fix, col: 3, row: 2, kind: white, title: 保養排程, sub: 異常預警}
+    edges:
+    - {from: belt, to: gate, kind: dashed}
+    - {from: lift, to: gate, kind: dashed}
+    - {from: scale, to: gate, kind: dashed}
+    - {from: gate, to: hub, kind: green, label: 標準化}
+    - {from: hub, to: wms, kind: green, label: 讀寫, arrow: both}
+    - {from: hub, to: dash, kind: green, label: 訂閱}
+    - {from: hub, to: fix, kind: green, label: 訂閱}
+  - block: note
+    lines: [三種設備接三套系統，點對點要九條介面，經樞紐只要六條]
+  notes: 虛線是各廠專屬的接法，綠線是共通介面。新增一套系統時，左半邊完全不用動。
+# 跨角色交接：泳道的 edge-label 寫在「進到這一步」的箭頭上，說明交出去的是什麼；只寫在換泳道的步驟，第一步沒有。
+- ref: 交接
+  title: 一張訂單換手四次，每次都留下可追的紀錄
+  blocks:
+  - block: swimlane
+    lanes:
+    - {name: 訂單系統, sub: 計畫}
+    - {name: 倉儲系統, sub: 執行}
+    - {name: 現場, sub: 人員與設備}
+    steps:
+    - {lane: 0, kind: blue, title: 接單, sub: 訂購 60 箱}
+    - {lane: 1, kind: indigo, title: 排波次, sub: 合併三張單, edge-label: 出貨單↓}
+    - {lane: 2, kind: green, title: 揀貨封箱, sub: 逐箱掃碼, edge-label: 任務↓}
+    - {lane: 1, kind: indigo, title: 彙整結果, sub: 完成 58 箱, edge-label: 實績↑}
+    - {lane: 0, kind: blue, title: 扣帳補貨, sub: 缺 2 箱補單, edge-label: 回報↑}
+  - block: note
+    lines: [缺的兩箱由訂單系統補單，不在現場口頭處理]
+  notes: 箭頭上寫的是交接物。往下交的是出貨單與任務，往上交的是實績與回報。

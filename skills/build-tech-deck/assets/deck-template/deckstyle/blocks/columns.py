@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from ..draw import kind_head, kind_line, line, split, text_box
+from ..draw import kind_line, line, split, text_box
 from ..measure import line_height, wrap_count
 from ..schema import STRS
 from ..spec import as_lines
@@ -58,7 +58,7 @@ def draw(
             0.46,
             col["title"],
             size=t.size("columns", "title", n >= 3),
-            color=kind_head(t, col.get("kind")),
+            color=t.ink,
             bold=True,
         )
         text_box(

@@ -7,7 +7,21 @@ from typing import Any
 
 from pptx.enum.text import MSO_ANCHOR
 
-from ..draw import badge, badge_fill, card, edge_style, line, note, note_height, rect, seg, split, text_box
+from ..draw import (
+    badge,
+    badge_fill,
+    card,
+    edge_label_color,
+    edge_style,
+    line,
+    note,
+    note_height,
+    rect,
+    seg,
+    split,
+    text_box,
+)
+from ..measure import line_height, text_em
 from ..outline import md_table, md_titled
 from ..schema import INT, STR
 from ..spec import SpecError, as_lines
@@ -35,6 +49,8 @@ def draw(
             raise SpecError(
                 f"步驟 {k + 1}「{st['title']}」的 lane={st['lane']} 超出泳道範圍 0–{nl - 1}（共 {nl} 條泳道）"
             )
+    if steps and steps[0].get("edge_label"):
+        raise SpecError(f"步驟 1「{steps[0]['title']}」不寫 edge-label：標籤寫在進來的箭頭上，第一步沒有箭頭進來")
     thesis_cols = split(t.layout.left, t.layout.width, len(thesis), _THESIS_GAP) if thesis else []
     thesis_h = max(
         (
@@ -46,7 +62,7 @@ def draw(
     thesis_gap = 0.26 if thesis else 0.0
     lane_area_h = height - thesis_h - thesis_gap
     lh = lane_area_h / nl
-    lab_w = 1.75
+    lab_w = t.diagram.lane_label_w
 
     # 1. 繪製泳道背景列與左側角色標題
     for i, ln_info in enumerate(lanes):
@@ -85,8 +101,8 @@ def draw(
     gx = t.layout.left + lab_w + 0.12
     gw = t.layout.width - lab_w - 0.20
     pitch = gw / ns
-    bw = min(1.72, pitch - 0.16)
-    bh = min(0.78, lh - 0.14)
+    bw = min(t.diagram.step_max_w, pitch - 0.16)
+    bh = min(t.diagram.step_max_h, lh - 0.14)
 
     coords = []
     for k, st in enumerate(steps):
@@ -108,6 +124,19 @@ def draw(
             seg(t, slide, ax + bw, ay_mid, bx_mid, ay_mid, color=edge_color, dash=is_dash, arrow=False)
             y_end = by - EDGE_INSET if blane > alane else by + bh + EDGE_INSET
             seg(t, slide, bx_mid, ay_mid, bx_mid, y_end, color=edge_color, dash=is_dash)
+        label = steps[k + 1].get("edge_label")
+        if label:
+            same_lane = alane == blane
+            _draw_edge_label(
+                t,
+                slide,
+                str(label),
+                steps[k + 1]["title"],
+                (ax + bw, ay_mid),
+                bx if same_lane else bx_mid,
+                same_lane,
+                edge_label_color(t, steps[k + 1].get("edge")),
+            )
 
     # 4. 繪製步驟方塊與圓形序號徽章
     for k, st in enumerate(steps):
@@ -179,6 +208,46 @@ def draw(
     return height
 
 
+def _draw_edge_label(
+    t: Theme,
+    slide: Any,
+    label: str,
+    title: str,
+    start: tuple[float, float],
+    end_x: float,
+    same_lane: bool,
+    color: Any,
+) -> None:
+    """箭頭上的字，放在水平段的上緣：相鄰兩步的方框之間沒有別的東西，這段走廊一定是空的。
+    同一泳道的箭頭只有方框間的縫，放不下就停在建置時，請改寫在跨泳道的箭頭上。"""
+    x0, ymid = start
+    # 跨泳道的箭頭先水平走到目標方框的中線才轉彎：標籤放在這段水平線上方，離方框與轉角各留一點空白；
+    # 同一泳道的箭頭只有兩個方框之間的縫
+    left = x0 if same_lane else x0 + t.diagram.label_pad
+    avail = end_x - left - (0.0 if same_lane else t.diagram.label_pad)
+    need = text_em(label) * t.type.label * (1 + t.lint.bold_extra) / 72 / t.lint.safety  # 與零折行檢查同一個估寬
+    if need > avail:
+        where = "同一泳道的箭頭只有方框之間的縫" if same_lane else "水平段的走廊"
+        raise SpecError(
+            f"步驟「{title}」的 edge-label「{label}」放不下：需要約 {need:.2f} 吋，{where}只有 {avail:.2f} 吋。"
+            "縮短標籤，或把標籤寫在跨泳道的箭頭上"
+        )
+    h = line_height(t.type.label, t.type.line_em, 1.0)
+    text_box(
+        t,
+        slide,
+        left,
+        ymid - h - t.diagram.label_lift,
+        avail,
+        h,
+        label,
+        size=t.type.label,
+        color=color,
+        bold=True,
+        line_spacing=1.0,
+    )
+
+
 def _outline(kw: Mapping[str, Any]) -> str:
     lanes = [ln["name"] for ln in kw["lanes"]]
     rows = [["步驟", "泳道", "動作", "說明"]] + [
@@ -199,14 +268,14 @@ BLOCK = Block(
             "lanes": {"req": ("name",), "opt": ("sub",)},
             "steps": {
                 "req": ("lane", "title"),
-                "opt": ("sub", "kind", "edge"),
+                "opt": ("sub", "kind", "edge", "edge_label"),
                 "kinds": ("kind",),
                 "enums": {"edge": ("blocked", "green")},
             },
             "thesis": TXT,
         },
     },
-    types={"name": STR, "lane": INT},
+    types={"name": STR, "lane": INT, "edge_label": STR},
     draw=draw,
     outline=_outline,
     exhibit=True,
