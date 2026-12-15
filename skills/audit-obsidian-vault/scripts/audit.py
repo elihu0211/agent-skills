@@ -49,6 +49,8 @@ CONFIG_SCHEMA: dict[str, str | tuple[str, ...]] = {
     "layers": "list[str]",
     "platforms_values": "list[str]",
     "require_platforms_folders": "list[str]",
+    "require_platforms_layers": "list[str]",
+    "forbid_platforms_layers": "list[str]",
     "allowed_keys": "list[str]",
     "required_keys": "list[str]",
     "integer_keys": "list[str]",
@@ -79,6 +81,8 @@ RULE_DEFAULTS: dict[str, Any] = {
     "layers": [],
     "platforms_values": [],
     "require_platforms_folders": [],
+    "require_platforms_layers": [],  # 底下主題 MOC 的 layer 屬於這些層的頂層資料夾，筆記必填 platforms
+    "forbid_platforms_layers": [],  # 同上，但筆記不放 platforms
     "allowed_keys": [],
     "required_keys": [],  # 每篇筆記必填的鍵；總入口不檢查
     "integer_keys": [],  # 出現時值須為整數的鍵（如排序用的 order）
@@ -521,6 +525,12 @@ def graph_findings(vault: Vault, index: str, rule: dict[str, Any]) -> tuple[list
         reachable = seen & mocs
     out.extend(AuditFinding("unreachable-moc", rel, None, "無法從 Index 經連結到達", "warning") for rel in sorted(mocs - reachable))
 
+    # 頂層資料夾屬於哪一層，由底下主題 MOC 自己宣告的 layer 推得，設定檔不必列資料夾名
+    folder_layers: dict[str, set[str]] = {}
+    for note in vault.notes:
+        if _is_topic_moc(note.rel, mocs) and note.scalars.get("layer"):
+            folder_layers.setdefault(Path(note.rel).parts[0], set()).add(note.scalars["layer"])
+
     for note in vault.notes:
         rel = Path(note.rel)
         out.extend(_topic_findings(vault, note, mocs) if note.rel != index else [])
@@ -528,9 +538,13 @@ def graph_findings(vault: Vault, index: str, rule: dict[str, Any]) -> tuple[list
         if rule["statuses"] and status not in rule["statuses"]:
             out.append(AuditFinding("bad-status", note.rel, None, f"status: {status or '缺'} 不在詞彙內", "warning"))
         plats = note.lists.get("platforms", [])
-        if rel.parts[0] in rule["forbid_platforms_folders"] and "platforms" in note.keys:
-            out.append(AuditFinding("bad-platforms", note.rel, None, f"{rel.parts[0]} 下的筆記不放 platforms", "warning"))
-        elif rel.parts[0] in rule["require_platforms_folders"] and not plats:
+        top = rel.parts[0]
+        layers_here = folder_layers.get(top, set())
+        forbidden = layers_here & set(rule["forbid_platforms_layers"])
+        if (top in rule["forbid_platforms_folders"] or forbidden) and "platforms" in note.keys:
+            what = f"{top}（{'、'.join(sorted(forbidden))}層）" if forbidden else top
+            out.append(AuditFinding("bad-platforms", note.rel, None, f"{what} 下的筆記不放 platforms", "warning"))
+        elif (top in rule["require_platforms_folders"] or layers_here & set(rule["require_platforms_layers"])) and not plats:
             out.append(AuditFinding("bad-platforms", note.rel, None, "缺 platforms", "warning"))
         elif plats and rule["platforms_values"]:
             invalid = [x for x in plats if x not in rule["platforms_values"]]

@@ -87,10 +87,10 @@ uv run scripts/audit.py [vault-path] [--layout template|graph] [--config 檔案]
 | `statuses`、`layers`、`platforms_values`、`require_platforms_folders` | graph | `status`／`layer`／`platforms` 詞彙；必填 `platforms` 的頂層資料夾 |
 | `forbidden_filenames`、`max_depth` | graph | 禁用殼檔名；路徑段數上限（`null` 為預設 3，`0` 不限） |
 | `h1_matches_filename`、`required_sections`、`required_sections_types`、`tail_sections` | 共用 | 正文骨架，預設不查（見稽核維度） |
-| `forbid_platforms_folders`、`lead_links_topic`、`forbid_topic_tag` | graph | 不放 `platforms` 的頂層資料夾；首段連回所屬 MOC；`tags` 不重複主題名，預設不查 |
+| `forbid_platforms_folders`、`require_platforms_layers`、`forbid_platforms_layers`、`lead_links_topic`、`forbid_topic_tag` | graph | 不放 `platforms` 的頂層資料夾；依主題 MOC 的 `layer` 要求或禁止 `platforms`；首段連回所屬 MOC；`tags` 不重複主題名，預設不查 |
 | `order_key`、`chapter_step`、`chapter_name_pattern` | graph | 閱讀順序欄位（預設 `order`）；章號步長（`null` 或 `0` 不查，負數結束碼 `2`）；章入口檔名正規式（無效或缺 `chapter_step` 時結束碼 `2`） |
 
-`graph` 模式建議設定範例：
+`graph` 模式建議設定範例（頂層資料夾屬於哪一層，由底下主題 MOC 的 `layer` 推得，所以用 `*_platforms_layers` 寫層名，設定不必列資料夾名；`*_platforms_folders` 仍可用，給沒有 `layer` 的 vault）：
 
 ```json
 {
@@ -99,8 +99,8 @@ uv run scripts/audit.py [vault-path] [--layout template|graph] [--config 檔案]
   "statuses": ["seed", "active", "evergreen", "deprecated"],
   "layers": ["專論", "工具", "平台"],
   "platforms_values": ["macOS", "Windows", "Linux"],
-  "require_platforms_folders": ["20 工具", "30 平台"],
-  "forbid_platforms_folders": ["10 專論"],
+  "require_platforms_layers": ["工具", "平台"],
+  "forbid_platforms_layers": ["專論"],
   "allowed_keys": ["type", "topics", "platforms", "layer", "order", "status", "updated", "aliases", "tags"],
   "required_keys": ["order"],
   "integer_keys": ["order"],
