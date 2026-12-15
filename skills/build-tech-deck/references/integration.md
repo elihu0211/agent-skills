@@ -13,14 +13,14 @@ hook 做的事：被改到的檔案若是簡報規格（最上層有 `slides:` �
 
 宿主現況（2026-12-09 核對）：
 
-- **Grok Build（原 Cursor）**：改名公告見官網 [changelog](https://cursor.com/changelog) 頁首；`cursor.com/docs/agent/hooks` 轉到 [Grok Build 的 hooks 文件](https://docs.grok.com/build/agents-window/hooks)；設定檔仍是 `.cursor/hooks.json`。
+- **Grok Build**：專案 hook 是 `.grok/hooks/*.json`，事件是 `PostToolUse` 與 `Stop`，指令用 `--adapter claude`（grok 2.0.21，2026-12-15）。`CLAUDE_PROJECT_DIR` 由 Grok 帶入。`.cursor/hooks.json` 的 `afterFileEdit` 與 `stop` 在 `cursor_hook_entries` 關閉時不執行。
 - **Gemini CLI**：免費與 Google AI Pro／Ultra 使用者自 2026-06-18 起改由 Antigravity CLI 提供服務，Gemini Code Assist Standard／Enterprise 授權與付費 API key 不受影響（[公告](https://developers.googleblog.com/an-important-update-transitioning-gemini-cli-to-antigravity-cli/)）。[Antigravity 的 hooks](https://antigravity.google/docs/hooks/) 用另外的設定檔（如 `.agents/hooks.json`）與事件名稱，接線見本頁的 Antigravity CLI 段落。
 
 本頁 Grok Build、Gemini CLI 用到的事件名稱、設定檔位置與專案根環境變數同日核對過；Claude Code 的部分這次沒有重新核對。
 
 ## 自動接上
 
-安裝前先告訴使用者會寫入哪四份設定檔（`.claude/settings.json`、`.cursor/hooks.json`、`.gemini/settings.json`、`.pre-commit-config.yaml`），以及 hook 建置時會執行專案的 `facts` 函式（見上），取得同意才跑。指令本身非互動，在專案根執行。已有同一條 command 的檔案不改，只印有寫入的路徑；四份都已接上時沒有輸出，結束碼 0。
+安裝前先告訴使用者會寫入哪四份設定檔（`.claude/settings.json`、`.grok/hooks/build-tech-deck.json`、`.gemini/settings.json`、`.pre-commit-config.yaml`），以及 hook 建置時會執行專案的 `facts` 函式（見上），取得同意才跑。指令本身非互動，在專案根執行。已有同一條 command 的檔案不改，只印有寫入的路徑；四份都已接上時沒有輸出，結束碼 0。
 
 ```bash
 uv run .agents/skills/build-tech-deck/scripts/hook.py --install
@@ -101,20 +101,33 @@ pre-commit 把這次涉及的 YAML 檔名接在 `--files` 後面，一次可能�
 
 ## 方式三：Grok Build
 
-在專案的 `.cursor/hooks.json` 加入：
+宿主路徑、adapter 與事件名在倉庫根目錄 `host-hooks.json`（技能目錄裡的 `scripts/host-hooks.json` 是同一份，測試會核對）。這支技能要掛的事件在 `host-hook.json`。`--install` 依這兩份寫入。Grok 的檔案是 `.grok/hooks/build-tech-deck.json`，格式與 Claude Code 相同，`--adapter claude`。Grok 每次連線都帶 `CLAUDE_PROJECT_DIR`。
 
 ```json
 {
-  "version": 1,
   "hooks": {
-    "afterFileEdit": [
+    "PostToolUse": [
       {
-        "command": "uv run --quiet \"$CURSOR_PROJECT_DIR\"/.agents/skills/build-tech-deck/scripts/hook.py --adapter cursor"
+        "matcher": "Edit|Write|MultiEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "if": "Edit(**/*.yml)",
+            "command": "uv run --quiet \"$CLAUDE_PROJECT_DIR\"/.agents/skills/build-tech-deck/scripts/hook.py --adapter claude",
+            "timeout": 300
+          }
+        ]
       }
     ],
-    "stop": [
+    "Stop": [
       {
-        "command": "uv run --quiet \"$CURSOR_PROJECT_DIR\"/.agents/skills/build-tech-deck/scripts/hook.py --adapter cursor --stop"
+        "hooks": [
+          {
+            "type": "command",
+            "command": "uv run --quiet \"$CLAUDE_PROJECT_DIR\"/.agents/skills/build-tech-deck/scripts/hook.py --adapter claude --stop",
+            "timeout": 600
+          }
+        ]
       }
     ]
   }

@@ -60,7 +60,7 @@
 | marketplace | `/plugin marketplace add elihu0211/agent-skills` |
 | 安裝 | `/plugin install <name>@elihu0211-skills` |
 
-Hook 接法：各技能 `references/integration.md`（`build-quarto-docs` → `setup.md`）。
+Hook 接法：宿主路徑只改根目錄 `host-hooks.json`，各技能事件在 `skills/<name>/host-hook.json`。在本倉庫執行 `python scripts/host_hooks.py install --skill <name> --root <專案>`，或加 `--all` 一次寫入除 `build-tech-deck` 以外的技能。`build-tech-deck` 用自己的 `scripts/hook.py --install`（含 pre-commit）。細節在各技能 `references/integration.md`（`build-quarto-docs` → `setup.md`）。
 
 ## 更新
 
@@ -104,7 +104,7 @@ jobs:
 |------|------|
 | CI 範本 | 消費端引 `v2`；合併 `skills-update.yml` 的相容變更後 `git tag -f v2 origin/main && git push -f origin v2` |
 | `v1` | 凍結、不再移動：它還帶著預設分支已移除的 `ci/skills-update.gitlab-ci.yml`，移動會讓仍引用該檔的消費端失效 |
-| 技能內容 | 不打標；`npx skills update` 跟預設分支，審查在消費端 PR |
+| 技能內容 | 不打標。安裝來源是 `elihu0211/agent-skills`。`npx skills update` 跟 GitHub 預設分支，審查在消費端 PR。本機路徑（`sourceType: local`）會被 update 跳過 |
 | 破壞性變更 | 發下一個主版本標籤（`v3`…），不移動舊標籤 |
 
 ## 授權

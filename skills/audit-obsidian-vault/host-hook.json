@@ -1,0 +1,9 @@
+{
+  "skill": "audit-obsidian-vault",
+  "hooks": [
+    {
+      "event": "stop",
+      "args": ["--stop", "--strict"]
+    }
+  ]
+}

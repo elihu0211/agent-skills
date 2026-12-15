@@ -1,0 +1,27 @@
+{
+  "skill": "build-tech-deck",
+  "hooks": [
+    {
+      "event": "post_tool",
+      "matcher": "Edit|Write|MultiEdit",
+      "matchers": {
+        "gemini": "write_file|replace"
+      },
+      "if": {
+        "claude": "Edit(**/*.yml)",
+        "grok": "Edit(**/*.yml)"
+      },
+      "timeout": {
+        "claude": 300,
+        "grok": 300
+      }
+    },
+    {
+      "event": "stop",
+      "timeout": {
+        "claude": 600,
+        "grok": 600
+      }
+    }
+  ]
+}

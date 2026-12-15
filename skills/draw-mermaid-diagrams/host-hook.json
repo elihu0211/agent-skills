@@ -1,0 +1,17 @@
+{
+  "skill": "draw-mermaid-diagrams",
+  "hooks": [
+    {
+      "event": "post_tool",
+      "args": ["--require-frontmatter"],
+      "matcher": "Edit|Write|MultiEdit",
+      "matchers": {
+        "gemini": "write_file|replace"
+      }
+    },
+    {
+      "event": "stop",
+      "args": ["--stop", "--require-frontmatter"]
+    }
+  ]
+}

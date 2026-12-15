@@ -79,7 +79,7 @@ uv run <技能目錄>/scripts/check.py FILE_OR_DIR... [--mode auto|quarto|latex]
 
 宿主現況（2026-12-09 核對）：
 
-- **Grok Build**：改名公告見官網 [changelog](https://cursor.com/changelog) 頁首；`cursor.com/docs/agent/hooks` 轉到 [Grok Build 的 hooks 文件](https://docs.grok.com/build/agents-window/hooks)；設定檔仍是 `.cursor/hooks.json`。
+- **Grok Build**：事件在 `host-hook.json`，宿主檔案在倉庫根目錄 `host-hooks.json`。`python scripts/host_hooks.py install --skill guard-tikz-figures --root <專案>` 寫入 `.grok/hooks/guard-tikz-figures.json`。
 - **Gemini CLI**：免費與 Google AI Pro／Ultra 使用者自 2026-06-18 起改由 Antigravity CLI 提供服務，Gemini Code Assist Standard／Enterprise 授權與付費 API key 不受影響（[公告](https://developers.googleblog.com/an-important-update-transitioning-gemini-cli-to-antigravity-cli/)）。[Antigravity 的 hooks](https://antigravity.google/docs/hooks/) 用另外的設定檔（如 `.agents/hooks.json`）與事件名稱，接線見本頁的 Antigravity CLI 段落。
 
 **Claude Code（`.claude/settings.json`）**：`timeout` 以秒計（command hook 預設 600）。PostToolUse 的結束碼 `2` 不會撤銷這次編輯，只把 stderr 交給 Claude 要它修；Stop 的結束碼 `2` 讓 Claude 繼續工作。`if` 只在工具事件（PostToolUse 等）生效，寫在 Stop 的 handler 上會讓它永遠不跑，所以 Stop 不寫 `if`。
@@ -114,21 +114,7 @@ uv run <技能目錄>/scripts/check.py FILE_OR_DIR... [--mode auto|quarto|latex]
 }
 ```
 
-**Grok Build（`.cursor/hooks.json`）**：`timeout` 以秒計，沒寫時用平台預設（文件沒給數字），所以明寫。
-
-```json
-{
-  "version": 1,
-  "hooks": {
-    "afterFileEdit": [
-      {"command": "uv run --quiet --no-project \"$CURSOR_PROJECT_DIR\"/.agents/skills/guard-tikz-figures/scripts/hook.py --adapter cursor", "timeout": 600}
-    ],
-    "stop": [
-      {"command": "uv run --quiet --no-project \"$CURSOR_PROJECT_DIR\"/.agents/skills/guard-tikz-figures/scripts/hook.py --adapter cursor --stop", "timeout": 600}
-    ]
-  }
-}
-```
+**Grok Build（`.grok/hooks/guard-tikz-figures.json`）**：`PostToolUse` 與 `Stop` 的 timeout 都是 600 秒，由 `python scripts/host_hooks.py install --skill guard-tikz-figures --root <專案>` 寫入，`--adapter claude`。
 
 **Gemini CLI（`.gemini/settings.json`）**：`timeout` 以毫秒計、預設 60000（一分鐘），比 TeX 編譯短，所以明寫十分鐘。
 

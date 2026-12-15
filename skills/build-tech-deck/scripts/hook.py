@@ -454,56 +454,40 @@ def _add_grouped(
     return None
 
 
-def _add_flat(data: dict, event: str, command: str, adapter: str, stop: bool) -> str | None:
-    hooks = _hooks_object(data)
-    if isinstance(hooks, str):
-        return hooks
-    items = hooks.get(event)
-    if items is None:
-        hooks[event] = []
-        items = hooks[event]
-    if not isinstance(items, list):
-        return f"hooks.{event} 不是陣列"
-    if any(isinstance(item, dict) and _is_ours(item.get("command"), adapter, stop) for item in items):
-        return None
-    if "version" not in data:
-        data["version"] = 1
-    items.append({"command": command})
+def _host_catalog() -> dict:
+    """技能目錄裡的這份與倉庫根目錄 host-hooks.json 相同。改路徑只改根目錄那份，再複製過來。"""
+    path = Path(__file__).resolve().parent / "host-hooks.json"
+    data = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(data, dict) or not isinstance(data.get("hosts"), list):
+        raise InstallError(f"{path} 缺少 hosts")
+    return data
+
+
+def _skill_hooks() -> dict:
+    path = Path(__file__).resolve().parents[1] / "host-hook.json"
+    data = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(data, dict) or not data.get("skill") or not isinstance(data.get("hooks"), list):
+        raise InstallError(f"{path} 須有 skill 與 hooks")
+    return data
+
+
+def _install_host(data: dict, root: Path, host: dict, spec: dict) -> str | None:
+    adapter = host["adapter"]
+    for hook in spec["hooks"]:
+        event = host["events"][hook["event"]]
+        matcher = hook.get("matchers", {}).get(host["id"], hook.get("matcher"))
+        stop = hook["event"] == "stop"
+        handler: dict = {"type": "command", "command": _command(root, host["project_dir"], adapter, stop)}
+        if_value = hook.get("if", {}).get(host["id"])
+        if if_value:
+            handler["if"] = if_value
+        timeout = hook.get("timeout", {}).get(host["id"])
+        if timeout is not None:
+            handler["timeout"] = timeout
+        err = _add_grouped(data, event, matcher, handler, adapter, stop)
+        if err:
+            return err
     return None
-
-
-def _install_claude(data: dict, root: Path) -> str | None:
-    post = {
-        "type": "command",
-        "if": "Edit(**/*.yml)",
-        "command": _command(root, "CLAUDE_PROJECT_DIR", "claude", False),
-        "timeout": 300,
-    }
-    stop_hook = {
-        "type": "command",
-        "command": _command(root, "CLAUDE_PROJECT_DIR", "claude", True),
-        "timeout": 600,
-    }
-    err = _add_grouped(data, "PostToolUse", "Edit|Write|MultiEdit", post, "claude", False)
-    if err:
-        return err
-    return _add_grouped(data, "Stop", None, stop_hook, "claude", True)
-
-
-def _install_cursor(data: dict, root: Path) -> str | None:
-    err = _add_flat(data, "afterFileEdit", _command(root, "CURSOR_PROJECT_DIR", "cursor", False), "cursor", False)
-    if err:
-        return err
-    return _add_flat(data, "stop", _command(root, "CURSOR_PROJECT_DIR", "cursor", True), "cursor", True)
-
-
-def _install_gemini(data: dict, root: Path) -> str | None:
-    post = {"type": "command", "command": _command(root, "GEMINI_PROJECT_DIR", "gemini", False)}
-    stop_hook = {"type": "command", "command": _command(root, "GEMINI_PROJECT_DIR", "gemini", True)}
-    err = _add_grouped(data, "AfterTool", "write_file|replace", post, "gemini", False)
-    if err:
-        return err
-    return _add_grouped(data, "AfterAgent", None, stop_hook, "gemini", True)
 
 
 def _precommit(root: Path) -> tuple[str | None, str | None]:
@@ -605,12 +589,25 @@ def _root(explicit: str | None) -> Path:
 
 
 def install(root: Path) -> int:
-    """寫入四份接線。任一份讀不了就全部不寫。只印有改動的路徑。"""
+    """寫入四份接線。任一份讀不了就全部不寫。只印有改動的路徑。
+
+    宿主檔案、adapter 與事件名來自 scripts/host-hooks.json（與倉庫根目錄那份相同）。
+    這支技能要掛的事件在 host-hook.json。
+    """
     changes: list[tuple[Path, str]] = []
     errors: list[str] = []
-    _queue_json(root, ".claude/settings.json", _install_claude, changes, errors)
-    _queue_json(root, ".cursor/hooks.json", _install_cursor, changes, errors)
-    _queue_json(root, ".gemini/settings.json", _install_gemini, changes, errors)
+    try:
+        catalog, spec = _host_catalog(), _skill_hooks()
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError, InstallError) as exc:
+        print(str(exc), file=sys.stderr)
+        return 2
+    for host in catalog["hosts"]:
+        rel = host["file"].replace("{skill}", spec["skill"])
+
+        def mutate(data: dict, project: Path, host: dict = host, spec: dict = spec) -> str | None:
+            return _install_host(data, project, host, spec)
+
+        _queue_json(root, rel, mutate, changes, errors)
     precommit, err = _precommit(root)
     if err:
         errors.append(err)
