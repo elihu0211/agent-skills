@@ -15,6 +15,14 @@ fonts:
 # 這裡只寫怎麼裝。
 
 powerpoint:
+  # PowerPoint 自帶、只有它讀得到的字型目錄（Mac 版把微軟正黑體等放在應用程式套件裡，不裝進系統字型目錄）；
+  # PDF 由 PowerPoint 匯出時 doctor 一併掃。Windows 的 Office 字型裝在系統字型目錄，不必另列
+  fonts:
+    darwin:
+      - /Applications/Microsoft PowerPoint.app/Contents/Resources/DFonts
+      - ~/Applications/Microsoft PowerPoint.app/Contents/Resources/DFonts
+    windows: []
+    linux: []
   install:
     darwin: 安裝 Microsoft 365 或 Office 的 PowerPoint for Mac
     windows: 安裝 Microsoft 365 或 Office 的桌面版 PowerPoint（網頁版不能自動化）
