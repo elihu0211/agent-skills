@@ -60,7 +60,7 @@
 | marketplace | `/plugin marketplace add elihu0211/agent-skills` |
 | 安裝 | `/plugin install <name>@elihu0211-skills` |
 
-Hook 接法：各技能 `references/integration.md`（`build-quarto-docs` → `setup.md`）。
+Hook 接法：宿主路徑只改根目錄 `host-hooks.json`，各技能事件在 `skills/<name>/host-hook.json`。在本倉庫執行 `python scripts/host_hooks.py install --skill <name> --root <專案>`，或加 `--all` 一次寫入除 `build-tech-deck` 以外的技能。`build-tech-deck` 用自己的 `scripts/hook.py --install`（含 pre-commit）。細節在各技能 `references/integration.md`（`build-quarto-docs` → `setup.md`）。
 
 ## 更新
 

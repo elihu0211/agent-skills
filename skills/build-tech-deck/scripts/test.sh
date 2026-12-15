@@ -4,6 +4,8 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 skill=$(pwd)
+cmp -s "$skill/scripts/host-hooks.json" "$skill/../../host-hooks.json" \
+  || { echo "scripts/host-hooks.json 與倉庫根目錄 host-hooks.json 不一致。改根目錄那份後複製過來。" >&2; exit 1; }
 TEMPLATE=assets/deck-template
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
@@ -186,7 +188,7 @@ fresh.mkdir()
 first = run(fresh)
 if first.returncode != 0:
     fail(first.stderr)
-want = {".claude/settings.json", ".cursor/hooks.json", ".gemini/settings.json", ".pre-commit-config.yaml"}
+want = {".claude/settings.json", ".grok/hooks/build-tech-deck.json", ".gemini/settings.json", ".pre-commit-config.yaml"}
 if set(first.stdout.split()) != want:
     fail(f"第一次應寫入四份，實際 {first.stdout!r} {first.stderr!r}")
 before = {p.relative_to(fresh).as_posix(): p.read_bytes() for p in fresh.rglob("*") if p.is_file()}
@@ -204,11 +206,13 @@ if post["if"] != "Edit(**/*.yml)" or "--stop" in post["command"].split() or "CLA
     fail(f"Claude 編輯 hook 不對：{post}")
 if "--adapter claude --stop" not in stop:
     fail(f"Claude 收尾 hook 不對：{stop}")
-cursor = json.loads((fresh / ".cursor/hooks.json").read_text())
-if cursor["version"] != 1 or "CURSOR_PROJECT_DIR" not in cursor["hooks"]["afterFileEdit"][0]["command"]:
-    fail(f"Grok Build（原 Cursor） hook 不對：{cursor}")
-if "--adapter cursor --stop" not in cursor["hooks"]["stop"][0]["command"]:
-    fail("Grok Build 收尾 hook 不對")
+grok = json.loads((fresh / ".grok/hooks/build-tech-deck.json").read_text())
+grok_post = grok["hooks"]["PostToolUse"][0]["hooks"][0]
+grok_stop = grok["hooks"]["Stop"][0]["hooks"][0]["command"]
+if "CLAUDE_PROJECT_DIR" not in grok_post["command"] or "--adapter claude" not in grok_post["command"]:
+    fail(f"Grok Build 編輯 hook 不對：{grok_post}")
+if "--adapter claude --stop" not in grok_stop:
+    fail(f"Grok Build 收尾 hook 不對：{grok_stop}")
 gemini = json.loads((fresh / ".gemini/settings.json").read_text())
 if gemini["hooks"]["AfterTool"][0]["matcher"] != "write_file|replace":
     fail(f"Gemini hook 不對：{gemini}")
@@ -265,7 +269,7 @@ bad = tmp / "install-bad"
 (bad / ".claude").mkdir(parents=True)
 (bad / ".claude/settings.json").write_text("{", encoding="utf-8")
 failed = run(bad)
-if failed.returncode != 2 or (bad / ".cursor/hooks.json").exists() or (bad / ".claude/settings.json").read_text() != "{":
+if failed.returncode != 2 or (bad / ".grok/hooks/build-tech-deck.json").exists() or (bad / ".claude/settings.json").read_text() != "{":
     fail(f"壞 JSON 不該寫任何檔：{failed.returncode} {failed.stderr!r}")
 
 weird = tmp / "install-weird"
@@ -286,6 +290,8 @@ dest = home / ".agents/skills/build-tech-deck/scripts"
 dest.mkdir(parents=True)
 shutil.copy(hook, dest / "hook.py")
 shutil.copy(skill / "scripts" / "_hook_runtime.py", dest / "_hook_runtime.py")
+shutil.copy(skill / "scripts" / "host-hooks.json", dest / "host-hooks.json")
+shutil.copy(skill / "host-hook.json", dest.parent / "host-hook.json")
 global_root = tmp / "install-global"
 global_root.mkdir()
 globally = run(global_root, home=home)

@@ -6,7 +6,7 @@
 
 - **Claude Code**：`.claude/settings.json` 的 `PostToolUse`、`Stop`、matcher 寫法與 `CLAUDE_PROJECT_DIR` 依 [Claude Code hooks](https://code.claude.com/docs/en/hooks) 核對；matcher 裡的 `MultiEdit` 未核對到。
 - **Gemini CLI**：`.gemini/settings.json`、`AfterTool`、`AfterAgent` 與 `GEMINI_PROJECT_DIR` 依 [Gemini CLI hooks](https://geminicli.com/docs/hooks/)、工具名 `write_file`／`replace` 依 [tools reference](https://geminicli.com/docs/reference/tools/) 核對。免費與 Google AI Pro／Ultra 使用者自 2026-06-18 起改由 Antigravity CLI 提供服務，Gemini Code Assist Standard／Enterprise 授權與付費 API key 不受影響（[公告](https://developers.googleblog.com/an-important-update-transitioning-gemini-cli-to-antigravity-cli/)）。[Antigravity 的 hooks](https://antigravity.google/docs/hooks/) 用另外的設定檔（如 `.agents/hooks.json`）與事件名稱，接線見本頁的 Antigravity CLI 段落。
-- **Grok Build**：改名公告見官網 [changelog](https://cursor.com/changelog) 頁首；`cursor.com/docs/agent/hooks` 轉到 [Grok Build 的 hooks 文件](https://docs.grok.com/build/agents-window/hooks)；`.cursor/hooks.json`、`afterFileEdit`（輸入最上層 `file_path`）、`stop` 與 `CURSOR_PROJECT_DIR` 依該文件核對。
+- **Grok Build**：事件在 `host-hook.json`，宿主檔案在倉庫根目錄 `host-hooks.json`。`python scripts/host_hooks.py install --skill draw-mermaid-diagrams --root <專案>` 寫入 `.grok/hooks/draw-mermaid-diagrams.json`。
 
 ## 方式一：Git / CI（完全與 AI 工具無關）
 
@@ -57,7 +57,7 @@ repos:
 
 ## 方式三：Grok Build / Gemini CLI
 
-- **Grok Build（`.cursor/hooks.json`）**：`afterFileEdit` 執行 `uv run --quiet --no-project "$CURSOR_PROJECT_DIR"/.agents/skills/draw-mermaid-diagrams/scripts/hook.py --adapter cursor --require-frontmatter`，`stop` 加 `--stop`。
+- **Grok Build（`.grok/hooks/draw-mermaid-diagrams.json`）**：`PostToolUse` 與 `Stop` 由 `scripts/host_hooks.py install` 寫入，都帶 `--require-frontmatter`，`--adapter claude`。
 - **Gemini CLI（`.gemini/settings.json`）**：`AfterTool`（`write_file|replace`）與 `AfterAgent` 分別呼叫 `uv run --quiet --no-project "$GEMINI_PROJECT_DIR"/.agents/skills/draw-mermaid-diagrams/scripts/hook.py --adapter gemini --require-frontmatter`（`AfterAgent` 再加 `--stop`）。
 
 ## 方式四：Antigravity CLI（`.agents/hooks.json`）

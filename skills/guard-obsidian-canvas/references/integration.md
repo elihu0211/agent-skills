@@ -6,7 +6,7 @@
 
 - **Claude Code**：`.claude/settings.json` 的 `PostToolUse`、`Stop`、matcher 寫法與 `CLAUDE_PROJECT_DIR` 依 [Claude Code hooks](https://code.claude.com/docs/en/hooks) 核對；matcher 裡的 `MultiEdit` 未核對到。
 - **Gemini CLI**：`.gemini/settings.json`、`AfterTool`、`AfterAgent` 與 `GEMINI_PROJECT_DIR` 依 [Gemini CLI hooks](https://geminicli.com/docs/hooks/) 核對。
-- **Grok Build**：`.cursor/hooks.json`、`afterFileEdit`、`stop` 與 `CURSOR_PROJECT_DIR` 依 [Grok Build hooks](https://docs.grok.com/build/agents-window/hooks) 核對。
+- **Grok Build**：事件在 `host-hook.json`，宿主檔案在倉庫根目錄 `host-hooks.json`。`python scripts/host_hooks.py install --skill guard-obsidian-canvas --root <專案>` 寫入 `.grok/hooks/guard-obsidian-canvas.json`。
 - **Antigravity CLI**：`.agents/hooks.json` 格式與事件依 [Antigravity hooks](https://antigravity.google/docs/hooks/) 核對。
 
 ## 方式一：Git / CI（與 AI 工具無關）
@@ -58,7 +58,7 @@ repos:
 
 ## 方式三：Grok Build / Gemini CLI
 
-- **Grok Build（`.cursor/hooks.json`）**：`afterFileEdit` 執行 `uv run --quiet --no-project "$CURSOR_PROJECT_DIR"/.agents/skills/guard-obsidian-canvas/scripts/hook.py --adapter cursor`，`stop` 加 `--stop`。
+- **Grok Build（`.grok/hooks/guard-obsidian-canvas.json`）**：`PostToolUse` 與 `Stop` 由 `scripts/host_hooks.py install` 寫入，`--adapter claude`。
 - **Gemini CLI（`.gemini/settings.json`）**：`AfterTool`（`write_file|replace`）與 `AfterAgent` 分別呼叫 `uv run --quiet --no-project "$GEMINI_PROJECT_DIR"/.agents/skills/guard-obsidian-canvas/scripts/hook.py --adapter gemini`（`AfterAgent` 再加 `--stop`）。
 
 ## 方式四：Antigravity CLI（`.agents/hooks.json`）

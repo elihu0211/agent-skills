@@ -1,0 +1,13 @@
+{
+  "skill": "open-pull-request",
+  "hooks": [
+    {
+      "event": "pre_tool",
+      "args": ["--guard"],
+      "matcher": "Bash",
+      "matchers": {
+        "gemini": "run_shell_command"
+      }
+    }
+  ]
+}

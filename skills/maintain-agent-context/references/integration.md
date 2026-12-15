@@ -79,30 +79,11 @@
 
 核對（2026-12-09）：設定格式、`$CLAUDE_PROJECT_DIR`、`~/.claude/settings.json` 套用本機所有專案見 [Hooks](https://code.claude.com/docs/en/hooks) 與 [Settings](https://code.claude.com/docs/en/settings)；寫檔工具 `Write`、`Edit` 見 [Tools reference](https://code.claude.com/docs/en/tools-reference)，該頁未列 `MultiEdit`（matcher 多列它不影響另兩個）。`Stop` 的輸入欄位與續跑上限只讀到摘要。
 
-## Grok Build（`.cursor/hooks.json`）
+## Grok Build
 
-```json
-{
-  "version": 1,
-  "hooks": {
-    "preToolUse": [
-      {
-        "matcher": "Write",
-        "command": "uv run --quiet --no-project \"$CURSOR_PROJECT_DIR\"/.agents/skills/maintain-agent-context/scripts/hook.py --guard --adapter cursor"
-      }
-    ],
-    "stop": [
-      {
-        "command": "uv run --quiet --no-project \"$CURSOR_PROJECT_DIR\"/.agents/skills/maintain-agent-context/scripts/hook.py --stop --adapter cursor"
-      }
-    ]
-  }
-}
-```
+事件寫在 `host-hook.json`。在 agent-skills 倉庫執行 `python scripts/host_hooks.py install --skill maintain-agent-context --root <專案>`，寫入 `.grok/hooks/maintain-agent-context.json`。`PreToolUse` 的 matcher 是 `Write|Edit|MultiEdit`，`Stop` 另外一條；兩者都是 `--adapter claude`。守衛對不上檔案路徑就放行。接上後先試建一份 `.cursorrules` 確認會被擋。
 
-`hooks.json` 用 `version: 1`，`preToolUse` 的 matcher 可用 `Write`，輸出以 `permission: "allow"|"deny"` 決定放行；`beforeShellExecution` 的輸入是最上層的 `command`、`cwd`、`sandbox`，沒有檔案路徑，接在那裡永遠不會擋；`$CURSOR_PROJECT_DIR` 是專案根；`afterFileEdit` 的 `file_path` 在最上層（[Grok Build hooks](https://docs.grok.com/build/agents-window/hooks)，2026-12-09 核對；`cursor.com/docs/agent/hooks` 轉到這一頁）。未核對到：`preToolUse` 寫檔時的 `tool_input.file_path`、`beforeReadFile` 的欄位。守衛取檔案路徑的欄位是這兩者與最上層的 `file_path`；`path`、`TargetFile`、`file` 這些別名不讀，對不上就沒有路徑，守衛放行。接上後先試建一份 `.cursorrules` 確認會被擋。
-
-**`Stop` 的更新殘留提醒要接在每個用到的宿主上**：它只在該宿主的 agent 收尾時才跑。只接了 Claude Code，在 Grok Build 的 session 裡手動 `npx skills update` 留下的未提交變更就不會被提醒。使用者層級要涵蓋全部專案時，在 `~/.cursor/hooks.json` 加 `stop`，指令改用 `"$HOME"/.agents/skills/maintain-agent-context/scripts/hook.py --stop --adapter cursor`（全域安裝的路徑；`~/.claude/settings.json` 同理）。
+**`Stop` 的更新殘留提醒要接在每個用到的宿主上**：它只在該宿主的 agent 收尾時才跑。只接了 Claude Code，在 Grok Build 的 session 裡手動 `npx skills update` 留下的未提交變更就不會被提醒。使用者層要涵蓋全部專案時，把同一條 `Stop` 加進 `~/.grok/hooks/maintain-agent-context.json`，指令改用 `"$HOME"/.agents/skills/maintain-agent-context/scripts/hook.py --adapter claude --stop`。
 
 ## Gemini CLI（`.gemini/settings.json`）
 

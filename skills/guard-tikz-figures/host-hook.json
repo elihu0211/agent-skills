@@ -1,0 +1,26 @@
+{
+  "skill": "guard-tikz-figures",
+  "hooks": [
+    {
+      "event": "post_tool",
+      "matcher": "Edit|Write|MultiEdit",
+      "matchers": {
+        "gemini": "write_file|replace"
+      },
+      "timeout": {
+        "claude": 600,
+        "grok": 600,
+        "gemini": 600
+      }
+    },
+    {
+      "event": "stop",
+      "args": ["--stop"],
+      "timeout": {
+        "claude": 600,
+        "grok": 600,
+        "gemini": 600
+      }
+    }
+  ]
+}

@@ -1,0 +1,21 @@
+{
+  "skill": "clean-merged-branches",
+  "hooks": [
+    {
+      "event": "session_start",
+      "args": ["--session-start"]
+    },
+    {
+      "event": "session_end",
+      "args": ["--session-end"]
+    },
+    {
+      "event": "pre_tool",
+      "args": ["--guard"],
+      "matcher": "Bash",
+      "matchers": {
+        "gemini": "run_shell_command"
+      }
+    }
+  ]
+}
