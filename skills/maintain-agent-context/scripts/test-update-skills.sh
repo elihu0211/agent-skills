@@ -32,7 +32,31 @@ fresh() {
   git -C "$P" add -A; git -C "$P" commit -qm v1; git -C "$P" push -q origin trunk
   git clone -q "$W/origin.git" "$O"
 }
-run() { ( cd "$P/pkg" && uv run --quiet --no-project "$SCRIPT" "$@" ); }
+run() { ( cd "$P/pkg" && uv run --quiet --no-project "$SCRIPT" "$@" </dev/null ); }
+# answer <回答> <參數…>：在虛擬終端機裡跑，出現提示才回答（run 沒有終端機，不會提示）
+cat > "$ROOT/answer.py" <<'PY'
+import os, pty, sys
+reply, *cmd = sys.argv[1:]
+pid, fd = pty.fork()
+if pid == 0:
+    os.execvp(cmd[0], cmd)
+seen, sent = b"", False
+while True:
+    try:
+        chunk = os.read(fd, 1024)
+    except OSError:
+        break
+    if not chunk:
+        break
+    seen += chunk
+    if not sent and "Enter 略過] ".encode() in seen:
+        os.write(fd, (reply + "\n").encode())
+        sent = True
+sys.stdout.buffer.write(seen)
+code = os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1])
+sys.exit(code if sent else 99)
+PY
+answer() { local reply="$1"; shift; ( cd "$P/pkg" && uv run --quiet --no-project "$ROOT/answer.py" "$reply" uv run --quiet --no-project "$SCRIPT" "$@" ); }
 start() { run start -- bash "$ROOT/updater.sh"; }
 tree() { git -C "$P" worktree list --porcelain | sed -n 's/^worktree //p' | grep skills-update; }
 count() { git -C "$P" worktree list | wc -l | tr -d ' '; }
@@ -62,6 +86,20 @@ check "worktree 與分支已移除" test "$(count)" = 1 -a -z "$(git -C "$P" bra
 check "主工作目錄已快轉且乾淨" synced
 check "已是最新時 start 不留下任何東西" start
 check "（沒有殘留）" test "$(count)" = 1 -a -z "$(git -C "$P" branch --list 'chore/*')"
+
+fresh prompt
+start >/dev/null 2>&1
+answer "" finish >/dev/null 2>&1; rc=$?
+check "終端機裡直接 Enter：不推送、保留 worktree" test "$rc" -eq 1 -a "$(count)" = 2 -a "$(git -C "$O" ls-remote origin trunk | cut -f1)" = "$(git -C "$P" rev-parse HEAD)"
+printf 'other\n' > "$O/other.md"; git -C "$O" add -A; git -C "$O" commit -qm other; git -C "$O" push -q origin trunk
+check "回答 y：遠端已前進也先 rebase 再推送並收尾" answer y finish
+check "（worktree 已移除、主工作目錄跟上且含更新）" test "$(count)" = 1 -a "$(cat "$P/$SKILL/SKILL.md")" = v2 -a -f "$P/other.md"
+check "（主工作目錄乾淨）" synced
+
+fresh onepass
+check "終端機裡 start 回答 y：一步完成更新、併入與收尾" answer y start -- bash "$ROOT/updater.sh"
+check "（沒有殘留、主工作目錄乾淨）" test "$(count)" = 1 -a "$(cat "$P/$SKILL/SKILL.md")" = v2
+check "（已同步）" synced
 
 fresh squash
 start >/dev/null 2>&1; land "squashed"
