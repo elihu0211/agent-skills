@@ -6,8 +6,8 @@
 """在一次性 worktree 更新專案技能，併入後讓主工作目錄跟上遠端。
 
 直接在主工作目錄跑 `npx skills update` 會留下未提交變更；同一批更新由別處（另一個 session、排程 PR）
-併入後，這些變更會擋住快轉，內容相同 git 也拒絕。這裡只做隔離與收尾，不推送、不開 PR：技能以 agent
-的完整權限執行，diff 要先審，落地方式照該 repo 的規範。
+併入後，這些變更會擋住快轉，內容相同 git 也拒絕。技能以 agent 的完整權限執行，diff 要先審：只有人在
+終端機前看過變更、回答 y，才直推遠端預設分支；沒有終端機（agent、排程）一律不推送。不開 PR。
 
   update_skills.py start [-- 更新指令…]  從最新的遠端預設分支開 worktree、更新、提交
   update_skills.py finish                併入後移除更新 worktree，主工作目錄快轉；手動更新擋住快轉時也用它
@@ -175,10 +175,41 @@ def pending_message(repo: Repo, tree: Path, branch: str) -> str:
     return "\n".join(lines)
 
 
+def interactive() -> bool:
+    return sys.stdin.isatty() and sys.stdout.isatty()
+
+
+def offer_landing(repo: Repo, tree: Path) -> bool:
+    """給終端機前的人看變更、問要不要直推；回傳是否已推上。"""
+    base = git(tree, "merge-base", "HEAD", repo.target).strip()
+    print(f"\n更新尚未併入 {repo.target}：{tree}")
+    print(git(tree, "diff", "--stat", base, "HEAD").rstrip())
+    while True:
+        try:
+            answer = input(f"直推 {repo.target}？（repo 規定開 PR 就略過）[y 推送／d 看 diff／Enter 略過] ")
+        except (EOFError, KeyboardInterrupt):
+            print()
+            return False
+        answer = answer.strip().lower()
+        if answer == "y":
+            break
+        if answer != "d":
+            return False
+        subprocess.run(["git", "diff", base, "HEAD"], cwd=tree)
+    if not succeeds(tree, "merge-base", "--is-ancestor", repo.target, "HEAD"):
+        if not succeeds(tree, "rebase", "--quiet", repo.target):
+            succeeds(tree, "rebase", "--abort")
+            print(f"rebase 到 {repo.target} 有衝突，沒有推送")
+            return False
+    remote = repo.target.split("/", 1)[0]
+    # 不接管輸出：pre-push 可能跑數分鐘，也可能要人看失敗原因
+    return not subprocess.run(["git", "push", remote, f"HEAD:{repo.branch}"], cwd=tree).returncode
+
+
 def finish(repo: Repo) -> list[str]:
     problems: list[str] = []
     for tree, branch in update_worktrees(repo):
-        if not is_landed(repo, tree):
+        if not is_landed(repo, tree) and not (interactive() and offer_landing(repo, tree)):
             problems.append(pending_message(repo, tree, branch))
         elif remove_worktree(repo, tree, branch):
             print(f"已移除併入完成的更新 worktree：{tree}")
@@ -223,6 +254,11 @@ def start(repo: Repo, command: Sequence[str], worktree_dir: Path | None) -> int:
     git(tree, "add", "--all")
     git(tree, "commit", "--quiet", "--message", COMMIT_MESSAGE)  # 失敗時 worktree 留著
 
+    if interactive():
+        if offer_landing(repo, tree):
+            return report(finish(repo))
+        print(pending_message(repo, tree, branch))
+        return 0
     base = git(tree, "rev-parse", "--short", "HEAD~1").strip()
     print(git(tree, "diff", "--stat", base, "HEAD").rstrip())
     print(

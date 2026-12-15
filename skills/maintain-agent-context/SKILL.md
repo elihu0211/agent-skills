@@ -30,7 +30,7 @@ metadata:
 3. **個人覆寫不入庫**，改放使用者全域設定（如 `~/.claude/CLAUDE.md`、`~/.codex/AGENTS.md`、`~/.gemini/`）或 repo 內不進版控的本機設定（如 `.claude/settings.local.json`）。
 4. **技能實檔只存在 `.agents/skills/<name>/`**（該 repo 專屬的流程寫在這裡）；若工具僅掃 `.claude/skills/` 等特定路徑，改建「逐技能」軟連結（`.claude/skills/<name>` → `../../.agents/skills/<name>`），不整體連結 `skills/` 目錄。新增技能時一併建連結並確認進了版控：`.claude/` 被全域 git ignore 時要 `git add -f`；移除技能時一併刪連結。
 5. **共用技能預設全域安裝，改來源不改副本。** 單人本機用 `npx skills add <來源> --skill <name> -g -y`；僅團隊共用或雲端環境無法讀全域目錄時才裝進 `.agents/skills/` 並以 `skills-lock.json` 追蹤來源。列於 `skills-lock.json` 的副本必須回 `source` 修改再更新。
-6. **合併技能更新前審 diff**：技能以 agent 的完整權限執行。更新工具本身都不推預設主幹：排程 workflow 只開 PR，本機 `update_skills.py` 只提交到 worktree 分支；怎麼併入由該 repo 的 `AGENTS.md` 決定（直推或 PR）。
+6. **合併技能更新前審 diff**：技能以 agent 的完整權限執行。更新工具不會自行推預設主幹：排程 workflow 只開 PR，本機 `update_skills.py` 只提交到 worktree 分支，人在終端機看過變更回答 `y` 才直推；怎麼併入由該 repo 的 `AGENTS.md` 決定（直推或 PR）。
 7. **專案技能不在主工作目錄跑 `npx skills update`**：留下的未提交變更，在同一批更新由別處併入後會擋住快轉（內容相同 git 也拒絕）。照下節做；漏掉時 `Stop` hook 會提醒（hook 要接在使用的宿主上，見 [references/integration.md](references/integration.md)）。
 8. **一個專案只留一條更新路徑**：`AGENTS.md` 寫了本機流程，就不再並存排程 PR；兩條路徑各釘一個版本，後併入的會把前者降版。repo 的 `AGENTS.md` 與本技能不一致時，以修正 `AGENTS.md` 為準，不在使用時各自繞過。
 
@@ -39,7 +39,7 @@ metadata:
 在 `skills-lock.json` 所在目錄執行（`<本技能>` 是本檔所在目錄）：
 
 1. `uv run <本技能>/scripts/update_skills.py start`：從最新的遠端預設分支開 worktree，更新並提交；主工作目錄不動。
-2. 審 diff，依該 repo 的 `AGENTS.md` 併入預設分支（直推或開 PR）。腳本不推送。
+2. 審 diff，依該 repo 的 `AGENTS.md` 併入預設分支（直推或開 PR）。在終端機執行時，`start`／`finish` 會列出變更並詢問是否直推：回答 `y` 就推送、接著做完第 3 步；要開 PR 的 repo 直接 Enter。沒有終端機時腳本不推送。
 3. `uv run <本技能>/scripts/update_skills.py finish`：移除併入完成的 worktree，主工作目錄快轉。
 
 上一份更新還沒併入時，`start` 不會再開第二份，並印出該份的審 diff、併入、`finish` 與捨棄指令：先走完那三步（或捨棄它），再 `start`。
