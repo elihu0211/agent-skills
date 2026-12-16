@@ -322,6 +322,37 @@ def test_place_callout_prefers_near_zero_crossing_over_band_avoidance() -> None:
     assert by + bh > 4.6  # 留在下區（目標附近），不跨越兩條線跑到 y < 3.0 的上區
 
 
+def test_place_callout_refuses_a_box_larger_than_the_plot() -> None:
+    with pytest.raises(SpecError, match="放不進"):
+        place_callout(Plot(1.0, 2.0, 3.0, 2.0), 3.2, 0.5, (2.0, 3.0), segments=[])
+
+
+def test_place_callout_never_covers_the_target() -> None:
+    plot = Plot(1.0, 2.0, 3.0, 2.0)
+    assert place_callout(plot, 2.8, 1.5, (2.5, 3.0), segments=[]) is None  # 哪裡放都蓋住點
+    pos = place_callout(plot, 1.0, 0.5, (2.5, 3.0), segments=[])
+    assert pos is not None
+    assert not (pos[0] <= 2.5 <= pos[0] + 1.0 and pos[1] <= 3.0 <= pos[1] + 0.5)
+
+
+def test_band_chart_makes_headroom_for_a_wide_callout_at_the_peak(build_spec: Build) -> None:
+    """最高點上的寬標註：引擎加高縱軸，框留在繪圖區內、不壓資料點。"""
+    peak = [6000, 6500, 7000, 9100, 7000, 6500, 6000]
+    label = "這一週的實際值超過區間上限很多\n七次裡有三次像這樣超過上限"
+    kw = {
+        "x": [f"09-{i + 1:02d}" for i in range(7)],
+        "series": [{"name": "實際", "values": peak, "kind": "dark"}],
+        "annotations": [{"point": 3, "series": "實際", "label": label}],
+    }
+    path = build_spec(one_slide([("band_chart", kw)]))
+    frame = max(_autos(path, MSO_SHAPE.RECTANGLE), key=lambda s: s.width)
+    box = next(s for s in _shapes(path) if s.has_text_frame and "超過區間上限" in s.text_frame.text)
+    assert box.left >= frame.left and box.left + box.width <= frame.left + frame.width
+    assert box.top >= frame.top
+    dot = min((s for s in _autos(path, MSO_SHAPE.OVAL)), key=lambda s: s.top)
+    assert box.top + box.height < dot.top
+
+
 def test_band_chart_dense_x_ticks_do_not_overlap_at_edges(build_spec: Build) -> None:
     from deckstyle import lint
 

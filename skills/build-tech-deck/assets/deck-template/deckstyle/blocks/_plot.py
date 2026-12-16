@@ -357,6 +357,9 @@ def alt_summary(rows: Sequence[str], limit: int = 12) -> str:
 
 _CALLOUT_PAD_X = 0.07
 _CALLOUT_PAD_Y = 0.04
+_CALLOUT_MARGIN = 0.06  # 標註框與繪圖區邊緣
+_CALLOUT_LINE_PAD = 0.05  # 標註框與資料線
+_CALLOUT_LEADER = 0.14  # 標註框與它指的點至少隔這麼遠，點與箭頭才看得到
 
 
 def _seg_hits_box(x1: float, y1: float, x2: float, y2: float, box: tuple[float, float, float, float]) -> bool:
@@ -437,11 +440,18 @@ def place_callout(
     segments: Sequence[tuple[float, float, float, float]],
     band_spans: Sequence[tuple[float, float, float]] = (),
     occupied: Sequence[tuple[float, float, float, float]] = (),
-) -> tuple[float, float]:
-    """在繪圖區內自動尋找不遮擋資料線、色帶與既有標註的標註框位置 `(bx, by)`。"""
-    margin = 0.06
-    xmin, xmax = plot.x + margin, max(plot.x + margin, plot.right - margin - box_w)
-    ymin, ymax = plot.y + margin, max(plot.y + margin, plot.bottom - margin - box_h)
+) -> tuple[float, float] | None:
+    """在繪圖區內找不遮擋資料線、色帶與既有標註的標註框位置 `(bx, by)`。
+
+    框一定留在繪圖區內、不蓋住它指的點：框比繪圖區大就停下，每個位置都蓋到點則回 `None`。
+    """
+    margin = _CALLOUT_MARGIN
+    if box_w > plot.w - 2 * margin or box_h > plot.h - 2 * margin:
+        raise SpecError(
+            f"標註框 {box_w:.2f}×{box_h:.2f} 吋放不進 {plot.w:.2f}×{plot.h:.2f} 吋的繪圖區：縮短 label 或換行"
+        )
+    xmin, xmax = plot.x + margin, plot.right - margin - box_w
+    ymin, ymax = plot.y + margin, plot.bottom - margin - box_h
     tx, ty = target
 
     def clamp(cx: float, cy: float) -> tuple[float, float]:
@@ -470,7 +480,11 @@ def place_callout(
     non_target_segs = [
         s for s in segments if math.hypot(s[0] - tx, s[1] - ty) > 0.06 and math.hypot(s[2] - tx, s[3] - ty) > 0.06
     ]
-    occ_pad, line_pad = 0.06, 0.05
+    occ_pad, line_pad = 0.06, _CALLOUT_LINE_PAD
+    gap = _CALLOUT_LEADER
+    cands = [
+        (bx, by) for bx, by in cands if not (bx - gap < tx < bx + box_w + gap and by - gap < ty < by + box_h + gap)
+    ]
 
     def cost(pos: tuple[float, float]) -> float:
         bx, by = pos
@@ -499,7 +513,21 @@ def place_callout(
         dist = math.hypot(ax - tx, ay - ty)
         return occ_pen + hit_pen + band_pen + 150.0 * crossings + 25.0 * dist
 
-    return min(cands, key=cost)
+    return min(cands, key=cost, default=None)
+
+
+def callout_clear(
+    box: tuple[float, float, float, float],
+    segments: Sequence[tuple[float, float, float, float]],
+    occupied: Sequence[tuple[float, float, float, float]] = (),
+) -> bool:
+    """標註框 `(x0, y0, x1, y1)` 是否不壓任何資料線、也不壓其他標註框。"""
+    x0, y0, x1, y1 = box
+    pad = _CALLOUT_LINE_PAD
+    safe = (x0 - pad, y0 - pad, x1 + pad, y1 + pad)
+    return not any(_seg_hits_box(*s, safe) for s in segments) and not any(
+        min(x1, ox1) > max(x0, ox0) and min(y1, oy1) > max(y0, oy0) for ox0, oy0, ox1, oy1 in occupied
+    )
 
 
 def draw_callout(

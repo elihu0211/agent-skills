@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import itertools
 import math
 from collections.abc import Mapping, Sequence
 from typing import Any, cast
@@ -27,6 +28,7 @@ from ._plot import (
     Plot,
     axis_title,
     box_of,
+    callout_clear,
     callout_size,
     check_axis_args,
     check_numbers,
@@ -128,12 +130,93 @@ def _check(where: str, kw: Mapping[str, Any]) -> None:
                 raise SpecError(f"{where}：標註位置 x[{idx}] 在折線「{tname}」上是 null，沒有資料點可標")
 
 
-def _range(kw: Mapping[str, Any]) -> tuple[float, float, float]:
+def _range(kw: Mapping[str, Any], top: float | None = None) -> tuple[float, float, float]:
+    """數值軸 `(下限, 上限, 刻度間距)`；`top` 是引擎為標註框留白時指定的上限。"""
     values = [float(v) for s in kw["series"] for v in s["values"] if v is not None]
     if band := kw.get("band"):
         values += [float(v) for key in ("lo", "hi") for v in band[key] if v is not None]
     values += [float(r["at"]) for r in kw.get("refs") or ()]
-    return resolve_axis(values, kw.get("vmin"), kw.get("vmax"))
+    return resolve_axis(values, kw.get("vmin"), kw.get("vmax") if top is None else top)
+
+
+def _axes(kw: Mapping[str, Any]) -> list[tuple[float, float, float]]:
+    """可用的數值軸，由緊到鬆。有標註而規格沒寫 `vmax` 時，上限可以一次加半格、最多到兩倍範圍，替標註框騰出空白。"""
+    lo, hi, step = _range(kw)
+    if not kw.get("annotations") or kw.get("vmax") is not None:
+        return [(lo, hi, step)]
+    more = int((hi - lo) / (step / 2))
+    return [(lo, hi, step), *(_range(kw, hi + step / 2 * k) for k in range(1, more + 1))]
+
+
+def _xs(plot: Plot, n: int) -> list[float]:
+    return [plot.x + plot.w * (k + 0.5) / n for k in range(n)]
+
+
+def _targets(
+    plot: Plot,
+    lo: float,
+    hi: float,
+    x: Sequence[Any],
+    series: Sequence[Mapping[str, Any]],
+    annotations: Sequence[Mapping[str, Any]],
+) -> list[tuple[float, float, float]]:
+    """每個標註指的位置 `(x, y1, y2)`：單點時 y1＝y2，`to-series` 是兩線之間的差距。"""
+    xs = _xs(plot, len(x))
+    values = {str(s["name"]): s["values"] for s in series}
+    out = []
+    for ann in annotations:
+        idx = _resolve_point("", x, ann["point"])
+        y1 = plot.py(float(values[str(ann["series"])][idx]), lo, hi)
+        y2 = plot.py(float(values[str(ann["to_series"])][idx]), lo, hi) if ann.get("to_series") else y1
+        out.append((xs[idx], y1, y2))
+    return out
+
+
+def _place_callouts(
+    t: Theme,
+    plot: Plot,
+    lo: float,
+    hi: float,
+    x: Sequence[Any],
+    series: Sequence[Mapping[str, Any]],
+    band: Mapping[str, Any] | None,
+    refs: Sequence[Mapping[str, Any]] | None,
+    annotations: Sequence[Mapping[str, Any]],
+) -> tuple[list[tuple[float, float, float, float]] | None, bool]:
+    """各標註框的 `(bx, by, bw, bh)` 與「是否都不壓資料線」；有框找不到不蓋住標註點的位置時回 `(None, False)`。"""
+    xs = _xs(plot, len(x))
+    segments = [(plot.x, ry, plot.right, ry) for ry in (plot.py(float(r["at"]), lo, hi) for r in refs or ())]
+    for s in series:
+        pts = [None if v is None else (xs[k], plot.py(float(v), lo, hi)) for k, v in enumerate(s["values"])]
+        segments += [(*a, *b) for a, b in itertools.pairwise(pts) if a and b]
+    band_spans = []
+    if band:
+        band_spans = [
+            (xs[k], plot.py(float(band["hi"][k]), lo, hi), plot.py(float(band["lo"][k]), lo, hi))
+            for k in range(len(x))
+            if band["lo"][k] is not None
+        ]
+    targets = _targets(plot, lo, hi, x, series, annotations)
+    segments += [(gx, y1, gx, y2) for gx, y1, y2 in targets if abs(y1 - y2) > 1e-6]
+    boxes: list[tuple[float, float, float, float]] = []
+    occupied: list[tuple[float, float, float, float]] = []
+    clear = True
+    for ann, (gx, y1, y2) in zip(annotations, targets, strict=True):
+        bw, bh = callout_size(t, _lines(ann))
+        pos = place_callout(
+            plot, bw, bh, (gx, (y1 + y2) / 2), segments=segments, band_spans=band_spans, occupied=occupied
+        )
+        if pos is None:
+            return None, False
+        box = (pos[0], pos[1], pos[0] + bw, pos[1] + bh)
+        clear = clear and callout_clear(box, segments, occupied)
+        occupied.append(box)
+        boxes.append((*pos, bw, bh))
+    return boxes, clear
+
+
+def _lines(ann: Mapping[str, Any]) -> list[str]:
+    return [ln for ln in str(ann["label"]).split("\n") if ln.strip()]
 
 
 def _spread(ys: list[float], gap: float, lo: float, hi: float) -> list[float]:
@@ -191,8 +274,7 @@ def draw(
     side: Sequence[dict[str, Any]] | None = None,
 ) -> float:
     """折線帶圖：淡色帶在底、折線在上，折線名稱與帶名寫在線尾，可加無碰撞點／差距標註。"""
-    kw = {"series": series, "band": band, "refs": refs, "vmin": vmin, "vmax": vmax}
-    lo, hi, step = _range(kw)
+    kw = {"series": series, "band": band, "refs": refs, "vmin": vmin, "vmax": vmax, "annotations": annotations}
     box_h, area_w, side_w = box_of(t, height, ctx, side)
     label_fs, tick = t.size("stat", "label"), t.size("stat", "tick")
     lh = line_h(t, label_fs)
@@ -203,21 +285,40 @@ def draw(
         text_w(t, n, label_fs, bold=True) + (_SWATCH + _SWATCH_GAP if (band is not None and s is band) else 0.0)
         for n, _, s in tags
     )
-    ylab_w = tick_label_w(t, [lo, hi], fmt)
     top = y + (TITLE_H if y_title else 0.0) + (0.1 if refs else 0.0)
     tick_lh = line_h(t, tick)
     x_h = 0.04 + tick_lh + (TITLE_H if x_title else 0.0)
-    min_h = plot_min_h(t, lo, hi, step)
     raw_plot_h = box_h - (top - y) - x_h
-    need_height("折線帶圖", raw_plot_h, min_h)
-    plot_w = area_w - ylab_w - PAD - name_w - GAP_X - refs_reserve(t, refs)
-    plot_h = min(raw_plot_h, max(min_h, plot_w * _MAX_PLOT_RATIO))
-    y_off = (raw_plot_h - plot_h) / 2
-    plot = Plot(t.layout.left + ylab_w + PAD, top + y_off, plot_w, plot_h)
+
+    def layout(lo: float, hi: float, step: float) -> tuple[Plot, float, float]:
+        ylab_w = tick_label_w(t, [lo, hi], fmt)
+        min_h = plot_min_h(t, lo, hi, step)
+        need_height("折線帶圖", raw_plot_h, min_h)
+        plot_w = area_w - ylab_w - PAD - name_w - GAP_X - refs_reserve(t, refs)
+        plot_h = min(raw_plot_h, max(min_h, plot_w * _MAX_PLOT_RATIO))
+        y_off = (raw_plot_h - plot_h) / 2
+        return Plot(t.layout.left + ylab_w + PAD, top + y_off, plot_w, plot_h), ylab_w, y_off
+
+    axes = _axes(kw)
+    lo, hi, step = axes[0]
+    plot, ylab_w, y_off = layout(lo, hi, step)
+    boxes: list[tuple[float, float, float, float]] | None = []
+    if annotations:
+        boxes, clear = _place_callouts(t, plot, lo, hi, x, series, band, refs, annotations)
+        for axis in axes[1:]:
+            if clear:
+                break
+            trial = layout(*axis)
+            found, clear = _place_callouts(t, trial[0], axis[0], axis[1], x, series, band, refs, annotations)
+            if found is not None and (clear or boxes is None):
+                (lo, hi, step), (plot, ylab_w, y_off), boxes = axis, trial, found
+        if boxes is None:
+            fix = "拿掉 vmax 讓引擎留白，或" if vmax is not None else ""
+            raise SpecError(f"折線帶圖：標註框會蓋住它指的點；{fix}縮短 label、換行")
     if y_title:
         axis_title(t, slide, t.layout.left, y + y_off, area_w, y_title)
     n = len(x)
-    xs = [plot.x + plot.w * (k + 0.5) / n for k in range(n)]
+    xs = _xs(plot, n)
     desc = "；".join(
         f"{s['name']}："
         + "、".join("無" if v is None else value_text(float(v), fmt) for v in s["values"][:8])
@@ -231,7 +332,6 @@ def draw(
         f"折線帶圖（{x[0]}–{x[-1]}，{n} 點）：{desc}" + (f"；含「{band.get('name') or '區間'}」帶" if band else ""),
     )
     y_axis(t, slide, plot, lo, hi, step, fmt, ylab_w)
-    band_spans: list[tuple[float, float, float]] = []
     if band:
         # 連續非 null 的一段畫成一塊多邊形
         run: list[int] = []
@@ -244,15 +344,7 @@ def draw(
                 lower = [(xs[j], plot.py(float(band["lo"][j]), lo, hi)) for j in reversed(run)]
                 _polygon(slide, [*upper, *lower], tint_of(t, band.get("kind") or "gray"))
             run = []
-        band_spans = [
-            (xs[k], plot.py(float(band["hi"][k]), lo, hi), plot.py(float(band["lo"][k]), lo, hi))
-            for k in range(n)
-            if band["lo"][k] is not None
-        ]
     draw_refs(t, slide, plot, refs, lo, hi)
-    segments: list[tuple[float, float, float, float]] = [
-        (plot.x, plot.py(float(r["at"]), lo, hi), plot.right, plot.py(float(r["at"]), lo, hi)) for r in refs or ()
-    ]
     # 虛線次要基準先畫，實線主序列後畫在前
     ordered_series = [s for s in series if s.get("dash")] + [s for s in series if not s.get("dash")]
     for s in ordered_series:
@@ -268,7 +360,6 @@ def draw(
             pt = (xs[k], plot.py(float(v), lo, hi))
             if prev:
                 seg(t, slide, *prev, *pt, color=col, weight=weight, dash=is_dash, arrow=False)
-                segments.append((*prev, *pt))
             prev = pt
         if n <= _MAX_DOTS:
             for k, v in enumerate(s["values"]):
@@ -382,33 +473,17 @@ def draw(
         )
     if x_title:
         x_axis_title(t, slide, plot, plot.bottom + 0.04 + tick_lh, x_title, t.layout.left, t.layout.left + area_w)
-    if annotations:
-        series_map = {str(s["name"]): s for s in series}
-        ann_specs: list[tuple[tuple[float, float], list[str], str]] = []
-        for ann in annotations:
-            idx = _resolve_point("", x, ann["point"])
-            gx = xs[idx]
-            y1 = plot.py(float(series_map[str(ann["series"])]["values"][idx]), lo, hi)
-            akind = ann.get("kind") or "red"
-            acol = color_of(t, akind)
-            if ann.get("to_series"):
-                y2 = plot.py(float(series_map[str(ann["to_series"])]["values"][idx]), lo, hi)
-                if abs(y1 - y2) > 1e-6:
-                    seg(t, slide, gx, y1, gx, y2, color=acol, weight=_GAP_ARROW_PT, arrow=True, start_arrow=True)
-                    segments.append((gx, y1, gx, y2))
-                else:
-                    badge(t, slide, gx, y1, "", d=0.10, fs=label_fs, fill=acol, line_color=t.white)
-                target = (gx, (y1 + y2) / 2)
+    if annotations and boxes:
+        targets = _targets(plot, lo, hi, x, series, annotations)
+        for ann, (gx, y1, y2) in zip(annotations, targets, strict=True):
+            acol = color_of(t, ann.get("kind") or "red")
+            if abs(y1 - y2) > 1e-6:
+                seg(t, slide, gx, y1, gx, y2, color=acol, weight=_GAP_ARROW_PT, arrow=True, start_arrow=True)
             else:
                 badge(t, slide, gx, y1, "", d=0.10, fs=label_fs, fill=acol, line_color=t.white)
-                target = (gx, y1)
-            lines = [ln for ln in str(ann["label"]).split("\n") if ln.strip()]
-            ann_specs.append((target, lines, akind))
-        occupied: list[tuple[float, float, float, float]] = []
-        for target, lines, akind in ann_specs:
-            bw, bh = callout_size(t, lines)
-            bx, by = place_callout(plot, bw, bh, target, segments=segments, band_spans=band_spans, occupied=occupied)
-            occupied.append(draw_callout(t, slide, bx, by, bw, bh, target, lines, akind))
+        # 引線與框畫在全部的點之後，後一個標註的點不會蓋在前一個框上
+        for ann, (gx, y1, y2), (bx, by, bw, bh) in zip(annotations, targets, boxes, strict=True):
+            draw_callout(t, slide, bx, by, bw, bh, (gx, (y1 + y2) / 2), _lines(ann), ann.get("kind") or "red")
     put_side(t, slide, y, box_h, area_w, side_w, side)
     return box_h
 
