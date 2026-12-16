@@ -25,7 +25,7 @@ from pptx.enum.text import MSO_ANCHOR, PP_ALIGN
 from pptx.util import Emu, Inches
 
 from . import design
-from .measure import REFLOW, char_em
+from .measure import FIELDS, REFLOW, char_em
 
 DEFAULT_PT = 18.0  # run 沒指定字級時的預設
 _DEFAULT_MARGIN = Emu(91440)  # 文字框沒指定邊距時，PowerPoint 的預設 0.1 英吋
@@ -208,8 +208,9 @@ def lint_wrap(path: str | Path, safety: float | None = None) -> list[dict[str, A
 
 # ---- 白話命名 ----
 
+IDENTIFIER = "識別字（snake_case）"
 _RULES: tuple[tuple[str, re.Pattern[str]], ...] = (
-    ("識別字（snake_case）", re.compile(r"(?<![A-Za-z0-9_])[a-z][a-z0-9]*(?:_[a-z0-9]+)+(?![A-Za-z0-9_])")),
+    (IDENTIFIER, re.compile(r"(?<![A-Za-z0-9_])[a-z][a-z0-9]*(?:_[a-z0-9]+)+(?![A-Za-z0-9_])")),
     ("檔案名", re.compile(r"(?<![A-Za-z0-9_-])[\w-]+\.(?:py|toml|ya?ml|sql|env|sh|json|md|ipynb)(?![A-Za-z0-9_])")),
     ("路徑或端點", re.compile(r"(?<![A-Za-z0-9_)）/])/[a-z][a-z0-9_-]*(?:/[A-Za-z0-9_{}.-]+)*")),
     # 口號與職場黑話：改寫成具體的工程與架構陳述（style.md〈去除生成感〉）
@@ -286,7 +287,7 @@ def _texts(prs: Any, notes: bool) -> Iterator[tuple[int, str, str]]:
     for no, slide in enumerate(prs.slides, 1):
         for shape in _leaves(slide.shapes):
             if shape.has_text_frame:
-                yield no, "投影片", shape.text_frame.text
+                yield no, FIELDS if shape.name == FIELDS else "投影片", shape.text_frame.text
             elif shape.has_table:
                 for row in shape.table.rows:
                     for cell in row.cells:
@@ -349,6 +350,8 @@ def lint_names(
     for no, where, text in _texts(prs, notes):
         for label, hit in scan_names(text, deny, allow):
             if (no, label, hit) in seen or (label in SLIDE_ONLY and where == "講稿備註"):
+                continue
+            if label == IDENTIFIER and where == FIELDS:  # 資料表與類別圖畫的就是表名與欄名
                 continue
             seen.add((no, label, hit))
             out.append({"slide": no, "where": where, "type": label, "text": hit})

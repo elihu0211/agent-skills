@@ -59,7 +59,7 @@
 | `flow` | 水平流程與管線 | `items[{kind,title,body}]`、`caption`、`numbered`、`edge-labels`、`align` |
 | `swimlane` | 跨角色時序 | `lanes[{name,sub}]`、`steps[{lane,title,sub,kind,edge,edge-label}]`、`thesis` |
 | `flowchart` | 自動排版的流程圖：判斷、回圈、分岔匯流、分組 | `nodes[{id,title,shape,kind,sub,badge,rank}]`、`edges[{from,to,label,kind,arrow}]`、`groups[{title,members,kind}]`、`direction` |
-| `arch-graph` | 系統拓撲、狀態圖、要逐格指定位置的流程圖 | `nodes[{id,col,row,col-span,row-span,kind,shape,title,en,sub,badge,badges,tfs,bfs}]`、`edges[{from,to,kind,label,arrow,from-side,to-side}]`、`cols`、`rows`、`col-headers`、`zones[{col,row,col-span,row-span,kind,title,sub,dash}]`、`bands[{row,row-span,kind,title,sub}]`、`side-thesis`、`align`、`pyramid` |
+| `arch-graph` | 系統拓撲、狀態圖、資料表的 ER 圖與類別圖、要逐格指定位置的流程圖 | `nodes[{id,col,row,col-span,row-span,kind,shape,title,en,sub,fields[{key,name,type,note}],badge,badges,tfs,bfs}]`、`edges[{from,to,kind,label,arrow,from-side,to-side}]`、`cols`、`rows`、`col-headers`、`zones[{col,row,col-span,row-span,kind,title,sub,dash}]`、`bands[{row,row-span,kind,title,sub}]`、`side-thesis`、`align`、`pyramid` |
 | `timeline-diagram` | 多軌時間軸 | `tracks[{title,phases[{time,kind,title,body}]}]`、`align` |
 | `bench-chart` | 幾組實測的原生橫條圖疊放，右側論證欄 | `groups[{title,categories,values,fmt,kind,highlight}]`（欄位同 `chart`）、`thesis` |
 | `table` | 比較與對照 | `rows`、`col-w`、`aligns`（省略時數字欄靠右）、`highlight`；儲存格可寫 `[文字, green]` |
@@ -72,7 +72,7 @@
 
 邊的 `kind`：`forward`（一般，預設）、`green`（確定）、`dashed`（候選）、`blocked`（攔截，帶 ✕）。同一對節點之間有來回兩個方向時寫一條邊加 `arrow: both`（雙向箭頭），不要疊兩條。節點可用 `row-span` 跨列（如代表整台主機的高方框）：它和左右鄰居的邊畫在鄰居的中心高度，每個鄰居一條水平線。`arch-graph` 的欄距與列距由版面上要放的東西決定：橫向邊的標籤比欄距寬時欄距加大，有直向的 `blocked` 邊時列距加大到放得下「✕」與箭頭，節點尺寸隨之略減。`arch-graph` 的節點兩行副標在 `rows: 4` 時會頂到框外，列數多就寫單行；`zones` 的標題會壓到第一列節點，自己留一列。節點的 `en` 是標題下一行小字英文（中英並列的專有名詞），整張圖要嘛每個節點都寫、要嘛都不寫；有 `en` 的節點副標寫一行。節點的 `badge` 壓在卡片上緣：文字離上緣太近時引擎會把整塊文字往下推到徽章下方，推了仍放不下（常見於三列圖的四行卡片：標題、`en`、兩行副標）就在建置時報錯，少放一行或少放一列。一個節點要標好幾種屬性（如部署位置：雲端、邊緣、兩端都有）時改寫 `badges: [[雲, blue], [邊, green]]`：每項一個圓形徽章，由左往右排在左上角，`[文字, kind]` 取該 kind 的線色、只寫文字的沿用節點顏色，每個徽章帶白色外圈，深色徽章壓在深底卡片上也分得開；每項最多兩個字，與 `badge` 擇一，代號的意思寫在備註或圖例。流程圖 `numbered` 與泳道圖的序號圓點同樣處理。
 
-架構圖先複製 `deckstyle new --template architecture` 裡最接近的一頁再換文字：整體分層架構、分層金字塔、屋型圖、樞紐整合、跨角色交接各一頁。規格只寫意圖，不寫寬度、比例、色碼或線寬：
+架構圖先複製 `deckstyle new --template architecture` 裡最接近的一頁再換文字：整體分層架構、分層金字塔、屋型圖、樞紐整合、資料表結構、跨角色交接各一頁。規格只寫意圖，不寫寬度、比例、色碼或線寬：
 
 - `bands`：整體架構圖由上而下分層時，一層一條淡底層帶，層名寫在 `title`、補充寫在 `sub`，引擎排在左欄並依字數取寬；一層佔多列寫 `row-span`，`kind` 只給要凸顯的那一層（`gray` 或語義色）。層帶裡的節點用 `white`。跨層的邊不寫出入邊，引擎從上下進出，收進或發自同一節點的幾條邊在層間併成一軌；標籤會被併線劃過時建置停下，改寫進節點副標。
 - 上下相鄰、一寬一窄的兩個節點（如 `col-span: 3` 的中介層接上面三套系統）：每條邊都是一條垂直線，落在窄的那一端的中心，不必把寬節點拆開。
@@ -93,6 +93,8 @@
 - `rank` 指定節點最早排在第幾層（從 0 起算），用來讓不相連的節點對齊同一層。
 
 `arch-graph` 也畫得出流程圖，只用在要逐格指定位置的圖（與架構圖並排、或位置本身有意義），寫法比照 Mermaid flowchart 與 Graphviz：判斷節點寫 `shape: decision` 畫成菱形，文字只能用菱形寬的六成、高的四成，寫成條件短句（「面積達五百平方公尺」），不寫問句，是與否寫在連線標籤；菱形不跨列，徽章放在外框左上角，不擋頂點進出的連線。邊寫 `from-side`、`to-side`（`top`、`right`、`bottom`、`left`）指定從哪一邊出、從哪一邊進，例如「否」從菱形下方頂點往下；沒寫時照預設畫水平、垂直或 L 型。指定了出入邊，或預設路線會穿過其他節點時，引擎改走欄距與列距的中線繞過去（正交繞線），取長度加轉角最少的一條，標籤寫在出口第一段旁；繞線不出圖面，怎麼繞都會穿過節點就在建置時報錯，調整節點位置或出入邊。分支多的流程把主線排成一列、例外與結果排在下一列或右欄，繞線才有通道可走。
+
+資料表的 ER 圖、本體或程式的類別圖，節點寫 `fields`：`title` 寫白話名稱、`en` 寫表名或類別名，`fields` 一列一個欄位，`name` 必填，`key`（PK、FK）、`type`、`note`（白話說明）用到才寫。引擎畫成「名稱列＋欄位清單」並把各欄對齊；欄位太多、名稱太寬就停在建置，只留和這一頁結論有關的欄位。連線由外鍵指向主鍵，標籤寫兩張表靠什麼相接。表名與欄名是讀者要看的內容，寫在 `en` 與 `fields` 裡不算代碼名稱；寫在其他文字裡照樣會被標出。`fields` 不能和 `sub`、`shape`、`badges` 並用，來源系統之類的標記用 `badge`。
 
 少數欄位改的是預設外觀，用到才寫：
 

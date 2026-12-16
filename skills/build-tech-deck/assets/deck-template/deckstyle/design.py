@@ -171,6 +171,10 @@ class Diagram:
     shape_pad: float
     diamond_air: float
     pill_h: float
+    field_head_h: float
+    field_pad: float
+    field_gap: float
+    field_line: float
     blocked_mark_d: float
     label_margin: float
     label_pad: float

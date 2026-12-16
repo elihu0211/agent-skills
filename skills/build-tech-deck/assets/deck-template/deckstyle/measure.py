@@ -12,6 +12,8 @@ from .spec import SpecError
 
 # 允許自動折行的文字框名稱：區塊把這種框命名成它，`lint_wrap` 就不把其中的折行當違規（如參考文獻的長書目）。
 REFLOW = "可折行文字"
+#: 欄位清單的文字框名稱：表名與欄名本來就是識別字，白話命名檢查不標出
+FIELDS = "欄位清單"
 
 
 def char_em(ch: str) -> float:
