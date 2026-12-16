@@ -74,6 +74,10 @@ class Frame:
     """頁框幾何（英吋與比例）：各種頁面的標題、標籤、副標與署名位置。"""
 
     ref_y: float
+    legend_swatch_w: float
+    legend_swatch_h: float
+    legend_pad: float
+    legend_gap: float
     title_y: float
     title_h: float
     lede_y: float
@@ -111,6 +115,7 @@ class Type:
     divider_sub: float
     closing_title: float
     slide_ref: float
+    legend: float
     slide_title: float
     footer: float
     note: float
@@ -219,6 +224,7 @@ class Lint:
     bold_extra: float
     single_line: float  # 不折行的單行框：字寬超過框寬的這個比例就報單行過長
     box_pad: float  # 圓角方框裡的字離左右框線的最小距離（英吋）
+    legend_min_delta: float  # 圖例的兩種方框，框線與底色的色差合計低於它就分不出來
 
     def __post_init__(self) -> None:
         if not 0 < self.safety <= 1:

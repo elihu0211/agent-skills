@@ -108,12 +108,28 @@ category: "{{< meta course-name >}}｜期末報告"
 
 鍵用 kebab-case（`short-title`、`col-w`），讀進來後換成內部的 snake_case；只有一種寫法，沒有別名與相容形式。
 
-- 最上層：`title`、`subtitle`、`category`、`short-title`、`slides` 必填；`output-file`、`meta`（封面左下署名，每行一段：第一行粗體墨色、其後輔助灰；預設印作者姓名與單位兩行）、`notes`（封面講稿）、`facts`（佔位符的供值函式）、`cover-figure`（分割封面的架構縮影，見下）選填；`author`、`date`、`lang`、`lint` 可來自分層設定。
+- 最上層：`title`、`subtitle`、`category`、`short-title`、`slides` 必填；`output-file`、`meta`（封面左下署名，每行一段：第一行粗體墨色、其後輔助灰；預設印作者姓名與單位兩行）、`notes`（封面講稿）、`facts`（佔位符的供值函式）、`cover-figure`（分割封面的架構縮影，見下）、`legend`（每種顏色代表什麼，見下）選填；`author`、`date`、`lang`、`lint` 可來自分層設定。
 - 每頁是一個 mapping，可用欄位依 `type`，寫了別的建置就停：`content`（預設）收 `title`、`blocks`（必填）與 `ref`、`lede`、`source`、`notes`；`divider` 收 `title`、`ref`、`sub`、`notes`；`closing` 收 `title`、`sub`、`meta`、`notes`。每個區塊是 `{block: 名稱, ...欄位}`，表格儲存格的語義高亮寫成 `[文字, green]`。
 - 布林、整數與浮點照 YAML 1.2 的核心結構解析（[規格 10.3.2 節](https://yaml.org/spec/1.2.2/#1032-tag-resolution)，2026-12-02 核對），不是 PyYAML 預設的 1.1：`no`、`on` 是字串不是布林，`9:30` 是字串不是六十進位的 570，`010` 是十進位的 10。
 - 由程式算的數字寫成 `{名稱}` 佔位，最上層宣告 `facts: 套件.模組:函式`（從建置環境匯入）或 `facts: 路徑.py:函式`（相對簡報目錄）。函式不帶參數、回傳 `{名稱: 文字}`；引擎解析 YAML 前把佔位符換成文字（可以是一段 YAML，如接在表頭後的一串表格列），規格用到卻沒供應、供應了卻沒用到都停下。數字只有一個來源，不另寫腳本產生或改寫 `deck.yml`。`{名稱}` 只認小寫英數與底線，`{block: x}` 這類流式對應不受影響。
 - 編輯器補全與即時驗證：`uv run deckstyle schema spec -o spec.schema.json`，在 `deck.yml` 檔頭加 `# yaml-language-server: $schema=spec.schema.json`。schema 與建置時的驗證出自同一份欄位表。
 - 圖片路徑相對於簡報目錄，缺檔就停，不留空框。
+
+### 圖例：`legend`
+
+整份宣告一次「哪個 `kind` 代表什麼」，每頁右上（眉標同一行）只列那一頁用到的幾項，不占內容區：
+
+```yaml
+legend:            # 寫的順序就是圖例的順序
+  blue: 資料
+  dark: 規則
+  green: 程式
+  white: 外部系統
+```
+
+- 項目由引擎看方框的 `kind` 決定，不逐頁寫；色塊照頁上的樣子畫（`blue_fill` 或帶 `fields` 的方框是淡底）。一頁只有一種有說明的顏色就不畫。
+- 宣告了 `legend`，頁上的方框用到沒說明的語義色（含 `dark`）建置就停；`gray`、`white`、`solid_dark` 不強制。連線的 `kind` 另有線條樣式，不列進圖例。
+- 同一頁的兩種方框太像也停（`design.yml` 的 `lint.legend-min-delta`）：深海軍藍的品牌，`blue` 的框線和 `dark` 分不出來，其中一種改用淡底 `blue_fill`。
 
 ### 分割封面：`cover-figure`
 

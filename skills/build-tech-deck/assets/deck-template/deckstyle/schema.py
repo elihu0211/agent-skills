@@ -11,6 +11,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
+from .legend import LEGEND_KINDS
 from .spec import KINDS, LINT_KEYS, PAGE_TYPES, TOP_OPTIONAL, TOP_REQUIRED, kebab
 
 DRAFT = "https://json-schema.org/draft/2020-12/schema"
@@ -110,6 +111,12 @@ def spec_schema() -> dict[str, Any]:
             "lint": _lint_schema(),
             "notes": TEXT,
             "cover-figure": _cover(),
+            "legend": {
+                "type": "object",
+                "properties": dict.fromkeys(LEGEND_KINDS, STR),
+                "additionalProperties": False,
+                "minProperties": 2,
+            },
             "slides": {
                 "type": "array",
                 "minItems": 1,
