@@ -11,10 +11,13 @@ import pytest
 from conftest import one_slide
 from pptx import Presentation
 from pptx.enum.shapes import MSO_SHAPE_TYPE
+from pptx.enum.text import MSO_ANCHOR, PP_ALIGN
 from pptx.oxml.ns import qn
+from pptx.util import Inches
 
-from deckstyle import brand, lint
+from deckstyle import brand, design, lint
 from deckstyle.blocks.table import numeric_column
+from deckstyle.measure import text_width_in
 from deckstyle.spec import SEMANTIC, SpecError
 from deckstyle.theme import Theme
 
@@ -354,3 +357,41 @@ def test_timeline_keeps_ink_fill_for_the_named_endpoint_only(build_spec: Build, 
     )
     inked = [sh.text_frame.text for sh in shapes if sh.fill.type == 1 and sh.fill.fore_color.rgb == theme.ink]
     assert inked == ["定版"]
+
+
+# ---- 置中：不靠開檔程式怎麼算內距 ----
+
+
+def _centered(path: Path) -> Iterator[Any]:
+    """整份簡報裡水平與垂直都置中的方框文字。"""
+    for slide in Presentation(str(path)).slides:
+        for sh in slide.shapes:
+            if sh.is_placeholder or not sh.has_text_frame or not sh.text_frame.text.strip():
+                continue
+            tf = sh.text_frame
+            if tf.vertical_anchor == MSO_ANCHOR.MIDDLE and tf.paragraphs[0].alignment == PP_ALIGN.CENTER:
+                yield sh
+
+
+def test_centered_text_carries_no_insets_of_its_own(gallery_pptx: Path, template_pptx: Path) -> None:
+    """macOS 預覽把內距算兩次，置中的字會偏右下：左右不寫內距，上下至多留徽章往下推的差額。"""
+    boxes = [*_centered(gallery_pptx), *_centered(template_pptx)]
+    assert len(boxes) > 20
+    for sh in boxes:
+        tf = sh.text_frame
+        assert tf.margin_left == tf.margin_right == 0, tf.text
+        assert min(tf.margin_top, tf.margin_bottom) == 0, tf.text
+
+
+@pytest.mark.parametrize(("sides", "kept"), [(1, False), (2, True)])
+def test_centered_box_text_still_keeps_clear_of_the_border(build_spec: Build, sides: int, kept: bool) -> None:
+    """不寫內距之後，零折行檢查仍要替框線留空白：只夠留一側就擋下，左右各留 `box-pad` 才通過。"""
+    title, cfg = "已全數扣留案件", design.load().lint
+    graph = {"nodes": [{"id": "n", "col": 0, "row": 0, "title": title}], "cols": 4, "rows": 2, "align": "center"}
+    out = build_spec(one_slide([("arch_graph", graph)]))
+    prs = Presentation(str(out))
+    (box,) = [sh for sh in prs.slides[1].shapes if sh.has_text_frame and sh.text_frame.text == title]
+    size = box.text_frame.paragraphs[0].runs[0].font.size.pt * (1 + cfg.bold_extra)
+    box.width = Inches(text_width_in(title, size) + sides * cfg.box_pad + 0.001)
+    prs.save(str(out))
+    assert (lint.lint_wrap(out, safety=1.0) == []) is kept

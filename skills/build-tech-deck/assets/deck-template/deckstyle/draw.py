@@ -228,6 +228,21 @@ def outline(
     return _shape(slide, mso, x, y, w, h, spec.fill, spec.line, spec.weight, dash=dash)
 
 
+def _insets(tf: Any, pad_x: float, top: float, bottom: float, *, align: PP_ALIGN, valign: MSO_ANCHOR) -> None:
+    """設方框的文字內距（英吋）：置中的方向不寫內距，只留上下的差額（徽章把字往下推時才有）。
+
+    左右等寬的內距不影響置中的位置，但 macOS 預覽會把內距算兩次，字就偏向右下。不寫內距，每種程式都排在正中間；
+    字離框線的距離由排版估寬與零折行檢查（`design.yml` 的 `lint.box-pad`）守住。
+    """
+    if valign == MSO_ANCHOR.MIDDLE:
+        spare = min(top, bottom)
+        top, bottom = top - spare, bottom - spare
+    if align == PP_ALIGN.CENTER:
+        pad_x = 0.0
+    tf.margin_left = tf.margin_right = Inches(pad_x)
+    tf.margin_top, tf.margin_bottom = Inches(top), Inches(bottom)
+
+
 def badge(
     t: Theme,
     slide: Any,
@@ -261,8 +276,7 @@ def pill(t: Theme, slide: Any, x: float, y: float, w: float, h: float, text: str
     tf = sh.text_frame
     tf.word_wrap = False
     tf.vertical_anchor = MSO_ANCHOR.MIDDLE
-    tf.margin_left = tf.margin_right = Inches(0.06)
-    tf.margin_top = tf.margin_bottom = 0
+    tf.margin_left = tf.margin_right = tf.margin_top = tf.margin_bottom = 0
     p = tf.paragraphs[0]
     p.alignment = PP_ALIGN.CENTER
     runs(t, p, text, fs, spec.head, bold=True)
@@ -326,9 +340,7 @@ def card(
     tf = sh.text_frame
     tf.word_wrap = True
     tf.vertical_anchor = valign
-    tf.margin_left = tf.margin_right = Inches(pad_x)
-    tf.margin_top = Inches(pad_y if pad_top is None else pad_top)
-    tf.margin_bottom = Inches(pad_y)
+    _insets(tf, pad_x, pad_y if pad_top is None else pad_top, pad_y, align=align, valign=valign)
 
     items = as_lines(body)
     if title:

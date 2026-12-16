@@ -22,7 +22,7 @@ from typing import Any
 from pptx import Presentation
 from pptx.enum.shapes import MSO_SHAPE_TYPE, PP_PLACEHOLDER
 from pptx.enum.text import MSO_ANCHOR, PP_ALIGN
-from pptx.util import Emu
+from pptx.util import Emu, Inches
 
 from . import design
 from .measure import REFLOW, char_em
@@ -92,13 +92,16 @@ def _para_width_pt(par: Any, bold_extra: float, base: _Inherited) -> tuple[float
     return max(lines), size
 
 
-def _frame_width_pt(shape: Any, frame: Any, base: _Inherited) -> float:
+def _frame_width_pt(shape: Any, frame: Any, base: _Inherited, box_pad: float = 0.0) -> float:
     """文字框的可用寬：框寬扣掉左右內距。內距讀 bodyPr 的屬性，沒寫就用繼承值；python-pptx 的 `margin_left`
-    在沒寫時回傳 OOXML 預設的 0.1 吋，會蓋掉 placeholder 從版面與母片繼承的內距。"""
+    在沒寫時回傳 OOXML 預設的 0.1 吋，會蓋掉 placeholder 從版面與母片繼承的內距。
+    圓角方框（卡片與標籤）置中時不寫內距，仍至少扣 `box_pad`（英吋），字才不會貼到框線。"""
     body = frame._bodyPr
     left, right = (
         Emu(int(v)) if (v := body.get(a)) is not None else d for a, d in zip(_INSETS, (base.left, base.right))
     )
+    if shape._element.xpath("p:spPr/a:prstGeom[@prst='roundRect']"):
+        left, right = max(left, Inches(box_pad)), max(right, Inches(box_pad))
     return Emu(shape.width - left - right).pt
 
 
@@ -177,7 +180,7 @@ def lint_wrap(path: str | Path, safety: float | None = None) -> list[dict[str, A
                     no,
                     shape.name,
                     frame,
-                    _frame_width_pt(shape, frame, base),
+                    _frame_width_pt(shape, frame, base, cfg.box_pad),
                     slide_w_pt,
                     Emu(shape.left or 0).pt,
                     frame.word_wrap is not False,

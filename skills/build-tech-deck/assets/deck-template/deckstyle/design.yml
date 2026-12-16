@@ -163,12 +163,14 @@ page:
 
 # lint 門檻。safety 是可用寬度的安全係數（全形 1.0 em、半形 0.55 em 估寬，再乘它）；
 # orphan-chars 是折行後末行 <= 此字數視為孤字；bold-extra 是粗體多估的寬度比例；
-# single-line 是不折行的單行框（標題、章節標籤）可用到框寬的比例，不受 safety 影響。
+# single-line 是不折行的單行框（標題、章節標籤）可用到框寬的比例，不受 safety 影響；
+# box-pad 是圓角方框裡的字離左右框線至少多遠（英吋）：置中的方框不寫內距（draw.py 的 _insets），可用寬由這裡扣。
 lint:
   safety: 0.8
   orphan-chars: 4
   bold-extra: 0.05
   single-line: 0.95
+  box-pad: 0.06
 
 # 各區塊的局部字級（字級表的階名），鍵是規格裡的區塊名稱。寫成清單的依項目多寡分階，第一階給項目最少的：
 # cards 3 欄以內／4 欄以上，flow 4 個以內／5 個／6 個以上，table 的內文是基準列高夠高／不夠高。
