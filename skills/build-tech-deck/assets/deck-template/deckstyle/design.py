@@ -214,6 +214,7 @@ class Lint:
     orphan_chars: float
     bold_extra: float
     single_line: float  # 不折行的單行框：字寬超過框寬的這個比例就報單行過長
+    box_pad: float  # 圓角方框裡的字離左右框線的最小距離（英吋）
 
     def __post_init__(self) -> None:
         if not 0 < self.safety <= 1:
