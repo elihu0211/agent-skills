@@ -102,6 +102,10 @@ def export(spec: Mapping[str, Any]) -> str:
         from .cover import outline as cover_outline  # 延後匯入：cover 匯入本檔的輔助函式
 
         out += [cover_outline(spec["cover_figure"]), ""]
+    if "legend" in spec:
+        from .legend import outline as legend_outline  # 延後匯入：legend 匯入 spec，與本檔同層
+
+        out += [legend_outline(spec["legend"]), ""]
     if spec.get("notes"):
         out += [f"> 講稿：{spec['notes']}", ""]
     for page in slides_of(spec):

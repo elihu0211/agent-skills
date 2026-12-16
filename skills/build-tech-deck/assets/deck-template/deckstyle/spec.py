@@ -5,7 +5,8 @@ snake_case，之後引擎、匯出器與驗證都吃同一份形狀。只有一�
 
 - 最上層：`title`、`subtitle`、`category`、`short-title`、`slides` 必填；`author`、`date`、`lang`、`lint`、
   `output-dir` 可來自 Quarto 的 `_quarto.yml`／`_metadata.yml` 分層（見 `config.py`）；`output-file`、`meta`、
-  `notes`、`facts`（佔位符的供值函式，見 `facts.py`）、`cover-figure`（分割封面，見 `cover.py`）選填。
+  `notes`、`facts`（佔位符的供值函式，見 `facts.py`）、`cover-figure`（分割封面，見 `cover.py`）、
+  `legend`（每種顏色代表什麼，見 `legend.py`）選填。
 - 每頁是一個 mapping，欄位依 `type`（`PAGE_TYPES`）：`content`（預設）收 `title`、`blocks`、`ref`、`lede`（標題下
   一行資料列）、`source`（資料來源，釘在內容區最下緣）、`notes`；`divider` 收 `title`、`ref`、`sub`、`notes`；`closing` 收 `title`、`sub`、
   `meta`、`notes`。每個區塊是 `{block: 名稱, ...欄位}`。
@@ -107,7 +108,19 @@ def check_table(rows: Sequence[Sequence[Any]], col_w: Sequence[float]) -> None:
 
 
 TOP_REQUIRED = ("title", "subtitle", "category", "short_title", "slides")
-TOP_OPTIONAL = ("author", "date", "lang", "output_file", "output_dir", "meta", "notes", "lint", "facts", "cover_figure")
+TOP_OPTIONAL = (
+    "author",
+    "date",
+    "lang",
+    "output_file",
+    "output_dir",
+    "meta",
+    "notes",
+    "lint",
+    "facts",
+    "cover_figure",
+    "legend",
+)
 LINT_KEYS = ("deny", "allow")
 
 
@@ -229,6 +242,10 @@ def validate(spec: Mapping[str, Any]) -> None:
         from .cover import check  # 延後匯入：cover 也匯入本檔的 SpecError
 
         check(spec["cover_figure"])
+    from . import legend as legend_mod  # 延後匯入：legend 也匯入本檔的 SpecError
+
+    if "legend" in spec:
+        legend_mod.check(spec["legend"])
     from .config import normalize_authors  # 延後匯入：config 也匯入本檔的 SpecError
 
     normalize_authors(spec["author"])
@@ -254,6 +271,8 @@ def validate(spec: Mapping[str, Any]) -> None:
             raise SpecError(f"{where}：blocks 不可空")
         for name, kw in page["blocks"]:
             check_block(where, name, kw)
+        if "legend" in spec:
+            legend_mod.check_page(where, spec["legend"], page["blocks"])
         bottom = [name for name, _ in page["blocks"] if REGISTRY[name].placement == "bottom"]
         if len(bottom) > 1:
             raise SpecError(

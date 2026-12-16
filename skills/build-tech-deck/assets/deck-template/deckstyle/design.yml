@@ -32,6 +32,10 @@ layout:
 # 頁框幾何（英吋）：各種頁面的標題、標籤、副標與署名位置。
 frame:
   ref-y: 0.38              # 內容頁章節標籤
+  legend-swatch-w: 0.24    # 圖例（眉標同一行靠右）的色塊；說明文字的字級在 type.legend
+  legend-swatch-h: 0.14
+  legend-pad: 0.07         # 色塊與說明之間
+  legend-gap: 0.24         # 兩項之間，也是圖例與眉標至少要留的距離
   title-y: 0.70            # 內容頁標題
   title-h: 0.80
   lede-y: 1.46             # 內容頁標題下的一行資料列（lede）
@@ -77,6 +81,7 @@ type:
   divider-sub: xl
   closing-title: display
   slide-ref: sm
+  legend: xs          # 圖例的說明（輔助灰）
   slide-title: xxl
   footer: xs
   note: md
@@ -176,6 +181,9 @@ lint:
   bold-extra: 0.05
   single-line: 0.95
   box-pad: 0.06
+  # 圖例的兩種方框至少差這麼多：框線與底色的 CIE76 色差相加。範本品牌量到墨框對深藍框 20、分不出來；
+  # 深藍框加淡藍底 29，其餘任兩種語義色 55 以上（2026-12-16 以引擎的色票計算）
+  legend-min-delta: 25
 
 # 各區塊的局部字級（字級表的階名），鍵是規格裡的區塊名稱。寫成清單的依項目多寡分階，第一階給項目最少的：
 # cards 3 欄以內／4 欄以上，flow 4 個以內／5 個／6 個以上，table 的內文是基準列高夠高／不夠高。

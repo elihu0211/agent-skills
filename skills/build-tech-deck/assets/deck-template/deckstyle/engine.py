@@ -21,6 +21,7 @@ from pptx.util import Inches
 
 from . import config, template
 from . import cover as cover_figure
+from . import legend as legend_mod
 from .blocks import REGISTRY, Context, floor_height, planned_height
 from .draw import text_box
 from .spec import SpecError, slides_of, validate
@@ -146,6 +147,15 @@ def _fill(t: Theme, slide: Any, idx: int, text: str) -> None:
         ph._element.getparent().remove(ph._element)
 
 
+def _narrow(slide: Any, idx: int, w: float) -> None:
+    """把版面帶來的 placeholder 在這一頁縮到 w 英吋寬，位置與高度照版面（四個值要一起寫，少一個就變 0）。"""
+    ph = _placeholder(slide, idx)
+    if ph is None:
+        return
+    left, top, height = ph.left, ph.top, ph.height
+    ph.left, ph.top, ph.width, ph.height = left, top, Inches(w), height
+
+
 def _fill_meta(t: Theme, slide: Any, meta: str) -> None:
     """底部說明：每行一段，第一行是署名（版面第一層樣式），其餘行用第二層樣式。"""
     ph = _placeholder(slide, template.IDX_META)
@@ -163,13 +173,16 @@ def _fill_meta(t: Theme, slide: Any, meta: str) -> None:
 
 
 class Deck:
-    def __init__(self, t: Theme, short_title: str, assets: Path | None = None) -> None:
-        """`assets` 是簡報目錄：規格裡的圖片路徑相對於它（省略則用目前目錄）。"""
+    def __init__(
+        self, t: Theme, short_title: str, assets: Path | None = None, legend: Mapping[str, str] | None = None
+    ) -> None:
+        """`assets` 是簡報目錄：規格裡的圖片路徑相對於它（省略則用目前目錄）。`legend` 是整份共用的圖例（見 `legend.py`）。"""
         self.t = t
         self.prs = template.build(t)
         self.layouts = {layout.name: layout for layout in self.prs.slide_layouts}
         self.short = short_title
         self.assets = assets or Path.cwd()
+        self.legend = legend or {}
         self.n = 0
 
     # ---- 頁面骨架 ----
@@ -261,6 +274,12 @@ class Deck:
         s = self._new("Title Only", title, notes)
         _fill(t, s, template.IDX_REF, ref)
         where = f"第 {self.n} 頁「{title}」"
+        try:
+            ref_room = legend_mod.draw(t, s, self.legend, blocks, ref)
+        except SpecError as e:
+            raise SpecError(f"{where}：{e}") from None
+        if ref_room is not None:
+            _narrow(s, template.IDX_REF, ref_room)
         main = [b for b in blocks if REGISTRY[b[0]].placement != "bottom"]
         tail = [b for b in blocks if REGISTRY[b[0]].placement == "bottom"]  # 驗證保證最多一個
         tail_h = (lay.note_h + lay.gap) if tail else 0.0
@@ -326,7 +345,7 @@ def render(spec: Mapping[str, Any], base_dir: Path | None = None, theme: Theme |
     base = Path(base_dir) if base_dir else None
     lang = spec.get("lang", config.DEFAULT_LANG)
     t = theme or Theme.load(base, lang)
-    d = Deck(t, spec["short_title"], base)
+    d = Deck(t, spec["short_title"], base, spec.get("legend"))
     authors = config.normalize_authors(spec["author"])
     d.cover(
         title=spec["title"],
