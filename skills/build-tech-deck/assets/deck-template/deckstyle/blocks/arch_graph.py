@@ -13,7 +13,9 @@
 並排平分。規格不寫寬度：佈局、外形與線條的數值都在 `design.yml` 的 `diagram` 與 `edges`。
 
 分層架構圖寫 `bands`：一層一條淡底層帶，層名在左欄、節點在右邊的網格。跨層的邊一律上下進出，同一個節點收好幾條邊時
-在層與層之間併成一軌；一寬一窄的上下兩個節點（跨欄的中介層接各套系統）各拉一條垂直線，落在窄的那一端的中心。"""
+在層與層之間併成一軌；一寬一窄的上下兩個節點（跨欄的中介層接各套系統）各拉一條垂直線，落在窄的那一端的中心。
+
+資料表的 ER 圖與本體、程式的類別圖，節點寫 `fields`：一列一個欄位，引擎畫成「名稱列＋對齊的欄位清單」（`_fields`）。"""
 
 from __future__ import annotations
 
@@ -50,6 +52,7 @@ from ..outline import md_table, md_titled
 from ..schema import BOOL, INT, NUM, SCALAR, STR, STRS
 from ..spec import KINDS, SEMANTIC, SpecError, as_lines
 from ..theme import Theme
+from . import _fields
 from ._base import (
     ALIGN,
     BADGE_GAP,
@@ -377,6 +380,8 @@ def _diamond_pad_x(w: float) -> float:
 
 def _node_need_h(t: Theme, nd: Mapping[str, Any], w: float, has_side: bool) -> float:
     """節點放得下文字的最小高度：方框是文字高加上下留白；菱形的文字只能用到高的 1 − `_DIAMOND_TEXT_W`。"""
+    if nd.get("fields"):
+        return _fields.need_h(t, nd)
     text = _node_text(t, nd, has_side)
     if nd.get("shape") == "decision":
         need = card_text_height(t, w, pad_x=_diamond_pad_x(w), **text)
@@ -560,6 +565,11 @@ def _draw_node(t: Theme, slide: Any, nd: Mapping[str, Any], box: Rect, has_side:
     if nd.get("shape") in SILHOUETTES:
         _draw_silhouette(t, slide, nd, box, text)
         return
+    if nd.get("fields"):
+        _fields.draw(t, slide, nd, box, _PAD_X)
+        if b_str:
+            _draw_pill(t, slide, nx, ny, nw, b_str, b_kind)
+        return
     pad_top = None
     if dots:
         pad_top = pad_top_below_badge(t, f"節點「{nd['title']}」", nw, nh, 0.02 + DOT_D / 2, 0.10, 0.06, **text)
@@ -612,18 +622,14 @@ def _draw_node(t: Theme, slide: Any, nd: Mapping[str, Any], box: Rect, has_side:
                 fs=t.type.label,
             )
         else:
-            pw = max(0.62, min(nw - 0.16, 0.16 + 0.11 * sum(1.35 if ord(c) > 127 else 0.72 for c in b_str)))
-            pill(
-                t,
-                slide,
-                nx + 0.06,
-                ny - t.diagram.pill_h / 2,
-                pw,
-                t.diagram.pill_h,
-                b_str,
-                kind=pill_kind(b_kind),
-                fs=t.size("arch-graph", "pill"),
-            )
+            _draw_pill(t, slide, nx, ny, nw, b_str, b_kind)
+
+
+def _draw_pill(t: Theme, slide: Any, nx: float, ny: float, nw: float, text: str, kind: str) -> None:
+    """三字以上的徽章：膠囊壓在方框上緣的左側。"""
+    pw = max(0.62, min(nw - 0.16, 0.16 + 0.11 * sum(1.35 if ord(c) > 127 else 0.72 for c in text)))
+    top, h = ny - t.diagram.pill_h / 2, t.diagram.pill_h
+    pill(t, slide, nx + 0.06, top, pw, h, text, kind=pill_kind(kind), fs=t.size("arch-graph", "pill"))
 
 
 Slots = Mapping[str, tuple[float, float]]  # 節點 id → 在自己那一格裡的（左緣, 寬），都是格寬的比例
@@ -1173,6 +1179,8 @@ def _check(where: str, kw: Mapping[str, Any]) -> None:
             raise SpecError(f"{at}：判斷節點不跨列，連線才會接在菱形的頂點上；改成一列、用 col-span 加寬")
         if nd.get("shape") in SILHOUETTES and (nd.get("badge") or nd.get("badges")):
             raise SpecError(f"{at}：{nd['shape']} 的外形不是方框，徽章沒有地方貼；改寫在標題或副標")
+        if nd.get("fields") and (clash := [k for k in ("sub", "shape", "badges") if nd.get(k)]):
+            raise SpecError(f"{at}：寫了 fields 就是帶欄位清單的方框，不能再寫 {'、'.join(clash)}")
         if "badges" not in nd:
             continue
         seq = nd["badges"]
@@ -1200,7 +1208,14 @@ def _outline(kw: Mapping[str, Any]) -> str:
     layer = {r: b["title"] for b in kw.get("bands") or () for r in range(b["row"], b["row"] + b.get("row_span", 1))}
     head = ["層", "節點", "說明"] if layer else ["節點", "說明"]
     rows = [
-        [*([layer.get(n["row"], "")] if layer else []), n["title"], "；".join(as_lines(n.get("sub")))]
+        [
+            *([layer.get(n["row"], "")] if layer else []),
+            n["title"],
+            "；".join(
+                as_lines(n.get("sub"))
+                or [" ".join(str(f[c]) for c in _fields.COLUMNS if f.get(c)) for f in n.get("fields") or ()]
+            ),
+        ]
         for n in kw["nodes"]
     ]
     out = [md_table([head, *rows])]
@@ -1225,7 +1240,7 @@ _BADGE = {"type": "array", "prefixItems": [{"oneOf": [STR, INT]}, {"enum": list(
 
 def _node_min_h(t: Theme, nd: Mapping[str, Any], w: float, has_side: bool) -> float:
     """節點壓到最矮的高度：方框用最小留白；有徽章時上緣另讓出徽章，與 `pad_top_below_badge` 的放得下條件一致。"""
-    if nd.get("shape") == "decision" or nd.get("shape") in SILHOUETTES:
+    if nd.get("shape") == "decision" or nd.get("shape") in SILHOUETTES or nd.get("fields"):
         return _node_need_h(t, nd, w, has_side)
     need = card_text_height(t, w, pad_x=_PAD_X, **_node_text(t, nd, has_side))
     h = need + 2 * BOX_AIR_MIN
@@ -1284,9 +1299,11 @@ BLOCK = Block(
                     "tfs",
                     "bfs",
                     "shape",
+                    "fields",
                 ),
                 "kinds": ("kind",),
                 "enums": {"shape": SHAPES},
+                "lists": {"fields": {"req": ("name",), "opt": ("key", "type", "note")}},
             },
             "edges": {
                 "req": ("from", "to"),
@@ -1309,6 +1326,7 @@ BLOCK = Block(
     types={
         **dict.fromkeys(("cols", "rows", "col", "row", "col_span", "row_span"), INT),
         **dict.fromkeys(("id", "en", "from", "to", "label"), STR),
+        **dict.fromkeys(("key", "name", "type", "note"), STR),
         **dict.fromkeys(("tfs", "bfs"), NUM),
         "dash": BOOL,
         "col_headers": STRS,

@@ -139,6 +139,11 @@ diagram:
   shape-pad: 0.06          # 箭桿與屋頂裡文字的左右內距
   diamond-air: 0.08        # 菱形文字上下的空白
   pill-h: 0.22             # 三字以上的徽章
+  # 帶欄位清單的方框（資料表、類別）
+  field-head-h: 0.34       # 名稱列
+  field-pad: 0.08          # 欄位清單上下的留白
+  field-gap: 0.14          # 欄與欄之間
+  field-line: 1.42         # 每列欄位的高（字級的倍數），固定行高，中英混排的列才等高
   blocked-mark-d: 0.22     # 阻斷邊中點的「✕」
   # 連線標籤
   label-margin: 0.05       # 標籤與左右節點
@@ -187,6 +192,7 @@ blocks:
     zone-title: md
     zone-body: sm
     header: sm          # 欄標題
+    field: sm           # 方框裡的欄位清單
     pill: xs            # 三字以上的徽章
     blocked-mark: xs    # 阻斷邊中點的「✕」
   flowchart:

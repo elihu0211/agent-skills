@@ -134,6 +134,64 @@ slides:
   - block: note
     lines: [三種設備接三套系統，點對點要九條介面，經樞紐只要六條]
   notes: 虛線是各廠專屬的接法，綠線是共通介面。新增一套系統時，左半邊完全不用動。
+# 資料表結構（ER 圖）與類別圖：節點寫 fields，一列一個欄位；key 寫 PK、FK，type 與 note 用到才寫，引擎自己對齊成幾欄。
+# 連線由外鍵指向主鍵，標籤寫兩張表靠什麼相接。表名與欄名寫在 en 與 fields 裡，不會被當成看不懂的代號。
+- ref: 資料表
+  title: 四張表靠訂單編號與品號相接，庫存只有一份
+  blocks:
+  - block: arch-graph
+    cols: 2
+    rows: 2
+    nodes:
+    - id: order
+      col: 0
+      row: 0
+      kind: blue
+      title: 訂單
+      en: sales_orders
+      fields:
+      - {key: PK, name: order_id, type: uuid, note: 訂單編號}
+      - {name: customer_id, type: text, note: 客戶編號}
+      - {name: due_at, type: timestamptz, note: 出貨期限}
+      - {name: status, type: text, note: 處理狀態}
+    - id: item
+      col: 1
+      row: 0
+      kind: blue
+      title: 訂單明細
+      en: order_items
+      fields:
+      - {key: FK, name: order_id, type: uuid, note: 訂單編號}
+      - {key: FK, name: item_no, type: text, note: 品號}
+      - {name: quantity, type: integer, note: 訂購數量}
+    - id: stock
+      col: 0
+      row: 1
+      kind: green
+      badge: 共用表
+      title: 庫存
+      en: stock_levels
+      fields:
+      - {key: FK, name: item_no, type: text, note: 品號}
+      - {name: site, type: text, note: 倉別}
+      - {name: on_hand, type: integer, note: 現有數量}
+    - id: goods
+      col: 1
+      row: 1
+      kind: dark
+      title: 品項主檔
+      en: goods
+      fields:
+      - {key: PK, name: item_no, type: text, note: 品號}
+      - {name: title, type: text, note: 品名}
+      - {name: unit, type: text, note: 單位}
+    edges:
+    - {from: item, to: order, label: 訂單編號}
+    - {from: item, to: goods, label: 品號}
+    - {from: stock, to: goods, label: 品號}
+  - block: note
+    lines: [四個倉共用一張庫存表，盤點只要對一次帳]
+  notes: 箭頭由外鍵指向主鍵。訂單明細同時接訂單與品項主檔，庫存只接品項主檔，所以換訂單系統時庫存表不用改。
 # 跨角色交接：泳道的 edge-label 寫在「進到這一步」的箭頭上，說明交出去的是什麼；只寫在換泳道的步驟，第一步沒有。
 - ref: 交接
   title: 一張訂單換手四次，每次都留下可追的紀錄

@@ -14,7 +14,7 @@ from pptx import Presentation
 from pptx.enum.shapes import MSO_SHAPE, MSO_SHAPE_TYPE
 from pptx.util import Inches
 
-from deckstyle import design, engine, lint, yamlio
+from deckstyle import design, engine, lint, measure, spec, yamlio
 from deckstyle.blocks import REGISTRY
 from deckstyle.draw import edge_label_color, edge_style, note_colors
 from deckstyle.spec import SEMANTIC, SpecError
@@ -421,5 +421,80 @@ def test_architecture_template_writes_no_sizes() -> None:
         for nd in block.get("nodes", ())
     ]
     assert nodes
-    assert all(isinstance(v, (str, int)) for nd in nodes for v in nd.values())
+    flat = [v for nd in nodes for k, v in nd.items() if k != "fields"]
+    flat += [v for nd in nodes for field in nd.get("fields", ()) for v in field.values()]
+    assert all(isinstance(v, (str, int)) for v in flat)
     assert not any({"tfs", "bfs"} & nd.keys() for nd in nodes)
+
+
+# ---- 帶欄位清單的方框（資料表、類別） ----
+
+ORDER = {
+    "id": "a",
+    "col": 0,
+    "row": 0,
+    "kind": "blue",
+    "title": "訂單",
+    "en": "sales_orders",
+    "fields": [
+        {"key": "PK", "name": "order_id", "type": "uuid", "note": "訂單編號"},
+        {"name": "due_at", "type": "timestamptz", "note": "出貨期限"},
+    ],
+}
+
+
+def _entity(**changes: Any) -> dict[str, Any]:
+    return _graph([{**ORDER, **changes}], rows=1)
+
+
+def _field_boxes(out: Path) -> list[Any]:
+    return [s for s in _shapes(out) if s.name == measure.FIELDS]
+
+
+def test_entity_box_aligns_every_column_row_by_row(build_spec: Build) -> None:
+    """一欄一個文字框：名稱列是標題與識別字，其下各欄同高、同行數、左緣遞增，空的格也占一列。"""
+    title, en, *columns = _field_boxes(build_spec(_entity()))
+    assert (title.text_frame.text, en.text_frame.text) == ("訂單", "sales_orders")
+    texts = [[p.text for p in c.text_frame.paragraphs] for c in columns]
+    assert texts == [["PK", ""], ["order_id", "due_at"], ["uuid", "timestamptz"], ["訂單編號", "出貨期限"]]
+    assert len({(c.top, c.height) for c in columns}) == 1
+    assert [c.left for c in columns] == sorted({c.left for c in columns})
+    for left, right in pairwise(columns):
+        assert left.left + left.width <= right.left
+    spacing = {p.line_spacing for c in columns for p in c.text_frame.paragraphs}
+    assert len(spacing) == 1, "固定行高才會列列對齊"
+
+
+def test_entity_box_leaves_out_columns_nobody_uses(build_spec: Build) -> None:
+    """沒有任何一列寫到的欄不占位；清單從方框左側開始。"""
+    plain = [{"name": "order_id", "note": "訂單編號"}, {"name": "due_at", "note": "出貨期限"}]
+    _, _, *columns = _field_boxes(build_spec(_entity(fields=plain)))
+    assert [c.text_frame.text.split("\n")[0] for c in columns] == ["order_id", "訂單編號"]
+
+
+def test_entity_box_stops_when_fields_do_not_fit(build_spec: Build) -> None:
+    """列數超過方框高度、一列排不進方框寬度，都停在建置並指出是哪個節點。"""
+    many = [{"name": f"field_{i}"} for i in range(40)]
+    with pytest.raises(SpecError, match="訂單.*40 列"):
+        build_spec(_entity(fields=many))
+    wide = [{"name": "very_long_column_name_" * 4, "note": "說明"}]
+    with pytest.raises(SpecError, match="訂單"):
+        build_spec(_entity(fields=wide))
+
+
+@pytest.mark.parametrize("extra", [{"sub": "副標"}, {"shape": "roof"}, {"badges": ["雲"]}])
+def test_entity_box_refuses_other_body_forms(extra: dict[str, Any]) -> None:
+    with pytest.raises(SpecError, match="fields"):
+        spec.validate(_entity(**extra))
+
+
+def test_identifiers_are_allowed_only_inside_entity_boxes(build_spec: Build) -> None:
+    """表名與欄名寫在 `en` 與 `fields` 不算代碼名稱；寫在標題等其他文字照樣標出。"""
+    assert lint.lint_names(build_spec(_entity())) == []
+    hits = lint.lint_names(build_spec(_graph([{**TIERS[0], "title": "load_data"}], rows=1)))
+    assert [h["type"] for h in hits] == [lint.IDENTIFIER]
+
+
+def test_entity_box_passes_layout_checks(build_spec: Build) -> None:
+    out = build_spec(_entity(badge="主檔"))
+    assert lint.lint_wrap(out) == [] and lint.lint_overlap(out) == []
