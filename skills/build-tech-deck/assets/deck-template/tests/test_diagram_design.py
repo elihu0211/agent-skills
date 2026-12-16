@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import replace
+from itertools import pairwise
 from pathlib import Path
 from typing import Any
 
@@ -14,6 +15,7 @@ from pptx.enum.shapes import MSO_SHAPE, MSO_SHAPE_TYPE
 from pptx.util import Inches
 
 from deckstyle import design, engine, lint, yamlio
+from deckstyle.blocks import REGISTRY
 from deckstyle.draw import edge_label_color, edge_style, note_colors
 from deckstyle.spec import SEMANTIC, SpecError
 from deckstyle.theme import Theme
@@ -233,6 +235,131 @@ def test_text_too_tall_for_an_arrow_stops_the_build(build_spec: Build) -> None:
     arrow = {**_arrows()[0], "row_span": 1, "sub": "\n".join("一二三四五六七八九十甲乙")}
     with pytest.raises(SpecError, match="放不下文字"):
         build_spec(_graph([*TIERS, arrow, *[{**n, "id": n["id"] + "2", "col": 1} for n in TIERS[1:]]]))
+
+
+# ---- 分層底帶與跨層連線 ----
+def _layered(**kw: Any) -> dict[str, Any]:
+    """三層：上層一個節點，中層兩個，下層一個橫跨兩欄的節點。"""
+    nodes = [
+        {"id": "use", "col": 1, "row": 0, "title": "看板"},
+        {"id": "a", "col": 0, "row": 1, "title": "收單"},
+        {"id": "b", "col": 1, "row": 1, "title": "結案"},
+        {"id": "wide", "col": 0, "row": 2, "col_span": 2, "title": "閘道"},
+    ]
+    bands = [
+        {"row": 0, "title": "使用端"},
+        {"row": 1, "title": "整合層", "kind": "green", "sub": "這次新建"},
+        {"row": 2, "title": "現場"},
+    ]
+    return _graph(nodes, **{"bands": bands, **kw})
+
+
+def _bands(out: Path, theme: Theme) -> list[Any]:
+    """底帶：橫跨整個內容寬、沒有文字的矩形，由上而下。"""
+    full = Inches(theme.layout.width)
+    found = [
+        s
+        for s in _shapes(out)
+        if s.shape_type == MSO_SHAPE_TYPE.AUTO_SHAPE and abs(s.width - full) < 2000 and not s.text_frame.text
+    ]
+    return sorted(found, key=lambda s: s.top)
+
+
+def _lines(out: Path) -> list[tuple[float, float, float, float]]:
+    """連線段的（x1, y1, x2, y2），英吋。"""
+    return [
+        tuple(round(v / 914400, 3) for v in (s.begin_x, s.begin_y, s.end_x, s.end_y))
+        for s in _shapes(out)
+        if s.shape_type == MSO_SHAPE_TYPE.LINE
+    ]
+
+
+def _mid(shape: Any) -> float:
+    return (shape.left + shape.width / 2) / 914400
+
+
+def test_bands_tint_each_layer_without_touching(build_spec: Build, theme: Theme) -> None:
+    out = build_spec(_layered())
+    bands = _bands(out, theme)
+    assert [b.fill.fore_color.rgb for b in bands] == [theme.gray_fill, theme.tones["green"].tint, theme.gray_fill]
+    assert all(upper.top + upper.height < lower.top for upper, lower in pairwise(bands))
+    for band, title in zip(bands, ("看板", "收單", "閘道"), strict=True):
+        node = _box(out, title)
+        assert band.top < node.top and node.top + node.height < band.top + band.height
+
+
+def test_layer_names_have_their_own_column(build_spec: Build) -> None:
+    """層名欄依最長的層名取寬，節點從它右邊開始；最長的也不折行。"""
+    short = _box(build_spec(_layered()), "收單").left
+    long = build_spec(_layered(bands=[{"row": 1, "title": "設備自動化層"}]))
+    label, node = _box(long, "設備自動化層"), _box(long, "收單")
+    assert label.left + label.width < node.left
+    assert node.left > short
+    assert lint.lint_wrap(long) == []
+
+
+def test_wide_node_drops_a_straight_line_to_each_narrow_one(build_spec: Build) -> None:
+    """跨欄節點接上一層的每個節點都是一條垂直線，落在窄的那一端的中心；兩個方向都一樣。"""
+    edges = [{"from": "wide", "to": "a"}, {"from": "b", "to": "wide"}]
+    out = build_spec(_layered(edges=edges))
+    lines = _lines(out)
+    assert len(lines) == 2
+    for (x1, _, x2, _), title in zip(lines, ("收單", "結案"), strict=True):
+        assert x1 == x2 == pytest.approx(_mid(_box(out, title)), abs=0.01)
+
+
+def test_cross_layer_edges_merge_between_the_bands(build_spec: Build, theme: Theme) -> None:
+    """跨層的邊不寫出入邊也從上下進出：橫段落在兩層底帶之間，收進同一節點的邊走同一軌。"""
+    nodes = [
+        {"id": "hub", "col": 0, "row": 0, "title": "樞紐"},
+        *({"id": f"s{c}", "col": c, "row": 1, "title": f"系統{c}"} for c in range(3)),
+    ]
+    edges = [{"from": f"s{c}", "to": "hub"} for c in range(3)]
+    bands = [{"row": 0, "title": "上"}, {"row": 1, "title": "下"}]
+    out = build_spec(_graph(nodes, edges=edges, bands=bands, cols=3, rows=2))
+    upper, lower = _bands(out, theme)
+    flat = {y1 for x1, y1, x2, y2 in _lines(out) if x1 != x2}
+    assert len(flat) == 1
+    assert (upper.top + upper.height) / 914400 < flat.pop() < lower.top / 914400
+
+
+def test_label_crossed_by_a_merged_line_stops_the_build(build_spec: Build) -> None:
+    """標籤壓在別條邊併成的那一軌上就讀不到，建置時點名兩條邊。"""
+    nodes = [
+        {"id": "hub", "col": 0, "row": 0, "title": "樞紐"},
+        {"id": "s0", "col": 0, "row": 1, "title": "訂單"},
+        {"id": "s1", "col": 1, "row": 1, "title": "倉儲"},
+    ]
+    edges = [{"from": "s0", "to": "hub", "label": "出貨單"}, {"from": "s1", "to": "hub"}]
+    bands = [{"row": 0, "title": "上"}, {"row": 1, "title": "下"}]
+    with pytest.raises(SpecError, match="s0→hub 的標籤「出貨單」被邊 s1→hub"):
+        build_spec(_graph(nodes, edges=edges, bands=bands, rows=2))
+
+
+def test_bands_leave_room_beside_the_side_column(build_spec: Build) -> None:
+    out = build_spec(_layered(side_thesis=[{"title": "先接中間層", "body": "兩端都不用改"}]))
+    assert lint.lint_wrap(out) == []
+    assert lint.lint_overlap(out) == []
+
+
+@pytest.mark.parametrize(
+    ("bands", "message"),
+    [
+        ([{"row": 3, "title": "多的"}], "超出網格"),
+        ([{"row": 2, "row_span": 2, "title": "太高"}], "超出網格"),
+        ([{"row": 0, "row_span": 2, "title": "上"}, {"row": 1, "title": "中"}], "已經屬於另一層"),
+        ([{"row": 0, "title": "上", "kind": "solid_dark"}], "kind"),
+    ],
+)
+def test_malformed_bands_are_rejected(build_spec: Build, bands: list[dict[str, Any]], message: str) -> None:
+    with pytest.raises(SpecError, match=message):
+        build_spec(_layered(bands=bands))
+
+
+def test_outline_lists_the_layer_of_each_node() -> None:
+    text = REGISTRY["arch_graph"].outline(_layered()["slides"][0]["blocks"][0])
+    assert "| 層 | 節點 | 說明 |" in text
+    assert "| 整合層 | 收單 |" in text
 
 
 # ---- 泳道的箭頭標籤 ----

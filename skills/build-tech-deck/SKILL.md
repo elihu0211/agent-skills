@@ -59,7 +59,7 @@ metadata:
 ## 規則
 
 - 標題、章節標籤、頁尾與頁碼是版面的佔位符，不手畫文字方塊；外觀改 `_brand.yml` 或範本的母片，不在規格裡逐頁調。
-- 圖解只寫意圖（哪一格、誰連誰、誰疊成金字塔），寬度與比例不寫進規格；佈局、外形與線條的數值集中在 `design.yml` 的 `diagram` 與 `edges`。
+- 圖解只寫意圖（哪一格、誰連誰、哪幾列是一層、誰疊成金字塔），寬度與比例不寫進規格；佈局、外形與線條的數值集中在 `design.yml` 的 `diagram` 與 `edges`。
 - `flow`／`arch-graph`／`flowchart`／`swimlane` 的連線標籤文字框不填底色，避免白底方塊蓋住泳道或圖面；`swimlane` 的標籤寫在步驟的 `edge-label`。
 - 表格明確設定 `col-w` 欄寬比例；儲存格可寫 `[文字, green]`（`green`、`red`、`blue`、`indigo`、`amber`）做語義高亮。
 - 圖片、圖表與表格有替代文字（`shots` 的 `alt` 可自訂）；所有文字標語言（`lang`）。

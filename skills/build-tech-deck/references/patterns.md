@@ -59,7 +59,7 @@
 | `flow` | 水平流程與管線 | `items[{kind,title,body}]`、`caption`、`numbered`、`edge-labels`、`align` |
 | `swimlane` | 跨角色時序 | `lanes[{name,sub}]`、`steps[{lane,title,sub,kind,edge,edge-label}]`、`thesis` |
 | `flowchart` | 自動排版的流程圖：判斷、回圈、分岔匯流、分組 | `nodes[{id,title,shape,kind,sub,badge,rank}]`、`edges[{from,to,label,kind,arrow}]`、`groups[{title,members,kind}]`、`direction` |
-| `arch-graph` | 系統拓撲、狀態圖、要逐格指定位置的流程圖 | `nodes[{id,col,row,col-span,row-span,kind,shape,title,en,sub,badge,badges,tfs,bfs}]`、`edges[{from,to,kind,label,arrow,from-side,to-side}]`、`cols`、`rows`、`col-headers`、`zones[{col,row,col-span,row-span,kind,title,sub,dash}]`、`side-thesis`、`align`、`pyramid` |
+| `arch-graph` | 系統拓撲、狀態圖、要逐格指定位置的流程圖 | `nodes[{id,col,row,col-span,row-span,kind,shape,title,en,sub,badge,badges,tfs,bfs}]`、`edges[{from,to,kind,label,arrow,from-side,to-side}]`、`cols`、`rows`、`col-headers`、`zones[{col,row,col-span,row-span,kind,title,sub,dash}]`、`bands[{row,row-span,kind,title,sub}]`、`side-thesis`、`align`、`pyramid` |
 | `timeline-diagram` | 多軌時間軸 | `tracks[{title,phases[{time,kind,title,body}]}]`、`align` |
 | `bench-chart` | 幾組實測的原生橫條圖疊放，右側論證欄 | `groups[{title,categories,values,fmt,kind,highlight}]`（欄位同 `chart`）、`thesis` |
 | `table` | 比較與對照 | `rows`、`col-w`、`aligns`（省略時數字欄靠右）、`highlight`；儲存格可寫 `[文字, green]` |
@@ -72,8 +72,10 @@
 
 邊的 `kind`：`forward`（一般，預設）、`green`（確定）、`dashed`（候選）、`blocked`（攔截，帶 ✕）。同一對節點之間有來回兩個方向時寫一條邊加 `arrow: both`（雙向箭頭），不要疊兩條。節點可用 `row-span` 跨列（如代表整台主機的高方框）：它和左右鄰居的邊畫在鄰居的中心高度，每個鄰居一條水平線。`arch-graph` 的欄距與列距由版面上要放的東西決定：橫向邊的標籤比欄距寬時欄距加大，有直向的 `blocked` 邊時列距加大到放得下「✕」與箭頭，節點尺寸隨之略減。`arch-graph` 的節點兩行副標在 `rows: 4` 時會頂到框外，列數多就寫單行；`zones` 的標題會壓到第一列節點，自己留一列。節點的 `en` 是標題下一行小字英文（中英並列的專有名詞），整張圖要嘛每個節點都寫、要嘛都不寫；有 `en` 的節點副標寫一行。節點的 `badge` 壓在卡片上緣：文字離上緣太近時引擎會把整塊文字往下推到徽章下方，推了仍放不下（常見於三列圖的四行卡片：標題、`en`、兩行副標）就在建置時報錯，少放一行或少放一列。一個節點要標好幾種屬性（如部署位置：雲端、邊緣、兩端都有）時改寫 `badges: [[雲, blue], [邊, green]]`：每項一個圓形徽章，由左往右排在左上角，`[文字, kind]` 取該 kind 的線色、只寫文字的沿用節點顏色，每個徽章帶白色外圈，深色徽章壓在深底卡片上也分得開；每項最多兩個字，與 `badge` 擇一，代號的意思寫在備註或圖例。流程圖 `numbered` 與泳道圖的序號圓點同樣處理。
 
-架構圖先複製 `deckstyle new --template architecture` 裡最接近的一頁再換文字：分層金字塔、屋型圖、樞紐整合、跨角色交接各一頁。規格只寫意圖，不寫寬度、比例、色碼或線寬：
+架構圖先複製 `deckstyle new --template architecture` 裡最接近的一頁再換文字：整體分層架構、分層金字塔、屋型圖、樞紐整合、跨角色交接各一頁。規格只寫意圖，不寫寬度、比例、色碼或線寬：
 
+- `bands`：整體架構圖由上而下分層時，一層一條淡底層帶，層名寫在 `title`、補充寫在 `sub`，引擎排在左欄並依字數取寬；一層佔多列寫 `row-span`，`kind` 只給要凸顯的那一層（`gray` 或語義色）。層帶裡的節點用 `white`。跨層的邊不寫出入邊，引擎從上下進出，收進或發自同一節點的幾條邊在層間併成一軌；標籤會被併線劃過時建置停下，改寫進節點副標。
+- 上下相鄰、一寬一窄的兩個節點（如 `col-span: 3` 的中介層接上面三套系統）：每條邊都是一條垂直線，落在窄的那一端的中心，不必把寬節點拆開。
 - `pyramid: [上層, 中層, 下層]`：由上而下列出同一欄的節點 id，引擎疊成上窄下寬、置中的金字塔；最上層的字較長時整座自動加寬。
 - 幾個節點寫同一組 `col`、`row`（跨欄跨列也相同）：在那一格裡左右平分並排，彼此不能拉連線。
 - `shape: arrow-down`／`arrow-up`：貫穿多列的方向箭頭，字只放在箭桿，配 `row-span` 用；本身就表示流向，不接連線、不放徽章。`shape: roof`：屋頂，放屋型圖最上面的目標。
