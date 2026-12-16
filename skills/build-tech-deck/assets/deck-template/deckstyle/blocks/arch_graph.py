@@ -10,11 +10,15 @@
 
 圖的語意本來就是形狀時，用外形與寬度說：`shape: arrow-down`／`arrow-up` 是貫穿多列的方向箭頭（IT 向下、OT 向上），
 `shape: roof` 是屋頂（TPS 之屋的目標），`pyramid` 列出由上而下的節點，疊成上窄下寬的金字塔。幾個節點寫同一格就左右
-並排平分。規格不寫寬度：佈局、外形與線條的數值都在 `design.yml` 的 `diagram` 與 `edges`。"""
+並排平分。規格不寫寬度：佈局、外形與線條的數值都在 `design.yml` 的 `diagram` 與 `edges`。
+
+分層架構圖寫 `bands`：一層一條淡底層帶，層名在左欄、節點在右邊的網格。跨層的邊一律上下進出，同一個節點收好幾條邊時
+在層與層之間併成一軌；一寬一窄的上下兩個節點（跨欄的中介層接各套系統）各拉一條垂直線，落在窄的那一端的中心。"""
 
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
 from itertools import pairwise
 from typing import Any
 
@@ -35,6 +39,7 @@ from ..draw import (
     outline,
     pill,
     pill_kind,
+    rect,
     seg,
     split,
     stack_need,
@@ -43,7 +48,7 @@ from ..draw import (
 from ..measure import line_height, text_em
 from ..outline import md_table, md_titled
 from ..schema import BOOL, INT, NUM, SCALAR, STR, STRS
-from ..spec import KINDS, SpecError, as_lines
+from ..spec import KINDS, SEMANTIC, SpecError, as_lines
 from ..theme import Theme
 from ._base import (
     ALIGN,
@@ -67,6 +72,8 @@ _BADGE_ROW_GAP = 0.04  # 同一張卡片上並排的圓形徽章之間的間距
 _SAME_COLUMN = 0.35  # 兩節點中心的水平差小於此值時，連線走直向
 
 _ARROW_ROOM = 0.1  # 「✕」徽章兩側各留給連線與箭頭的長度
+
+_EDGE_MARGIN = 0.1  # 垂直線落在寬節點的邊上時，離左右角至少這麼遠（英吋）
 
 
 def _edge_overlay(
@@ -94,9 +101,9 @@ def _zone_line(t: Theme, zone: Mapping[str, Any]) -> RGBColor | None:
     return t.gray_fill if zone.get("kind", "gray") == "gray" else None
 
 
-def _row_gap(t: Theme, rows: int, blocked: bool) -> float:
-    """列距；有直向阻斷邊時加大到標準大小的「✕」放在連線中點、箭頭仍完整露出。"""
-    gap = t.diagram.row_gap if rows >= 3 else t.diagram.row_gap_2
+def _row_gap(t: Theme, rows: int, blocked: bool, banded: bool = False) -> float:
+    """列距；分層圖多留層帶的上下外擴，有直向阻斷邊時加大到標準大小的「✕」放在連線中點、箭頭仍完整露出。"""
+    gap = t.diagram.band_gap if banded else (t.diagram.row_gap if rows >= 3 else t.diagram.row_gap_2)
     return max(gap, t.diagram.blocked_mark_d + 2 * (_ARROW_ROOM + EDGE_INSET)) if blocked else gap
 
 
@@ -255,6 +262,22 @@ def _span_level(
     return level if tall[1] <= level <= tall[1] + tall[3] else None
 
 
+def _plumb(a: Rect, b: Rect) -> float | None:
+    """上下兩個節點直接拉垂直線時的 x；拉不成直線回 `None`。
+
+    中心對齊就走中間；一寬一窄（跨欄節點接單欄節點）時走窄的那一端的中心，落在寬的那一端的邊上。
+    照中心判斷會從寬節點的側邊折回自己底下，線就穿過節點。
+    """
+    (ax, ay, aw, ah), (bx, by, bw, bh) = a, b
+    if ay + ah > by + _OVERLAP_TOL and by + bh > ay + _OVERLAP_TOL:  # 高度重疊的不是上下鄰居
+        return None
+    a_mid, b_mid = ax + aw / 2, bx + bw / 2
+    if abs(a_mid - b_mid) < _SAME_COLUMN:
+        return (a_mid + b_mid) / 2
+    (wide_x, wide_w), mid = ((ax, aw), b_mid) if aw > bw else ((bx, bw), a_mid)
+    return mid if wide_x + _EDGE_MARGIN <= mid <= wide_x + wide_w - _EDGE_MARGIN else None
+
+
 def _is_adjacent_horizontal(a: dict[str, Any], b: dict[str, Any]) -> bool:
     """兩節點是否為相鄰欄且以水平線相連（含跨列節點）。"""
     r_lo = max(a["row"], b["row"])
@@ -324,6 +347,17 @@ def _check_edge_clear(
             for border in (zx, zx + zw):
                 if lx < border + _OVERLAP_TOL and lx + lw > border - _OVERLAP_TOL:
                     raise SpecError(f"{name} 的標籤「{ed['label']}」會壓到區域邊框：縮短標籤或調整區域位置")
+
+
+def _check_labels_unstruck(drawn: Sequence[tuple[Mapping[str, Any], Sequence[Segment], Rect | None]]) -> None:
+    """邊的標籤不能被任何一條連線劃過（含併成一軌的其他邊）：字上面壓著線就讀不到。"""
+    for ed, _, label in drawn:
+        for other, segments, _ in drawn:
+            if label is not None and any(_intersects(label, _segment_rect(s)) for s in segments):
+                raise SpecError(
+                    f"邊 {ed['from']}→{ed['to']} 的標籤「{ed['label']}」被邊 {other['from']}→{other['to']} 的連線劃過："
+                    "拿掉標籤、把字寫進節點副標，或調整節點位置"
+                )
 
 
 def _node_text(t: Theme, nd: Mapping[str, Any], has_side: bool) -> dict[str, Any]:
@@ -402,6 +436,115 @@ def _column_gaps(
                 if excess <= 0:
                     break
     return c_gaps
+
+
+#: 層帶的底色：中性灰或語義色的淡底
+BAND_KINDS = ("gray", *SEMANTIC)
+_BAND_PAD_X = 0.12  # 層帶左右緣到層名、到最右一欄節點的距離（英吋）
+_BAND_LABEL_GAP = 0.16  # 層名欄與第一欄節點之間（英吋）
+
+
+@dataclass(frozen=True)
+class _Grid:
+    """節點網格的橫向佈局：第一欄左緣、欄寬與各欄間隙。`draw` 排版與 `_floor` 估高用同一份。"""
+
+    left: float
+    cw: float
+    gaps: Sequence[float]
+
+    def x(self, col: int) -> float:
+        return self.left + col * self.cw + sum(self.gaps[:col])
+
+    def span(self, col: int, n: int) -> float:
+        return n * self.cw + sum(self.gaps[col : col + n - 1])
+
+    def node_w(self, nd: Mapping[str, Any]) -> float:
+        return self.span(nd["col"], nd.get("col_span", 1))
+
+    def node_x(self, nd: Mapping[str, Any], slots: Slots) -> tuple[float, float]:
+        """節點的（左緣, 寬）：金字塔與同格並排的節點只占自己那一格的一段。"""
+        left, frac = slots[nd["id"]]
+        w = self.node_w(nd)
+        return self.x(nd["col"]) + w * left, w * frac
+
+
+def _band_label_w(t: Theme, bands: Sequence[Mapping[str, Any]]) -> float:
+    """層名欄的寬：最長的層名與副標一行放得下，最寬到泳道的角色欄；再長就由零折行檢查擋下。"""
+    tfs, bfs = t.size("arch-graph", "zone_title"), t.size("arch-graph", "zone_body")
+    widths = [0.0]
+    for band in bands:
+        widths += [text_em(ln) * tfs * (1 + t.lint.bold_extra) for ln in str(band["title"]).split("\n")]
+        widths += [text_em(ln) * bfs for ln in as_lines(band.get("sub"))]
+    return min(max(widths) / 72 / t.lint.safety + 0.02, t.diagram.lane_label_w)
+
+
+def _grid(
+    t: Theme,
+    placed: Mapping[str, dict[str, Any]],
+    edges: Sequence[dict[str, Any]],
+    zones: Sequence[dict[str, Any]] | None,
+    bands: Sequence[Mapping[str, Any]],
+    cols: int,
+    has_side: bool,
+    graph_w: float,
+) -> _Grid:
+    gaps = _column_gaps(t, placed, edges, zones, cols, has_side)
+    inset = _BAND_PAD_X + _band_label_w(t, bands) + _BAND_LABEL_GAP if bands else 0.0
+    room = graph_w - inset - (_BAND_PAD_X if bands else 0.0)
+    return _Grid(t.layout.left + inset, (room - sum(gaps)) / cols, gaps)
+
+
+def _blocked_between_rows(
+    placed: Mapping[str, dict[str, Any]], edges: Sequence[Mapping[str, Any]], grid: _Grid, slots: Slots
+) -> bool:
+    """有沒有直向的阻斷邊：列間要放得下「✕」與箭頭。"""
+
+    def cell(nd: Mapping[str, Any]) -> Rect:  # 高度以列為單位，只用來判斷誰在上、誰在下
+        x, w = grid.node_x(nd, slots)
+        return x, nd["row"], w, nd.get("row_span", 1)
+
+    return any(
+        ed.get("kind") == "blocked"
+        and ed["from"] in placed
+        and ed["to"] in placed
+        and _plumb(cell(placed[ed["from"]]), cell(placed[ed["to"]])) is not None
+        for ed in edges
+    )
+
+
+def _draw_band(t: Theme, slide: Any, band: Mapping[str, Any], x: float, y: float, w: float, h: float) -> None:
+    """一層的底帶與層名：底帶只有淡色、不畫框，框線留給裡面的節點；層名在左欄垂直置中。"""
+    kind = band.get("kind", "gray")
+    rect(t, slide, x, y, w, h, fill=t.tones[kind].tint if kind in t.tones else t.gray_fill)
+    card(
+        t,
+        slide,
+        x + _BAND_PAD_X,
+        y,
+        _band_label_w(t, [band]),
+        h,
+        "gray",
+        band["title"],
+        band.get("sub"),
+        tfs=t.size("arch-graph", "zone_title"),
+        bfs=t.size("arch-graph", "zone_body"),
+        valign=MSO_ANCHOR.MIDDLE,
+        pad_x=0.0,
+        pad_y=0.0,
+        bare=True,
+    )
+
+
+def _layer_ports(ed: dict[str, Any], boxes: Mapping[str, Rect]) -> dict[str, Any]:
+    """分層圖裡跨層的邊一律上下進出：規格沒寫出入邊、又拉不成垂直線時補上，線才走在層與層之間、不從側邊切過整層。"""
+    a, b = boxes[ed["from"]], boxes[ed["to"]]
+    if ed.get("from_side") or ed.get("to_side") or _plumb(a, b) is not None:
+        return ed
+    if a[1] + a[3] <= b[1] + _OVERLAP_TOL:
+        return {**ed, "from_side": "bottom", "to_side": "top"}
+    if b[1] + b[3] <= a[1] + _OVERLAP_TOL:
+        return {**ed, "from_side": "top", "to_side": "bottom"}
+    return ed
 
 
 def _draw_node(t: Theme, slide: Any, nd: Mapping[str, Any], box: Rect, has_side: bool, align: str) -> None:
@@ -652,8 +795,8 @@ def _legacy_segments(
         my = (ay + ah / 2 + by + bh / 2) / 2 if level_y is None else level_y
         x1, x2 = (ax + aw + EDGE_INSET, bx - EDGE_INSET) if bx > ax else (ax - EDGE_INSET, bx + bw + EDGE_INSET)
         return [((x1, my), (x2, my))]
-    if abs((ax + aw / 2) - (bx + bw / 2)) < _SAME_COLUMN:
-        mx = (ax + aw / 2 + bx + bw / 2) / 2
+    mx = _plumb(node_boxes[ed["from"]], node_boxes[ed["to"]])
+    if mx is not None:
         y1, y2 = (ay + ah + EDGE_INSET, by - EDGE_INSET) if by > ay else (ay - EDGE_INSET, by + bh + EDGE_INSET)
         return [((mx, y1), (mx, y2))]
     ay_m, bx_m = ay + ah / 2, bx + bw / 2
@@ -690,8 +833,8 @@ def _draw_routed(
     node_boxes: Mapping[str, Rect],
     titles: Mapping[str, str],
     zone_boxes: Sequence[Rect],
-) -> None:
-    """畫繞線：每段一條直線，終點箭頭只在最後一段、雙向時起點箭頭只在第一段；阻斷「✕」在最長一段的中點。"""
+) -> Rect | None:
+    """畫繞線，回傳標籤的框：每段一條直線，終點箭頭只在最後一段、雙向時起點箭頭只在第一段；阻斷「✕」在最長一段的中點。"""
     segments = list(pairwise(points))
     color, dash = edge_style(t, ed.get("kind"))
     for i, ((x1, y1), (x2, y2)) in enumerate(segments):
@@ -722,6 +865,7 @@ def _draw_routed(
         align=PP_ALIGN.RIGHT if leftward else PP_ALIGN.LEFT,
     )
     _check_edge_clear(ed, node_boxes, titles, segments, box, zone_boxes)
+    return box
 
 
 def _draw_edge(
@@ -736,8 +880,9 @@ def _draw_edge(
     channels: tuple[Sequence[float], Sequence[float]] = ((), ()),
     bounds: Rect = (0.0, 0.0, 0.0, 0.0),
     avoid: Sequence[Segment] = (),
-) -> list[Segment]:
+) -> tuple[list[Segment], Rect | None]:
     """一條邊：水平、垂直或 L 型直角連線，加阻斷的「✕」與邊標籤；字被擋住就停在建置時（`_check_edge_clear`）。
+    回傳畫出的線段與標籤的字框。
 
     指定了 `from_side`／`to_side`，或預設路線會穿過其他節點時，改走正交繞線（`_route`）。"""
     from_side, to_side = ed.get("from_side"), ed.get("to_side")
@@ -754,8 +899,8 @@ def _draw_edge(
             avoid,
         )
         if points is not None:
-            _draw_routed(t, slide, ed, points, node_boxes, titles, zone_boxes)
-            return list(pairwise(points))
+            box = _draw_routed(t, slide, ed, points, node_boxes, titles, zone_boxes)
+            return list(pairwise(points)), box
         if from_side or to_side:
             raise SpecError(
                 f"邊 {ed['from']}→{ed['to']} 從 {from_side or '任一邊'} 出、從 {to_side or '任一邊'} 進，"
@@ -790,8 +935,7 @@ def _draw_edge(
         )
         segments = [((x1, my), (x2, my))]
         text_rect = _label_rect(t, label, text_at, centered=True, middle=False) if label else None
-    elif abs((ax + aw / 2) - (bx + bw / 2)) < _SAME_COLUMN:  # 垂直連線
-        mx = (ax + aw / 2 + bx + bw / 2) / 2
+    elif (mx := _plumb(node_boxes[ed["from"]], node_boxes[ed["to"]])) is not None:  # 垂直連線
         y1, y2 = (ay + ah + EDGE_INSET, by - EDGE_INSET) if by > ay else (ay - EDGE_INSET, by + bh + EDGE_INSET)
         seg(t, slide, mx, y1, mx, y2, color=ecolor, dash=edash, start_arrow=both)
         text_at = (mx + (0.16 if blocked else 0.08), min(y1, y2), 1.80, abs(y2 - y1))
@@ -828,7 +972,7 @@ def _draw_edge(
         segments = [((x_start, ay_m), (bx_m, ay_m)), ((bx_m, ay_m), (bx_m, y_end))]
         text_rect = _label_rect(t, label, text_at, centered=True, middle=False) if label else None
     _check_edge_clear(ed, node_boxes, titles, segments, text_rect, zone_boxes)
-    return []
+    return segments, text_rect
 
 
 def draw(
@@ -841,6 +985,7 @@ def draw(
     nodes: Sequence[dict[str, Any]],
     edges: Sequence[dict[str, Any]] | None = None,
     zones: Sequence[dict[str, Any]] | None = None,
+    bands: Sequence[dict[str, Any]] | None = None,
     col_headers: Sequence[str] | None = None,
     side_thesis: Sequence[dict[str, Any]] | None = None,
     cols: int = 3,
@@ -848,7 +993,7 @@ def draw(
     align: str = "left",
     pyramid: Sequence[str] | None = None,
 ) -> float:
-    """分區容器與有向系統拓撲圖：支援背景區域容器、網格節點、有向／阻斷邊標籤與右側結構化論證面板。"""
+    """分區容器與有向系統拓撲圖：支援分層底帶、背景區域容器、網格節點、有向／阻斷邊標籤與右側結構化論證面板。"""
     has_side = bool(side_thesis)
     side_w = side_col(t, side_thesis, bullet=True, min_w=t.layout.side_w)  # 預設欄寬，文字需要時加寬
     side_gap = t.layout.side_gap if has_side else 0.0
@@ -856,47 +1001,45 @@ def draw(
 
     hdr_h = t.diagram.header_h if col_headers else 0.0
     placed = {nd["id"]: nd for nd in nodes}
-    c_gaps = _column_gaps(t, placed, edges or (), zones, cols, has_side)
-    cw = (graph_w - sum(c_gaps)) / cols
-    col_x = [t.layout.left + c * cw + sum(c_gaps[:c]) for c in range(cols)]
+    grid = _grid(t, placed, edges or (), zones, bands or (), cols, has_side, graph_w)
+    cw, c_gaps = grid.cw, grid.gaps
     for c_idx, h_text in enumerate(col_headers or []):
         text_box(
-            t, slide, col_x[c_idx], y, cw, 0.28, h_text, size=t.size("arch-graph", "header"), color=t.muted, bold=True
+            t,
+            slide,
+            grid.x(c_idx),
+            y,
+            cw,
+            0.28,
+            h_text,
+            size=t.size("arch-graph", "header"),
+            color=t.muted,
+            bold=True,
         )
 
-    gy = y + hdr_h
-    gh = height - hdr_h
-
-    def col_span_w(c: int, cs: int) -> float:
-        return cs * cw + sum(c_gaps[c : c + cs - 1])
-
-    slots = _slots(t, nodes, pyramid, has_side, lambda nd: col_span_w(nd["col"], nd.get("col_span", 1)))
-
-    def center_x(nd: dict[str, Any]) -> float:
-        c, (left, frac) = nd["col"], slots[nd["id"]]
-        return col_x[c] + col_span_w(c, nd.get("col_span", 1)) * (left + frac / 2)
-
-    def crosses_rows_blocked(ed: dict[str, Any]) -> bool:
-        a, b = placed.get(ed["from"]), placed.get(ed["to"])
-        if ed.get("kind") != "blocked" or a is None or b is None:
-            return False
-        return a["row"] != b["row"] and abs(center_x(a) - center_x(b)) < _SAME_COLUMN
+    pad = t.diagram.zone_pad if bands else 0.0  # 第一層與最後一層的底帶外擴，留在區塊配到的高度裡
+    gy = y + hdr_h + pad
+    gh = height - hdr_h - 2 * pad
+    slots = _slots(t, nodes, pyramid, has_side, grid.node_w)
 
     # 列距由版面上要放的東西決定：直向阻斷邊的列間要放得下「✕」與箭頭
-    r_gap = _row_gap(t, rows, any(crosses_rows_blocked(ed) for ed in edges or []))
+    r_gap = _row_gap(t, rows, _blocked_between_rows(placed, edges or (), grid, slots), bool(bands))
     rh = (gh - r_gap * (rows - 1)) / rows
     # 節點依字最多的那格取高度（加上下留白與徽章），字少的圖不把節點撐成大方塊；省下的高度交給頁面置中
     rh = min(rh, _node_row_h(t, nodes, cw, has_side, slots))
-    used = hdr_h + rows * rh + r_gap * (rows - 1)
+    used = hdr_h + rows * rh + r_gap * (rows - 1) + 2 * pad
 
     def cell_rect(c: int, r: int, cs: int = 1, rs: int = 1) -> tuple[float, float, float, float]:
-        rx = col_x[c]
+        rx = grid.x(c)
         ry = gy + r * (rh + r_gap)
-        rw = col_span_w(c, cs)
+        rw = grid.span(c, cs)
         r_h = rs * rh + (rs - 1) * r_gap
         return rx, ry, rw, r_h
 
-    # 1. 繪製背景區域容器（zones）
+    # 1. 繪製分層底帶（bands）與背景區域容器（zones）
+    for band in bands or []:
+        _, by, _, bh = cell_rect(0, band["row"], cols, band.get("row_span", 1))
+        _draw_band(t, slide, band, t.layout.left, by - pad, graph_w, bh + 2 * pad)
     zone_boxes: list[Rect] = []
     for z in zones or []:
         zx, zy, zw, zh = cell_rect(z["col"], z["row"], z.get("col_span", 1), z.get("row_span", 1))
@@ -929,34 +1072,43 @@ def draw(
     # 2. 紀錄所有節點座標並繪製節點
     node_boxes: dict[str, tuple[float, float, float, float]] = {}
     for nd in nodes:
-        nx, ny, nw, nh = cell_rect(nd["col"], nd["row"], nd.get("col_span", 1), nd.get("row_span", 1))
-        left, frac = slots[nd["id"]]
-        nx, nw = nx + nw * left, nw * frac
+        _, ny, _, nh = cell_rect(nd["col"], nd["row"], nd.get("col_span", 1), nd.get("row_span", 1))
+        nx, nw = grid.node_x(nd, slots)
         node_boxes[nd["id"]] = (nx, ny, nw, nh)
         _draw_node(t, slide, nd, node_boxes[nd["id"]], has_side, align)
 
     # 3. 繪製有向邊與邊標籤；繞線走欄距與列距的中線
     titles = {nd["id"]: str(nd["title"]) for nd in nodes}
     channels = (
-        [col_x[c] + cw + c_gaps[c] / 2 for c in range(cols - 1)],
+        [grid.x(c) + cw + c_gaps[c] / 2 for c in range(cols - 1)],
         [gy + r * (rh + r_gap) + rh + r_gap / 2 for r in range(rows - 1)],
     )
-    grid = (t.layout.left, gy, graph_w, rows * rh + r_gap * (rows - 1))
+    bounds = (grid.x(0), gy, grid.span(0, cols), rows * rh + r_gap * (rows - 1))
     for ed in edges or []:
         for end in ("from", "to"):
             if ed[end] not in node_boxes:
                 raise SpecError(
                     f"邊 {ed['from']}→{ed['to']} 的 {end} 不是節點 id：{ed[end]}（節點：{', '.join(node_boxes)}）"
                 )
+    if bands:
+        edges = [_layer_ports(ed, node_boxes) for ed in edges or ()]
     # 先收走預設路線的邊（直線、L 型），繞線據以少交叉；繞好的邊也加進來，後面的繞線一併避開
-    drawn: list[Segment] = []
-    for ed in edges or []:
+    lines: list[Segment] = []
+    preset: set[int] = set()
+    for i, ed in enumerate(edges or []):
         if not (ed.get("from_side") or ed.get("to_side")):
             legacy = _legacy_segments(ed, placed, node_boxes)
             if not _through_other_node(ed, node_boxes, legacy):
-                drawn += legacy
-    for ed in edges or []:
-        drawn += _draw_edge(t, slide, ed, placed, node_boxes, titles, zones, zone_boxes, channels, grid, drawn)
+                lines += legacy
+                preset.add(i)
+    drawn: list[tuple[Mapping[str, Any], Sequence[Segment], Rect | None]] = []
+    for i, ed in enumerate(edges or []):
+        segments, label = _draw_edge(
+            t, slide, ed, placed, node_boxes, titles, zones, zone_boxes, channels, bounds, lines
+        )
+        lines += [] if i in preset else segments
+        drawn.append((ed, segments, label))
+    _check_labels_unstruck(drawn)
 
     # 4. 右側結構化論證面板（side_thesis）
     if side_thesis:
@@ -998,9 +1150,23 @@ def _check_shapes(where: str, kw: Mapping[str, Any]) -> None:
             raise SpecError(f"{where}：「{a['title']}」與「{b['title']}」並排在同一格，中間沒有連線的位置；分到兩欄")
 
 
+def _check_bands(where: str, kw: Mapping[str, Any]) -> None:
+    """一列最多屬於一層，層帶不超出網格。"""
+    rows, seen = kw.get("rows", 3), set[int]()
+    for i, band in enumerate(kw.get("bands") or ()):
+        at = f"{where}的 bands[{i + 1}]「{band['title']}」"
+        covered = set(range(band["row"], band["row"] + band.get("row_span", 1)))
+        if not covered or min(covered) < 0 or max(covered) >= rows:
+            raise SpecError(f"{at}：第 {band['row']} 列起的層帶超出網格，這張圖的列是 0 到 {rows - 1}（rows: {rows}）")
+        if covered & seen:
+            raise SpecError(f"{at}：第 {min(covered & seen)} 列已經屬於另一層；一列只寫一層")
+        seen |= covered
+
+
 def _check(where: str, kw: Mapping[str, Any]) -> None:
     """`badge` 與 `badges` 擇一；`badges` 每項是一兩個字的文字或 [文字, kind]；判斷菱形不跨列。"""
     _check_shapes(where, kw)
+    _check_bands(where, kw)
     for i, nd in enumerate(kw["nodes"]):
         at = f"{where}的 nodes[{i + 1}]"
         if nd.get("shape") == "decision" and nd.get("row_span", 1) > 1:
@@ -1031,7 +1197,13 @@ def _check(where: str, kw: Mapping[str, Any]) -> None:
 
 def _outline(kw: Mapping[str, Any]) -> str:
     names = {n["id"]: n["title"] for n in kw["nodes"]}
-    out = [md_table([["節點", "說明"], *([n["title"], "；".join(as_lines(n.get("sub")))] for n in kw["nodes"])])]
+    layer = {r: b["title"] for b in kw.get("bands") or () for r in range(b["row"], b["row"] + b.get("row_span", 1))}
+    head = ["層", "節點", "說明"] if layer else ["節點", "說明"]
+    rows = [
+        [*([layer.get(n["row"], "")] if layer else []), n["title"], "；".join(as_lines(n.get("sub")))]
+        for n in kw["nodes"]
+    ]
+    out = [md_table([head, *rows])]
     if kw.get("edges"):
         out.append(
             "\n".join(
@@ -1075,35 +1247,20 @@ def _floor(t: Theme, kw: Mapping[str, Any], ctx: Context) -> float:
     placed = {nd["id"]: nd for nd in nodes}
     side_w = side_col(t, side, bullet=True, min_w=t.layout.side_w)
     graph_w = t.layout.width - side_w - t.layout.side_gap
-    c_gaps = _column_gaps(t, placed, edges, kw.get("zones"), cols, True)
-    cw = (graph_w - sum(c_gaps)) / cols
-
-    def span_w(nd: Mapping[str, Any]) -> float:
-        c, span = nd["col"], nd.get("col_span", 1)
-        return span * cw + sum(c_gaps[c : c + span - 1])
-
-    slots = _slots(t, nodes, kw.get("pyramid"), True, span_w)
+    bands = kw.get("bands") or ()
+    grid = _grid(t, placed, edges, kw.get("zones"), bands, cols, True, graph_w)
+    slots = _slots(t, nodes, kw.get("pyramid"), True, grid.node_w)
     row_min = max(
         (
-            _node_min_h(t, nd, cw * nd.get("col_span", 1) * slots[nd["id"]][1], True)
+            _node_min_h(t, nd, grid.cw * nd.get("col_span", 1) * slots[nd["id"]][1], True)
             for nd in nodes
             if nd.get("row_span", 1) == 1
         ),
         default=2 * BOX_AIR_MIN,
     )
-
-    def center_x(nd: Mapping[str, Any]) -> float:
-        c, (left, frac) = nd["col"], slots[nd["id"]]
-        return c * cw + sum(c_gaps[:c]) + span_w(nd) * (left + frac / 2)
-
-    def crosses_rows_blocked(ed: Mapping[str, Any]) -> bool:  # 與 `draw` 同一條件
-        a, b = placed.get(ed["from"]), placed.get(ed["to"])
-        if ed.get("kind") != "blocked" or a is None or b is None:
-            return False
-        return a["row"] != b["row"] and abs(center_x(a) - center_x(b)) < _SAME_COLUMN
-
-    r_gap = _row_gap(t, rows, any(crosses_rows_blocked(ed) for ed in edges))
+    r_gap = _row_gap(t, rows, _blocked_between_rows(placed, edges, grid, slots), bool(bands))
     own = (t.diagram.header_h if kw.get("col_headers") else 0.0) + rows * row_min + r_gap * (rows - 1)
+    own += 2 * t.diagram.zone_pad if bands else 0.0
     return max(floor, own)
 
 
@@ -1111,7 +1268,7 @@ BLOCK = Block(
     name="arch_graph",
     fields={
         "req": ("nodes",),
-        "opt": ("edges", "zones", "col_headers", "side_thesis", "cols", "rows", "align", "pyramid"),
+        "opt": ("edges", "zones", "bands", "col_headers", "side_thesis", "cols", "rows", "align", "pyramid"),
         "enums": {"align": NODE_ALIGNS},
         "lists": {
             "nodes": {
@@ -1140,6 +1297,11 @@ BLOCK = Block(
                 "req": ("col", "row"),
                 "opt": ("col_span", "row_span", "kind", "title", "sub", "dash"),
                 "kinds": ("kind",),
+            },
+            "bands": {
+                "req": ("row", "title"),
+                "opt": ("row_span", "sub", "kind"),
+                "enums": {"kind": BAND_KINDS},
             },
             "side_thesis": TXT,
         },

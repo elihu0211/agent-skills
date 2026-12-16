@@ -1,4 +1,4 @@
-# 範本：架構圖（分層金字塔、屋型圖、樞紐整合、跨角色交接），每頁示範一種架構圖畫法
+# 範本：架構圖（整體分層架構、分層金字塔、屋型圖、樞紐整合、跨角色交接），每頁示範一種架構圖畫法
 # 簡報來源：只改這個檔案。建置：`uv run deckstyle build .`；預覽：`uv run deckstyle preview .`。
 # 範例內容為虛構的連鎖倉儲，數字皆為示例。挑最接近的一頁，換掉節點文字就能用。
 #
@@ -8,17 +8,60 @@
 # - 線條：邊寫 kind（forward 一般、green 標準或確定、dashed 候選或專屬、blocked 攔截），樣式在引擎 design.yml 的 edges。
 # - 佈局：欄距、列距、金字塔的斜度、箭頭與屋頂的比例在引擎 design.yml 的 diagram，改一處全部簡報一起變。
 title: |-
-  倉儲系統分四種圖
+  倉儲系統分五種圖
   一頁只講一個結構
-subtitle: 分層、支柱、樞紐與交接各有對應的畫法
+subtitle: 整體、分層、支柱、樞紐與交接各有畫法
 category: 資訊處｜系統架構
 short-title: 倉儲系統 · 架構圖範本
 output-file: architecture-demo
 lint:
   deny: []
   allow: []
-notes: 四頁各示範一種架構圖：上下分層、目標與支柱、多對多整合、跨角色交接。
+notes: 五頁各示範一種架構圖：整體分層架構、上下分層、目標與支柱、多對多整合、跨角色交接。
 slides:
+# 整體分層架構：bands 一層一條淡底層帶，層名寫在左欄；要凸顯的那一層給語義 kind，其餘不寫就是中性灰。
+# 一層佔兩列時寫 row-span。跨層的邊不寫出入邊：引擎從上下進出，收進同一節點的幾條邊在層間併成一軌；
+# 跨欄的中介層（col-span）對上下每個節點各拉一條垂直線。一層裡沒有的關係就留白，不硬接。
+- ref: 整體
+  title: 新增的整合層架在既有系統之上，原系統不必改
+  blocks:
+  - block: arch-graph
+    align: center
+    cols: 4
+    rows: 4
+    bands:
+    - {row: 0, title: 使用端}
+    - {row: 1, kind: green, title: 整合層, sub: 這次新建}
+    - {row: 2, row-span: 2, title: 既有環境, sub: 系統與設備}
+    nodes:
+    - {id: dash, col: 1, row: 0, kind: white, title: 戰情看板}
+    - {id: plan, col: 2, row: 0, kind: white, title: 補貨預測}
+    - {id: ship, col: 3, row: 0, kind: white, title: 出貨分析}
+    - {id: take, col: 0, row: 1, kind: green, title: 收資料, sub: 驗格式}
+    - {id: match, col: 1, row: 1, kind: green, title: 對品號, sub: 一物一號}
+    - {id: check, col: 2, row: 1, kind: green, title: 查規則, sub: 不合就退}
+    - {id: store, col: 3, row: 1, kind: blue, title: 統一庫存, sub: 各倉同一份}
+    - {id: oms, col: 0, row: 2, kind: white, title: 訂單系統}
+    - {id: wms, col: 1, row: 2, kind: white, title: 倉儲系統}
+    - {id: tms, col: 2, row: 2, kind: white, title: 運輸系統}
+    - {id: crm, col: 3, row: 2, kind: white, title: 客服系統}
+    - {id: gate, col: 1, row: 3, col-span: 2, kind: white, title: 設備閘道}
+    edges:
+    - {from: gate, to: wms, arrow: both, label: 任務、實績}
+    - {from: gate, to: tms, label: 裝車重量}
+    - {from: oms, to: take}
+    - {from: wms, to: take}
+    - {from: tms, to: take}
+    - {from: crm, to: take}
+    - {from: take, to: match}
+    - {from: match, to: check}
+    - {from: check, to: store}
+    - {from: store, to: ship}
+    - {from: store, to: plan}
+    - {from: store, to: dash}
+  - block: note
+    lines: [四套系統兩兩互接要六條介面，經整合層只要四條]
+  notes: 由下往上讀。既有系統照常運作，整合層收四套系統的資料，對好品號、查過規則才寫成一份庫存，使用端都讀這一份。
 # 分層金字塔：pyramid 由上而下列出節點，引擎依文字算出上窄下寬；連線標籤寫清楚往下與往上各傳什麼。
 # 方向箭頭 shape: arrow-down／arrow-up 用 row-span 貫穿各層；兩支寫在同一格，引擎左右平分。箭頭不接連線、不放徽章。
 - ref: 分層
