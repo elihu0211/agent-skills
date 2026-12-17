@@ -48,15 +48,18 @@ metadata:
 | `init-templates <dir>` | 複製 7 套模板到目標 `_templates/` | `--force` 覆寫既有檔案 |
 | `scaffold-book <topic_dir>` | 產生主 MOC、各章總覽與選配術語章 | `--chapters "A,B"`、`--layer 專論`、`--with-glossary`、`--dry-run` |
 | `check-orders <topic_dir>` | 檢查 `order` 整數性、100 倍數章入口、重號與章索引 | `--json`（共用輸出合約）、`--limit N` |
-| `check-notes <paths...>` | 呼叫 `lint_notes.py` 檢查 `**` 定界符、表格管線與階層 | `--check-architecture`、`--check-content`、`--all`、`--json` |
-| `lint_notes.py <paths...>` | 獨立執行排版／分層／架構／內容守門 | `--all`、`--include-templates`、`--json` |
-| `hook.py` | 跨宿主 `PostToolUse`／`Stop` 排版與結構守門 | `--adapter`、`--stop`、`--check-architecture` |
+| `check-notes <paths...>` | 呼叫 `lint_notes.py` 檢查 `**` 定界符、表格管線與階層 | `--check-architecture`、`--check-content`、`--check-commands`、`--all`、`--json` |
+| `check-templates <dir>` | 比對庫內 `_templates/` 與內建模板，缺少或不同即漂移；模板只由技能同步 | `--json` |
+| `lint_notes.py <paths...>` | 獨立執行排版／分層／架構／內容／指令區塊守門 | `--all`、`--include-templates`、`--json` |
+| `hook.py` | 跨宿主 `PostToolUse`／`Stop` 排版與結構守門 | `--adapter`、`--stop`、`--check-architecture`、`--check-commands` |
 
 ## 排版、分層、架構與內容守則
 
 - **排版零異常符號（CommonMark CJK 規則）**：全形括號或標點移出粗體外，例如 `**子塊**（child chunk）小`（不可寫成 `**子塊（child chunk）**小` 否則 `**` 直接露出）；表格內 Wikilink 必寫 `[[目標\|別名]]`；表格前留空行；正文不放裸 `<br/>`；連續 `*` 遮罩碼用反引號包住。
 - **分層嚴格遞進**：每篇僅保留單一 H1，H2 → H3 不可跳階且標題內不重複加 `**`；章入口（`N00`）管範圍與索引，章內節（`N01+`）寫單一概念。
 - **圖表與結論成對出現**：每張 Mermaid 圖（`look: neo` ＋ 透明語意 `subgraph` 邊框）緊接一句文字重述結論；主入口 Bases 必含 `'file.ext == "md"'`。
+- **清單用簡單表格，指令用代碼區塊**：清單不放指令；指令放同類一個、一行一條的代碼區塊，bash／sh／zsh 區塊不放 `#` 註解（`--check-commands` 的 `shell-block-comment`，只查 frontmatter 沒宣告 `platforms` 或含 macOS 的筆記，開頭是 shebang 或定義函式的區塊視為腳本不查）。
+- **模板只由技能同步**：消費端的 `_templates/` 不手改，改內建模板後用 `init-templates --force` 同步，`check-templates` 擋下漂移。
 - **只寫現況與原因，不寫流水帳**：不在正文寫「本日修正了什麼或修了幾個問題」；變更歷程留給 `git log`，會隨時間變動的基準與版本標註「查證於 YYYY-MM」。
 - **首尾骨架嚴格對齊**：H1 必與檔名相同；首段第一個連結回連 `topics[0]`；結尾固定順序為 `查證補記（可選） → 待確認事項（必有） → 參考來源（可選）`。
 - **驗證本技能的腳本**：修改腳本或模板後執行 `bash scripts/test.sh`。

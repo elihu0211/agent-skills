@@ -8,7 +8,8 @@
     init-templates <target_dir> [--force]
     scaffold-book  <topic_dir> --chapters "章名一,章名二" [--layer 專論] [--with-glossary] [--dry-run]
     check-orders   <topic_dir> [--json] [--limit N]
-    check-notes    <paths...> [--check-architecture] [--check-content] [--all] [--json] [--limit N]
+    check-notes    <paths...> [--check-architecture] [--check-content] [--check-commands] [--all] [--json] [--limit N]
+    check-templates <target_dir> [--json]
 
 結束碼：0 成功／無問題；1 檢查發現問題；2 用法或環境錯誤。
 """
@@ -71,6 +72,29 @@ def cmd_init_templates(args: argparse.Namespace) -> int:
 
     print(f"完成：新增 {created} 份、覆寫 {overwritten} 份、略過 {skipped} 份")
     return 0
+
+
+def cmd_check_templates(args: argparse.Namespace) -> int:
+    """比對消費端的 `_templates/` 與內建模板：缺少或內容不同都算漂移，模板只由技能同步。"""
+    target: Path = args.target_dir
+    if not target.is_dir():
+        raise dc.UsageError(f"找不到模板目錄：{target}")
+    findings: list[dc.Finding] = []
+    for name in TEMPLATE_NAMES:
+        src, dst = ASSETS_TEMPLATES / name, target / name
+        if not dst.is_file():
+            findings.append(dc.Finding("template-missing", str(dst), None, f"缺少模板 {name}；用 init-templates 補上"))
+        elif dst.read_text(encoding="utf-8") != src.read_text(encoding="utf-8"):
+            findings.append(
+                dc.Finding("template-drift", str(dst), None, f"{name} 與內建模板不同；改內建模板再用 init-templates --force 同步，不手改副本")
+            )
+    return dc.emit_report(
+        findings,
+        as_json=args.as_json,
+        limit=0,
+        summary=f"檢查 {target} 的 {len(TEMPLATE_NAMES)} 份模板，發現 {len(findings)} 份漂移",
+        extra={"templates_checked": len(TEMPLATE_NAMES)},
+    )
 
 
 def cmd_scaffold_book(args: argparse.Namespace) -> int:
@@ -299,6 +323,10 @@ def build_parser() -> argparse.ArgumentParser:
     p_scaf.add_argument("--force", action="store_true", help="覆寫既有檔案")
     p_scaf.add_argument("--dry-run", action="store_true", help="只列出會建立的檔案，不寫入磁碟")
 
+    p_tpl = sub.add_parser("check-templates", help="檢查庫內 _templates/ 是否與內建模板一致（模板只由技能同步）")
+    p_tpl.add_argument("target_dir", type=Path, help="庫內模板目錄（例如 vault/_templates）")
+    p_tpl.add_argument("--json", action="store_true", dest="as_json", help=dc.JSON_HELP)
+
     p_chk = sub.add_parser("check-orders", help="檢查成書主題目錄的 order 編碼、章入口與筆記索引完整性")
     p_chk.add_argument("topic_dir", type=Path, help="要檢查的主題目錄")
     p_chk.add_argument("--json", action="store_true", dest="as_json", help=dc.JSON_HELP)
@@ -308,7 +336,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_lint.add_argument("paths", nargs="+", type=Path, help="要檢查的 .md 檔案或目錄")
     p_lint.add_argument("--check-architecture", action="store_true", help="啟用 Mermaid 圖表結論句與 look: neo 檢查")
     p_lint.add_argument("--check-content", action="store_true", help="啟用工作日誌流水帳措辭檢查")
-    p_lint.add_argument("--all", action="store_true", help="啟用全部檢查項目（排版＋架構＋內容）")
+    p_lint.add_argument("--check-commands", action="store_true", help="啟用指令區塊 `#` 註解檢查")
+    p_lint.add_argument("--all", action="store_true", help="啟用全部檢查項目（排版＋架構＋內容＋指令區塊）")
     p_lint.add_argument("--include-templates", action="store_true", help="一併檢查 _templates/ 內檔案")
     p_lint.add_argument("--json", action="store_true", dest="as_json", help=dc.JSON_HELP)
     p_lint.add_argument("--limit", type=int, default=50, help="文字輸出最多列幾筆（預設 50，0 為全部）")
@@ -318,6 +347,7 @@ def build_parser() -> argparse.ArgumentParser:
 def cmd_check_notes(args: argparse.Namespace) -> int:
     arch = args.check_architecture or args.all
     content = args.check_content or args.all
+    commands = args.check_commands or args.all
     files = lint_notes._iter_markdown_files(args.paths, include_templates=args.include_templates)
     findings: list[dc.Finding] = []
     for path, display in files:
@@ -328,6 +358,7 @@ def cmd_check_notes(args: argparse.Namespace) -> int:
                     display_path=display,
                     check_architecture=arch,
                     check_content=content,
+                    check_commands=commands,
                     include_templates=args.include_templates,
                 )
             )
@@ -353,6 +384,8 @@ def main(argv: list[str] | None = None) -> int:
         return cmd_check_orders(args)
     if args.command == "check-notes":
         return cmd_check_notes(args)
+    if args.command == "check-templates":
+        return cmd_check_templates(args)
     raise dc.UsageError(f"未知子命令：{args.command}")
 
 
