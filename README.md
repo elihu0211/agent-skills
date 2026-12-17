@@ -68,8 +68,8 @@ Hook 接法：宿主路徑只改根目錄 `host-hooks.json`，各技能事件在
 
 | 路徑 | 做法 | 適用 |
 |------|------|------|
-| 本機 | [`maintain-agent-context`](skills/maintain-agent-context) 的 `scripts/update_skills.py`：`start`（隔離 worktree 更新並提交）→ 審 diff 並依該 repo 規範併入 → `finish`。不在主工作目錄跑 `npx skills update -p -y` | 直推 `main` 的 repo；要在併入前跑專案驗證的 repo |
-| 排程 | 下列 workflow：`npx skills update -p -y` → 有變更開 PR → 人工審 diff 後合併 | 走 PR 的 GitHub repo |
+| 本機 | [`maintain-agent-context`](skills/maintain-agent-context) 的 `scripts/update_skills.py`：`start`（隔離 worktree 更新並提交）→ 審 diff 並依該 repo 規範併入 → `finish`。不在主工作目錄跑 `npx skills update -p -y` | 要在併入前跑專案驗證的 repo；直推或走 PR 皆可（依遠端規則自動選，開 PR 需要 `gh`） |
+| 排程 | 下列 workflow：`npx skills update -p -y` → 有變更開 PR → 人工審 diff 後合併 | 走 PR、要定期自動開 PR 的 GitHub repo |
 
 | 設定 | 引用 |
 |------|------|

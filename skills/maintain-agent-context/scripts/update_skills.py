@@ -7,7 +7,9 @@
 
 直接在主工作目錄跑 `npx skills update` 會留下未提交變更；同一批更新由別處（另一個 session、排程 PR）
 併入後，這些變更會擋住快轉，內容相同 git 也拒絕。技能以 agent 的完整權限執行，diff 要先審：只有人在
-終端機前看過變更、回答 y，才直推遠端預設分支；沒有終端機（agent、排程）一律不推送。不開 PR。
+終端機前看過變更、回答 y，才併入遠端預設分支；沒有終端機（agent、排程）一律不推送。
+併入方式看遠端規則：預設分支只接受 PR（GitHub ruleset 的 pull_request、required_status_checks、merge_queue）
+就推更新分支並開 PR，否則直推。開 PR 需要 gh；不下 auto-merge，怎麼合併由該 repo 的規範決定。
 
   update_skills.py start [-- 更新指令…]  從最新的遠端預設分支開 worktree、更新、提交
   update_skills.py finish                併入後移除更新 worktree，主工作目錄快轉；手動更新擋住快轉時也用它
@@ -23,6 +25,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import urllib.parse
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -36,6 +39,9 @@ UPDATE_COMMAND = ("npx", "--yes", "skills", "update", "--project", "--yes")
 MARK = ".skills-update-"
 BRANCH_PREFIX = "chore/skills-update-"
 COMMIT_MESSAGE = "chore(skills): update shared skills"
+#: 預設分支出現這些規則類型時，直推一定被遠端擋下，只能經 PR
+PR_ONLY_RULES = frozenset({"pull_request", "required_status_checks", "merge_queue"})
+GH_TIMEOUT = 60
 
 
 class CannotRun(Exception):
@@ -73,6 +79,10 @@ class Repo:
     target: str
     #: 指定目錄相對於其工作樹根的位置（技能專案可能在子目錄）
     subdir: Path
+
+    @property
+    def remote(self) -> str:
+        return self.target.split("/", 1)[0]
 
     @property
     def branch(self) -> str:
@@ -161,13 +171,67 @@ def remove_worktree(repo: Repo, tree: Path, branch: str, *, force: bool = False)
     return True
 
 
-def pending_message(repo: Repo, tree: Path, branch: str) -> str:
+def gh(cwd: Path, *args: str) -> subprocess.CompletedProcess[str] | None:
+    """跑 gh；沒裝或逾時回 None。不接 stdin：沒登入時直接失敗，不等輸入。"""
+    program = shutil.which("gh")
+    if not program:
+        return None
+    try:
+        return subprocess.run(
+            [program, *args], cwd=cwd, stdin=subprocess.DEVNULL, capture_output=True,
+            encoding="utf-8", errors="replace", timeout=GH_TIMEOUT,
+        )  # fmt: skip
+    except subprocess.TimeoutExpired:
+        return None
+
+
+def gh_output(cwd: Path, *args: str) -> str | None:
+    done = gh(cwd, *args)
+    return done.stdout.strip() if done and not done.returncode else None
+
+
+def requires_pull_request(tree: Path, branch: str) -> bool:
+    """遠端規則是否只接受 PR。查不到（沒有 gh、沒登入、不是 GitHub、方案不開放規則 API）算否，交給推送本身的結果。"""
+    path = f"repos/{{owner}}/{{repo}}/rules/branches/{urllib.parse.quote(branch, safe='')}"
+    rules = gh_output(tree, "api", path, "--jq", '[.[].type] | join(" ")')
+    return bool(rules) and bool(PR_ONLY_RULES & set(rules.split()))
+
+
+def pull_request_url(tree: Path, branch: str) -> str:
+    """更新分支上還開著的 PR 網址；沒有回空字串。"""
+    return gh_output(tree, "pr", "list", "--head", branch, "--state", "open", "--json", "url", "--jq", ".[0].url // empty") or ""
+
+
+def open_pull_request(repo: Repo, tree: Path, branch: str, stat: str) -> str | None:
+    """推上更新分支並開 PR，回傳網址；失敗回 None（原因已印出）。不下 auto-merge。"""
+    if not shutil.which("gh"):
+        print("開 PR 需要 gh：安裝並 gh auth login，或改用下面的手動指令", file=sys.stderr)
+        return None
+    # 不接管輸出：pre-push 可能跑數分鐘，也可能要人看失敗原因
+    if subprocess.run(["git", "push", "--set-upstream", repo.remote, branch], cwd=tree).returncode:
+        return None
+    body = f"更新專案技能（`npx skills update --project`）。\n\n```\n{stat}\n```\n"
+    done = gh(tree, "pr", "create", "--base", repo.branch, "--head", branch, "--title", COMMIT_MESSAGE, "--body", body)
+    if done is None or done.returncode:
+        print(done.stderr.strip() if done else "gh 逾時", file=sys.stderr)
+        return None
+    return done.stdout.strip().splitlines()[-1]
+
+
+def pending_message(repo: Repo, tree: Path, branch: str, by_pr: bool) -> str:
     """尚未併入的更新：給出審、併、收尾的具體指令，不要讓人只看到「尚未併入」就卡住。"""
     base = git(tree, "merge-base", "HEAD", repo.target).strip()[:7]
+    # gh 以目前目錄認 repo 與預設的 base...head 差異，所以整串要在更新 worktree 裡跑，不是使用者當下的目錄
+    by_pull_request = f"cd {tree} && git push -u origin {branch} && gh pr create --base {repo.branch} --head {branch} --fill"
+    if by_pr:
+        landing = f"  2. 遠端規則只接受 PR，直推會被擋：{by_pull_request}，再依該 repo 的 AGENTS.md 合併"
+    else:
+        landing = f"  2. 依該 repo 的 AGENTS.md 併入 {repo.branch}（直推：git -C {tree} push origin HEAD:{repo.branch}"
+        landing += f"；或開 PR：{by_pull_request}）" if branch else "）"
     lines = [
         f"更新尚未併入 {repo.target}：{tree}",
         f"  1. 審 diff：git -C {tree} diff {base} HEAD",
-        f"  2. 依該 repo 的 AGENTS.md 併入 {repo.branch}（直推：git -C {tree} push origin HEAD:{repo.branch}；或開 PR）",
+        landing,
         "  3. 併入後再跑 finish",
     ]
     if branch:
@@ -175,42 +239,69 @@ def pending_message(repo: Repo, tree: Path, branch: str) -> str:
     return "\n".join(lines)
 
 
+def waiting_message(url: str, tree: Path, branch: str) -> str:
+    return "\n".join([
+        f"更新的 PR 還沒合併：{url}",
+        "  1. 依該 repo 的 AGENTS.md 合併（要等必要的 CI 通過）",
+        "  2. 合併後再跑 finish",
+        f"  不要這份更新：關閉 PR，再 git worktree remove --force {tree} && git branch -D {branch}",
+    ])  # fmt: skip
+
+
 def interactive() -> bool:
     return sys.stdin.isatty() and sys.stdout.isatty()
 
 
-def offer_landing(repo: Repo, tree: Path) -> bool:
-    """給終端機前的人看變更、問要不要直推；回傳是否已推上。"""
+def offer_landing(repo: Repo, tree: Path, branch: str) -> str | None:
+    """給終端機前的人看變更、問要不要併入。回傳 None 表示已直推併入；否則是接下來要人做的事（略過、已開 PR、失敗）。"""
     base = git(tree, "merge-base", "HEAD", repo.target).strip()
+    stat = git(tree, "diff", "--stat", base, "HEAD").rstrip()
     print(f"\n更新尚未併入 {repo.target}：{tree}")
-    print(git(tree, "diff", "--stat", base, "HEAD").rstrip())
+    print(stat)
+    by_pr = bool(branch) and requires_pull_request(tree, repo.branch)
+    ask = f"開 PR 併入 {repo.target}？[y 開 PR／" if by_pr else f"直推 {repo.target}？[y 推送／"
     while True:
         try:
-            answer = input(f"直推 {repo.target}？（repo 規定開 PR 就略過）[y 推送／d 看 diff／Enter 略過] ")
+            answer = input(f"{ask}d 看 diff／Enter 略過] ")
         except (EOFError, KeyboardInterrupt):
             print()
-            return False
+            return pending_message(repo, tree, branch, by_pr)
         answer = answer.strip().lower()
         if answer == "y":
             break
         if answer != "d":
-            return False
+            return pending_message(repo, tree, branch, by_pr)
         subprocess.run(["git", "diff", base, "HEAD"], cwd=tree)
+    if by_pr:
+        url = open_pull_request(repo, tree, branch, stat)
+        return waiting_message(url, tree, branch) if url else pending_message(repo, tree, branch, by_pr)
     if not succeeds(tree, "merge-base", "--is-ancestor", repo.target, "HEAD"):
         if not succeeds(tree, "rebase", "--quiet", repo.target):
             succeeds(tree, "rebase", "--abort")
             print(f"rebase 到 {repo.target} 有衝突，沒有推送")
-            return False
-    remote = repo.target.split("/", 1)[0]
+            return pending_message(repo, tree, branch, by_pr)
     # 不接管輸出：pre-push 可能跑數分鐘，也可能要人看失敗原因
-    return not subprocess.run(["git", "push", remote, f"HEAD:{repo.branch}"], cwd=tree).returncode
+    if subprocess.run(["git", "push", repo.remote, f"HEAD:{repo.branch}"], cwd=tree).returncode:
+        return pending_message(repo, tree, branch, by_pr)
+    return None
+
+
+def unsettled(repo: Repo, tree: Path, branch: str) -> str | None:
+    """更新已在遠端預設分支上回 None；否則是要人處理的說明（已開 PR 的不再重開）。"""
+    if is_landed(repo, tree):
+        return None
+    if url := branch and pull_request_url(tree, branch):
+        return waiting_message(url, tree, branch)
+    if interactive():
+        return offer_landing(repo, tree, branch)
+    return pending_message(repo, tree, branch, bool(branch) and requires_pull_request(tree, repo.branch))
 
 
 def finish(repo: Repo) -> list[str]:
     problems: list[str] = []
     for tree, branch in update_worktrees(repo):
-        if not is_landed(repo, tree) and not (interactive() and offer_landing(repo, tree)):
-            problems.append(pending_message(repo, tree, branch))
+        if rest := unsettled(repo, tree, branch):
+            problems.append(rest)
         elif remove_worktree(repo, tree, branch):
             print(f"已移除併入完成的更新 worktree：{tree}")
         else:
@@ -255,18 +346,14 @@ def start(repo: Repo, command: Sequence[str], worktree_dir: Path | None) -> int:
     git(tree, "commit", "--quiet", "--message", COMMIT_MESSAGE)  # 失敗時 worktree 留著
 
     if interactive():
-        if offer_landing(repo, tree):
+        if (rest := offer_landing(repo, tree, branch)) is None:
             return report(finish(repo))
-        print(pending_message(repo, tree, branch))
+        print(rest)
         return 0
     base = git(tree, "rev-parse", "--short", "HEAD~1").strip()
     print(git(tree, "diff", "--stat", base, "HEAD").rstrip())
-    print(
-        f"\n更新已提交在分支 {branch}：{tree}\n"
-        f"1. 審 diff：git -C {tree} diff {base} HEAD\n"
-        f"2. 依該 repo 的 AGENTS.md 併入 {repo.branch}（直推或開 PR）\n"
-        "3. 併入後執行 finish"
-    )
+    print()
+    print(pending_message(repo, tree, branch, requires_pull_request(tree, repo.branch)))
     return 0
 
 
