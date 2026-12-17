@@ -308,6 +308,7 @@ def card(
     pad_x: float = 0.13,
     pad_y: float = 0.08,
     en: str | None = None,
+    en_inline: bool = False,
     pad_top: float | None = None,
     align: PP_ALIGN = PP_ALIGN.LEFT,
     dash: bool = False,
@@ -319,6 +320,7 @@ def card(
 
     `en` 是標題下一行較小的英文名稱（中英並列的專有名詞，如「生產系譜」下的 Production Genealogy）：
     字級是字級表最小一階（`type.label`）、不加粗、灰字（深底卡片用內文色），與標題之間不留段距。
+    `en_inline` 把它接在標題同一行的後面（隔一個全形空白），給高度不夠的圖省一行。
     `pad_top` 單獨指定上邊界（英吋），預設同 `pad_y`；卡片上緣疊著徽章時，用它把文字推到徽章下方。
     `align` 是標題、英文名與內文共用的水平對齊。`dash` 把外框改虛線（如無狀態節點池的分組框）；
     中性 `kind`（如 gray）的框線很淺，虛線看不清楚，這類情形用 `line_color` 另外指定框線色。
@@ -346,15 +348,18 @@ def card(
     if title:
         p0 = tf.paragraphs[0]
         p0.alignment = align
-        p0.space_after = Pt(_PARA_GAP if items and not en else 0)
+        p0.space_after = Pt(_PARA_GAP if items and (en_inline or not en) else 0)
         p0.line_spacing = _TITLE_SPACING
         runs(t, p0, title, tfs, spec.head, bold=True)
-        if en:
+        small = spec.ink if kind == "solid_dark" else t.muted
+        if en and en_inline:
+            runs(t, p0, "\u3000" + en, t.type.label, small)
+        elif en:
             pe = tf.add_paragraph()
             pe.alignment = align
             pe.space_after = Pt(_PARA_GAP if items else 0)
             pe.line_spacing = _EN_SPACING
-            runs(t, pe, en, t.type.label, spec.ink if kind == "solid_dark" else t.muted, bold=False)
+            runs(t, pe, en, t.type.label, small)
     for i, item in enumerate(items):
         p = tf.paragraphs[0] if (i == 0 and not title) else tf.add_paragraph()
         p.alignment = align
@@ -374,6 +379,7 @@ def card_text_height(
     bullet: bool = False,
     pad_x: float = 0.13,
     en: str | None = None,
+    en_inline: bool = False,
     title_cut: float = 0.0,
 ) -> float:
     """`card` 以這些參數排版後，文字佔的高度（英吋）；折行與段距照 `card` 的規則估，偏保守。
@@ -385,6 +391,8 @@ def card_text_height(
     lh = lambda size, spacing: line_height(size, t.type.line_em, spacing)
     total = 0.0
     if title:
+        if en and en_inline:
+            title_cut, en = title_cut + (1 + text_em(en)) * t.type.label / 72, None
         total += wrap_count(title, tfs * (1 + t.lint.bold_extra), inner - title_cut) * lh(tfs, _TITLE_SPACING)
         total += _PARA_GAP / 72.0 if items and not en else 0.0
         if en:

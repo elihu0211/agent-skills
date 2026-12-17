@@ -279,4 +279,5 @@ BLOCK = Block(
     draw=draw,
     outline=_outline,
     exhibit=True,
+    links=True,
 )

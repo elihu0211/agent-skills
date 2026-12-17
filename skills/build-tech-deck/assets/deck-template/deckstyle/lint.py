@@ -5,7 +5,7 @@
 - `lint_names`：投影片與講稿備註不得出現讀者看不懂的代碼名稱（snake_case 識別字、檔名、路徑與端點，
   加上各簡報自己在規格 `lint.deny` 列出的倉庫與服務代號）。
 
-- `lint_overlap`：同頁兩個形狀裡的字實際占的範圍（由字級、折行、對齊與錨點估出）互相重疊，或字比自己所在的形狀還高；
+- `lint_overlap`：同頁兩個形狀裡的字實際占的範圍（由字級、折行、對齊與錨點估出）互相重疊，或字比自己所在的形狀還高、壓到方框的框線；
   不依賴任何區塊的宣告，所以引擎或規格哪裡讓卡片與文字壓在一起、方框被壓到比字矮，都會在這裡被抓到。
 
 三者都回傳違規的 dict 清單（空清單＝通過），由 CLI 與測試共用。
@@ -364,13 +364,20 @@ def lint_names(
 
 
 _OVERFLOW_TOL = 0.06  # 英吋：字高出自己的形狀超過它才算（行高估算的誤差不報）
+_BORDER_TOL = 0.02  # 英吋：有框線的方框收得更緊，連同行距一起量；再多，字就壓在框線上
 _OVERLAP_TOL = 0.02  # 英吋：兩段字的範圍互壓的寬與高都超過它才算（估算與四捨五入的誤差不報）
 _EMU = 914400
 _Box = tuple[float, float, float, float]  # (左, 上, 右, 下)，英吋
 
 
-def _ink_box(shape: Any, base: _Inherited, cfg: design.Lint, line_em: float) -> _Box | None:
+def _bordered(shape: Any) -> bool:
+    """畫出框線的形狀：字碰到框線看得見，所以要量得比透明文字框嚴。"""
+    return bool(shape._element.xpath("p:spPr/a:ln/a:solidFill"))
+
+
+def _ink_box(shape: Any, base: _Inherited, cfg: design.Lint, line_em: float, *, spaced: bool = False) -> _Box | None:
     """文字框裡的字實際占的範圍（英吋）：由段落的字級、折行數、對齊與垂直錨點估出，不是形狀的外框。
+    `spaced` 把段落的行距倍數也算進高度，量的是排版佔的高度。
 
     形狀大、字少的卡片只占中間一小塊，掛在卡片角上的徽章因此不算壓到卡片的字；真正的互壓是兩段字疊在一起。
     對齊與錨點沒寫在 XML 裡時照 OOXML 預設（靠左、靠上）；placeholder 的對齊與錨點來自版面，沒有就取整個框。
@@ -398,7 +405,8 @@ def _ink_box(shape: Any, base: _Inherited, cfg: design.Lint, line_em: float) -> 
         breaks = 1 + sum(1 for el in par._p if el.tag == f"{_A}br")
         lines = max(breaks, int(width_pt // avail_pt) + 1 if wraps else breaks)
         gap = ((par.space_before or 0) + (par.space_after or 0)) / _EMU
-        heights.append(lines * size * line_em / 72.0 + gap)
+        stretch = par.line_spacing if spaced and isinstance(par.line_spacing, float) else 1.0
+        heights.append(lines * size * line_em * stretch / 72.0 + gap)
         shown = min(width_pt / 72.0, w - left_in - right_in) if wraps else width_pt / 72.0
         align = par.alignment
         if align is None and placeholder:
@@ -449,12 +457,14 @@ def lint_overlap(path: str | Path) -> list[dict[str, Any]]:
     for no, slide in enumerate(prs.slides, start=1):
         inks: list[tuple[Any, _Box]] = []
         for shape in _leaves(slide.shapes):
-            if shape.has_text_frame and (box := _ink_box(shape, _inherited(slide, shape), cfg, line_em)):
+            if not shape.has_text_frame:
+                continue
+            base, framed = _inherited(slide, shape), _bordered(shape)
+            if box := _ink_box(shape, base, cfg, line_em):
                 inks.append((shape, box))
-                over = max(
-                    box[3] - (shape.top + shape.height) / _EMU, shape.top / _EMU - box[1]
-                )  # 字高出形狀下緣或上緣多少
-                if over > _OVERFLOW_TOL and not getattr(shape, "is_placeholder", False):
+                _, top, _, bottom = _ink_box(shape, base, cfg, line_em, spaced=framed) or box
+                over = max(bottom - (shape.top + shape.height) / _EMU, shape.top / _EMU - top)  # 字高出上緣或下緣多少
+                if over > (_BORDER_TOL if framed else _OVERFLOW_TOL) and not getattr(shape, "is_placeholder", False):
                     out.append(
                         {
                             "slide": no,

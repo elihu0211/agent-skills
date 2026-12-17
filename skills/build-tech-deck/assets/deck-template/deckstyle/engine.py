@@ -287,9 +287,11 @@ class Deck:
         top = lay.top + (lay.lede_h if lede else 0.0)
         avail = bottom - top - tail_h
 
+        diagrams = sum(REGISTRY[k].links for k, _ in main)
+        gap = max(lay.gap, t.diagram.row_gap) if diagrams > 1 else lay.gap  # 兩張圖解疊放：間距不小於圖內的列距
         ctx = _context(t, main, self.assets, avail)
         floors = _floors(t, main, ctx, where)
-        shares = _shares(t, main, avail, lay.gap, floors, where)
+        shares = _shares(t, main, avail, gap, floors, where)
         first = len(s.shapes)
         y = top
         used_by: list[float] = []
@@ -299,8 +301,8 @@ class Deck:
             except SpecError as e:
                 raise SpecError(f"{where}的 {kind} 區塊：{e}") from None
             used_by.append(h)
-            y += h + lay.gap
-        used = y - lay.gap - top if main else 0.0
+            y += h + gap
+        used = y - gap - top if main else 0.0
         if used > avail + _OVERFLOW_TOLERANCE:
             raise SpecError(
                 f"{where}：內容畫到 y={top + used:.2f} in，超出可用範圍（到 {top + avail:.2f} in）："

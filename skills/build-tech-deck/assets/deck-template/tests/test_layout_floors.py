@@ -390,7 +390,7 @@ def test_blocks_with_a_side_column_declare_the_stack_as_their_floor(
     bare = {k: v for k, v in kw.items() if k not in ("side", "thesis", "side_thesis")}
     if kind == "bench_chart":
         bare["thesis"] = []
-    if kind in ("chart", "scatter"):  # 沒有卡片欄也有「讀得清楚」的下限，且不高於卡片欄疊起來的下限
+    if kind in ("chart", "scatter", "arch_graph"):  # 沒有卡片欄也有「讀得清楚」的下限，且不高於卡片欄疊起來的下限
         assert 0.0 < floor_height(theme, kind, bare, ctx) <= floor_height(theme, kind, kw, ctx)
     else:
         assert floor_height(theme, kind, bare, ctx) == 0.0

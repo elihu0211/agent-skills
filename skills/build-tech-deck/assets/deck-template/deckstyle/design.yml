@@ -126,6 +126,8 @@ diagram:
   col-gap-min: 0.50        # 別欄的標籤較寬時，其他欄距最多縮到這裡
   row-gap: 0.34            # 三列以上
   row-gap-2: 0.42          # 兩列以內
+  row-gap-min: 0.16        # 高度不夠時，沒有連線經過的列距最多縮到這裡（同並排節點的間距）
+  row-gap-line: 0.28       # 帶標籤的直線經過時最多縮到這裡：線旁放得下一行標籤
   band-gap: 0.46           # 分層圖的列距：含上下兩層底帶各外擴一個 zone-pad，層與層之間仍放得下一行連線標籤
   header-h: 0.42           # 欄標題列
   zone-pad: 0.10           # 分組框外擴
@@ -151,7 +153,7 @@ diagram:
   field-line: 1.42         # 每列欄位的高（字級的倍數），固定行高，中英混排的列才等高
   blocked-mark-d: 0.22     # 阻斷邊中點的「✕」
   # 連線標籤
-  label-margin: 0.05       # 標籤與左右節點
+  label-margin: 0.08       # 標籤與左右節點
   label-pad: 0.06          # 泳道的標籤與方框、轉角
   label-lift: 0.04         # 泳道的標籤與下方連線
 
@@ -197,6 +199,8 @@ blocks:
   arch-graph:
     title: md
     body: sm
+    small-title: sm     # 高度或欄寬不夠時，單列的方框整張圖一起改用小一階
+    small-body: xs
     zone-title: md
     zone-body: sm
     header: sm          # 欄標題
