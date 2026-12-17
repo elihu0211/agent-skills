@@ -221,7 +221,8 @@ def open_pull_request(repo: Repo, tree: Path, branch: str, stat: str) -> str | N
 def pending_message(repo: Repo, tree: Path, branch: str, by_pr: bool) -> str:
     """尚未併入的更新：給出審、併、收尾的具體指令，不要讓人只看到「尚未併入」就卡住。"""
     base = git(tree, "merge-base", "HEAD", repo.target).strip()[:7]
-    by_pull_request = f"git -C {tree} push -u origin {branch} && gh pr create --base {repo.branch} --head {branch} --fill"
+    # gh 以目前目錄認 repo 與預設的 base...head 差異，所以整串要在更新 worktree 裡跑，不是使用者當下的目錄
+    by_pull_request = f"cd {tree} && git push -u origin {branch} && gh pr create --base {repo.branch} --head {branch} --fill"
     if by_pr:
         landing = f"  2. 遠端規則只接受 PR，直推會被擋：{by_pull_request}，再依該 repo 的 AGENTS.md 合併"
     else:

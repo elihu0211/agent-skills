@@ -147,6 +147,7 @@ forge prhint deletion non_fast_forward pull_request required_status_checks
 msg="$(start 2>&1; start 2>&1)"
 check "遠端規則只接受 PR：沒有終端機時說明 PR 指令、不給直推" bash -c '
   [[ "$1" == *"只接受 PR"* && "$1" == *"gh pr create --base trunk --head chore/skills-update-"* && "$1" != *"push origin HEAD:trunk"* ]]' _ "$msg"
+check "（PR 指令先 cd 進更新 worktree：gh 以目前目錄認 repo）" contains "$msg" "cd $(tree) && git push -u origin chore/skills-update-"
 fresh pullrequest
 forge pr deletion non_fast_forward pull_request required_status_checks
 out="$(answer y start -- bash "$ROOT/updater.sh" 2>&1)"; rc=$?
