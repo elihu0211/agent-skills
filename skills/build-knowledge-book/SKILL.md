@@ -36,7 +36,7 @@ metadata:
 | `moc.md` | `moc` | 主題總入口（`<主題>.md`） | 閱讀路徑 Callout、`## 目錄`、四平面 `flowchart LR`、章節地圖、三視圖 Bases |
 | `chapter-moc.md` | `moc` | 章節入口（`<主題> <章>總覽.md`） | 輸入／輸出／不變量 Callout、章架構圖、`## 筆記索引`、`## 本章筆記（Bases）` |
 | `concept.md` | `concept` | 概念、系統架構、方案取捨 | 不變量 Callout、流程／ER／狀態圖＋結論句、選項比較表 |
-| `guide.md` | `guide` | 操作步驟、部署藍圖、故障排查 | 前置提示 Callout、操作決策流、指令驗證表、DITA＋KCS 四欄避坑表 |
+| `guide.md` | `guide` | 操作步驟、部署藍圖、故障排查 | 前置提示 Callout、操作決策流、指令代碼區塊、DITA＋KCS 四欄避坑表 |
 | `reference.md` | `reference` | 參數規格、元件清單、協作地圖 | 跨元件關聯圖、中性對照表（不夾議論） |
 | `glossary.md` | `reference` | 全書最後一章術語表（`<主題> 術語.md`） | 跨階段術語關聯圖、固定中文譯名表、分章定義速查表 |
 | `postmortem.md` | `postmortem` | 事故／異常檢討與防呆對策 | 事件 `sequenceDiagram`、影響與根因表、預防／偵測對策表 |
@@ -48,15 +48,18 @@ metadata:
 | `init-templates <dir>` | 複製 7 套模板到目標 `_templates/` | `--force` 覆寫既有檔案 |
 | `scaffold-book <topic_dir>` | 產生主 MOC、各章總覽與選配術語章 | `--chapters "A,B"`、`--layer 專論`、`--with-glossary`、`--dry-run` |
 | `check-orders <topic_dir>` | 檢查 `order` 整數性、100 倍數章入口、重號與章索引 | `--json`（共用輸出合約）、`--limit N` |
-| `check-notes <paths...>` | 呼叫 `lint_notes.py` 檢查 `**` 定界符、表格管線與階層 | `--check-architecture`、`--check-content`、`--all`、`--json` |
-| `lint_notes.py <paths...>` | 獨立執行排版／分層／架構／內容守門 | `--all`、`--include-templates`、`--json` |
-| `hook.py` | 跨宿主 `PostToolUse`／`Stop` 排版與結構守門 | `--adapter`、`--stop`、`--check-architecture` |
+| `check-notes <paths...>` | 呼叫 `lint_notes.py` 檢查 `**` 定界符、表格管線與階層 | `--check-architecture`、`--check-content`、`--check-commands`、`--all`、`--json` |
+| `check-templates <dir>` | 比對庫內 `_templates/` 與內建模板，缺少或不同即漂移；模板只由技能同步 | `--json` |
+| `lint_notes.py <paths...>` | 獨立執行排版／分層／架構／內容／指令區塊守門 | `--all`、`--include-templates`、`--json` |
+| `hook.py` | 跨宿主 `PostToolUse`／`Stop` 排版與結構守門 | `--adapter`、`--stop`、`--check-architecture`、`--check-commands` |
 
 ## 排版、分層、架構與內容守則
 
 - **排版零異常符號（CommonMark CJK 規則）**：全形括號或標點移出粗體外，例如 `**子塊**（child chunk）小`（不可寫成 `**子塊（child chunk）**小` 否則 `**` 直接露出）；表格內 Wikilink 必寫 `[[目標\|別名]]`；表格前留空行；正文不放裸 `<br/>`；連續 `*` 遮罩碼用反引號包住。
 - **分層嚴格遞進**：每篇僅保留單一 H1，H2 → H3 不可跳階且標題內不重複加 `**`；章入口（`N00`）管範圍與索引，章內節（`N01+`）寫單一概念。
 - **圖表與結論成對出現**：每張 Mermaid 圖（`look: neo` ＋ 透明語意 `subgraph` 邊框）緊接一句文字重述結論；主入口 Bases 必含 `'file.ext == "md"'`。
+- **清單用簡單表格，指令用代碼區塊**：清單不放指令；指令放同類一個、一行一條的代碼區塊，bash／sh／zsh 區塊不放 `#` 註解（`--check-commands` 的 `shell-block-comment`，只查 frontmatter 沒宣告 `platforms` 或含 macOS 的筆記，開頭是 shebang 或定義函式的區塊視為腳本不查）。
+- **模板只由技能同步**：消費端的 `_templates/` 不手改，改內建模板後用 `init-templates --force` 同步，`check-templates` 擋下漂移。
 - **只寫現況與原因，不寫流水帳**：不在正文寫「本日修正了什麼或修了幾個問題」；變更歷程留給 `git log`，會隨時間變動的基準與版本標註「查證於 YYYY-MM」。
 - **首尾骨架嚴格對齊**：H1 必與檔名相同；首段第一個連結回連 `topics[0]`；結尾固定順序為 `查證補記（可選） → 待確認事項（必有） → 參考來源（可選）`。
 - **驗證本技能的腳本**：修改腳本或模板後執行 `bash scripts/test.sh`。

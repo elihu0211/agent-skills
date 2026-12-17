@@ -5,7 +5,7 @@
 """Obsidian Markdown 筆記排版、分層、架構與內容離線守門工具（純標準函式庫）。
 
 用法：
-    lint_notes.py <paths...> [--check-architecture] [--check-content] [--all]
+    lint_notes.py <paths...> [--check-architecture] [--check-content] [--check-commands] [--all]
                              [--include-templates] [--json] [--limit N]
 
 結束碼：0 無問題；1 發現問題；2 用法或環境錯誤。
@@ -34,6 +34,85 @@ CALLOUT_HEADER_RE = re.compile(r"^[ \t]*>\s*\[!([a-zA-Z0-9_-]+)\]")
 CHANGELOG_PROSE_RE = re.compile(
     r"(?:本日(?:已|我們|將)?(?:修正|調整|移除|新增|更新|修好)|今天(?:把|將).{1,12}(?:改為|改成|修好)|已全部修好|接上時有\s*\d+\s*處)"
 )
+
+
+SHELL_LANGS = {"bash", "sh", "zsh", "shell"}
+CALLOUT_PREFIX_RE = re.compile(r"^\s*(?:>[ \t]?)+")
+SCRIPT_BLOCK_RE = re.compile(r"\A\s*#!|^\s*(?:function\s+)?[\w-]+\s*\(\)\s*\{", re.M)
+HEREDOC_RE = re.compile(r"(?<!<)<<(?!<)-?\s*\\?['\"]?([A-Za-z_]\w*)")
+PLATFORMS_RE = re.compile(r"^platforms:[ \t]*(\[.*?\]|(?:\n[ \t]+-[ \t]+\S+)+)", re.M)
+
+
+def _targets_macos(text: str) -> bool:
+    """frontmatter 沒宣告 `platforms`，或宣告含 macOS，才受 zsh 貼上規則約束。"""
+    head = re.match(r"\A---\n(.*?)\n---\n", text, re.S)
+    declared = head and PLATFORMS_RE.search(head.group(1))
+    return not declared or "macOS" in declared.group(1)
+
+
+def _shell_blocks(lines: list[str]):
+    """逐一給出 shell 區塊的（內容起始行號, 內容行）；外層用更長的 fence 時，內層只算內容。"""
+    fence, lang, quoted, start, body = None, "", None, 0, []
+    for number, line in enumerate(lines, 1):
+        if fence is None:
+            quoted = CALLOUT_PREFIX_RE.match(line)
+            if match := FENCE_RE.match(CALLOUT_PREFIX_RE.sub("", line)):
+                info = match.group(2).strip().split()
+                fence, lang, start, body = match.group(1), (info[0].lower() if info else ""), number + 1, []
+            continue
+        content = CALLOUT_PREFIX_RE.sub("", line) if quoted else line
+        closing = content.strip()
+        if closing.startswith(fence) and set(closing) == {fence[0]}:
+            if lang in SHELL_LANGS:
+                yield start, body
+            fence = None
+        else:
+            body.append(content)
+
+
+def _commented_lines(body: list[str]):
+    """給出「引號與 heredoc 之外出現 `#` 註解」的行索引；引號狀態跨行延續。"""
+    quote = heredoc = None
+    for offset, line in enumerate(body):
+        if heredoc:
+            heredoc = None if line.strip() == heredoc else heredoc
+            continue
+        index = 0
+        while index < len(line):
+            char = line[index]
+            if char == "\\" and quote != "'":
+                index += 2
+                continue
+            if quote:
+                quote = None if char == quote else quote
+            elif char in "'\"":
+                quote = char
+            elif char == "#" and (index == 0 or line[index - 1] in " \t;&|"):
+                yield offset
+                break
+            index += 1
+        if quote is None and (match := HEREDOC_RE.search(line)):
+            heredoc = match.group(1)
+
+
+def _check_shell_comments(text: str, lines: list[str], rel: str) -> list[dc.Finding]:
+    """zsh 互動模式預設不開 interactive_comments，整塊貼上的 `#` 註解會被當成指令內容。"""
+    if not _targets_macos(text):
+        return []
+    found: list[dc.Finding] = []
+    for start, body in _shell_blocks(lines):
+        if SCRIPT_BLOCK_RE.search("\n".join(body)):
+            continue
+        for offset in _commented_lines(body):
+            found.append(
+                dc.Finding(
+                    "shell-block-comment",
+                    rel,
+                    start + offset,
+                    f"指令區塊內有 `#` 註解（{body[offset].strip()[:60]}）；說明移到區塊後的條列（存成檔案的腳本以 shebang 開頭）",
+                )
+            )
+    return found
 
 
 def _is_punct(ch: str) -> bool:
@@ -256,6 +335,7 @@ def check_markdown_file(
     display_path: str | None = None,
     check_architecture: bool = False,
     check_content: bool = False,
+    check_commands: bool = False,
     include_templates: bool = False,
 ) -> list[dc.Finding]:
     """檢查單篇 Markdown 筆記，回傳 Finding 清單。"""
@@ -429,6 +509,10 @@ def check_markdown_file(
                     )
                 )
 
+    # 13. 指令區塊整塊可貼：不放 `#` 註解（選用）
+    if check_commands:
+        findings.extend(_check_shell_comments(text, lines, rel))
+
     findings.sort(key=lambda item: (item.line or 0, item.rule))
     return findings
 
@@ -466,7 +550,8 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("paths", nargs="+", type=Path, help="要檢查的 .md 檔案或目錄")
     ap.add_argument("--check-architecture", action="store_true", help="啟用 Mermaid 圖表結論句與 look: neo 架構檢查")
     ap.add_argument("--check-content", action="store_true", help="啟用工作日誌流水帳措辭檢查")
-    ap.add_argument("--all", action="store_true", help="啟用全部檢查項目（排版＋架構＋內容）")
+    ap.add_argument("--check-commands", action="store_true", help="啟用指令區塊 `#` 註解檢查（整塊貼上 zsh 會當成指令）")
+    ap.add_argument("--all", action="store_true", help="啟用全部檢查項目（排版＋架構＋內容＋指令區塊）")
     ap.add_argument("--include-templates", action="store_true", help="一併檢查 _templates/ 內檔案")
     ap.add_argument("--json", action="store_true", dest="as_json", help=dc.JSON_HELP)
     ap.add_argument("--limit", type=int, default=50, help="文字輸出最多列幾筆（預設 50，0 為全部）")
@@ -478,6 +563,7 @@ def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     arch = args.check_architecture or args.all
     content = args.check_content or args.all
+    commands = args.check_commands or args.all
     files = _iter_markdown_files(args.paths, include_templates=args.include_templates)
 
     findings: list[dc.Finding] = []
@@ -489,6 +575,7 @@ def main(argv: list[str] | None = None) -> int:
                     display_path=display,
                     check_architecture=arch,
                     check_content=content,
+                    check_commands=commands,
                     include_templates=args.include_templates,
                 )
             )

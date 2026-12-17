@@ -16,7 +16,7 @@
 | 瀏覽全書結構與閱讀順序 | `moc` | `moc.md` | 閱讀路徑 Callout ＋ 四平面 `flowchart LR` ＋ 章節地圖表 ＋ 三視圖 Bases |
 | 了解單章範圍、輸入與輸出 | `moc` | `chapter-moc.md` | 不變量 Callout ＋ 章架構圖 ＋ `## 筆記索引` 表 ＋ 章內 Bases |
 | 理解原理、架構設計與方案取捨 | `concept` | `concept.md` | 結構／時序／狀態／ER 圖優先 ＋ 比較表 ＋ 散文只寫「為什麼」 |
-| 依步驟部署、設定或排查異常 | `guide` | `guide.md` | 操作決策流程圖 ＋ 指令步驟表 ＋ DITA＋KCS 四欄（症狀／環境／根因／解法） |
+| 依步驟部署、設定或排查異常 | `guide` | `guide.md` | 操作決策流程圖 ＋ 指令代碼區塊（區塊後條列說明）＋ DITA＋KCS 四欄（症狀／環境／根因／解法） |
 | 查詢客觀規格、欄位或技能分工 | `reference` | `reference.md` | 關聯圖輔助 ＋ 中性完整表格（不夾個人議論） |
 | 快速核對全書名詞與固定譯名 | `reference` | `glossary.md` | 跨階段關聯圖 ＋ 中文譯名取捨表 ＋ 分章術語表 |
 | 記錄真實異常、影響與防呆改進 | `postmortem` | `postmortem.md` | 傳播時序圖 ＋ 根因表 ＋ 預防／偵測對策表（不歸咎個人） |

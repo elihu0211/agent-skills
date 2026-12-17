@@ -28,6 +28,7 @@ def _check_paths(
     *,
     check_architecture: bool,
     check_content: bool,
+    check_commands: bool,
 ) -> int:
     issues: list[dc.Finding] = []
     notes_seen = 0
@@ -44,6 +45,7 @@ def _check_paths(
                 display_path=rel_obj.as_posix(),
                 check_architecture=check_architecture,
                 check_content=check_content,
+                check_commands=check_commands,
             )
         )
 
@@ -64,6 +66,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--stop", action="store_true", help="Stop 事件：檢查工作樹改過的 .md 筆記")
     ap.add_argument("--check-architecture", action="store_true", help="同時檢查 Mermaid 圖表結論句與 look: neo")
     ap.add_argument("--check-content", action="store_true", help="同時檢查工作日誌流水帳措辭")
+    ap.add_argument("--check-commands", action="store_true", help="同時檢查指令區塊內的 `#` 註解")
     hr.add_host_args(ap)
     args = ap.parse_args(argv)
 
@@ -81,6 +84,7 @@ def main(argv: list[str] | None = None) -> int:
             changed,
             check_architecture=args.check_architecture,
             check_content=args.check_content,
+            check_commands=args.check_commands,
         )
 
     return _check_paths(
@@ -88,6 +92,7 @@ def main(argv: list[str] | None = None) -> int:
         list(ctx.files),
         check_architecture=args.check_architecture,
         check_content=args.check_content,
+        check_commands=args.check_commands,
     )
 
 

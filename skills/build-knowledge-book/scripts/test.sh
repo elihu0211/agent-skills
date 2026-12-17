@@ -240,4 +240,108 @@ set -e
 [ "$rc" -ne 0 ] || { echo "FAIL: hook should block broken note ($rc)" >&2; exit 1; }
 grep -q "cjk-emphasis-delimiter" "$TMP/hook.out"
 
+# 7. shell-block-comment：指令區塊整塊可貼
+CMD_DIR="$TMP/cmd_notes"
+mkdir -p "$CMD_DIR"
+cat >"$CMD_DIR/乾淨.md" <<'EOF'
+---
+type: guide
+topics:
+  - "[[系統設計]]"
+order: 103
+---
+# 乾淨
+
+回到 [[系統設計]]。
+
+```bash
+brew install ripgrep
+echo "a # b" | cat
+echo foo#bar
+open "https://example.com/#frag"
+```
+
+```bash
+#!/usr/bin/env bash
+# 存成檔案的腳本可以有註解
+echo ok
+```
+
+```bash
+cat <<'X'
+# heredoc 內容不算註解
+X
+```
+EOF
+cat >"$CMD_DIR/只給Windows.md" <<'EOF'
+---
+type: guide
+topics:
+  - "[[系統設計]]"
+platforms: [Windows]
+order: 104
+---
+# 只給Windows
+
+回到 [[系統設計]]。
+
+```bash
+# 只給 Windows 的筆記不受 zsh 規則約束
+echo ok
+```
+EOF
+python3 "$LINT" "$CMD_DIR" --check-commands | grep -q "^OK："
+
+cat >"$CMD_DIR/有註解.md" <<'EOF'
+---
+type: guide
+topics:
+  - "[[系統設計]]"
+order: 105
+---
+# 有註解
+
+回到 [[系統設計]]。
+
+```bash
+# 先更新
+brew update
+brew upgrade # 再升級
+```
+EOF
+set +e
+python3 "$LINT" "$CMD_DIR" --check-commands --json >"$TMP/cmd.json"
+rc=$?
+python3 "$LINT" "$CMD_DIR" >"$TMP/cmd_off.out"
+rc_off=$?
+set -e
+[ "$rc" -eq 1 ] || { echo "FAIL: shell-block-comment should exit 1 ($rc)" >&2; exit 1; }
+[ "$rc_off" -eq 0 ] || { echo "FAIL: rule must be opt-in ($rc_off)" >&2; exit 1; }
+python3 - "$TMP/cmd.json" <<'PY'
+import json, sys
+data = json.load(open(sys.argv[1], encoding="utf-8"))
+hits = [(f["file"], f["line"]) for f in data["findings"] if f["rule"] == "shell-block-comment"]
+assert hits == [("有註解.md", 12), ("有註解.md", 14)], hits
+print("shell-block-comment OK:", hits)
+PY
+
+# 8. check-templates：庫內模板只由技能同步，漂移要擋下
+DRIFT_DIR="$TMP/drift/_templates"
+python3 "$SCRIPT" init-templates "$DRIFT_DIR" >/dev/null
+python3 "$SCRIPT" check-templates "$DRIFT_DIR" | grep -q "發現 0 份漂移"
+printf '\n多寫一行\n' >>"$DRIFT_DIR/guide.md"
+rm "$DRIFT_DIR/postmortem.md"
+set +e
+python3 "$SCRIPT" check-templates "$DRIFT_DIR" --json >"$TMP/drift.json"
+rc=$?
+set -e
+[ "$rc" -eq 1 ] || { echo "FAIL: check-templates should exit 1 ($rc)" >&2; exit 1; }
+python3 - "$TMP/drift.json" <<'PY'
+import json, sys
+data = json.load(open(sys.argv[1], encoding="utf-8"))
+rules = sorted(f["rule"] for f in data["findings"])
+assert rules == ["template-drift", "template-missing"], rules
+print("check-templates OK:", rules)
+PY
+
 echo "build-knowledge-book tests passed"
