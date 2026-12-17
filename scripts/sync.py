@@ -22,10 +22,8 @@ import json
 import sys
 from pathlib import Path
 
-from _repo import LIB, MARKETPLACE, ROOT, SKILLS, frontmatter, skill_dirs, utf8_stdio
+from _repo import LIB, MARKETPLACE, MARKETPLACE_NAME, OWNER, ROOT, SKILLS, frontmatter, skill_dirs, utf8_stdio
 
-MARKETPLACE_NAME = "elihu0211-skills"
-MARKETPLACE_OWNER = "elihu0211"
 MARKETPLACE_DESCRIPTION = "跨專案共用、與廠商無關的 Agent Skills"
 
 
@@ -61,7 +59,7 @@ def marketplace() -> str:
         )
     data = {
         "name": MARKETPLACE_NAME,
-        "owner": {"name": MARKETPLACE_OWNER},
+        "owner": {"name": OWNER},
         "metadata": {"description": MARKETPLACE_DESCRIPTION},
         "plugins": plugins,
     }

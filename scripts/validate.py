@@ -21,7 +21,11 @@ from pathlib import Path
 import sync
 from _repo import (
     EVALS,
+    MARKETPLACE_NAME,
     NEGATIVES,
+    OWNER,
+    REPO_NAME,
+    REPO_SLUG,
     ROOT,
     eval_files,
     frontmatter,
@@ -51,9 +55,12 @@ REFERENCE_TOC_LINES = 100
 EVALS_MIN = 3
 CASE_KEYS = {"id", "query", "expected_behavior", "setup", "trigger"}
 SETUP_KEYS = {"files", "dirty", "branches", "worktrees", "checkout"}
-FORBIDDEN_REPO_REF = "elihu0211/agent-skills"
 TEXT_SUFFIXES = {".md", ".py", ".sh", ".yml", ".yaml", ".json", ".toml", ".lua", ".tex"}
 README = ROOT / "README.md"
+# 給人複製的指令：寫著 repo 名稱，但名稱以 scripts/_repo.py 的宣告為準
+COPY_SOURCES = (README, ROOT / ".github" / "workflows" / "skills-update.yml")
+REPO_MENTION = re.compile(rf"([\w.-]+)/{re.escape(REPO_NAME)}\b")
+MARKETPLACE_MENTION = re.compile(r"@([\w.-]+-skills)\b")
 CATALOG_ROW = re.compile(r"^\| \[`([^`]+)`\]\(([^)]+)\) \| (.*) \|$", re.MULTILINE)
 LINK = re.compile(r"\]\((?!https?://|mailto:|#)([^)\s]+)\)")
 # 圍欄程式碼區塊裡的 `](…)` 是範例語法，不是連結。
@@ -111,6 +118,8 @@ def check_frontmatter(skill: Path, meta: dict, body: str) -> None:
         errors.append(f"{where}: metadata 須是字串對字串的對應表（數字加引號，例如 version: \"1.0\"）")
     elif not extra.get("author", "").strip():
         errors.append(f"{where}: metadata 必須含非空的 author")
+    elif extra["author"].strip() != OWNER:
+        errors.append(f"{where}: metadata.author 應為 {OWNER!r}（宣告在 scripts/_repo.py），現為 {extra['author']!r}")
     tools = meta.get("allowed-tools")
     if tools is not None and not isinstance(tools, str):
         errors.append(f"{where}: allowed-tools 須是以空白分隔的字串")
@@ -135,8 +144,8 @@ def check_content(skill: Path) -> None:
         if path.suffix not in TEXT_SUFFIXES:
             continue
         text = path.read_text(encoding="utf-8", errors="replace")
-        if FORBIDDEN_REPO_REF in text:
-            errors.append(f"{rel(path)}: 技能內容不應出現來源 repo 名稱 {FORBIDDEN_REPO_REF!r}")
+        if REPO_SLUG in text:
+            errors.append(f"{rel(path)}: 技能內容不應出現來源 repo 名稱 {REPO_SLUG!r}")
         if path.suffix == ".md":
             for target in LINK.findall(FENCE.sub("", text)):
                 target_path = target.split("#", 1)[0]
@@ -247,6 +256,16 @@ def check_readme_catalog(names: set[str]) -> None:
             warnings.append(f"README.md: {name!r} 的簡述有 {len(summary)} 字，超過 {README_SUMMARY_MAX}")
 
 
+def check_repo_identity() -> None:
+    """README 與 workflow 範本裡的安裝指令要帶 `scripts/_repo.py` 宣告的帳號、名稱與 marketplace 名稱。"""
+    for path in COPY_SOURCES:
+        text = path.read_text(encoding="utf-8")
+        for owner in sorted(set(REPO_MENTION.findall(text)) - {OWNER}):
+            errors.append(f"{rel(path)}: 指令裡的帳號 {owner!r} 與 scripts/_repo.py 的 OWNER {OWNER!r} 不一致")
+        for market in sorted(set(MARKETPLACE_MENTION.findall(text)) - {MARKETPLACE_NAME}):
+            errors.append(f"{rel(path)}: marketplace 名稱 {market!r} 應為 {MARKETPLACE_NAME!r}")
+
+
 def check_generated() -> None:
     for dst, src in sync.drift():
         errors.append(f"{rel(dst)}: 與來源 {src} 不一致（執行 uv run scripts/sync.py）")
@@ -268,6 +287,7 @@ def main() -> int:
     names = {p.name for p in skills}
     check_eval_files(names)
     check_readme_catalog(names)
+    check_repo_identity()
     check_generated()
     for w in warnings:
         print(f"警告：{w}")

@@ -21,6 +21,13 @@ EVALS = ROOT / "evals"
 NEGATIVES = EVALS / "_negatives.json"
 MARKETPLACE = ROOT / ".claude-plugin" / "marketplace.json"
 
+# 本 repo 的帳號與名稱只在這裡宣告：sync.py 由它產生 marketplace.json，validate.py 擋技能內容寫出來源名稱，
+# 並核對 README 與 workflow 範本裡給人複製的指令。改帳號或名稱只改這幾行，再依 validate.py 的提示補指令。
+OWNER = "elihu0211"
+REPO_NAME = "agent-skills"
+REPO_SLUG = f"{OWNER}/{REPO_NAME}"
+MARKETPLACE_NAME = f"{OWNER}-skills"
+
 
 def utf8_stdio() -> None:
     """把標準輸入輸出切成 UTF-8（Windows 管線預設是地區編碼）。"""
