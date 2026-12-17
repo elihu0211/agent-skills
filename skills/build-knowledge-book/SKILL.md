@@ -36,7 +36,7 @@ metadata:
 | `moc.md` | `moc` | 主題總入口（`<主題>.md`） | 閱讀路徑 Callout、`## 目錄`、四平面 `flowchart LR`、章節地圖、三視圖 Bases |
 | `chapter-moc.md` | `moc` | 章節入口（`<主題> <章>總覽.md`） | 輸入／輸出／不變量 Callout、章架構圖、`## 筆記索引`、`## 本章筆記（Bases）` |
 | `concept.md` | `concept` | 概念、系統架構、方案取捨 | 不變量 Callout、流程／ER／狀態圖＋結論句、選項比較表 |
-| `guide.md` | `guide` | 操作步驟、部署藍圖、故障排查 | 前置提示 Callout、操作決策流、指令驗證表、DITA＋KCS 四欄避坑表 |
+| `guide.md` | `guide` | 操作步驟、部署藍圖、故障排查 | 前置提示 Callout、操作決策流、指令代碼區塊、DITA＋KCS 四欄避坑表 |
 | `reference.md` | `reference` | 參數規格、元件清單、協作地圖 | 跨元件關聯圖、中性對照表（不夾議論） |
 | `glossary.md` | `reference` | 全書最後一章術語表（`<主題> 術語.md`） | 跨階段術語關聯圖、固定中文譯名表、分章定義速查表 |
 | `postmortem.md` | `postmortem` | 事故／異常檢討與防呆對策 | 事件 `sequenceDiagram`、影響與根因表、預防／偵測對策表 |
