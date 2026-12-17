@@ -159,6 +159,8 @@ class Diagram:
     col_gap_min: float
     row_gap: float
     row_gap_2: float
+    row_gap_min: float
+    row_gap_line: float
     band_gap: float
     header_h: float
     zone_pad: float

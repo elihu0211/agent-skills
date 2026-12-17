@@ -18,7 +18,7 @@ from pptx.enum.text import PP_ALIGN
 from pptx.oxml.ns import qn
 from pptx.util import Inches, Pt
 
-from deckstyle import blocks, design, engine
+from deckstyle import blocks, design, engine, lint
 from deckstyle.blocks import Context, floor_height
 from deckstyle.blocks._base import side_width
 from deckstyle.draw import stack_need
@@ -558,11 +558,14 @@ def _card_of(out: Path, node: dict[str, Any]) -> Any:
     return _shape(out, 2, lambda sh: sh.has_text_frame and sh.text_frame.text.startswith(node["title"]))
 
 
-def test_badge_overlapping_the_title_is_reported(build_spec: Build) -> None:
-    """標題、英文名稱與兩行說明共四行，卡片放不下就停在建置時，不讓徽章蓋住標題。"""
-    node = _badged_node(en="Field Systems & Gateway", sub="具 REST 的系統直連\n其餘經 nDAS 6000")
-    with pytest.raises(SpecError, match=r"「現場系統與閘道」.*徽章.*英文名稱"):
-        build_spec(one_slide(_tight(node)))
+def test_crowded_badged_card_is_laid_out_below_its_badge(build_spec: Build) -> None:
+    """標題、英文名稱與兩行說明共四行，一般排法放不下：引擎收緊列距、把英文名稱併到標題旁，徽章仍不蓋住標題。"""
+    for badge in ({"badge": "第二期"}, {"badge": None, "badges": [["雲", "blue"], ["邊", "green"]]}):
+        node = _badged_node(en="Field Systems & Gateway", sub="具 REST 的系統直連\n其餘經 nDAS 6000", **badge)
+        node = {k: v for k, v in node.items() if v is not None}
+        out = build_spec(one_slide(_tight(node)))
+        assert lint.lint_overlap(out) == []
+        assert lint.lint_wrap(out) == []
 
 
 def test_badge_leaves_a_card_with_room_untouched(build_spec: Build) -> None:
@@ -630,15 +633,6 @@ def test_badges_reject_what_a_dot_cannot_show(build_spec: Build, extra: dict[str
     node = {"id": "n", "col": 0, "row": 0, "title": "品質模組", **extra}
     with pytest.raises(SpecError, match=match):
         build_spec(one_slide([("arch_graph", {"nodes": [node], "cols": 1, "rows": 1})]))
-
-
-def test_badges_overlapping_the_title_are_reported(build_spec: Build) -> None:
-    """多個徽章同樣占掉卡片上緣：四行文字放不下就報錯，不讓徽章蓋住標題。"""
-    node = _badged_node(en="Field Systems & Gateway", sub="具 REST 的系統直連\n其餘經 nDAS 6000")
-    del node["badge"]
-    node["badges"] = [["雲", "blue"], ["邊", "green"]]
-    with pytest.raises(SpecError, match=r"「現場系統與閘道」.*徽章"):
-        build_spec(one_slide(_tight(node)))
 
 
 def _blocked_pair(rows: int, upward: bool = False, horizontal: bool = False) -> dict[str, Any]:

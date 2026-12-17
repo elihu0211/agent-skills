@@ -180,4 +180,5 @@ BLOCK = Block(
     height=_height,
     floor=_floor,
     exhibit=True,
+    links=True,
 )

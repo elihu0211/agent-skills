@@ -323,17 +323,28 @@ def test_cross_layer_edges_merge_between_the_bands(build_spec: Build, theme: The
     assert (upper.top + upper.height) / 914400 < flat.pop() < lower.top / 914400
 
 
-def test_label_crossed_by_a_merged_line_stops_the_build(build_spec: Build) -> None:
-    """標籤壓在別條邊併成的那一軌上就讀不到，建置時點名兩條邊。"""
+def _merging(label: str) -> list[tuple[str, dict[str, Any]]]:
+    """同層兩個節點都接到上層的樞紐；第一條是帶標籤的垂直線，第二條從旁邊併進來。"""
     nodes = [
         {"id": "hub", "col": 0, "row": 0, "title": "樞紐"},
         {"id": "s0", "col": 0, "row": 1, "title": "訂單"},
         {"id": "s1", "col": 1, "row": 1, "title": "倉儲"},
     ]
-    edges = [{"from": "s0", "to": "hub", "label": "出貨單"}, {"from": "s1", "to": "hub"}]
+    edges = [{"from": "s0", "to": "hub", "label": label}, {"from": "s1", "to": "hub"}]
     bands = [{"row": 0, "title": "上"}, {"row": 1, "title": "下"}]
-    with pytest.raises(SpecError, match="s0→hub 的標籤「出貨單」被邊 s1→hub"):
-        build_spec(_graph(nodes, edges=edges, bands=bands, rows=2))
+    return _graph(nodes, edges=edges, bands=bands, rows=2)
+
+
+def test_line_goes_around_another_edges_label(build_spec: Build) -> None:
+    """併成一軌會劃過別條邊的標籤時，改從方框邊上的其他位置進入，標籤仍讀得到。"""
+    out = build_spec(_merging("出貨單"))
+    assert lint.lint_overlap(out) == []
+
+
+def test_label_crossed_by_a_merged_line_stops_the_build(build_spec: Build) -> None:
+    """標籤長到擋住樞紐右半邊、怎麼走都繞不開時，建置停下並點名兩條邊。"""
+    with pytest.raises(SpecError, match="s0→hub 的標籤「出貨單、退貨單與調撥單」被邊 s1→hub"):
+        build_spec(_merging("出貨單、退貨單與調撥單"))
 
 
 def test_bands_leave_room_beside_the_side_column(build_spec: Build) -> None:
@@ -498,3 +509,107 @@ def test_identifiers_are_allowed_only_inside_entity_boxes(build_spec: Build) -> 
 def test_entity_box_passes_layout_checks(build_spec: Build) -> None:
     out = build_spec(_entity(badge="主檔"))
     assert lint.lint_wrap(out) == [] and lint.lint_overlap(out) == []
+
+
+# ---- 依內容排版：高度不夠時的讓步順序 ----
+def _dense(rows: int, sub: str = "一行說明", **kw: Any) -> list[tuple[str, dict[str, Any]]]:
+    """兩欄、`rows` 列的圖：左右相連，同欄上下不相連。"""
+    nodes = [
+        {"id": f"{side}{r}", "col": c, "row": r, "title": f"節點{side}{r}", "sub": sub}
+        for r in range(rows)
+        for c, side in enumerate("ab")
+    ]
+    edges = [{"from": f"a{r}", "to": f"b{r}"} for r in range(rows)]
+    return [("arch_graph", {"nodes": nodes, "edges": edges, "cols": 2, "rows": rows, **kw})]
+
+
+def _title_sizes(out: Path) -> set[float]:
+    return {
+        sh.text_frame.paragraphs[0].runs[0].font.size.pt
+        for sh in _shapes(out)
+        if sh.has_text_frame and sh.text_frame.text.startswith("節點")
+    }
+
+
+def test_roomy_graph_keeps_the_large_size_and_even_gaps(build_spec: Build, theme: Theme) -> None:
+    """高度夠時用大字級，每列等高、列距就是設計值。"""
+    out = build_spec(one_slide(_dense(3)))
+    assert _title_sizes(out) == {theme.size("arch-graph", "title")}
+    a, b = (_box(out, f"節點a{r}") for r in (0, 1))
+    assert a.height == b.height
+    assert (b.top - a.top - a.height) / Inches(1) == pytest.approx(theme.diagram.row_gap, abs=0.005)
+
+
+def test_crowded_graph_steps_down_together_instead_of_crossing_the_border(build_spec: Build, theme: Theme) -> None:
+    """列數多時整張圖一起換小一階：字級一致、沒有字壓到框線，也不必在規格寫字級。"""
+    out = build_spec(one_slide(_dense(5, "兩行說明\n第二行")))
+    assert _title_sizes(out) == {theme.size("arch-graph", "small_title")}
+    assert lint.lint_overlap(out) == []
+
+
+def test_spanning_node_keeps_the_large_size_when_the_rows_step_down(build_spec: Build, theme: Theme) -> None:
+    """圖縮小一階時，跨列的大方框放得下就維持原字級，主從才分得清楚。"""
+    (kind, kw), *_ = _dense(5, "兩行說明\n第二行")
+    nodes = [{**nd, "col": nd["col"] + 1} for nd in kw["nodes"]]
+    nodes.append({"id": "hub", "col": 0, "row": 0, "row_span": 5, "title": "節點樞紐"})
+    out = build_spec(one_slide([(kind, {**kw, "nodes": nodes, "cols": 3})]))
+    size = lambda title: _box(out, title).text_frame.paragraphs[0].runs[0].font.size.pt
+    assert size("節點樞紐") == theme.size("arch-graph", "title")
+    assert size("節點a0") == theme.size("arch-graph", "small_title")
+
+
+def test_graph_that_cannot_fit_names_the_shortfall_and_the_longest_node(build_spec: Build) -> None:
+    """縮到最緊仍放不下：說出要多高、有多高、哪個節點的字最多。"""
+    blocks = _dense(8, "兩行說明\n第二行")
+    blocks[0][1]["nodes"][5]["sub"] = "一\n二\n三\n四"
+    with pytest.raises(SpecError, match=r"8 列的圖放不下文字：最矮也要 [\d.]+ 吋，這裡只有 [\d.]+ 吋.*節點「節點b2」"):
+        build_spec(one_slide(blocks))
+
+
+def test_zone_at_the_edge_stays_inside_the_margins(build_spec: Build, theme: Theme) -> None:
+    """貼著圖左右緣的分組框比節點外擴一圈，仍不突出版心。"""
+    zones = [{"col": c, "row": 0, "row_span": 3, "title": ""} for c in (0, 1)]
+    out = build_spec(one_slide(_dense(3, zones=zones)))
+    boxes = [sh for sh in _shapes(out) if sh.shape_type == MSO_SHAPE_TYPE.AUTO_SHAPE]
+    left, right = theme.layout.left, theme.layout.left + theme.layout.width
+    assert min(sh.left for sh in boxes) / Inches(1) >= left - 0.005
+    assert max(sh.left + sh.width for sh in boxes) / Inches(1) <= right + 0.005
+
+
+def test_unrelated_lines_into_one_box_do_not_share_a_path(build_spec: Build) -> None:
+    """左上與左邊兩個節點都接到右下：兩條線從不同高度進入，看得出是兩條。"""
+    nodes = [
+        {"id": "case", "col": 0, "row": 0, "title": "案件"},
+        {"id": "top", "col": 1, "row": 0, "title": "加工"},
+        {"id": "decision", "col": 0, "row": 1, "title": "決策"},
+        {"id": "lot", "col": 1, "row": 1, "title": "批號"},
+    ]
+    edges = [
+        {"from": "case", "to": "lot", "from_side": "right", "to_side": "left"},
+        {"from": "decision", "to": "lot"},
+    ]
+    out = build_spec(_graph(nodes, edges=edges, rows=2))
+    lot = _box(out, "批號")
+    ends = {round(y2, 2) for _, _, x2, y2 in _lines(out) if abs(x2 - lot.left / Inches(1)) < 0.05}
+    assert len(ends) == 2
+
+
+def test_two_diagrams_on_a_page_are_kept_apart(build_spec: Build, theme: Theme) -> None:
+    """上下疊兩張圖解，間距不小於圖內的列距，才看得出是兩張圖。"""
+    flow = ("flow", {"items": [{"title": "步驟一", "body": "說明"}, {"title": "步驟二", "body": "說明"}]})
+    out = build_spec(one_slide([*_dense(3), flow]))
+    last, step = _box(out, "節點a2"), _box(out, "步驟一")
+    assert (step.top - last.top - last.height) / Inches(1) >= theme.diagram.row_gap - 0.005
+
+
+def test_text_on_the_border_of_a_framed_box_is_reported(build_spec: Build, tmp_path: Path) -> None:
+    """有框線的方框連行距一起量：字壓到框線就報；同樣的字放在沒有框線的文字框裡不報。"""
+    prs = Presentation(str(build_spec(one_slide(_dense(3)))))
+    box = next(sh for sh in prs.slides[1].shapes if sh.has_text_frame and sh.text_frame.text.startswith("節點a0"))
+    box.height = Inches(0.40)
+    squeezed = tmp_path / "squeezed.pptx"
+    prs.save(str(squeezed))
+    assert [i["type"] for i in lint.lint_overlap(squeezed)] == ["文字超出框"]
+    box.line.fill.background()
+    prs.save(str(squeezed))
+    assert lint.lint_overlap(squeezed) == []

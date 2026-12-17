@@ -71,7 +71,7 @@ def test_decision_text_too_tall_for_the_diamond_stops_the_build(build_spec: Buil
         "sub": [f"第 {i} 行" for i in range(9)],
     }
     other = {"id": "o", "col": 0, "row": 1, "title": "下一步"}
-    with pytest.raises(SpecError, match="判斷節點「判斷」放不下文字"):
+    with pytest.raises(SpecError, match="放不下文字.*節點「判斷」"):
         build_spec(one_slide([("arch_graph", {"nodes": [node, other], "cols": 1, "rows": 2})]))
 
 
