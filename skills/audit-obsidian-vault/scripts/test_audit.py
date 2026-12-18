@@ -213,6 +213,26 @@ def test_unclosed_blocks_and_comments():
     assert content_report(closed).of("unclosed-block") == []
 
 
+def test_unclosed_wikilinks():
+    bad = "[[乙\n![[乙|圖\n[[乙]] 與 [[丙\n"
+    assert [f.line for f in content_report(bad).of("unclosed-block")] == [4, 5, 6]
+    good = "[[乙]] ![[乙|圖]] | [[乙\\|表]] | `[[` \\[\\[字面\n```sh\n[[ -n x\n```\n"
+    assert content_report(good).of("unclosed-block") == []
+
+
+def test_markdown_links_resolve_like_obsidian():
+    good = (
+        "[旁邊](乙.md) [標題](乙.md#節) [根路徑](T/乙.md) [斜線開頭](/T/乙.md) [只有名字](乙.md \"說明\") [百分號](%E4%B9%99.md)\n"
+        "[尖括號](<乙.md>) [資料夾](../T/) [網址](https://example.com/x.md) [信](mailto:a@example.com) [本頁](#節)\n"
+        "[[乙]](A/B) `[x](沒有.md)` 期望值 $E[X](t.a)$ 引用[1](見下) [版本](1.05)\n```\n[x](沒有.md)\n```\n"
+    )
+    assert content_report(good).of("broken-link") == [], content_report(good).of("broken-link")
+    bad = "[a](沒有.md)\n![圖](../_assets/none.png)\n[b](T/沒有%20這篇.md#節)\n[[乙]] [`碼`](<有 空格.md>)\n"
+    report = content_report(bad)
+    assert [f.line for f in report.of("broken-link")] == [4, 5, 6, 7], report.of("broken-link")
+    assert report.failed(True) and not report.failed(False)
+
+
 def test_updated_must_be_a_real_date():
     with tempfile.TemporaryDirectory() as d:
         root = Path(d)

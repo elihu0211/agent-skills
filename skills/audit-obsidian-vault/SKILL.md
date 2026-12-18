@@ -48,9 +48,10 @@ metadata:
 
 ### 連結怎麼解析
 
-- 先剝除 fenced code（` ``` `、`~~~`，含清單裡縮排的區塊）與 inline code，所以程式碼裡的 `[[ -t 1 ]]` 不計為斷鏈。斷鏈掃描會涵蓋 Frontmatter 區的 wikilink；`graph` 模式下 `topics` 另以 YAML 清單做連通驗證（找不到目標只報一次）。
+- 先剝除 fenced code（` ``` `、`~~~`，含清單裡縮排的區塊）與 inline code，所以程式碼裡的 `[[ -t 1 ]]` 不計為斷鏈。斷鏈掃描會涵蓋 Frontmatter 區的 wikilink；同一行沒有收尾的 `[[` 另報 `unclosed-block`（警告）。`graph` 模式下 `topics` 另以 YAML 清單做連通驗證（找不到目標只報一次）。
 - 依路徑尾綴解析（`[[主題/筆記]]` 對得到 `分區/主題/筆記.md`），不分大小寫，與重複檔名的判定一致。Obsidian 說明頁沒有寫明連結是否分大小寫（help.obsidian.md/links，2026-12-02 核對），所以這是本腳本的取捨。
 - 帶副檔名的附件嵌入（`![[diagram.png]]`）以檔案是否存在判斷；附件不套 `ignored_dirs`，`_assets/` 裡的圖片照樣算數。說明檔與忽略目錄裡的 `.md` 也是有效目標，只是不當筆記檢查。
+- 相對路徑的 Markdown 連結與嵌入也查（`broken-link`，警告）：依序找筆記所在資料夾、vault 根與路徑尾綴。網址、頁內錨點、`$…$` 數學式裡的字串，以及沒有副檔名也沒有 `/` 的目的地不查。
 - 只略過 `.` 開頭的目錄（`.git`、`.obsidian`…）與 `node_modules`，以相對 vault 根的路徑比對，所以 vault 本身放在 `.claude/worktrees/` 底下仍會被完整掃描。
 
 ## 執行
