@@ -4,7 +4,7 @@ description: "在 Markdown／Quarto 文件裡撰寫與優化 Mermaid 圖表程�
   用於新增或優化 Mermaid 流程圖、架構圖、時序圖（sequenceDiagram）、ER 圖（erDiagram）、狀態圖或類別圖，\
   或修正 Mermaid 在暗黑模式撞色、黑字配黑底看不見與語法錯誤時。"
 license: MIT
-compatibility: 需要 python3（>=3.11，僅標準函式庫，亦可用 uv run 執行）；--check-mmdc 為選用，需安裝 mmdc。
+compatibility: 需要 python3（>=3.11，僅標準函式庫，亦可用 uv run 執行）；--check-mmdc 為選用，需安裝 mmdc；--check-pele 為選用，需 Node 20 以上（首次另需 npm 下載 pele）。
 metadata:
   author: elihu0211
 ---
@@ -25,6 +25,7 @@ metadata:
 2. **套用 YAML frontmatter，交出主題**：以頂端 `---` `config:` 區塊宣告 `look: neo` 與間距參數，不用舊版 `%%{init: ...}%%`，不寫 `theme` 或 `themeVariables`，交給閱讀器切換深／淺色（Mermaid 的 `redux-color`、`redux`、`neo` 各有深色版，另有 `dark`；mermaid@12.3.0 `docs/config/theming.md`，2026-12-02 核對）。完成：每個區塊用 YAML frontmatter，無寫死主題或色碼。
 3. **為所有 `subgraph` 加上 ID、透明底與語意邊框**：寫成 `subgraph <id>["標題"]`，並配對 `style <id> fill:transparent,stroke:<語意色>,stroke-width:1.5px`（虛線延伸加 `stroke-dasharray: 5 5`），避免只寫含空白標題造成 Mermaid 自動編號 ID 而無法套用 `style`。完成：每個 `subgraph` 都有 ID、`fill:transparent` 與語意 `stroke`。
 4. **執行離線驗證腳本**：`python3 <技能目錄>/scripts/lint_mermaid.py <檔案或目錄> --require-frontmatter`（亦可用 `uv run`）。完成：結束碼 `0`。
+5. **Obsidian 知識庫另以 Pele 驗證語法**：加 `--check-pele <版本>`。Obsidian 不用 Mermaid.js 繪圖，`mmdc` 或 GitHub 畫得出來不代表它畫得出來。版本寫進專案的守門設定，升級 Obsidian 後一併改；查使用中的版本：Obsidian 內附 `lib/pele.min.js` 的檔頭。完成：沒有 `pele-syntax`。
 
 ## 驗證腳本
 
@@ -33,10 +34,11 @@ metadata:
 | `--require-frontmatter` | Mermaid 12 起預設 neo 外觀的類型（`flowchart`／`graph`、`sequenceDiagram`、`classDiagram`、`erDiagram`、`stateDiagram`（含 `stateDiagram-v2` 前綴）、`requirementDiagram` 與幾個 beta 類型）須在 `config:` 直屬層寫 `look: neo`；`pie`、`gantt` 等預設 classic 外觀的類型不要求（mermaid@12.3.0 theming〈Per-diagram defaults〉，2026-12-02 核對）。寫明是為了讓內建較舊 Mermaid 的閱讀器也採同一外觀，前提是該版本支援 |
 | `--check-mmdc` | 另外呼叫 `mmdc` 渲染每個區塊檢查語法（需安裝 `@mermaid-js/mermaid-cli`）；`.qmd` 先拿掉開頭的 `%%\|` 選項列，與 Quarto 相同 |
 | `--mmdc-timeout 秒數` | 每個區塊呼叫 `mmdc` 的逾時（預設 30） |
+| `--check-pele 版本｜JS` | 用 Obsidian 的繪圖引擎 [Pele](https://github.com/obsidianmd/pele) 解析每個 `.md` 區塊，回報 `pele-syntax` 與行號。給版本號時第一次用 `npm install --ignore-scripts` 下載到使用者快取，之後離線；也可給 Pele 的 IIFE 打包檔路徑 |
 | `--limit N` | 文字輸出最多列幾筆（預設 50，`0` 為全部） |
 | `--json` | 印出 `{"ok", "count", "findings": [{"rule", "file", "line", "message"}], "files_checked", "blocks_checked"}`，列出全部、不受 `--limit` 截斷 |
 
-問題逐筆印到 stdout（`檔案:行: [規則] 說明`），最後一行是 `OK：…` 或 `FAIL：…`。結束碼：`0` 無問題、`1` 有問題、`2` 用法或環境錯誤（路徑不存在、加了 `--check-mmdc` 卻找不到 `mmdc`）。給目錄時略過 `.git`、`node_modules`、`_output` 等產物目錄；直接指定的 `.md`／`.qmd` 檔案一律檢查（其他副檔名略過）。修改腳本後執行 `bash scripts/test.sh`。
+問題逐筆印到 stdout（`檔案:行: [規則] 說明`），最後一行是 `OK：…` 或 `FAIL：…`。結束碼：`0` 無問題、`1` 有問題、`2` 用法或環境錯誤（路徑不存在、加了 `--check-mmdc` 卻找不到 `mmdc`、`--check-pele` 找不到 Node 或下載失敗）。給目錄時略過 `.git`、`node_modules`、`_output` 等產物目錄；直接指定的 `.md`／`.qmd` 檔案一律檢查（其他副檔名略過）。修改腳本後執行 `bash scripts/test.sh`。
 
 ## 規則
 

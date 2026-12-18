@@ -10,8 +10,9 @@
     python3 scripts/lint_mermaid.py docs/
     uv run scripts/lint_mermaid.py docs/architecture.md --json
     uv run scripts/lint_mermaid.py docs/ --check-mmdc --require-frontmatter
+    uv run scripts/lint_mermaid.py vault/ --check-pele 1.13.0
 
-結束碼：0 無問題；1 有問題；2 用法或環境錯誤（路徑不存在、找不到 mmdc）。
+結束碼：0 無問題；1 有問題；2 用法或環境錯誤（路徑不存在、找不到 mmdc 或 Node、Pele 下載失敗）。
 """
 
 from __future__ import annotations
@@ -26,6 +27,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import _doc_checker as dc
 import _hook_runtime as hr
 import _mermaid_lint as ml
+import pele
 
 
 def collect_files(paths: list[Path]) -> list[Path]:
@@ -63,6 +65,7 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="預設外觀為 neo 的圖表類型（flowchart、sequenceDiagram、erDiagram 等）須在 config: 下寫明 look: neo",
     )
+    parser.add_argument("--check-pele", metavar="版本|JS", help=pele.HELP)
     args = parser.parse_args(argv)
 
     if args.check_mmdc and not shutil.which("mmdc"):
@@ -71,6 +74,7 @@ def main(argv: list[str] | None = None) -> int:
     files = collect_files(args.paths)
     findings: list[ml.Issue | dc.Finding] = []
     block_count = 0
+    obsidian_blocks: list[tuple[str, int, str]] = []
     for f in files:
         try:
             blocks = ml.extract_blocks(f)
@@ -78,10 +82,15 @@ def main(argv: list[str] | None = None) -> int:
             findings.append(dc.Finding("unreadable", str(f), None, f"無法以 UTF-8 讀取：{e}"))
             continue
         block_count += len(blocks)
+        if f.suffix.lower() == ".md":  # Quarto 用 Mermaid 畫 .qmd，不歸 Pele 管
+            obsidian_blocks.extend((str(f), start_line, block) for start_line, block in blocks)
         for start_line, block in blocks:
             findings.extend(ml.lint_block(str(f), start_line, block, require_frontmatter=args.require_frontmatter))
             if args.check_mmdc:
                 findings.extend(ml.check_mmdc(str(f), start_line, block, timeout=args.mmdc_timeout))
+
+    if args.check_pele:
+        findings.extend(pele.check(args.check_pele, obsidian_blocks))
 
     return dc.emit_report(
         findings,

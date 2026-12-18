@@ -4,7 +4,7 @@
 # ///
 """跨宿主 Hook：編輯或收尾時檢查 `.md`／`.qmd` 內的 Mermaid 圖表是否符合深／淺色主題切換規範。
 
-零外部依賴、純離線執行，支援 Claude Code、Grok Build（原 Cursor）、Gemini CLI、Antigravity CLI 與純 CLI（`--adapter`）。
+預設零外部依賴、純離線執行（`--check-pele` 另需 Node），支援 Claude Code、Grok Build（原 Cursor）、Gemini CLI、Antigravity CLI 與純 CLI（`--adapter`）。
 """
 
 from __future__ import annotations
@@ -17,13 +17,15 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import _doc_checker as dc
 import _hook_runtime as hr
 import _mermaid_lint as ml
+import pele
 
 LIMIT = 30
 
 
-def _check_paths(ctx: hr.HookContext, paths: list[Path], *, require_frontmatter: bool) -> int:
+def _check_paths(ctx: hr.HookContext, paths: list[Path], *, require_frontmatter: bool, check_pele: str | None) -> int:
     issues: list[ml.Issue] = []
     docs = blocks_seen = 0
+    obsidian_blocks: list[tuple[str, int, str]] = []
     for path in paths:
         if path.suffix.lower() not in ml.DOC_SUFFIXES or not path.is_file():
             continue
@@ -38,11 +40,19 @@ def _check_paths(ctx: hr.HookContext, paths: list[Path], *, require_frontmatter:
         rel = str(path.relative_to(ctx.project_root)) if path.is_relative_to(ctx.project_root) else str(path)
         for start_line, block in blocks:
             issues.extend(ml.lint_block(rel, start_line, block, require_frontmatter=require_frontmatter))
+        # Obsidian 只畫 .md，也不收 `.` 開頭目錄裡的檔案
+        if path.suffix.lower() == ".md" and not any(part.startswith(".") for part in Path(rel).parts[:-1]):
+            obsidian_blocks.extend((rel, start_line, block) for start_line, block in blocks)
 
     if not docs:
         return hr.emit_pass(ctx)
+    if check_pele:
+        try:
+            issues.extend(pele.check(check_pele, obsidian_blocks))
+        except dc.UsageError as e:
+            return hr.emit_env(ctx, str(e))
     if issues:
-        lines = [f"Mermaid 深／淺色守門發現 {len(issues)} 個問題："]
+        lines = [f"Mermaid 守門發現 {len(issues)} 個問題："]
         lines.extend(f"- {dc.format_finding(i)}" for i in issues[:LIMIT])
         if len(issues) > LIMIT:
             lines.append(f"…另有 {len(issues) - LIMIT} 筆")
@@ -59,6 +69,7 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="預設外觀為 neo 的圖表類型須在 config: 下寫明 look: neo",
     )
+    ap.add_argument("--check-pele", metavar="版本|JS", help=pele.HELP)
     hr.add_host_args(ap)
     args = ap.parse_args(argv)
 
@@ -71,9 +82,9 @@ def main(argv: list[str] | None = None) -> int:
         changed = hr.git_changed_files(ctx.project_root)
         if changed is None:
             return hr.emit_env(ctx, "Mermaid hook 無法執行 git status，略過收尾檢查")
-        return _check_paths(ctx, changed, require_frontmatter=args.require_frontmatter)
+        return _check_paths(ctx, changed, require_frontmatter=args.require_frontmatter, check_pele=args.check_pele)
 
-    return _check_paths(ctx, list(ctx.files), require_frontmatter=args.require_frontmatter)
+    return _check_paths(ctx, list(ctx.files), require_frontmatter=args.require_frontmatter, check_pele=args.check_pele)
 
 
 if __name__ == "__main__":
