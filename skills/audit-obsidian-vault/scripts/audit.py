@@ -18,10 +18,12 @@ from __future__ import annotations
 import argparse
 import datetime as dt
 import fnmatch
+import json
 import os
 import re
 import sys
 from collections import deque
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -34,6 +36,9 @@ import _hook_runtime as hr
 
 ISO_DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 INTEGER = re.compile(r"^-?\d+$")
+TIMESTAMP = re.compile(r"^\d{4}-\d{2}-\d{2}[Tt ]\d")
+DATE_OR_DATETIME = re.compile(r"^\d{4}-\d{2}-\d{2}([T ]\d{2}:\d{2}(:\d{2})?)?$")
+FRONTMATTER = re.compile(r"\A---\n(.*?)^---[ \t]*$", re.M | re.S)
 WIKILINK = re.compile(r"\[\[([^\]\\\|#]+)(?:#[^\]\\\|]+)?(?:\\?\|[^\]]+)?\]\]")
 # 不是知識庫內容的目錄（另加所有 `.` 開頭目錄，如 .git、.obsidian）：連附件都不收
 SKIP_DIRS = frozenset({"node_modules"})
@@ -163,29 +168,69 @@ class Vault:
 def _scalar_str(val: Any) -> str:
     if val is None or isinstance(val, (list, dict)):
         return ""
-    if isinstance(val, (dt.date, dt.datetime)):
-        return val.isoformat()[:10]
     if isinstance(val, bool):
         return "true" if val else "false"
-    return str(val).strip()
+    text = str(val).strip()
+    return text[:10] if TIMESTAMP.match(text) else text  # 日期時間只取日期
+
+
+# ---- frontmatter：照 Obsidian 讀 ----
+
+
+class _PropertyLoader(yaml.SafeLoader):
+    """Obsidian 以 YAML 1.2 讀屬性：`yes`、`on`、日期、`1:30` 都是字串（PyYAML 預設是 1.1），鍵重複是錯誤。"""
+
+    yaml_implicit_resolvers: dict = {}
+
+    def construct_mapping(self, node, deep=False):
+        keys = [k.value for k, _ in node.value if isinstance(k, yaml.ScalarNode)]
+        if repeated := [k for i, k in enumerate(keys) if k in keys[:i]]:
+            raise yaml.constructor.ConstructorError(None, None, f"鍵重複：{repeated[0]}", node.start_mark)
+        return super().construct_mapping(node, deep)
+
+
+def _construct_int(loader: yaml.SafeLoader, node: yaml.ScalarNode) -> int:
+    text = loader.construct_scalar(node)  # 1.2 的 012 是十進位 12
+    base = {"0x": 16, "0o": 8}.get(text[:2])
+    return int(text[2:], base) if base else int(text)
+
+
+# YAML 1.2 core schema（https://yaml.org/spec/1.2.2/#103-core-schema）；int 要排在 float 前
+for _tag, _pattern, _first in (
+    ("null", r"^(?:~|null|Null|NULL|)$", ["~", "n", "N", ""]),
+    ("bool", r"^(?:true|True|TRUE|false|False|FALSE)$", list("tTfF")),
+    ("int", r"^(?:[-+]?[0-9]+|0o[0-7]+|0x[0-9a-fA-F]+)$", list("-+0123456789")),
+    (
+        "float",
+        r"^(?:[-+]?(?:\.[0-9]+|[0-9]+(?:\.[0-9]*)?)(?:[eE][-+]?[0-9]+)?|[-+]?\.(?:inf|Inf|INF)|\.(?:nan|NaN|NAN))$",
+        list("-+.0123456789"),
+    ),
+):
+    _PropertyLoader.add_implicit_resolver(f"tag:yaml.org,2002:{_tag}", re.compile(_pattern), _first)
+_PropertyLoader.add_constructor("tag:yaml.org,2002:int", _construct_int)
+
+
+def load_frontmatter(content: str) -> tuple[dict[Any, Any], str | None, int | None]:
+    """(屬性, 讀不出來的原因, 行號)；沒有 frontmatter 時是空屬性、沒有原因。"""
+    match = FRONTMATTER.match(content.replace("\r\n", "\n"))
+    if not match:
+        return {}, None, None
+    try:
+        data = yaml.load(match.group(1), Loader=_PropertyLoader)
+    except (yaml.YAMLError, ValueError) as exc:
+        mark = getattr(exc, "problem_mark", None)
+        return {}, str(getattr(exc, "problem", None) or exc), mark.line + 2 if mark else None
+    if data is not None and not isinstance(data, dict):
+        return {}, "須是「鍵: 值」", 2
+    return data or {}, None, None
 
 
 def parse_frontmatter(content: str) -> tuple[dict[str, str], dict[str, list[str]], set[str]]:
-    """(純量欄位, 清單欄位, 全部鍵)；純量也放進清單欄位，`aliases: a` 與 `aliases: [a]` 同樣處理。"""
-    normalized = content.replace("\r\n", "\n")
-    if not normalized.startswith("---\n"):
-        return {}, {}, set()
-    head, sep, _ = normalized[4:].partition("\n---\n")
-    if not sep:
-        head, sep, _ = normalized[4:].partition("\n---")
-        if not sep:
-            return {}, {}, set()
-    try:
-        data = yaml.safe_load(head)
-    except yaml.YAMLError:
-        return {}, {}, set()
-    if not isinstance(data, dict):
-        return {}, {}, set()
+    """(純量欄位, 清單欄位, 全部鍵)；純量也放進清單欄位，`aliases: a` 與 `aliases: [a]` 同樣處理。
+
+    巢狀值不進這兩份索引，由 `property_findings` 回報，不會默默消失。
+    """
+    data, _, _ = load_frontmatter(content)
     scalars: dict[str, str] = {}
     lists: dict[str, list[str]] = {}
     for raw_k, v in data.items():
@@ -196,6 +241,58 @@ def parse_frontmatter(content: str) -> tuple[dict[str, str], dict[str, list[str]
             scalars[k] = _scalar_str(v)
             lists[k] = [scalars[k]] if scalars[k] else []
     return scalars, lists, {str(k) for k in data}
+
+
+# ---- 屬性型別 ----
+
+
+def _is_text_list(value: Any) -> bool:
+    return isinstance(value, list) and all(x is None or isinstance(x, str) for x in value)
+
+
+def _is_list_property(value: Any) -> bool:
+    return isinstance(value, str) or _is_text_list(value)
+
+
+def _is_date(value: Any) -> bool:
+    if value == "":
+        return True
+    if not isinstance(value, str) or not DATE_OR_DATETIME.match(value):
+        return False
+    try:
+        dt.datetime.fromisoformat(value)
+    except ValueError:
+        return False
+    return True
+
+
+# Obsidian 的型別與判定，對照 app 的型別推斷與各型別的 validate（桌面版 1.15.1，2026-12-18 核對）。
+# 型別名稱就是 `.obsidian/types.json` 的值；下面三個屬性由 app 固定指定，蓋過檔案內容。
+BUILTIN_PROPERTY_TYPES = {"aliases": "aliases", "cssclasses": "multitext", "tags": "tags"}
+PROPERTY_TYPES: dict[str, tuple[str, Callable[[Any], bool]]] = {
+    "text": ("文字", lambda v: isinstance(v, str)),
+    "multitext": ("文字清單", _is_list_property),
+    "aliases": ("文字清單", _is_list_property),
+    "tags": ("文字清單", _is_list_property),
+    "number": ("數字", lambda v: type(v) in (int, float)),
+    "checkbox": ("核取方塊（true／false）", lambda v: isinstance(v, bool)),
+    "date": ("日期（YYYY-MM-DD）", _is_date),
+    "datetime": ("日期與時間", _is_date),
+}
+
+
+def assigned_types(root: Path) -> tuple[dict[str, str], str | None]:
+    """屬性名（小寫）→ 指定型別；`.obsidian/types.json` 讀不出來時另回傳原因。"""
+    path = root / ".obsidian" / "types.json"
+    declared: dict[str, str] = {}
+    error = None
+    if path.is_file():
+        try:
+            types = json.loads(path.read_text(encoding="utf-8")).get("types", {})
+            declared = {k.lower(): v for k, v in types.items() if isinstance(v, str)}
+        except (OSError, ValueError, AttributeError) as exc:
+            error = str(exc)
+    return {**declared, **BUILTIN_PROPERTY_TYPES}, error
 
 
 def path_suffixes(rel_stem: str) -> set[str]:
@@ -333,14 +430,41 @@ def base_findings(vault: Vault) -> list[AuditFinding]:
 # ---- 兩種模式共用的規則 ----
 
 
+def property_findings(rel: str, text: str, assigned: dict[str, str]) -> list[AuditFinding]:
+    """Obsidian 讀不出或會標警告的屬性：YAML 壞掉、型別與指定不符、用了屬性不支援的巢狀值。"""
+    data, error, line = load_frontmatter(text)
+    if error:
+        return [AuditFinding("bad-yaml", rel, line, f"frontmatter 讀不出來，Obsidian 不會顯示屬性：{error}")]
+    out: list[AuditFinding] = []
+    for key, value in data.items():
+        if value is None:
+            continue
+        kind = assigned.get(str(key).lower())
+        if kind in PROPERTY_TYPES and not PROPERTY_TYPES[kind][1](value):
+            message = f"{key} 須為{PROPERTY_TYPES[kind][0]}（實際：{value!r}）"
+        elif not (isinstance(value, (str, int, float)) or _is_text_list(value)):
+            message = f"{key} 用了 Obsidian 屬性不支援的值（實際：{value!r}）"
+        else:
+            continue
+        if isinstance(value, dict) or (isinstance(value, list) and any(isinstance(x, (dict, list)) for x in value)):
+            message += "；含「: 」或以 [ 開頭的文字要整串加引號"
+        at = next((n for n, s in enumerate(text.splitlines(), 1) if s.startswith(f"{key}:")), None)
+        out.append(AuditFinding("bad-property", rel, at, message, "warning"))
+    return out
+
+
 def common_findings(vault: Vault, index: str, rule: dict[str, Any]) -> list[AuditFinding]:
     out = [AuditFinding("unreadable", rel, None, f"無法以 UTF-8 讀取：{exc}") for rel, exc in vault.unreadable]
     if not (vault.root / index).is_file():
         out.append(AuditFinding("missing-index", index, None, "找不到總入口"))
+    assigned, types_error = assigned_types(vault.root)
+    if types_error:
+        out.append(AuditFinding("bad-property", ".obsidian/types.json", None, f"讀不出屬性型別：{types_error}", "warning"))
     alias_owners: dict[str, list[str]] = {}
     stem_owners: dict[str, list[str]] = {}
     for note in vault.notes:
         stem_owners.setdefault(note.path.stem.casefold(), []).append(note.rel)
+        out.extend(property_findings(note.rel, note.text, assigned))
         out.extend(
             AuditFinding("broken-link", note.rel, line, f"[[{target}]] 找不到目標")
             for line, target in note.links
@@ -723,6 +847,8 @@ def diagnose(vault_dir: Path, names: dict[str, str] | None = None, rules: dict[s
 
 TEMPLATE_SECTIONS = (
     ("structure", "結構模板缺漏", None),
+    ("bad-yaml", "frontmatter 讀不出來", None),
+    ("bad-property", "屬性值不符 Obsidian 型別", None),
     ("broken-link", "斷鏈", None),
     ("orphan", "孤兒筆記", None),
     ("missing-updated", "缺少 ISO updated", None),
@@ -745,6 +871,8 @@ GRAPH_SECTIONS = (
     ("forbidden-shell", "禁用舊式殼檔", None),
     ("duplicate-name", "重複檔名", None),
     ("deep-nesting", "超過深度上限的子目錄", None),
+    ("bad-yaml", "frontmatter 讀不出來", None),
+    ("bad-property", "屬性值不符 Obsidian 型別", None),
     ("broken-link", "斷鏈", None),
     ("base-error", "Bases 語法錯誤", None),
     ("unreachable-moc", "無法從 Index 到達的 MOC", None),
