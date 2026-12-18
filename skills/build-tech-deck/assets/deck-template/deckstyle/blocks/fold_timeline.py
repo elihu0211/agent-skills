@@ -1,7 +1,7 @@
 """`fold_timeline`：滾動起點評估（時間序列交叉驗證）的階梯條；每次模擬考一列，看得出學到哪、隔離幾天、考哪段。
 
 訓練期切成若干段（`segments`，寬度依天數），第 k 次模擬考學前 `learn` 段、考緊接著的下一段。學習條在該段交界前
-`gap` 天結束（這幾天畫斜線，答案落進考試段、不拿來學），考試條從交界起 `exam` 天，之後 `rest` 天不再出題。
+`gap` 天結束（這幾天畫斜線，答案落進考試段、不列入訓練），考試條從交界起 `exam` 天，之後 `rest` 天不再出題。
 所有位置由天數換算，不手擺。段可寫 `start`（段首日，顯示在天數前）。每次模擬考可寫一句 `caption`：放在該列條的右側、階梯留出的空位（單行、放不下就停；段界虛線畫到說明左緣為止）。同一頁的資料劃分（訓練期、測試期）與回測由旁邊的 `kpi`、`cards` 或 `banner` 說明。
 """
 
@@ -85,9 +85,9 @@ def _uniform(folds: Sequence[Mapping[str, Any]], key: str) -> int | None:
 def _legend(folds: Sequence[Mapping[str, Any]], unit: str) -> list[tuple[str, str]]:
     """圖例：（色塊種類, 文字）。沒有任何模擬考用到的種類不列。"""
     gap, rest, exam = _uniform(folds, "gap"), _uniform(folds, "rest"), _uniform(folds, "exam")
-    out = [("learn", "拿來學的日子")]
+    out = [("learn", "訓練日")]
     if any(f.get("gap", 0) for f in folds):
-        out.append(("gap", f"隔離 {gap} {unit}（不學）" if gap else "隔離（不學）"))
+        out.append(("gap", f"隔離 {gap} {unit}（不訓練）" if gap else "隔離（不訓練）"))
     out.append(("exam", f"出題日 {exam} {unit}" if exam else "出題日"))
     if any(f.get("rest", 0) for f in folds):
         out.append(("rest", f"不出題 {rest} {unit}" if rest else "不出題"))

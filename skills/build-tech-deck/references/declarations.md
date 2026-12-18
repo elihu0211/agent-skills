@@ -139,7 +139,7 @@ legend:            # 寫的順序就是圖例的順序
 ```yaml
 cover-figure:
   layers:                                      # 由上而下，至少兩層
-    - {tag: L4, note: 雲端, title: 跨廠派工與主檔, sub: 全廠只有一份}
+    - {tag: L4, note: 雲端, title: 跨廠派工與主檔, sub: 全廠僅一份}
     - {title: 工業安全隔離區, style: boundary}
     - tag: L3 / L2
       note: 廠內邊緣

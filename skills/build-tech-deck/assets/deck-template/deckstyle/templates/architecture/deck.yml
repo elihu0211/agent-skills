@@ -9,7 +9,7 @@
 # - 佈局：欄距、列距、金字塔的斜度、箭頭與屋頂的比例在引擎 design.yml 的 diagram，改一處全部簡報一起變。
 title: |-
   倉儲系統分六種圖
-  一頁只講一個結構
+  每頁呈現一個結構
 subtitle: 整體、分層、支柱、樞紐與交接各有畫法
 category: 資訊處｜系統架構
 short-title: 倉儲系統 · 架構圖範本
@@ -23,7 +23,7 @@ slides:
 # 一層佔兩列時寫 row-span；只交代脈絡、不在系統範圍的層寫 dash，方框虛線、灰字，接到它的線也是虛線。跨層的邊不寫出入邊：引擎從上下進出，收進同一節點的幾條邊在層間併成一軌；
 # 跨欄的中介層（col-span）對上下每個節點各拉一條垂直線。一層裡沒有的關係就留白，不硬接。
 - ref: 整體
-  title: 新增的整合層架在既有系統之上，原系統不必改
+  title: 新增整合層建於既有系統之上，原系統無須修改
   blocks:
   - block: arch-graph
     align: center
@@ -31,17 +31,17 @@ slides:
     rows: 5
     bands:
     - {row: 0, title: 使用端}
-    - {row: 1, kind: green, title: 整合層, sub: 這次新建}
+    - {row: 1, kind: green, title: 整合層, sub: 本次新建}
     - {row: 2, row-span: 2, title: 既有環境, sub: 系統與設備}
     - {row: 4, title: 現場, sub: 僅示意, dash: true}
     nodes:
     - {id: dash, col: 1, row: 0, kind: white, title: 戰情看板}
     - {id: plan, col: 2, row: 0, kind: white, title: 補貨預測}
     - {id: ship, col: 3, row: 0, kind: white, title: 出貨分析}
-    - {id: take, col: 0, row: 1, kind: green, title: 收資料, sub: 驗格式}
-    - {id: match, col: 1, row: 1, kind: green, title: 對品號, sub: 一物一號}
-    - {id: check, col: 2, row: 1, kind: green, title: 查規則, sub: 不合就退}
-    - {id: store, col: 3, row: 1, kind: blue, title: 統一庫存, sub: 各倉同一份}
+    - {id: take, col: 0, row: 1, kind: green, title: 接收資料, sub: 驗證格式}
+    - {id: match, col: 1, row: 1, kind: green, title: 比對品號, sub: 品號唯一}
+    - {id: check, col: 2, row: 1, kind: green, title: 規則檢核, sub: 不符即退}
+    - {id: store, col: 3, row: 1, kind: blue, title: 統一庫存, sub: 各倉共用一份}
     - {id: oms, col: 0, row: 2, kind: white, title: 訂單系統}
     - {id: wms, col: 1, row: 2, kind: white, title: 倉儲系統}
     - {id: tms, col: 2, row: 2, kind: white, title: 運輸系統}
@@ -65,12 +65,12 @@ slides:
     - {from: store, to: plan}
     - {from: store, to: dash}
   - block: note
-    lines: [四套系統兩兩互接要六條介面，經整合層只要四條]
+    lines: [四套系統兩兩互接需六條介面，經整合層僅需四條]
   notes: 由下往上讀。既有系統照常運作，整合層收四套系統的資料，對好品號、查過規則才寫成一份庫存，使用端都讀這一份。
 # 分層金字塔：pyramid 由上而下列出節點，引擎依文字算出上窄下寬；連線標籤寫清楚往下與往上各傳什麼。
 # 方向箭頭 shape: arrow-down／arrow-up 用 row-span 貫穿各層；兩支寫在同一格，引擎左右平分。箭頭不接連線、不放徽章。
 - ref: 分層
-  title: 計畫往下傳、實績往上報，越靠現場設備越多
+  title: 計畫下達、實績回報，愈近現場設備愈多
   blocks:
   - block: arch-graph
     cols: 4
@@ -91,11 +91,11 @@ slides:
     - {from: plan, to: run, label: 出貨單↓ 庫存↑, arrow: both}
     - {from: run, to: site, label: 指令↓ 狀態↑, arrow: both}
   - block: note
-    lines: [中間層同時接得到計畫與現場，導入時先做這一層]
+    lines: [中間層同時銜接計畫與現場，導入時優先建置]
   notes: 由上往下是計畫變成指令，由下往上是狀態變成實績。越下層設備越多，所以畫得越寬。
 # 屋型圖：屋頂是目標（shape: roof）、中間是支柱、底下是地基；層與層之間靠位置說明關係，不拉連線。
 - ref: 支柱
-  title: 準時出貨靠兩根支柱，地基是儲位與盤點紀律
+  title: 準時出貨依兩大支柱，地基為儲位與盤點紀律
   blocks:
   - block: arch-graph
     cols: 3
@@ -103,17 +103,17 @@ slides:
     nodes:
     - {id: goal, col: 0, row: 0, col-span: 3, shape: roof, kind: solid_dark, title: 當日訂單當日出貨, sub: 錯發、漏發與破損同時下降}
     - {id: flow, col: 0, row: 1, row-span: 2, kind: blue, title: 順流揀貨, sub: "依波次合併訂單\n路線不折返\n缺貨先補再揀"}
-    - {id: team, col: 1, row: 1, row-span: 2, kind: white, title: 現場人員, sub: "一人會兩站\n異常當場回報"}
+    - {id: team, col: 1, row: 1, row-span: 2, kind: white, title: 現場人員, sub: "一人兼通兩站\n異常即時回報"}
     - {id: check, col: 2, row: 1, row-span: 2, kind: blue, title: 當站檢核, sub: "掃碼比對品項\n重量不符即停\n封箱前拍照"}
     - {id: slot, col: 0, row: 3, kind: gray, title: 儲位管理, sub: 一物一位}
     - {id: count, col: 1, row: 3, kind: gray, title: 循環盤點, sub: 每日盤一區}
-    - {id: std, col: 2, row: 3, kind: gray, title: 標準作業, sub: 圖示貼在站點}
+    - {id: std, col: 2, row: 3, kind: gray, title: 標準作業, sub: 站點張貼圖示}
   - block: note
-    lines: [地基不穩時，加人加設備只會更快揀錯]
+    lines: [地基不穩時，增加人力與設備只會放大揀錯]
   notes: 屋頂是目標，兩側是做法，中間是執行的人，底下是三項日常紀律。
 # 樞紐整合：左邊來源各說各話（dashed），中間轉成同一種介面，右邊用戶端只學一種（green）。
 - ref: 樞紐
-  title: 設備先轉成共通介面，新系統只要接一次
+  title: 設備先轉為共通介面，新系統僅需串接一次
   blocks:
   - block: arch-graph
     cols: 4
@@ -137,12 +137,12 @@ slides:
     - {from: hub, to: dash, kind: green, label: 訂閱}
     - {from: hub, to: fix, kind: green, label: 訂閱}
   - block: note
-    lines: [三種設備接三套系統，點對點要九條介面，經樞紐只要六條]
+    lines: [三種設備接三套系統，點對點需九條介面，經樞紐僅需六條]
   notes: 虛線是各廠專屬的接法，綠線是共通介面。新增一套系統時，左半邊完全不用動。
 # 匯整判斷：好幾筆輸入要過同一套處理才有結果時，用 gates 在兩列之間放一條處理層，above 寫它下面那一列。
 # 邊照舊從輸入連到結果；穿過處理層的幾條邊併成一支箭頭，不另寫處理層的節點與說明。
 - ref: 判斷
-  title: 三套系統的紀錄過同一套規則，才知道能不能出貨
+  title: 三套系統紀錄經同一規則檢核，方可判定出貨
   blocks:
   - block: arch-graph
     align: center
@@ -154,7 +154,7 @@ slides:
     - {id: order, col: 0, row: 0, kind: white, title: 訂單系統, sub: 客戶與交期}
     - {id: stock, col: 1, row: 0, kind: white, title: 倉儲系統, sub: 可用庫存}
     - {id: check, col: 2, row: 0, kind: white, title: 品檢系統, sub: 抽驗結果}
-    - {id: ship, col: 0, row: 1, col-span: 3, kind: green, title: 能不能出貨, sub: 缺哪一項一起列出}
+    - {id: ship, col: 0, row: 1, col-span: 3, kind: green, title: 可否出貨, sub: 缺項一併列出}
     edges:
     - {from: order, to: ship}
     - {from: stock, to: ship}
@@ -162,7 +162,7 @@ slides:
 # 資料表結構（ER 圖）與類別圖：節點寫 fields，一列一個欄位；key 寫 PK、FK，type 與 note 用到才寫，引擎自己對齊成幾欄。
 # 連線由外鍵指向主鍵，標籤寫兩張表靠什麼相接。表名與欄名寫在 en 與 fields 裡，不會被當成看不懂的代號。
 - ref: 資料表
-  title: 四張表靠訂單編號與品號相接，庫存只有一份
+  title: 四張表以訂單編號與品號關聯，庫存僅一份
   blocks:
   - block: arch-graph
     cols: 2
@@ -215,11 +215,11 @@ slides:
     - {from: item, to: goods, label: 品號}
     - {from: stock, to: goods, label: 品號}
   - block: note
-    lines: [四個倉共用一張庫存表，盤點只要對一次帳]
+    lines: [四個倉共用一張庫存表，盤點僅需核對一次]
   notes: 箭頭由外鍵指向主鍵。訂單明細同時接訂單與品項主檔，庫存只接品項主檔，所以換訂單系統時庫存表不用改。
 # 跨角色交接：泳道的 edge-label 寫在「進到這一步」的箭頭上，說明交出去的是什麼；只寫在換泳道的步驟，第一步沒有。
 - ref: 交接
-  title: 一張訂單換手四次，每次都留下可追的紀錄
+  title: 一張訂單交接四次，每次均留下可追溯紀錄
   blocks:
   - block: swimlane
     lanes:
@@ -233,5 +233,5 @@ slides:
     - {lane: 1, kind: indigo, title: 彙整結果, sub: 完成 58 箱, edge-label: 實績↑}
     - {lane: 0, kind: blue, title: 扣帳補貨, sub: 缺 2 箱補單, edge-label: 回報↑}
   - block: note
-    lines: [缺的兩箱由訂單系統補單，不在現場口頭處理]
+    lines: [短缺兩箱由訂單系統補單，不於現場口頭處理]
   notes: 箭頭上寫的是交接物。往下交的是出貨單與任務，往上交的是實績與回報。

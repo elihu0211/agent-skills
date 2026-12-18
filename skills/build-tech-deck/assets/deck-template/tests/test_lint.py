@@ -98,6 +98,20 @@ def test_scan_names_builtin_rules(text: str, label: str) -> None:
     assert any(label in found for found, _ in lint.scan_names(text))
 
 
+@pytest.mark.parametrize("text", ["異常單照舊", "廠內系統送來", "還沒加測", "資料表供實作備查", "再跑 Pellet"])
+def test_scan_names_flags_colloquial_and_memo_wording(text: str) -> None:
+    assert [label for label, _ in lint.scan_names(text)] == ["口語與備忘語"]
+
+
+def test_scan_names_leaves_formal_lookalikes_alone() -> None:
+    assert lint.scan_names("比對到同一設備；接著劑塗佈；送主管機關備查；尚未加測") == []
+
+
+def test_colloquial_wording_is_allowed_in_notes(build_spec: Build) -> None:
+    path = build_spec(one_slide([("note", {"lines": ["異常單維持原版"]})], notes="異常單照舊，還沒結案"))
+    assert lint.lint_names(path) == []
+
+
 def test_scan_names_clean_text() -> None:
     assert lint.scan_names("法規檢索與租戶入口，ISO/IEC 17788 與 PostgreSQL") == []
 

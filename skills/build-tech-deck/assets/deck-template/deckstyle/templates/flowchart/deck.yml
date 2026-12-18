@@ -13,9 +13,9 @@
 # - groups 把同一個角色或系統的節點圈起來（虛線框加標題），一個節點只屬一組。
 # - 字放不下、連線穿過節點、標籤被擋住或圖超出版面，建置會停下並說明怎麼改（改 direction、拆頁或縮短字）。
 title: |-
-  請款改走線上核銷
-  結案天數由 12 天縮到 4 天
-subtitle: 三項查核同時跑，退件只剩一次來回
+  請款改採線上核銷
+  結案天數由 12 天縮至 4 天
+subtitle: 三項查核並行，退件僅剩一次往返
 category: 財務處｜流程改善
 short-title: 線上請款 · 流程改善
 output-file: claims-flow-demo
@@ -26,7 +26,7 @@ notes: 今天請大家同意下季起全面改走線上請款：試辦兩個月�
 slides:
 # 摘要：整條新流程一頁看完；步驟少、每步字少，用 LR 排成一列，上方放成效。
 - ref: 摘要
-  title: 新流程五步走完，申請人只上傳一次單據
+  title: 新流程五步完成，申請人僅上傳一次單據
   blocks:
   - block: kpi
     items:
@@ -39,7 +39,7 @@ slides:
     - {id: apply, shape: terminal, title: 提出請款}
     - {id: upload, shape: io, title: 上傳單據}
     - {id: check, shape: subprocess, title: 自動查核}
-    - {id: approve, title: 主管核准, sub: 只看例外}
+    - {id: approve, title: 主管核准, sub: 僅審例外}
     - {id: pay, shape: terminal, title: 撥款, kind: green}
     edges:
     - {from: apply, to: upload}
@@ -50,14 +50,14 @@ slides:
   notes: 新流程只有五步，申請人上傳一次單據，之後由系統查核、主管只看例外，平均四天撥款。
 # 現況：判斷加退件回圈。判斷的第一條出邊（是）直走，否往旁邊開；退回後重審是回頭邊，自動繞到圖外側。
 - ref: 現況
-  title: 紙本流程缺件就退回重跑，一張單平均來回 2.4 次
+  title: 紙本流程缺件即退回重審，每單平均往返 2.4 次
   blocks:
   - block: flowchart
     nodes:
     - {id: receive, shape: terminal, title: 收單}
     - {id: complete, shape: decision, title: 憑證齊全}
-    - {id: sign, title: 主管簽核, sub: 平均等 5 天}
-    - {id: back, title: 退回補件, sub: 平均等 4 天, kind: amber}
+    - {id: sign, title: 主管簽核, sub: 平均等候 5 天}
+    - {id: back, title: 退回補件, sub: 平均等候 4 天, kind: amber}
     - {id: book, shape: terminal, title: 入帳付款}
     edges:
     - {from: receive, to: complete}
@@ -69,7 +69,7 @@ slides:
   notes: 紙本流程最耗時的是退件：缺一張憑證就整張退回，補件後從頭再審，一張單平均來回 2.4 次。
 # 做法：並行分岔與匯流。preparation 表示分派，三項查核同時跑，再匯進同一個判斷。
 - ref: 做法
-  title: 三項查核同時跑，全數通過就自動核准
+  title: 三項查核並行，全數通過即自動核准
   blocks:
   - block: flowchart
     nodes:
@@ -94,7 +94,7 @@ slides:
   notes: 三項查核彼此獨立，同時跑完才判定；全數通過就自動核准，只有例外才交給主管。
 # 做法：分組交棒。每個角色一組，跨組的邊就是交棒點；退回修正是回頭邊。
 - ref: 做法
-  title: 申請人、系統與會計各管一段，只在兩處交棒
+  title: 申請人、系統與會計分段負責，僅兩處交接
   blocks:
   - block: flowchart
     direction: LR
@@ -117,7 +117,7 @@ slides:
   notes: 申請人只負責填單與上傳，系統辨識並比對金額，會計抽核後入帳。交棒只有送出與比對通過兩處，比對不符就退回申請人修正。
 # 做法：資料流。io、database、document、manual 分別是輸入、資料庫、產出的文件與人工作業；connector 接到別頁。
 - ref: 做法
-  title: 單據只存一份主檔，核銷單與月報都由它產生
+  title: 單據僅存一份主檔，核銷單與月報均由此產生
   blocks:
   - block: flowchart
     nodes:
