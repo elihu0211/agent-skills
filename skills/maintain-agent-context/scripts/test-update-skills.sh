@@ -181,5 +181,73 @@ out="$(answer y start -- bash "$ROOT/updater.sh" 2>&1)"; rc=$?
 check "查不到規則、直推被遠端拒絕：保留 worktree，直推與開 PR 兩種指令都給" bash -c '
   [[ "$3" -eq 0 && "$2" == 2 && "$1" == *"push origin HEAD:trunk"* && "$1" == *"gh pr create --base trunk --head chore/skills-update-"* ]]' _ "$out" "$(count)" "$rc"
 
+# ── --trust：受信任來源＋pre-push 守門才自動併入 ─────────────────────────
+unset FAKE_GH
+# locked <名稱>：fresh 之後加上鎖定檔（demo 來自 acme/skills）與會被 GATE_FAIL 擋下的 pre-push
+locked() {
+  fresh "$1"
+  lockfile acme/skills 1 > "$P/pkg/skills-lock.json"
+  git -C "$P" add -A; git -C "$P" commit -qm lock; git -C "$P" push -q origin trunk
+  printf '#!/bin/sh\n[ -z "$GATE_FAIL" ]\n' > "$P/.git/hooks/pre-push"; chmod +x "$P/.git/hooks/pre-push"
+}
+lockfile() { printf '{"skills":{"demo":{"source":"%s","sourceType":"github","computedHash":"%s"}}}\n' "$1" "$2"; }
+# updater <名稱> <額外指令>：改技能與鎖定檔雜湊，再做額外的事
+updater() {
+  { cat "$ROOT/updater.sh"; printf '%s\n' "sed 's/\"1\"/\"2\"/' skills-lock.json > lock.tmp && mv lock.tmp skills-lock.json" "$2"; } > "$ROOT/$1.sh"
+}
+updater bump true
+auto() { run start --trust acme/skills -- bash "$ROOT/${1:-bump}.sh"; }
+pushed() { [ "$(git -C "$W/origin.git" show trunk:$SKILL/SKILL.md)" = v2 ]; }
+# held <名稱> <說明中必有的字> <updater>：不自動併入、保留 worktree、講明原因
+held() {
+  out="$(auto "$3" 2>&1)"; rc=$?
+  check "$1：不自動併入" bash -c '[[ "$1" -eq 0 && "$2" == 2 && "$3" == *"不自動併入"* && "$3" == *"$4"* ]]' _ "$rc" "$(count)" "$out" "$2"
+  if pushed; then bad "（$1：沒有推送）" "trunk 被改了"; else ok "（$1：沒有推送）"; fi
+}
+
+locked trusted
+check "受信任來源：沒有終端機也併入、結束碼 0" auto
+check "（已推上、worktree 與分支已移除）" test "$(count)" = 1 -a -z "$(git -C "$P" branch --list 'chore/*')"
+check "（遠端拿到新版）" pushed
+check "（主工作目錄已快轉且乾淨）" synced
+
+locked untrusted
+lockfile other/skills 1 > "$P/pkg/skills-lock.json"; git -C "$P" commit -qam other; git -C "$P" push -q origin trunk
+held "來源不在信任清單" "demo" bump
+
+locked nogate
+rm "$P/.git/hooks/pre-push"
+held "沒有 pre-push 守門" "守門" bump
+
+locked outside
+updater outside 'echo x >> ../README.md'
+held "改到技能以外的檔案" "README.md" outside
+
+locked added
+updater added 'mkdir -p .agents/skills/extra && echo e > .agents/skills/extra/SKILL.md && sed "s#\"demo\"#\"extra\":{\"source\":\"acme/skills\",\"sourceType\":\"github\"},\"demo\"#" skills-lock.json > l && mv l skills-lock.json'
+held "多出一個技能" "extra" added
+
+locked moved
+updater moved 'sed "s#acme/skills#evil/skills#" skills-lock.json > l && mv l skills-lock.json'
+held "來源被換掉" "demo" moved
+
+locked gatefail
+GATE_FAIL=1 auto >/dev/null 2>&1; rc=$?
+check "守門沒過：結束碼 1、保留 worktree" test "$rc" -eq 1 -a "$(count)" = 2
+if pushed; then bad "（守門沒過：沒有推送）" "trunk 被改了"; else ok "（守門沒過：沒有推送）"; fi
+printf 'wip\n' > "$(tree)/wip.txt"
+run finish --trust acme/skills >/dev/null 2>&1
+if pushed; then bad "worktree 有未提交的東西時不自動併入" "trunk 被改了"; else ok "worktree 有未提交的東西時不自動併入"; fi
+rm "$(tree)/wip.txt"
+check "守門恢復後 finish --trust 自動併入上一份" run finish --trust acme/skills
+check "（已收尾）" test "$(count)" = 1 -a "$(cat "$P/$SKILL/SKILL.md")" = v2
+
+locked trustedpr
+forge trustedpr deletion non_fast_forward pull_request
+out="$(auto 2>&1)"; rc=$?
+check "只接受 PR：自動開 PR、不直推、結束碼 1" bash -c '[[ "$1" -eq 1 && "$2" == *"https://example.test/pull/1"* && -e "$3/created" ]]' _ "$rc" "$out" "$FAKE_GH"
+if pushed; then bad "（沒有直推預設分支）" "trunk 被改了"; else ok "（沒有直推預設分支）"; fi
+unset FAKE_GH
+
 printf '\n合計：%s passed, %s failed\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]

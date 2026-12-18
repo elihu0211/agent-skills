@@ -7,11 +7,15 @@
 
 直接在主工作目錄跑 `npx skills update` 會留下未提交變更；同一批更新由別處（另一個 session、排程 PR）
 併入後，這些變更會擋住快轉，內容相同 git 也拒絕。技能以 agent 的完整權限執行，diff 要先審：只有人在
-終端機前看過變更、回答 y，才併入遠端預設分支；沒有終端機（agent、排程）一律不推送。
+終端機前看過變更、回答 y，才併入遠端預設分支；沒有終端機（agent、排程）不推送。
+
+例外是呼叫端以 --trust OWNER/REPO 指名信任的來源：更新只動到這些來源的技能、worktree 沒有未提交的東西、
+而且 repo 有 pre-push 守門時，不詢問直接併入（有沒有終端機都一樣）；任一項不符就回到上面的規則。
+--trust 是技能擁有者替自己的自動化開的開關，agent 不自行加上。
 併入方式看遠端規則：預設分支只接受 PR（GitHub ruleset 的 pull_request、required_status_checks、merge_queue）
 就推更新分支並開 PR，否則直推。開 PR 需要 gh；不下 auto-merge，怎麼合併由該 repo 的規範決定。
 
-  update_skills.py start [-- 更新指令…]  從最新的遠端預設分支開 worktree、更新、提交
+  update_skills.py start [--trust OWNER/REPO]… [-- 更新指令…]  從最新的遠端預設分支開 worktree、更新、提交
   update_skills.py finish                併入後移除更新 worktree，主工作目錄快轉；手動更新擋住快轉時也用它
 
 結束碼：0 完成｜1 有東西要人處理（尚未併入的更新、和遠端不同的本機改動）｜2 跑不起來
@@ -20,6 +24,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import shutil
 import subprocess
@@ -252,6 +257,65 @@ def interactive() -> bool:
     return sys.stdin.isatty() and sys.stdout.isatty()
 
 
+def lock_entries(tree: Path, rev: str, path: str) -> dict[str, dict]:
+    """某個版本的 skills-lock.json；沒有或讀不懂回空字典（呼叫端因此不會自動併入）。"""
+    try:
+        return dict(json.loads(git(tree, "show", f"{rev}:{path}"))["skills"])
+    except (CannotRun, ValueError, KeyError, TypeError):
+        return {}
+
+
+def why_ask(repo: Repo, tree: Path, trusted: frozenset[str]) -> str | None:
+    """--trust 之下仍要人看的原因；可以自動併入回 None。"""
+    hook = Path(git(tree, "rev-parse", "--path-format=absolute", "--git-path", "hooks/pre-push").strip())
+    if not (hook.is_file() and os.access(hook, os.X_OK)):
+        return "這個 repo 沒有 pre-push 守門"
+    if status(tree):
+        return "更新 worktree 有未提交的東西"
+    base = git(tree, "merge-base", "HEAD", repo.target).strip()
+    lock = (repo.subdir / "skills-lock.json").as_posix()
+    old, new = lock_entries(tree, base, lock), lock_entries(tree, "HEAD", lock)
+
+    def ok(entry: object) -> bool:
+        return isinstance(entry, dict) and entry.get("sourceType") == "github" and entry.get("source") in trusted
+
+    changed = (n for n in old.keys() | new.keys() if old.get(n) != new.get(n))
+    if untrusted := sorted(n for n in changed if not (ok(old.get(n)) and ok(new.get(n)))):
+        return f"鎖定檔有不在信任清單的來源，或技能被增刪：{'、'.join(untrusted)}"
+    mine = tuple((repo.subdir / ".agents" / "skills" / n).as_posix() + "/" for n in new if ok(new[n]) and ok(old.get(n)))
+    if outside := sorted(p for p in names(tree, base, "HEAD") if p != lock and not p.startswith(mine)):
+        return f"改到受信任技能以外的檔案：{'、'.join(outside[:3])}"
+    return None
+
+
+def land(repo: Repo, tree: Path, branch: str, by_pr: bool) -> str | None:
+    """併入已獲准的更新。回傳 None 表示已直推併入；否則是接下來要人做的事（已開 PR、失敗）。"""
+    if by_pr:
+        base = git(tree, "merge-base", "HEAD", repo.target).strip()
+        url = open_pull_request(repo, tree, branch, git(tree, "diff", "--stat", base, "HEAD").rstrip())
+        return waiting_message(url, tree, branch) if url else pending_message(repo, tree, branch, by_pr)
+    if not succeeds(tree, "merge-base", "--is-ancestor", repo.target, "HEAD"):
+        if not succeeds(tree, "rebase", "--quiet", repo.target):
+            succeeds(tree, "rebase", "--abort")
+            print(f"rebase 到 {repo.target} 有衝突，沒有推送")
+            return pending_message(repo, tree, branch, by_pr)
+    # 不接管輸出：pre-push 可能跑數分鐘，也可能要人看失敗原因
+    if subprocess.run(["git", "push", repo.remote, f"HEAD:{repo.branch}"], cwd=tree).returncode:
+        return pending_message(repo, tree, branch, by_pr)
+    return None
+
+
+def auto_land(repo: Repo, tree: Path, branch: str, trusted: frozenset[str]) -> tuple[bool, str | None]:
+    """（有沒有走自動併入, land 的結果）。給了 --trust 卻不能自動時，說明原因。"""
+    if not trusted:
+        return False, None
+    if reason := why_ask(repo, tree, trusted):
+        print(f"不自動併入：{reason}")
+        return False, None
+    print(f"更新只動到受信任來源的技能，交給 pre-push 守門後併入 {repo.target}")
+    return True, land(repo, tree, branch, bool(branch) and requires_pull_request(tree, repo.branch))
+
+
 def offer_landing(repo: Repo, tree: Path, branch: str) -> str | None:
     """給終端機前的人看變更、問要不要併入。回傳 None 表示已直推併入；否則是接下來要人做的事（略過、已開 PR、失敗）。"""
     base = git(tree, "merge-base", "HEAD", repo.target).strip()
@@ -272,35 +336,27 @@ def offer_landing(repo: Repo, tree: Path, branch: str) -> str | None:
         if answer != "d":
             return pending_message(repo, tree, branch, by_pr)
         subprocess.run(["git", "diff", base, "HEAD"], cwd=tree)
-    if by_pr:
-        url = open_pull_request(repo, tree, branch, stat)
-        return waiting_message(url, tree, branch) if url else pending_message(repo, tree, branch, by_pr)
-    if not succeeds(tree, "merge-base", "--is-ancestor", repo.target, "HEAD"):
-        if not succeeds(tree, "rebase", "--quiet", repo.target):
-            succeeds(tree, "rebase", "--abort")
-            print(f"rebase 到 {repo.target} 有衝突，沒有推送")
-            return pending_message(repo, tree, branch, by_pr)
-    # 不接管輸出：pre-push 可能跑數分鐘，也可能要人看失敗原因
-    if subprocess.run(["git", "push", repo.remote, f"HEAD:{repo.branch}"], cwd=tree).returncode:
-        return pending_message(repo, tree, branch, by_pr)
-    return None
+    return land(repo, tree, branch, by_pr)
 
 
-def unsettled(repo: Repo, tree: Path, branch: str) -> str | None:
+def unsettled(repo: Repo, tree: Path, branch: str, trusted: frozenset[str]) -> str | None:
     """更新已在遠端預設分支上回 None；否則是要人處理的說明（已開 PR 的不再重開）。"""
     if is_landed(repo, tree):
         return None
     if url := branch and pull_request_url(tree, branch):
         return waiting_message(url, tree, branch)
+    automatic, rest = auto_land(repo, tree, branch, trusted)
+    if automatic:
+        return rest
     if interactive():
         return offer_landing(repo, tree, branch)
     return pending_message(repo, tree, branch, bool(branch) and requires_pull_request(tree, repo.branch))
 
 
-def finish(repo: Repo) -> list[str]:
+def finish(repo: Repo, trusted: frozenset[str] = frozenset()) -> list[str]:
     problems: list[str] = []
     for tree, branch in update_worktrees(repo):
-        if rest := unsettled(repo, tree, branch):
+        if rest := unsettled(repo, tree, branch, trusted):
             problems.append(rest)
         elif remove_worktree(repo, tree, branch):
             print(f"已移除併入完成的更新 worktree：{tree}")
@@ -315,11 +371,11 @@ def report(problems: list[str]) -> int:
     return 1 if problems else 0
 
 
-def start(repo: Repo, command: Sequence[str], worktree_dir: Path | None) -> int:
+def start(repo: Repo, command: Sequence[str], worktree_dir: Path | None, trusted: frozenset[str]) -> int:
     program = shutil.which(command[0])
     if not program:
         raise CannotRun(f"找不到 {command[0]}")
-    problems = finish(repo)
+    problems = finish(repo, trusted)
     if update_worktrees(repo):  # 疊第二份會在併入時互撞
         return report(problems)
     report(problems)  # 主工作目錄的本機改動不擋更新：併入後再跑 finish 收斂
@@ -345,6 +401,9 @@ def start(repo: Repo, command: Sequence[str], worktree_dir: Path | None) -> int:
     git(tree, "add", "--all")
     git(tree, "commit", "--quiet", "--message", COMMIT_MESSAGE)  # 失敗時 worktree 留著
 
+    automatic, rest = auto_land(repo, tree, branch, trusted)
+    if automatic:
+        return report([rest] if rest else finish(repo))
     if interactive():
         if (rest := offer_landing(repo, tree, branch)) is None:
             return report(finish(repo))
@@ -369,14 +428,17 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("action", choices=("start", "finish"))
     parser.add_argument("--root", type=Path, default=Path.cwd(), help="skills-lock.json 所在目錄（預設目前目錄）")
     parser.add_argument("--worktree-dir", type=Path, help="更新 worktree 放哪個目錄下（預設主工作目錄的上一層）")
+    parser.add_argument("--trust", action="append", default=[], metavar="OWNER/REPO",
+                        help="只動到這個來源的技能且 repo 有 pre-push 守門時，不詢問直接併入（可重複）")  # fmt: skip
     args = parser.parse_args(argv)
     if not command:
         parser.error("`--` 之後沒有指令")
     try:
         repo = open_repo(args.root.resolve())
+        trusted = frozenset(args.trust)
         if args.action == "start":
-            return start(repo, command, args.worktree_dir)
-        return report(finish(repo))
+            return start(repo, command, args.worktree_dir, trusted)
+        return report(finish(repo, trusted))
     except (CannotRun, OSError) as e:
         print(f"update_skills：{e}", file=sys.stderr)
         return 2
