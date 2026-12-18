@@ -5,7 +5,7 @@
 # 守門：`tests/test_template_coverage.py` 要求預設範本與本範本合起來涵蓋每個區塊的每個選填欄位；新增欄位時在這裡補一頁或加進既有頁。
 title: |-
   圖鑑：每種圖與每個欄位
-  都有一頁可以照抄
+  均有一頁可供套用
 subtitle: 趨勢、分布、結構與流程，共用一套版面規則
 category: 簡報引擎｜範本圖鑑
 short-title: 範本圖鑑
@@ -18,7 +18,7 @@ slides:
 # 折線：多條線時圖例預設顯示、數值標籤可關（labels: false）；vmin／vmax 釘死數值軸。
 # 要突顯的線寫語義 kind，其餘寫 gray；折線不收 highlight，也不收 refs（參考線只用在橫條與直條）。
 - ref: 趨勢
-  title: A、B 線漏刷率第 4 週降到 1% 以下，D 線仍有 1.3%
+  title: A、B 線漏刷率第 4 週降至 1% 以下，D 線仍為 1.3%
   blocks:
   - block: chart
     type: line
@@ -34,13 +34,13 @@ slides:
     vmin: 0
     vmax: 7
     side:
-    - {kind: green, title: A、B 線第 4 週降到 1% 以下, badge: 達標, body: 連續三週低於門檻。}
-    - {kind: red, title: D 線第 6 週仍在 1% 以上, badge: 未達標, body: 降幅變小，要查原因。}
+    - {kind: green, title: A、B 線第 4 週降至 1% 以下, badge: 達標, body: 連續三週低於門檻。}
+    - {kind: red, title: D 線第 6 週仍高於 1%, badge: 未達標, body: 降幅趨緩，須查明原因。}
   source: 資料來源：試點三條產線每週的掃碼事件；示例數據
   notes: 三條線都在下降，但只有 A、B 線在第 4 週穿過門檻；D 線降幅逐週縮小，要另外查。
 # 橫條加參考線：refs 的線貫穿全部長條，數值軸由 vmax 釘死（vmin 省略為 0）；超過線的長條用語義色標出。
 - ref: 趨勢
-  title: 四條線裡只有 D 線的補登延遲超過 30 分門檻
+  title: 四條線中僅 D 線補登延遲超過 30 分門檻
   blocks:
   - block: chart
     type: bar
@@ -56,12 +56,12 @@ slides:
     - {at: 30, label: 驗收門檻 30 分, kind: red}
     side:
     - {kind: red, title: D 線 35 分，超標 5 分, badge: 未達標, body: 班長補登集中在下班前。}
-    - {kind: green, title: 其餘三線都在 20 分內, badge: 達標, body: 進站即掃，不必補登。}
+    - {kind: green, title: 其餘三線均在 20 分內, badge: 達標, body: 進站即掃，無須補登。}
   source: 資料來源：試點前一個月四條產線的補登工單；示例數據
   notes: 門檻線貫穿全部長條，D 線是唯一越線的。
 # 圓餅：份額加總為 100%，類別不超過五個；圖例與數值標籤預設都開。
 - ref: 趨勢
-  title: 工時誤報占異常四成，補登流程是最大的缺口
+  title: 工時誤報占異常近五成，補登流程為最大缺口
   blocks:
   - block: chart
     type: pie
@@ -79,7 +79,7 @@ slides:
   notes: 四類互不重疊，合起來是全部異常。
 # 折線帶圖：折線名稱寫在線尾，不用圖例；實際值落在帶外才是異常。值寫 null 就在該處斷線。
 - ref: 趨勢
-  title: 前七週實際漏刷率都在預測帶內，第五週起低於 1%
+  title: 前七週實際漏刷率均在預測帶內，第五週起低於 1%
   blocks:
   - block: band-chart
     x-title: 試點週次
@@ -98,13 +98,13 @@ slides:
     - {point: 第 2 週, series: 預測, to-series: 實際, label: 差異 0.3 點, kind: red}
     - {point: 第 5 週, series: 實際, label: 首次達標, kind: green}
     side:
-    - {kind: green, title: 前七週都在預測帶內, badge: 正常, body: 沒有失控的週。}
-    - {kind: amber, title: 第 8 週尚未結算, badge: 未結算, body: 只有預測，實際值下週補上。}
+    - {kind: green, title: 前七週均在預測帶內, badge: 正常, body: 無失控週次。}
+    - {kind: amber, title: 第 8 週尚未結算, badge: 未結算, body: 僅有預測，實際值下週補登。}
   source: 資料來源：試點產線的週漏刷率與預測模型；第 8 週實際值尚未結算；示例數據
   notes: 淡色帶是預測的區間，藍線是實際。前七週實際值都在帶內，沒有失控的週；第八週實際值還沒結算，只有預測。
 # 目標達成圖：粗條是實際值，豎線是目標，底帶是分級（越低越深）；整張圖共用一條數值軸。
 - ref: 趨勢
-  title: A、C 線掃碼覆蓋率達標，B、D 線差 7 與 23 點
+  title: A、C 線掃碼覆蓋率達標，B、D 線低 7 與 23 點
   blocks:
   - block: bullet-chart
     x-title: 掃碼覆蓋率（%）
@@ -118,13 +118,13 @@ slides:
     - {label: D 線, actual: 72, target: 95, ranges: [60, 85, 100], kind: red}
     side:
     - {kind: green, title: A、C 線達標, badge: 達標, body: 覆蓋率 96% 與 97%，高於 95%。}
-    - {kind: red, title: D 線差 23 點, badge: 最大缺口, body: 仍在中間那一級的底部。}
+    - {kind: red, title: D 線低 23 點, badge: 最大缺口, body: 仍處中級區間下緣。}
   source: 資料來源：試點期間各線的掃碼事件與應掃工單；示例數據
   notes: 粗條是覆蓋率，豎線是九十五的目標。底帶分三級，六十以下最深。D 線還在中間那一級，缺口最大。
 # 統計圖：區間圖回答「差異是不是隨機的」；區間跨過參考線（這裡是 0）就看不出差異，數字同時印在右側。
 # 主推論列寫 highlight: true、小字寫 sub，需要與敏感度或待觀察列分隔時在該列寫 section，並在參考線兩側標方向提示（dir-left／dir-right）。
 - ref: 比較
-  title: A、B 線的漏刷率降幅確定，D 線還看不出差異
+  title: A、B 線漏刷率降幅顯著，D 線尚無顯著差異
   blocks:
   - block: interval-chart
     x-title: 漏刷率變化（百分點，95% 信賴區間）
@@ -140,13 +140,13 @@ slides:
     - {label: B 線, sub: 試點四週（24 天）, est: -5.2, lo: -7.4, hi: -3.0, kind: green}
     - {label: D 線, sub: 樣本較少（12 天）, est: -1.1, lo: -2.9, hi: 0.7, kind: gray, section: 待觀察產線}
     side:
-    - {kind: green, title: A、B 線可以直接推, badge: 顯著, body: 區間整段在 0 的左邊}
-    - {kind: gray, title: D 線再觀察兩週, badge: 未達標, body: 區間跨過 0，樣本還不夠}
+    - {kind: green, title: A、B 線可直接推行, badge: 顯著, body: 區間全段位於 0 左側}
+    - {kind: gray, title: D 線續觀察兩週, badge: 未達標, body: 區間跨越 0，樣本不足}
   source: 資料來源：試點前後各四週的漏刷紀錄，信賴區間以週為單位估計；示例數據
   notes: 主試點 A 線以淺綠底色高亮，下方分區列出樣本較少的待觀察產線。三條線漏刷率都下降，但 D 線的區間從負二點九延伸到正零點七，跨過零，現有資料不能排除只是隨機波動；A、B 線整段都在零的左邊，可以直接推。
 # 並排分組面板：每個面板帶標題與一組註記，weight 決定相對寬度（預設等寬）。
 - ref: 比較
-  title: 自建三年總成本較低，代價是人力與上線時間
+  title: 自建三年總成本較低，惟人力與時程較高
   blocks:
   - block: table
     col-w: [2, 2, 2]
@@ -161,8 +161,8 @@ slides:
       kind: blue
       weight: 1.2
       items:
-      - {kind: green, title: 控制力高, badge: 優勢, body: 流程與資料自己掌握}
-      - {kind: red, title: 人力成本高, badge: 要三人, body: 需要三人維運}
+      - {kind: green, title: 控制力高, badge: 優勢, body: 流程與資料自主掌握}
+      - {kind: red, title: 人力成本高, badge: 需三人, body: 需要三人維運}
       - {kind: red, title: 上線較慢, badge: 六個月, body: 約六個月}
     - title: 外購
       kind: amber
@@ -176,7 +176,7 @@ slides:
 # note 的 bold 把結論改成墨色粗體；cards 的 bullet: false 讓內文當一句話而不是條列，badge 是標題右側的判定徽章。
 # 覆寫只留給改寫也省不掉的頁；預設字級放得下就不要寫。
 - ref: 比較
-  title: 三個月內先補齊兩項，風險與成本都在可控範圍
+  title: 三個月內先完成兩項，風險與成本均可控
   blocks:
   - block: table
     col-w: [3, 2, 2, 5]
@@ -189,12 +189,12 @@ slides:
     bullet: false
     items:
     - {kind: green, title: 離線補送, badge: 先做, body: 斷網時資料不遺失。}
-    - {kind: green, title: 規則校準, badge: 先做, body: 誤攔歸零才進下一波。}
-    - {kind: amber, title: 全廠推廣, badge: 後做, body: 等兩波成效出來再決定。}
+    - {kind: green, title: 規則校準, badge: 先做, body: 誤攔歸零方進下一波。}
+    - {kind: amber, title: 全廠推廣, badge: 後做, body: 依兩波成效再決定。}
   - block: banner
     kind: blue
-    title: 先做離線補送與規則校準，全廠推廣等兩波成效
-    body: 前兩項成本低、風險低；第三項要等試點結果。
+    title: 先行離線補送與規則校準，全廠推廣視兩波成效
+    body: 前兩項成本低、風險低；第三項須待試點結果。
     tfs: 20
     bfs: 14
   - block: note
@@ -204,7 +204,7 @@ slides:
   notes: 前兩項成本低、風險低，先做；全廠推廣放到兩波成效出來之後再決定。
 # 直方圖看分布形狀：中位數與平均的距離就是長尾的證據；標線位置由數值決定，標籤重疊時自動錯開。
 - ref: 分布
-  title: 多數工單 20 分內補登，長尾把平均拉到 22 分
+  title: 多數工單 20 分內補登，長尾使平均升至 22 分
   blocks:
   - block: histogram
     x-title: 補登延遲（分鐘）
@@ -217,13 +217,13 @@ slides:
     - {at: 16, label: 中位數 16 分, kind: green}
     - {at: 22, label: 平均 22 分, kind: red}
     side:
-    - {kind: green, title: 一半工單 16 分內補登, badge: 中位數, body: 多數人當天就補完。}
-    - {kind: red, title: 長尾把平均拉到 22 分, badge: 離群, body: 超過一小時的有十幾張。}
+    - {kind: green, title: 一半工單 16 分內補登, badge: 中位數, body: 多數於當日補登。}
+    - {kind: red, title: 長尾使平均升至 22 分, badge: 離群, body: 逾一小時者十餘張。}
   source: 資料來源：試點前一個月 330 張補登工單的時間戳；示例數據
   notes: 一半的工單十六分鐘內就補登了，但超過一小時的十幾張把平均拉到二十二分鐘。要改善的是長尾，不是整體。
 # 箱形圖比較多組分布：組可以給原始數值（引擎算四分位數），也可以給算好的五個位置；水平參考線標門檻。
 - ref: 分布
-  title: A、B 線的補登延遲多在 30 分內，D 線一半超標
+  title: A、B 線的補登延遲多在 30 分內，D 線半數超標
   blocks:
   - block: boxplot
     y-title: 補登延遲（分鐘）
@@ -238,13 +238,13 @@ slides:
     - {label: C 線, values: [3, 5, 8, 11, 14, 17, 20, 24, 27, 31, 36, 52], kind: blue}
     - {label: D 線, low: 6, q1: 19, median: 35, q3: 52, high: 81, kind: red}
     side:
-    - {kind: green, title: A、B 線多在 30 分內, badge: 達標, body: 箱子與鬚都在門檻下。}
-    - {kind: red, title: D 線中位數 35 分, badge: 超標, body: 一半工單越過門檻。}
+    - {kind: green, title: A、B 線多在 30 分內, badge: 達標, body: 箱體與鬚線均低於門檻。}
+    - {kind: red, title: D 線中位數 35 分, badge: 超標, body: 半數工單超過門檻。}
   source: 資料來源：試點前一個月四條產線的補登工單；示例數據
   notes: 箱子是中間一半工單的範圍，粗線是中位數，鬚是不算離群的最遠點，圓點是離群值。D 線的中位數三十五分鐘，已經在門檻之上。
 # 熱圖（sequential）：單一方向的數量，格色從淺到深；沿用 kind 指定色相，vmin、vmax 釘死色階兩端，兩張熱圖才比得起來。
 - ref: 分布
-  title: 週一與週五下班前的漏刷最多，夜班全週都低
+  title: 週一與週五下班前的漏刷最多，夜班全週偏低
   blocks:
   - block: heatmap
     scale: sequential
@@ -263,13 +263,13 @@ slides:
     - [5, 10, 2]
     - [7, 19, 4]
     side:
-    - {kind: amber, title: 中班週一與週五各 17、19 次, badge: 集中, body: 下班前趕工，補掃容易漏。}
-    - {kind: gray, title: 夜班每天不超過 4 次, badge: 穩定, body: 人少、節奏固定。}
+    - {kind: amber, title: 中班週一與週五各 17、19 次, badge: 集中, body: 下班前趕工，補掃易遺漏。}
+    - {kind: gray, title: 夜班每日不超過 4 次, badge: 穩定, body: 人少、節奏固定。}
   source: 資料來源：試點四週各班別的漏刷紀錄，單位為次；示例數據
   notes: 顏色越深漏刷越多；兩個高點都落在中班，先從這兩個時段抽查。
 # 熱圖：格色深淺對應數值，diverging 以 0 為中心、正負兩色；格內字色依底色自動選墨色或白色。
 - ref: 診斷
-  title: 掃碼越多漏刷越少，漏刷、延遲與重工成本同升
+  title: 掃碼愈多漏刷愈少，漏刷、延遲與重工成本同升
   blocks:
   - block: heatmap
     scale: diverging
@@ -288,13 +288,13 @@ slides:
     - [-0.22, 0.71, 1.00, 0.58]
     - [-0.18, 0.64, 0.58, 1.00]
     side:
-    - {kind: red, title: 漏刷與延遲相關 0.71, badge: 同向, body: 同一條因果鏈的兩個環節。}
-    - {kind: blue, title: 掃碼次數與漏刷相關 -0.34, badge: 反向, body: 掃得越多漏得越少。}
+    - {kind: red, title: 漏刷與延遲相關 0.71, badge: 同向, body: 兩項指標同向變動。}
+    - {kind: blue, title: 掃碼次數與漏刷相關 -0.34, badge: 反向, body: 掃碼愈多漏刷愈少。}
   source: 資料來源：試點 28 天的逐日彙整；皮爾森相關係數；示例數據
   notes: 藍色是同向、紅色是反向。漏刷件數和補登延遲、重工成本的相關都在零點六以上，是一條因果鏈的三個環節；掃碼次數和它們都是負相關，掃得越多漏得越少。相關不等於因果，這裡只用來決定先看哪個指標。
 # 診斷圖：parity 看預測貼不貼著 y = x 對角線；residual 看殘差有沒有規律。點數上限 600，更多先抽樣。
 - ref: 診斷
-  title: 28 天預測貼著對角線，平均誤差 1.1 件
+  title: 28 天預測貼近對角線，平均誤差 1.1 件
   blocks:
   - block: diagnostic-plot
     type: parity
@@ -304,14 +304,14 @@ slides:
     baseline-label: 預測等於實際
     kind: blue
     side:
-    - {kind: green, title: 點沿著對角線散開, badge: 無偏誤, body: 沒有整體偏高或偏低。}
-    - {kind: amber, title: 件數越大離線越遠, badge: 要盯, body: 20 件以上的誤差到 3 件。}
+    - {kind: green, title: 點位沿對角線分布, badge: 無偏誤, body: 無整體偏高或偏低。}
+    - {kind: amber, title: 件數愈大偏離愈大, badge: 須關注, body: 20 件以上誤差達 3 件。}
     points: [[2.5, 1.7], [3.0, 2.9], [3.3, 2.2], [3.4, 2.2], [3.6, 3.3], [4.6, 4.5], [4.6, 5.1], [5.2, 4.0], [5.3, 4.2], [6.9, 8.3], [8.3, 8.4], [9.1, 8.3], [11.3, 11.7], [11.5, 8.7], [14.6, 15.6], [14.7, 15.3], [14.9, 14.2], [15.1, 15.4], [16.1, 15.5], [16.2, 19.8], [16.6, 14.5], [16.7, 18.5], [17.0, 16.1], [18.0, 17.8], [19.5, 20.3], [20.0, 17.9], [20.5, 23.7], [21.3, 20.3]]
   source: 資料來源：試點 28 天的異常件數預測與日報；示例數據
   notes: 每個點是一天，橫軸是預測、縱軸是實際，虛線是預測等於實際。點大致沿著線散開，沒有明顯偏上或偏下；件數越大離線越遠，是之後要盯的地方。
 # 殘差圖：點散在 y = 0 附近、沒有彎曲或喇叭形，代表模型沒有漏掉的規律；baseline-label 標在 y = 0 的線上。
 - ref: 診斷
-  title: 殘差在零附近隨機散開，沒有留下未解釋的規律
+  title: 殘差於零附近隨機分布，無未解釋的規律
   blocks:
   - block: diagnostic-plot
     type: residual
@@ -322,14 +322,14 @@ slides:
     kind: indigo
     points: [[2.5, -0.8], [3.0, -0.1], [3.4, -1.2], [4.6, 0.6], [5.3, -1.1], [6.9, 1.4], [8.3, 0.1], [9.1, -0.8], [11.5, -2.8], [14.6, 1.0], [15.1, 0.3], [16.1, -0.6], [16.2, 3.6], [16.6, -2.1], [17.0, -0.9], [18.0, -0.2], [19.5, 0.8], [20.0, -2.1], [20.5, 3.2], [21.3, -1.0]]
     side:
-    - {kind: green, title: 殘差沒有彎曲或喇叭形, badge: 無規律, body: 模型的形式夠用。}
-    - {kind: amber, title: 20 件以上偶有 3 件的誤差, badge: 要盯, body: 高件數日的波動較大。}
+    - {kind: green, title: 殘差無彎曲或喇叭形, badge: 無規律, body: 模型型式足以描述。}
+    - {kind: amber, title: 20 件以上偶有 3 件的誤差, badge: 須關注, body: 高件數日的波動較大。}
   source: 資料來源：試點 28 天的異常件數預測與日報；示例數據
   notes: 殘差是實際減預測；點在零線上下均勻散開，沒有隨預測值變大而擴張。
 # 滾動起點評估：訓練期切段，每次模擬考學前幾段、隔離幾天、考下一段，條的位置由天數換算。
 - ref: 評估
-  title: 模擬考五次，每次只用考前的資料學
-  lede: 訓練期 233 天切成 6 段；每次考下一段，考前隔離 6 天
+  title: 模擬考五次，每次僅以考前資料訓練
+  lede: 訓練期 233 天分成 6 段；每次考下一段，考前隔離 6 天
   blocks:
   - block: fold-timeline
     unit: 天
@@ -342,7 +342,7 @@ slides:
     - {label: 第 5 段, days: 38, start: 08-05}
     - {label: 第 6 段, days: 38, start: 09-12}
     folds:
-    - {label: 第 1 次, learn: 1, gap: 6, exam: 31, rest: 7, caption: 斜線 6 天：學習的最後一天往後隔 6 天才出題}
+    - {label: 第 1 次, learn: 1, gap: 6, exam: 31, rest: 7, caption: 斜線 6 天：學習末日起隔 6 天始出題}
     - {label: 第 2 次, learn: 2, gap: 6, exam: 31, rest: 7, caption: 每次多學一段，隔離與出題天數不變}
     - {label: 第 3 次, learn: 3, gap: 6, exam: 31, rest: 7}
     - {label: 第 4 次, learn: 4, gap: 6, exam: 31, rest: 7}
@@ -354,7 +354,7 @@ slides:
 # align: center 讓節點文字置中。節點：badge 是單一徽章、badges 是多個圓形徽章，en 是標題下的小字英文，tfs／bfs 覆寫字級；
 # shape: decision 畫菱形（文字寫條件短句）；邊：arrow: both 雙向，from-side／to-side 指定從哪一邊出入。
 - ref: 結構
-  title: 判定集中在雲端一處，撞單與跳站在菱形節點分流
+  title: 判定集中於雲端，撞單與跳站於菱形節點分流
   blocks:
   - block: arch-graph
     cols: 4
@@ -363,10 +363,10 @@ slides:
     col-headers: [現場, 判定, 檢核, 去向]
     zones:
     - {col: 0, row: 0, row-span: 3, kind: gray, title: 斷網可作業, sub: 終端暫存, dash: true}
-    - {col: 1, row: 0, col-span: 3, row-span: 3, kind: blue, title: 雲端, sub: 全廠只有一份}
+    - {col: 1, row: 0, col-span: 3, row-span: 3, kind: blue, title: 雲端, sub: 全廠僅一份}
     nodes:
     - {id: scan, col: 0, row: 1, kind: dark, title: 掃碼終端, en: Scanner, sub: 兩個碼, badge: '1'}
-    - {id: hold, col: 0, row: 2, kind: amber, title: 離線暫存, en: Buffer, sub: 斷網時先存, badges: [[邊, green], [雲, blue]]}
+    - {id: hold, col: 0, row: 2, kind: amber, title: 離線暫存, en: Buffer, sub: 斷網時暫存, badges: [[邊, green], [雲, blue]]}
     - {id: svc, col: 1, row: 1, row-span: 2, kind: green, title: 規則判定, en: Rules, sub: 重播流水, tfs: 16, bfs: 12}
     - {id: chk, col: 2, row: 1, shape: decision, kind: amber, title: 碼相符}
     - {id: log, col: 2, row: 2, kind: blue, title: 事件流水, en: Stream, sub: 只增不改}
@@ -378,13 +378,13 @@ slides:
     - {from: chk, to: rev, kind: blocked, label: 不符}
     - {from: chk, to: log, kind: green, label: 相符, from-side: bottom, to-side: top}
     side-thesis:
-    - {kind: green, title: 規則只在雲端一份, badge: 單一來源, body: 終端不判定，離線只暫存。}
-    - {kind: red, title: 不符的交給人, badge: 例外, body: 系統只攔截，不代替裁決。}
+    - {kind: green, title: 規則僅存雲端一份, badge: 單一來源, body: 終端不判定，離線僅暫存。}
+    - {kind: red, title: 不符者由人裁決, badge: 例外, body: 系統僅攔截，不代為裁決。}
   notes: 判定集中在雲端；菱形節點依工單與機台是否相符分流，相符的寫進流水，不符的交給主管。
 # 狀態圖：逐格指定位置，邊用 from-side／to-side 指定出入的邊，往回走的退件邊才不會穿過節點；shape: box 是預設的方框，
 # align: left 是預設的靠左（這裡明寫），col-span 讓一個節點橫跨兩欄。
 - ref: 結構
-  title: 工單狀態只往前走，驗收退件才回到開立
+  title: 工單狀態僅單向推進，驗收退件方回到開立
   blocks:
   - block: arch-graph
     cols: 3
@@ -394,7 +394,7 @@ slides:
     - {id: open, col: 0, row: 0, shape: box, kind: dark, title: 開立, sub: 排入產線}
     - {id: run, col: 1, row: 0, shape: box, kind: blue, title: 執行中, sub: 已掃碼開工}
     - {id: done, col: 2, row: 0, shape: box, kind: green, title: 完工, sub: 等待驗收}
-    - {id: back, col: 2, row: 1, shape: box, kind: red, title: 退件, sub: 驗收不過}
+    - {id: back, col: 2, row: 1, shape: box, kind: red, title: 退件, sub: 驗收未過}
     - {id: redo, col: 0, row: 1, col-span: 2, shape: box, kind: amber, title: 重新排程, sub: 退件後補排，保留原工單歷程}
     edges:
     - {from: open, to: run, arrow: forward, from-side: right, to-side: left, label: 開工}
@@ -406,10 +406,10 @@ slides:
 # 流程的選填欄位：caption 是流程上方的一行說明，edge-labels 寫在相鄰兩格之間的箭頭上（比格數少一個），
 # align: center 讓格內文字置中。numbered 加序號圓點，與 caption 並用時圓點會貼到說明，擇一。
 - ref: 流程
-  title: 工單從掃碼到放行要過四關，攔截都發生在第三關
+  title: 工單掃碼至放行經四關，攔截均發生於第三關
   blocks:
   - block: flow
-    caption: 進站判定的四個動作，箭頭上是兩步之間的耗時
+    caption: 進站判定四步驟，箭頭標示步驟間耗時
     align: center
     edge-labels: [0.1 秒, 0.3 秒, 通過]
     items:
@@ -421,7 +421,7 @@ slides:
   notes: 四關依序進行，箭頭上是兩關之間的耗時；撞單與跳站都在第三關被擋下。
 # 流程與時間軸的 align: left 是預設，這裡明寫；格內文字靠左，適合每格有兩行以上說明的流程。
 - ref: 流程
-  title: 結案要經三個動作，每個動作都留下事件
+  title: 結案須經三個步驟，每步均留下事件紀錄
   blocks:
   - block: flow
     align: left
@@ -433,7 +433,7 @@ slides:
   notes: 三個動作依序進行，驗收不過就退件重做，不會進入結案。
 # 多軌時間軸的 align: center：階段文字置中，用於每格字少、想讓格子看起來對稱的時間軸。
 - ref: 流程
-  title: 導入分兩軌進行，現場訓練比設備改造早一個月開始
+  title: 導入分兩軌進行，現場訓練較設備改造早一個月
   blocks:
   - block: timeline-diagram
     align: center
@@ -448,7 +448,7 @@ slides:
       - {time: 第 3 月, kind: green, title: 規則校準, body: 依誤攔案例調整}
   notes: 現場訓練第 1 月先開始，設備改造第 2 月跟上。
 - ref: 流程
-  title: 規則校準與流程定版排在上線之後，各自有交付物
+  title: 規則校準與流程定版排在上線之後，各有交付物
   blocks:
   - block: timeline-diagram
     align: left
@@ -471,10 +471,10 @@ slides:
   - block: flowchart
     direction: TB
     nodes:
-    - {id: scan, shape: terminal, title: 掃兩碼}
+    - {id: scan, shape: terminal, title: 掃描兩碼}
     - {id: send, shape: process, title: 送出事件, sub: 帶時間戳記, badge: '1'}
     - {id: sync, title: 雲端同步, sub: 驗簽並寫入流水, kind: green, badge: '2'}
-    - {id: hold, title: 離線暫存, sub: 斷網時先存在終端, kind: amber, rank: 1}
+    - {id: hold, title: 離線暫存, sub: 斷網時暫存於終端, kind: amber, rank: 1}
     - {id: done, shape: terminal, title: 放行}
     edges:
     - {from: scan, to: send, arrow: forward}
@@ -484,7 +484,7 @@ slides:
   notes: 終端與雲端互相對帳，所以邊是雙向；離線暫存與送出事件排在同一層，恢復網路後補送。
 # direction: BT 由下往上：層級由底往上長，適合組織與責任鏈。
 - ref: 流程
-  title: 異常由作業員往上報，每一層各自處理一類
+  title: 異常由作業員逐層上報，每層各處理一類
   blocks:
   - block: flowchart
     direction: BT
@@ -500,7 +500,7 @@ slides:
   notes: 每往上一層處理一類更難的異常，最上層才動規則。
 # direction: RL 由右往左，arrow: none 畫沒有箭頭的連線（只表示相關，不表示方向）。
 - ref: 流程
-  title: 報表從事件流水往回追，每份報表都能追到原始掃碼
+  title: 報表可由事件流水回溯，均能追至原始掃碼
   blocks:
   - block: flowchart
     direction: RL
@@ -519,7 +519,7 @@ slides:
 # 單張大圖：figure 放一張撐滿高度的截圖，cap-below 讓圖說在圖下方置中、卡片欄與圖等高，cap-h 預留圖說高度；
 # alt 是替代文字（螢幕閱讀器讀的，不顯示在畫面上），不寫就用標題。
 - ref: 畫面
-  title: 異常工單在清單上標紅，主管點開就能放行或退回
+  title: 異常工單在清單上標紅，主管點開即可放行或退回
   blocks:
   - block: shots
     figure: true
@@ -528,18 +528,18 @@ slides:
     items:
     - {image: screens/sample.png, title: 工單清單, body: 異常列標紅，點開即可裁決, alt: 工單清單畫面，兩列異常工單標成紅色}
     side:
-    - {kind: red, title: 紅列就是異常, badge: 待裁決, body: 撞單與跳站在清單上一眼可見。}
-    - {kind: green, title: 同一頁裁決, badge: 免換頁, body: 放行或退回不必切換系統。}
+    - {kind: red, title: 紅列即為異常, badge: 待裁決, body: 撞單與跳站於清單一眼可辨。}
+    - {kind: green, title: 同一頁裁決, badge: 同頁完成, body: 放行或退回無須切換系統。}
   notes: 左邊是工單清單的實際畫面，紅色列是異常，主管點開就能裁決。
 # 截圖的裁切：trim 依原圖高度的比例裁掉上、下緣（圖檔自帶的標題與頁尾），crop 再只取剩下畫面的上緣、
 # 使高／寬等於該值；多張圖等寬並排。只影響投影片，不改圖檔。
 - ref: 畫面
-  title: 同一份清單裁成兩個局部，異常列與操作列各看各的
+  title: 同一份清單裁成兩個局部，分別檢視上下兩段
   blocks:
   - block: shots
     items:
-    - {image: screens/sample.png, title: 清單上半, body: 只留上緣的異常列, trim: [0.1, 0.1], crop: 0.45}
-    - {image: screens/sample.png, title: 清單下半, body: 裁掉頁首與頁尾, trim: [0.4, 0.05], crop: 0.45}
+    - {image: screens/sample.png, title: 清單上半, body: 僅留上緣異常列, trim: [0.1, 0.1], crop: 0.45}
+    - {image: screens/sample.png, title: 清單下半, body: 裁除頁首與頁尾, trim: [0.4, 0.05], crop: 0.45}
   notes: 兩張都是同一張截圖，只是裁切的位置不同。
 # 書目頁：title 是列表上方一行灰色小標（寫引用格式），size 覆寫字級（密集書目縮小一級）。
 - ref: 參考
