@@ -182,6 +182,45 @@ def test_timestamp_updated_and_empty_frontmatter_still_accepted():
         assert files_of(report, "missing-updated") == ["T/乙.md"] and report.of("bad-yaml") == []
 
 
+def content_report(body: str, target: str = ""):
+    with tempfile.TemporaryDirectory() as d:
+        root = Path(d)
+        make_vault(root, "[[甲]] [[乙]]\n")
+        front = "---\nupdated: 2026-01-01\n---\n"
+        (root / "T" / "甲.md").write_text(front + body, encoding="utf-8")
+        (root / "T" / "乙.md").write_text(front + target, encoding="utf-8")
+        return diagnose(root)
+
+
+def test_anchor_links_follow_obsidian_heading_matching():
+    target = "# 乙\n## `uv run`: 安裝（macOS）\n### 子節\n> ## 引言裡\n段落 ^abc-1\n\nSetext\n---\n```\n## 假的\n```\n"
+    good = (
+        "[[乙#`uv run`: 安裝（macOS）]] [[乙#uv run 安裝（macOS）]] [[乙#子節]] [[乙#uv run: 安裝（macOS）#子節|別名]]\n"
+        "[[乙#引言裡]] [[乙#^ABC-1]] [[乙#Setext]] ![[乙#子節]] [[#本篇節]]\n| [[乙#子節\\|表格]] |\n`[[乙#沒有]]`\n## 本篇節\n"
+    )
+    report = content_report(good, target)
+    assert report.of("broken-anchor") == [], report.of("broken-anchor")
+    bad = "[[乙#沒有]]\n[[乙#假的]]\n[[乙#子節#uv run: 安裝（macOS）]]\n[[#沒有]]\n[[乙#^nope]]\n"
+    report = content_report(bad, target)
+    assert [f.line for f in report.of("broken-anchor")] == [4, 5, 6, 7, 8], report.of("broken-anchor")
+    assert report.failed(True) and not report.failed(False)
+
+
+def test_unclosed_blocks_and_comments():
+    for body, line in (("文\n```bash\necho\n", 5), ("%% 開頭\n後文\n", 4)):
+        assert [f.line for f in content_report(body).of("unclosed-block")] == [line], body
+    closed = "%% 註解 %%\n%%\n多行\n%%\n```\n%%\n```\n行內 `%%` 不算\n"
+    assert content_report(closed).of("unclosed-block") == []
+
+
+def test_updated_must_be_a_real_date():
+    with tempfile.TemporaryDirectory() as d:
+        root = Path(d)
+        make_vault(root, "[[甲]]\n")
+        (root / "T" / "甲.md").write_text("---\nupdated: 2026-02-31\n---\n", encoding="utf-8")
+        assert files_of(diagnose(root), "missing-updated") == ["T/甲.md"]
+
+
 def test_template_missing_index_fails():
     with tempfile.TemporaryDirectory() as d:
         root = Path(d)
