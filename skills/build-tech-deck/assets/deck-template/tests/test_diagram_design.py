@@ -11,6 +11,7 @@ from typing import Any
 import pytest
 from conftest import ALL_TEMPLATES, TEMPLATES, load_template_spec, one_slide
 from pptx import Presentation
+from pptx.enum.dml import MSO_LINE
 from pptx.enum.shapes import MSO_SHAPE, MSO_SHAPE_TYPE
 from pptx.util import Inches
 
@@ -360,11 +361,36 @@ def test_bands_leave_room_beside_the_side_column(build_spec: Build) -> None:
         ([{"row": 2, "row_span": 2, "title": "太高"}], "超出網格"),
         ([{"row": 0, "row_span": 2, "title": "上"}, {"row": 1, "title": "中"}], "已經屬於另一層"),
         ([{"row": 0, "title": "上", "kind": "solid_dark"}], "kind"),
+        ([{"row": 0, "title": "上", "kind": "green", "dash": True}], "拿掉 kind"),
     ],
 )
 def test_malformed_bands_are_rejected(build_spec: Build, bands: list[dict[str, Any]], message: str) -> None:
     with pytest.raises(SpecError, match=message):
         build_spec(_layered(bands=bands))
+
+
+def test_context_layer_is_a_dashed_grey_frame_and_so_are_its_links(build_spec: Build, theme: Theme) -> None:
+    """示意層不上底色、畫虛線框；框內節點灰字，接到它的邊沒寫 kind 就是虛線，其餘節點與邊照舊。"""
+    bands = [{"row": 0, "title": "上層"}, {"row": 1, "title": "現場", "dash": True}]
+    nodes = [
+        {"id": "a", "col": 0, "row": 0, "title": "看板"},
+        {"id": "b", "col": 1, "row": 0, "title": "收單"},
+        {"id": "c", "col": 0, "row": 1, "title": "閘道"},
+    ]
+    edges = [{"from": "a", "to": "b"}, {"from": "c", "to": "a"}]
+    out = build_spec(_graph(nodes, edges=edges, bands=bands, cols=2, rows=2))
+    upper, context = _bands(out, theme)
+    assert upper.fill.fore_color.rgb == theme.gray_fill
+    assert context.line.color.rgb == theme.muted and context.line.dash_style == MSO_LINE.DASH
+    inks = {
+        title: _box(out, title).text_frame.paragraphs[0].runs[0].font.color.rgb for title in ("看板", "現場", "閘道")
+    }
+    assert inks == {"看板": theme.ink, "現場": theme.muted, "閘道": theme.muted}
+    links = [s for s in _shapes(out) if s.shape_type == MSO_SHAPE_TYPE.LINE]
+    assert {(s.line.color.rgb == theme.muted, s.line.dash_style == MSO_LINE.DASH) for s in links} == {
+        (False, False),
+        (True, True),
+    }
 
 
 def test_outline_lists_the_layer_of_each_node() -> None:
