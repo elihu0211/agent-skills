@@ -5,6 +5,7 @@
 - 兩條不相干的線不共用一段路：共用了，看的人分不出哪一端接到哪一端。繞線因此可以改從方框邊上的四分之一處進出（`_PORTS`），
   和已經占住中點的線分開。只有分層圖裡收進或發自同一節點的邊刻意併成一軌。
 - 標籤壓到節點、連線穿過節點、標籤被別條線劃過，都停在建置時並點名是哪條邊。
+- 穿過處理層（`gates`）的直線斷成兩段：上緣收箭頭、下緣同一個 x 再出發（`through`）。
 """
 
 from __future__ import annotations
@@ -445,6 +446,47 @@ def _detour(
         f"邊 {ed['from']}→{ed['to']} 從 {ed.get('from_side') or '任一邊'} 出、從 {ed.get('to_side') or '任一邊'} 進，"
         "找不到不穿過節點的路線：調整節點位置或改指定出入的邊"
     )
+
+
+def through(wires: Sequence[Wire], gates: Sequence[Rect], boxes: Mapping[str, Rect]) -> list[Wire]:
+    """連線穿過處理層時斷成兩段：進去收一個箭頭，出來再畫一段。
+
+    通往同一個節點的幾條邊，出來後併成對準該節點中心的一支箭頭：幾筆進、一個結果出；來源靠上下對齊辨認。
+    只能直著穿過；在處理層裡轉彎或停下，或帶標籤、雙向、阻斷「✕」的邊停在建置。
+    """
+    out: list[Wire] = []
+    exits: dict[tuple[str, str | None], list[Wire]] = {}
+    for wire in wires:
+        name = f"邊 {wire.edge['from']}→{wire.edge['to']}"
+        parts = [[wire.points[0]]]
+        for p, q in wire.segments:
+            down = q[1] >= p[1]
+            for box in sorted(gates, key=lambda g: g[1], reverse=not down):
+                if not _intersects(_segment_rect((p, q)), box):
+                    continue
+                top, bottom = box[1], box[1] + box[3]
+                if abs(p[0] - q[0]) > _OVERLAP_TOL or min(p[1], q[1]) >= top or max(p[1], q[1]) <= bottom:
+                    raise SpecError(f"{name} 只能直著穿過處理層：讓起點和終點落在它的上下兩側、同一欄")
+                enter, leave = (top, bottom) if down else (bottom, top)  # 貼著框線進出，整段都看得到
+                parts[-1].append((p[0], enter))
+                parts.append([(p[0], leave)])
+            parts[-1].append(q)
+        if len(parts) == 1:
+            out.append(wire)
+            continue
+        if wire.edge.get("label") or wire.edge.get("kind") == "blocked" or wire.edge.get("arrow") == "both":
+            raise SpecError(f"{name} 穿過處理層，不寫標籤、不用雙向與 blocked：改寫進節點副標")
+        *inner, tail = [Wire(wire.edge, points, wire.mark) for points in parts]
+        out.extend(inner)
+        exits.setdefault((wire.edge["to"], wire.edge.get("kind")), []).append(tail)
+    for (target, _), tails in exits.items():
+        x, _, w, _ = boxes[target]
+        trunk = ((x + w / 2, tails[0].points[0][1]), (x + w / 2, tails[0].points[-1][1]))
+        others = [box for node_id, box in boxes.items() if node_id != target]
+        if len(tails) > 1 and not any(_intersects(_segment_rect(trunk), box) for box in others):
+            tails = [Wire(tails[0].edge, trunk, tails[0].mark)]
+        out.extend(tails)
+    return out
 
 
 def draw_wire(t: Theme, slide: Any, wire: Wire) -> None:

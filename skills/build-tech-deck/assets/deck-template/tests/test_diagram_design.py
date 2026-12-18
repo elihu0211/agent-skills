@@ -393,6 +393,52 @@ def test_context_layer_is_a_dashed_grey_frame_and_so_are_its_links(build_spec: B
     }
 
 
+# ---- 處理層 ----
+_INPUTS = [
+    {"id": "a", "col": 0, "row": 0, "title": "紀錄一"},
+    {"id": "b", "col": 1, "row": 0, "title": "紀錄二"},
+    {"id": "q", "col": 0, "row": 1, "col_span": 2, "title": "判斷"},
+]
+_INTO_ONE = [{"from": "a", "to": "q"}, {"from": "b", "to": "q"}]
+
+
+def _gated(**kw: Any) -> dict[str, Any]:
+    gates = [{"above": 1, "title": "規則推論"}]
+    return _graph(_INPUTS, **{"edges": _INTO_ONE, "gates": gates, "rows": 2, **kw})
+
+
+def test_gate_spans_the_graph_and_merges_the_lines_it_passes_on(build_spec: Build, theme: Theme) -> None:
+    """處理層橫貫整圖、夾在兩列之間；兩條線各自收進上緣，出來併成對準結果中心的一支。"""
+    out = build_spec(_gated())
+    bar, first, second, result = (_box(out, title) for title in ("規則推論", "紀錄一", "紀錄二", "判斷"))
+    assert bar.left <= first.left and bar.left + bar.width >= second.left + second.width
+    assert first.top + first.height < bar.top and bar.top + bar.height < result.top
+    lines = [s for s in _shapes(out) if s.shape_type == MSO_SHAPE_TYPE.LINE]
+    above = [s for s in lines if s.top < bar.top]
+    below = [s for s in lines if s.top >= bar.top]
+    assert len(above) == 2 and len(below) == 1
+    assert below[0].left == pytest.approx(result.left + result.width / 2, abs=Inches(0.01))
+    assert lint.lint_overlap(out) == []
+
+
+@pytest.mark.parametrize(
+    ("change", "message"),
+    [
+        ({"gates": [{"above": 0, "title": "最上面"}]}, "1 到 1"),
+        ({"gates": [{"above": 1, "title": "一"}, {"above": 1, "title": "二"}]}, "已經有另一個處理層"),
+        ({"bands": [{"row": 0, "row_span": 2, "title": "整層"}]}, "跨過"),
+        ({"edges": [{"from": "a", "to": "q", "label": "送出"}]}, "不寫標籤"),
+    ],
+)
+def test_malformed_gates_are_rejected(build_spec: Build, change: dict[str, Any], message: str) -> None:
+    with pytest.raises(SpecError, match=message):
+        build_spec(_gated(**change))
+
+
+def test_outline_names_the_gate() -> None:
+    assert "處理層：規則推論" in REGISTRY["arch_graph"].outline(_gated()["slides"][0]["blocks"][0])
+
+
 def test_outline_lists_the_layer_of_each_node() -> None:
     text = REGISTRY["arch_graph"].outline(_layered()["slides"][0]["blocks"][0])
     assert "| 層 | 節點 | 說明 |" in text
