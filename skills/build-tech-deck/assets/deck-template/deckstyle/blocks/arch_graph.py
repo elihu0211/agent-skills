@@ -47,7 +47,7 @@ from ..schema import BOOL, INT, NUM, SCALAR, STR, STRS
 from ..spec import KINDS, SEMANTIC, SpecError, as_lines
 from ..theme import Theme
 from . import _fields
-from ._arch_edges import SIDES, draw_wire, wires
+from ._arch_edges import SIDES, draw_wire, through, wires
 from ._arch_layout import (
     BAND_PAD_X,
     DIAMOND_TEXT_W,
@@ -58,6 +58,7 @@ from ._arch_layout import (
     Tier,
     band_label_w,
     diamond_pad_x,
+    gate_h,
     min_height,
     natural_height,
     node_text,
@@ -326,6 +327,7 @@ def draw(
     edges: Sequence[dict[str, Any]] | None = None,
     zones: Sequence[dict[str, Any]] | None = None,
     bands: Sequence[dict[str, Any]] | None = None,
+    gates: Sequence[dict[str, Any]] | None = None,
     col_headers: Sequence[str] | None = None,
     side_thesis: Sequence[dict[str, Any]] | None = None,
     cols: int = 3,
@@ -339,6 +341,7 @@ def draw(
         "edges": edges,
         "zones": zones,
         "bands": bands,
+        "gates": gates,
         "col_headers": col_headers,
         "side_thesis": side_thesis,
         "cols": cols,
@@ -411,9 +414,28 @@ def draw(
         node_boxes[nd["id"]] = (nx, ny, nw, nh)
         _draw_node(faded if nd["id"] in context else t, slide, nd, node_boxes[nd["id"]], layout.tiers[nd["id"]], align)
 
+    gate_boxes: list[Rect] = []
+    for gate in gates or []:
+        above, high = gate["above"], gate_h(t, gate, graph_w, layout.tier)
+        middle = gy + rows_at.top(above) - rows_at.gaps[above - 1] / 2  # 兩層之間的正中
+        gate_boxes.append((t.layout.left, middle - high / 2, graph_w, high))
+        card(
+            t,
+            slide,
+            *gate_boxes[-1],
+            gate.get("kind", "gray"),
+            gate["title"],
+            tfs=layout.tier.title,
+            bfs=layout.tier.body,
+            valign=MSO_ANCHOR.MIDDLE,
+            align=PP_ALIGN.CENTER,
+            pad_x=PAD_X,
+            pad_y=0.0,
+        )
+
     # 3. 有向邊與邊標籤：先排好全部的路線再畫，繞線走欄距與列距的中線
     channels = ([grid.x(c) + grid.cw + gap / 2 for c, gap in enumerate(grid.gaps)], [gy + v for v in rows_at.channels])
-    for wire in wires(
+    routed = wires(
         t,
         # 接到示意層的關係同樣只是脈絡：沒寫 kind 就畫成虛線
         [{**e, "kind": "dashed"} if not e.get("kind") and context & {e["from"], e["to"]} else e for e in edges or ()],
@@ -424,7 +446,8 @@ def draw(
         channels=channels,
         bounds=(grid.x(0), gy, grid.span(0, cols), rows_at.total),
         layered=bool(bands),
-    ):
+    )
+    for wire in through(routed, gate_boxes, node_boxes):
         draw_wire(t, slide, wire)
 
     # 4. 右側結構化論證面板（side_thesis）
@@ -482,10 +505,26 @@ def _check_bands(where: str, kw: Mapping[str, Any]) -> None:
         seen |= covered
 
 
+def _check_gates(where: str, kw: Mapping[str, Any]) -> None:
+    """處理層放在兩列之間：上下都要有列、一處一條，沒有跨過它的節點、層帶與分組框。"""
+    rows, seen = kw.get("rows", 3), set[int]()
+    for i, gate in enumerate(kw.get("gates") or ()):
+        at, above = f"{where}的 gates[{i + 1}]「{gate['title']}」", gate["above"]
+        if not 0 < above < rows:
+            raise SpecError(f"{at}：above 是它下面那一列，這張圖可以寫 1 到 {rows - 1}（rows: {rows}）")
+        if above in seen:
+            raise SpecError(f"{at}：第 {above} 列上方已經有另一個處理層")
+        seen.add(above)
+        for key, what in (("nodes", "節點"), ("bands", "層帶"), ("zones", "分組框")):
+            if any(o["row"] < above < o["row"] + o.get("row_span", 1) for o in kw.get(key) or ()):
+                raise SpecError(f"{at}：有{what}跨過第 {above} 列的上緣；處理層要放在整段空隙裡")
+
+
 def _check(where: str, kw: Mapping[str, Any]) -> None:
     """`badge` 與 `badges` 擇一；`badges` 每項是一兩個字的文字或 [文字, kind]；判斷菱形不跨列。"""
     _check_shapes(where, kw)
     _check_bands(where, kw)
+    _check_gates(where, kw)
     for i, nd in enumerate(kw["nodes"]):
         at = f"{where}的 nodes[{i + 1}]"
         if nd.get("shape") == "decision" and nd.get("row_span", 1) > 1:
@@ -532,6 +571,7 @@ def _outline(kw: Mapping[str, Any]) -> str:
         for n in kw["nodes"]
     ]
     out = [md_table([head, *rows])]
+    out += [f"處理層：{g['title']}（連線由上方進、下方出）" for g in kw.get("gates") or ()]
     if kw.get("edges"):
         out.append(
             "\n".join(
@@ -570,7 +610,7 @@ BLOCK = Block(
     name="arch_graph",
     fields={
         "req": ("nodes",),
-        "opt": ("edges", "zones", "bands", "col_headers", "side_thesis", "cols", "rows", "align", "pyramid"),
+        "opt": ("edges", "zones", "bands", "gates", "col_headers", "side_thesis", "cols", "rows", "align", "pyramid"),
         "enums": {"align": NODE_ALIGNS},
         "lists": {
             "nodes": {
@@ -607,11 +647,12 @@ BLOCK = Block(
                 "opt": ("row_span", "sub", "kind", "dash"),
                 "enums": {"kind": BAND_KINDS},
             },
+            "gates": {"req": ("above", "title"), "opt": ("kind",), "kinds": ("kind",)},
             "side_thesis": TXT,
         },
     },
     types={
-        **dict.fromkeys(("cols", "rows", "col", "row", "col_span", "row_span"), INT),
+        **dict.fromkeys(("cols", "rows", "col", "row", "col_span", "row_span", "above"), INT),
         **dict.fromkeys(("id", "en", "from", "to", "label"), STR),
         **dict.fromkeys(("key", "name", "type", "note"), STR),
         **dict.fromkeys(("tfs", "bfs"), NUM),

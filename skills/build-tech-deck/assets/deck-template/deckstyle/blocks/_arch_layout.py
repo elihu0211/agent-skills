@@ -7,6 +7,8 @@
 3. 各列改依自己的字取高度，字少的列讓出高度。
 4. 標題下的小字（`en`）併到標題同一行，再來才用字級表小一階的字。
 
+處理層（`gates`）不占列：它放在兩列之間，那一個列距是它的一行字加上下兩截箭頭（寬裕時各一個 `row-gap`，擠的時候
+各一個 `zone-pad`，分層圖裡正好填在兩條層帶之間）。
 任何一種都放不下就停在建置並說出差多少；不會畫出字壓在框線上的方框。同一張圖的單列方框共用一種字級，跨列的大方框放得下時
 維持原字級。欄寬同理：字會折行時先把欄距縮到剛好放得下標籤，再換小一階。
 """
@@ -456,6 +458,7 @@ class Layout:
     header: float
     pad_top: float
     pad_bottom: float
+    tier: Tier  # 整張圖的字級；處理層的層名照它
 
     @property
     def total(self) -> float:
@@ -498,6 +501,11 @@ def _zone_title_h(t: Theme, z: Mapping[str, Any], grid: Grid) -> float:
     return card_text_height(t, w, z["title"], z.get("sub"), tfs, bfs, pad_x=ZONE_PAD_X)
 
 
+def gate_h(t: Theme, gate: Mapping[str, Any], w: float, tier: Tier) -> float:
+    """處理層的高：就是一行層名，不另加留白，省下的高度留給各列。"""
+    return card_text_height(t, w, gate["title"], None, tier.title, tier.body, pad_x=PAD_X)
+
+
 def _plan(
     t: Theme, kw: Mapping[str, Any], has_side: bool, graph_w: float, tier: Tier, tight: bool, air: float
 ) -> _Plan:
@@ -506,6 +514,11 @@ def _plan(
     slots = _slots(t, nodes, kw.get("pyramid"), tier, grid.node_w)
     width = {nd["id"]: grid.node_x(nd, slots)[1] for nd in nodes}
     gaps, least = _row_gaps(t, kw, grid, slots)
+    for gate in kw.get("gates") or ():
+        g, high = gate["above"] - 1, gate_h(t, gate, graph_w, tier)
+        # 上下各一截箭頭：寬裕時取一般列距，擠的時候縮到 `zone-pad`
+        gaps[g] = max(gaps[g], high + 2 * t.diagram.row_gap)
+        least[g] = max(least[g], high + 2 * t.diagram.zone_pad)
     single = [nd for nd in nodes if nd.get("row_span", 1) == 1]
     natural = max((node_need_h(t, nd, width[nd["id"]], tier) for nd in single), default=2 * BOX_AIR)
     floors = [
@@ -558,7 +571,7 @@ def plan(t: Theme, kw: Mapping[str, Any], height: float) -> tuple[Layout, float,
     if spare is None:
         raise too_tall(t, kw, height)
     p, rows = spare
-    return Layout(p.grid, p.slots, rows, _node_tiers(t, kw, p, rows), header, top, bottom), graph_w, side_w
+    return Layout(p.grid, p.slots, rows, _node_tiers(t, kw, p, rows), header, top, bottom, p.tier), graph_w, side_w
 
 
 def _node_tiers(t: Theme, kw: Mapping[str, Any], p: _Plan, rows: Rows) -> dict[str, Tier]:

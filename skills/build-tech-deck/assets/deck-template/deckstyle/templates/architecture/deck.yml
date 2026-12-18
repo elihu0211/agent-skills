@@ -1,4 +1,4 @@
-# 範本：架構圖（整體分層架構、分層金字塔、屋型圖、樞紐整合、跨角色交接），每頁示範一種架構圖畫法
+# 範本：架構圖（整體分層架構、分層金字塔、屋型圖、樞紐整合、匯整判斷、跨角色交接），每頁示範一種架構圖畫法
 # 簡報來源：只改這個檔案。建置：`uv run deckstyle build .`；預覽：`uv run deckstyle preview .`。
 # 範例內容為虛構的連鎖倉儲，數字皆為示例。挑最接近的一頁，換掉節點文字就能用。
 #
@@ -8,7 +8,7 @@
 # - 線條：邊寫 kind（forward 一般、green 標準或確定、dashed 候選或專屬、blocked 攔截），樣式在引擎 design.yml 的 edges。
 # - 佈局：欄距、列距、金字塔的斜度、箭頭與屋頂的比例在引擎 design.yml 的 diagram，改一處全部簡報一起變。
 title: |-
-  倉儲系統分五種圖
+  倉儲系統分六種圖
   一頁只講一個結構
 subtitle: 整體、分層、支柱、樞紐與交接各有畫法
 category: 資訊處｜系統架構
@@ -17,7 +17,7 @@ output-file: architecture-demo
 lint:
   deny: []
   allow: []
-notes: 五頁各示範一種架構圖：整體分層架構、上下分層、目標與支柱、多對多整合、跨角色交接。
+notes: 每頁示範一種架構圖：整體分層架構、上下分層、目標與支柱、多對多整合、匯整判斷、跨角色交接。
 slides:
 # 整體分層架構：bands 一層一條淡底層帶，層名寫在左欄；要凸顯的那一層給語義 kind，其餘不寫就是中性灰。
 # 一層佔兩列時寫 row-span；只交代脈絡、不在系統範圍的層寫 dash，虛線框、灰字，接到它的線也是虛線。跨層的邊不寫出入邊：引擎從上下進出，收進同一節點的幾條邊在層間併成一軌；
@@ -139,6 +139,26 @@ slides:
   - block: note
     lines: [三種設備接三套系統，點對點要九條介面，經樞紐只要六條]
   notes: 虛線是各廠專屬的接法，綠線是共通介面。新增一套系統時，左半邊完全不用動。
+# 匯整判斷：好幾筆輸入要過同一套處理才有結果時，用 gates 在兩列之間放一條處理層，above 寫它下面那一列。
+# 邊照舊從輸入連到結果；穿過處理層的幾條邊併成一支箭頭，不另寫處理層的節點與說明。
+- ref: 判斷
+  title: 三套系統的紀錄過同一套規則，才知道能不能出貨
+  blocks:
+  - block: arch-graph
+    align: center
+    cols: 3
+    rows: 2
+    gates:
+    - {above: 1, kind: dark, title: 出貨規則}
+    nodes:
+    - {id: order, col: 0, row: 0, kind: white, title: 訂單系統, sub: 客戶與交期}
+    - {id: stock, col: 1, row: 0, kind: white, title: 倉儲系統, sub: 可用庫存}
+    - {id: check, col: 2, row: 0, kind: white, title: 品檢系統, sub: 抽驗結果}
+    - {id: ship, col: 0, row: 1, col-span: 3, kind: green, title: 能不能出貨, sub: 缺哪一項一起列出}
+    edges:
+    - {from: order, to: ship}
+    - {from: stock, to: ship}
+    - {from: check, to: ship}
 # 資料表結構（ER 圖）與類別圖：節點寫 fields，一列一個欄位；key 寫 PK、FK，type 與 note 用到才寫，引擎自己對齊成幾欄。
 # 連線由外鍵指向主鍵，標籤寫兩張表靠什麼相接。表名與欄名寫在 en 與 fields 裡，不會被當成看不懂的代號。
 - ref: 資料表
