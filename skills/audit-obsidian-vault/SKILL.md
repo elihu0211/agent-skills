@@ -23,7 +23,8 @@ metadata:
 
 ### 兩種模式共用
 
-- **錯誤**：總入口 `Index.md` 存在；`[[wikilink]]` 找得到目標；筆記能以 UTF-8 讀取。
+- **錯誤**：總入口 `Index.md` 存在；`[[wikilink]]` 找得到目標；筆記能以 UTF-8 讀取；frontmatter 解析得出來（YAML 1.2、鍵不重複、是「鍵: 值」）。
+- **屬性型別（警告）**：照 Obsidian 的判定，沒有要列的鍵名。屬性值只能是文字、數字、核取方塊或文字清單，巢狀對應與巢狀清單會被標出（常見成因是含「: 」的文字或 `[[連結]]` 沒加引號）；有指定型別的屬性值要相符，`aliases`、`cssclasses`、`tags` 是 app 固定的文字清單，其餘讀 `.obsidian/types.json`（在 Obsidian 改屬性型別時寫入，提交它就在各處一併檢查）。
 - **警告**：`updated` 為 ISO 日期；`aliases` 不與其他別名或檔名撞名；依設定檔檢查 `types`、`allowed_keys`、`required_keys`（總入口不檢查）、`integer_keys`，以及 `required_keys_by_glob`（只對相對路徑符合 glob 的筆記要求額外的鍵）與 `enum_keys`（自訂屬性的受控詞彙，清單逐項比對）。
 - **正文骨架（警告，設了才查；總入口不查）**：`h1_matches_filename` 要求第一個 H1 與檔名相同；`required_sections` 列必有的 H2，`required_sections_types` 限定只查哪些 `type`；`tail_sections` 是結尾 H2 的固定順序，第一個結尾章節出現後，後面只能接清單裡排在它之後的章節。H2 以前綴比對，`查證補記` 對得到 `查證補記（2026-12-01）`；程式碼區塊裡的 `#` 不算標題。
 

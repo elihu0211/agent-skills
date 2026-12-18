@@ -29,6 +29,8 @@ def _is_vault(root: Path) -> bool:
 
 
 def _relevant_change(p: Path) -> bool:
+    if p.name == "types.json" and p.parent.name == ".obsidian":
+        return True
     return p.suffix.lower() in (".md", ".base") or p.name in ("audit.json", ".obsidian-audit.json")
 
 

@@ -126,6 +126,62 @@ def test_graph_max_depth_zero_disables_depth_check():
         assert diagnose(root, rules={**GRAPH_RULES, "max_depth": 0}).of("deep-nesting") == []
 
 
+def property_report(frontmatter: str, types: str | None = None):
+    with tempfile.TemporaryDirectory() as d:
+        root = Path(d)
+        make_vault(root, "[[甲]]\n")
+        (root / "T" / "甲.md").write_text(f"---\nupdated: 2026-01-01\n{frontmatter}---\n", encoding="utf-8")
+        if types is not None:
+            (root / ".obsidian").mkdir()
+            (root / ".obsidian" / "types.json").write_text(types, encoding="utf-8")
+        report = diagnose(root)
+        return report.of("bad-property"), report.of("bad-yaml"), quiet(root), quiet(root, strict=True)
+
+
+def test_unquoted_colon_in_list_item_is_reported_not_dropped():
+    bad, broken, plain, strict = property_report("aliases:\n  - Microsoft Certified: Engineer\n  - AI-300\n")
+    assert [(f.file, f.line) for f in bad] == [("T/甲.md", 3)] and "加引號" in bad[0].message, bad
+    assert broken == [] and (plain, strict) == (0, 1)
+
+
+def test_nested_values_are_unsupported():
+    bad, *_ = property_report("topics: [[主題]]\nmeta:\n  author: x\nnums: [1, 2]\n")
+    assert [f.message.split(" ", 1)[0] for f in bad] == ["topics", "meta", "nums"], bad
+
+
+def test_yaml_12_scalars_are_text():
+    bad, broken, _, strict = property_report("aliases: [yes, on, 2026-01-01, 1:30]\ntags:\nflag: true\ncount: 012\n")
+    assert bad == [] and broken == [] and strict == 0, bad
+
+
+def test_unreadable_frontmatter_is_an_error():
+    for frontmatter in ("title: a: b\n", "aliases: [a]\naliases: [b]\n", "- item\n"):
+        _, broken, plain, _ = property_report(frontmatter)
+        assert [f.level for f in broken] == ["error"] and plain == 1, (frontmatter, broken)
+
+
+def test_types_json_drives_type_checks():
+    frontmatter = "Due: YYYY-MM-DD\nrank: 第一\ndone: yes\nwhen: 2026-02-30\n"
+    assert property_report(frontmatter)[0] == []  # 沒指定型別時 Obsidian 不警告
+    types = '{"types": {"due": "date", "rank": "number", "done": "checkbox", "when": "date"}}'
+    bad, *_ = property_report(frontmatter, types)
+    assert [f.message.split(" ", 1)[0] for f in bad] == ["Due", "rank", "done", "when"], bad
+    bad, *_ = property_report("aliases: 1\n", '{"types": {"aliases": "number"}}')
+    assert [f.message.startswith("aliases 須為文字清單") for f in bad] == [True]  # app 固定指定，蓋過檔案
+    bad, *_ = property_report("", "{")
+    assert [f.file for f in bad] == [".obsidian/types.json"]
+
+
+def test_timestamp_updated_and_empty_frontmatter_still_accepted():
+    with tempfile.TemporaryDirectory() as d:
+        root = Path(d)
+        make_vault(root, "[[甲]] [[乙]]\n")
+        (root / "T" / "甲.md").write_text("---\nupdated: 2026-01-01T10:00:00+08:00\n---\n", encoding="utf-8")
+        (root / "T" / "乙.md").write_text("---\n---\n內文\n\n---\n後段\n", encoding="utf-8")
+        report = diagnose(root)
+        assert files_of(report, "missing-updated") == ["T/乙.md"] and report.of("bad-yaml") == []
+
+
 def test_template_missing_index_fails():
     with tempfile.TemporaryDirectory() as d:
         root = Path(d)
