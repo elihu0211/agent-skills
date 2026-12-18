@@ -369,8 +369,8 @@ def test_malformed_bands_are_rejected(build_spec: Build, bands: list[dict[str, A
         build_spec(_layered(bands=bands))
 
 
-def test_context_layer_is_a_dashed_grey_frame_and_so_are_its_links(build_spec: Build, theme: Theme) -> None:
-    """示意層不上底色、畫虛線框；框內節點灰字，接到它的邊沒寫 kind 就是虛線，其餘節點與邊照舊。"""
+def test_context_layer_has_no_frame_and_dashes_its_nodes_and_links(build_spec: Build, theme: Theme) -> None:
+    """示意層不畫層帶；層內節點虛線灰框灰字，接到它的邊沒寫 kind 就是虛線，其餘節點與邊照舊。"""
     bands = [{"row": 0, "title": "上層"}, {"row": 1, "title": "現場", "dash": True}]
     nodes = [
         {"id": "a", "col": 0, "row": 0, "title": "看板"},
@@ -379,9 +379,11 @@ def test_context_layer_is_a_dashed_grey_frame_and_so_are_its_links(build_spec: B
     ]
     edges = [{"from": "a", "to": "b"}, {"from": "c", "to": "a"}]
     out = build_spec(_graph(nodes, edges=edges, bands=bands, cols=2, rows=2))
-    upper, context = _bands(out, theme)
+    (upper,) = _bands(out, theme)
     assert upper.fill.fore_color.rgb == theme.gray_fill
-    assert context.line.color.rgb == theme.muted and context.line.dash_style == MSO_LINE.DASH
+    inside, outside = _box(out, "閘道"), _box(out, "看板")
+    assert inside.line.color.rgb == theme.muted and inside.line.dash_style == MSO_LINE.DASH
+    assert outside.line.dash_style != MSO_LINE.DASH
     inks = {
         title: _box(out, title).text_frame.paragraphs[0].runs[0].font.color.rgb for title in ("看板", "現場", "閘道")
     }
