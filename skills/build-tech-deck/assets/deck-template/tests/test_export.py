@@ -29,6 +29,7 @@ def compacted(monkeypatch: pytest.MonkeyPatch) -> list[Path]:
     """假的 subprocess 寫出的不是真 PDF；字型瘦身另有測試（test_pdffonts），這裡只記下對哪個檔做。"""
     calls: list[Path] = []
     monkeypatch.setattr(pdffonts, "compact", calls.append)
+    monkeypatch.setattr(pdffonts, "restore_ideographs", lambda *_a: 0)
     return calls
 
 

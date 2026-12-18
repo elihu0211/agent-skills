@@ -402,4 +402,5 @@ def export_pdf(pptx: Path, pdf: Path, *, platform: str = sys.platform, backend: 
             f"匯出程式改用了別的字型，版面會跑掉。先安裝（{platforms.install_hint('fonts', platform)}）再重跑；"
             f"{pptx.name} 已照常產出。"
         )
+    pdffonts.restore_ideographs(pdf, pptx)  # 畫面不變，搜尋與複製對得上（見 pdffonts 的說明）
     pdffonts.compact(pdf)  # PowerPoint for Mac 每頁各嵌一份帶整套字形程式的 CFF 子集（實測見 pdffonts 的說明）

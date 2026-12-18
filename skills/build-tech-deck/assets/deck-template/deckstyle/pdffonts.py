@@ -1,10 +1,15 @@
-"""PDF 內嵌字型瘦身：把 PowerPoint 嵌入的 CFF 字型展開共用字形程式（subroutine），只留用到的字。
+"""匯出的 PDF 的字型後處理：內嵌字型瘦身、文字層改回漢字、檢查字型有沒有被換掉。
+
+瘦身：把 PowerPoint 嵌入的 CFF 字型展開共用字形程式（subroutine），只留用到的字。
 
 PowerPoint for Mac 把 OpenType（CFF）字型的子集嵌進 PDF 時，會連整套字型共用的字形程式一起帶上，而且每頁各嵌
 一份：2026-12-01 實測一份 19 頁、用 Noto Sans CJK 的簡報匯出 13.4 MB，展開（desubroutinize）後 558 KB，
 19 頁逐點相同。展開後每個子集只剩用到字形的輪廓；字形輪廓逐筆不變，畫面與原本相同。
 
 只處理 `FontFile3` 的 CFF 字型；TrueType 或其他字型原樣保留。單一字型解析失敗就保留原樣，不讓瘦身弄壞 PDF。
+
+文字層：部首與相容表意文字和一般漢字共用字形，PowerPoint 匯出時常把字形對回部首（「一」記成康熙部首「⼀」），
+畫面看不出來，搜尋與複製卻對不上。把字型的 ToUnicode 對應表改回漢字；簡報原稿本來就用到的那些字不動。
 """
 
 from __future__ import annotations
@@ -12,6 +17,7 @@ from __future__ import annotations
 import io
 import logging
 import re
+import unicodedata
 import zipfile
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -26,6 +32,19 @@ from fontTools.ttLib import TTFont
 CFF_SUBTYPES = ("/CIDFontType0C", "/Type1C")
 
 log = logging.getLogger(__name__)
+
+#: 部首補充、康熙部首與相容表意文字
+_LOOKALIKE = re.compile("[\u2e80-\u2fdf\uf900-\ufaff]")
+#: 部首補充區多半沒有相容分解，NFKC 換不回；兩字一組是「部首、同字形的漢字」（取自 Noto Sans CJK TC 的 cmap）
+_PAIRS = (
+    "⺂乛⺃乚⺅亻⺇𠘨⺉刂⺋㔾⺍𭕄⺏尣⺐尢⺒巳⺓幺⺔彑⺖忄⺘扌⺙攵⺞歺⺠民⺡氵⺣灬⺤爫⺦丬⺨犭"
+    "⺩𤣩⺭礻⺮𥫗⺯糹⺰纟⺱罓⺹耂⺺肀⺽𦥑⺿艹⻂衤⻅见⻇𧢲⻈讠⻉贝⻊𧾷⻋车⻎辶⻐钅⻑長⻒镸⻓长"
+    "⻔门⻕𨸏⻖阝⻙韦⻚页⻛风⻜飞⻞𩙿⻠饣⻡𩠐⻢马⻥鱼⻦鸟⻧卤⻨麦⻩黄⻪黾⻫斉⻬齐⻮齿⻰龙⻲亀"
+)
+_SUPPLEMENT = dict(zip(_PAIRS[::2], _PAIRS[1::2], strict=True))
+_BF_BLOCK = re.compile(r"(beginbf(char|range))(.*?)(endbf\2)", re.DOTALL)
+_BFCHAR = re.compile(r"(<[0-9A-Fa-f]+>\s*)<([0-9A-Fa-f]+)>")
+_BFRANGE = re.compile(r"<([0-9A-Fa-f]+)>(\s*)<([0-9A-Fa-f]+)>(\s*)(<[0-9A-Fa-f]+>|\[[^\]]*\])")
 
 
 _SUBSET_PREFIX = re.compile(r"^[A-Z]{6}\+")
@@ -76,6 +95,65 @@ def substituted(pptx: Path, pdf: Path) -> list[str]:
         if not any(fam == want or ("-" not in whole and whole.startswith(want)) for fam, whole in have):
             missing.append(face)
     return missing
+
+
+def _ideographs(dst: str, keep: frozenset[str]) -> str:
+    """ToUnicode 的一個目的字串（UTF-16BE 十六進位）→ 部首與相容字換成一般漢字；沒有要換的原樣傳回。"""
+    text = bytes.fromhex(dst).decode("utf-16-be")
+    new = "".join(
+        c if c in keep or not _LOOKALIKE.match(c) else _SUPPLEMENT.get(c) or unicodedata.normalize("NFKC", c)
+        for c in text
+    )
+    return dst if new == text else new.encode("utf-16-be").hex()
+
+
+def unfold_cmap(cmap: str, keep: frozenset[str] = frozenset()) -> str:
+    """ToUnicode 對應表裡指向部首與相容字的項目改指一般漢字；`keep` 裡的字不動。"""
+
+    def ranged(entry: re.Match[str]) -> str:
+        lo, gap1, hi, gap2, dst = entry.groups()
+        head = f"<{lo}>{gap1}<{hi}>{gap2}"
+        if dst.startswith("["):
+            return head + re.sub(r"<([0-9A-Fa-f]+)>", lambda m: f"<{_ideographs(m[1], keep)}>", dst)
+        # 單一起始值代表「依序加一」：範圍裡只要有一個要換，換完就不連續了，改寫成逐一列出
+        start = dst[1:-1]
+        run = [f"{int(start, 16) + i:0{len(start)}x}" for i in range(int(hi, 16) - int(lo, 16) + 1)]
+        new = [_ideographs(value, keep) for value in run]
+        if new == run:
+            return entry[0]
+        return head + (f"<{new[0]}>" if len(new) == 1 else "[" + " ".join(f"<{v}>" for v in new) + "]")
+
+    def block(found: re.Match[str]) -> str:
+        begin, kind, body, end = found.groups()
+        if kind == "char":
+            return begin + _BFCHAR.sub(lambda m: f"{m[1]}<{_ideographs(m[2], keep)}>", body) + end
+        return begin + _BFRANGE.sub(ranged, body) + end
+
+    return _BF_BLOCK.sub(block, cmap)
+
+
+def restore_ideographs(pdf: Path, pptx: Path) -> int:
+    """就地把 `pdf` 文字層裡的部首與相容字改回一般漢字；`pptx`（原稿）用到的不動。回傳改了幾份對應表。"""
+    with zipfile.ZipFile(pptx) as z:
+        source = "".join(z.read(n).decode("utf-8", "replace") for n in z.namelist() if n.endswith(".xml"))
+    keep = frozenset(_LOOKALIKE.findall(source))
+    changed = 0
+    with pikepdf.open(pdf) as doc:
+        for obj in doc.objects:
+            if not isinstance(obj, pikepdf.Dictionary) or "/ToUnicode" not in obj:
+                continue
+            stream = obj["/ToUnicode"]
+            old = stream.read_bytes().decode("latin-1")
+            new = unfold_cmap(old, keep)
+            if new != old:
+                stream.write(new.encode("latin-1"))
+                changed += 1
+        if not changed:
+            return 0
+        tmp = pdf.with_name(pdf.stem + ".text" + pdf.suffix)
+        doc.save(tmp, compress_streams=True, object_stream_mode=pikepdf.ObjectStreamMode.generate)
+    tmp.replace(pdf)
+    return changed
 
 
 @contextmanager
