@@ -32,6 +32,7 @@ _SUBSET_PREFIX = re.compile(r"^[A-Z]{6}\+")
 _CJK = re.compile("[\u2e80-\u9fff\uf900-\ufaff\uff00-\uffef]")
 _LATIN = re.compile("[A-Za-z0-9]")
 _THEME_FACE = re.compile(r'<a:(latin|ea) typeface="([^"+][^"]*)"')
+_SYMBOL_FACE = re.compile(r'<a:sym typeface="([^"+][^"]*)"')
 
 
 def _norm(name: str) -> str:
@@ -50,21 +51,19 @@ def embedded_families(pdf: Path) -> list[tuple[str, str]]:
 
 
 def deck_faces(pptx: Path) -> dict[str, str]:
-    """簡報實際會用到的品牌字型家族（佈景主題的英數 latin 與中日韓 ea）：有中日韓字才要求 ea，有英數字才要求 latin。
-    傳回 {名稱: 用途}。"""
+    """簡報實際會用到的字型家族：佈景主題的英數 latin 與中日韓 ea（有中日韓字才要求 ea，有英數字才要求 latin），
+    加上投影片裡指名給符號的字型（見 `mathfont`）。傳回 {名稱: 用途}。"""
     with zipfile.ZipFile(pptx) as z:
         theme = z.read("ppt/theme/theme1.xml").decode("utf-8")
-        text = "".join(
-            "".join(re.findall(r"<a:t>([^<]*)</a:t>", z.read(n).decode("utf-8")))
-            for n in z.namelist()
-            if re.fullmatch(r"ppt/slides/slide\d+\.xml", n)
-        )
+        slides = [z.read(n).decode("utf-8") for n in z.namelist() if re.fullmatch(r"ppt/slides/slide\d+\.xml", n)]
+    text = "".join("".join(re.findall(r"<a:t>([^<]*)</a:t>", xml)) for xml in slides)
     need = {"latin": bool(_LATIN.search(text)), "ea": bool(_CJK.search(text))}
-    return {
+    faces = {
         face: "中日韓文字" if kind == "ea" else "英數字"
         for kind, face in _THEME_FACE.findall(theme)
         if need[kind] and face
     }
+    return faces | {face: "數學符號" for xml in slides for face in _SYMBOL_FACE.findall(xml)}
 
 
 def substituted(pptx: Path, pdf: Path) -> list[str]:

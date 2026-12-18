@@ -19,7 +19,7 @@ from lxml import etree
 from pptx.oxml import parse_xml
 from pptx.util import Inches
 
-from . import config, template
+from . import config, mathfont, template
 from . import cover as cover_figure
 from . import legend as legend_mod
 from .blocks import REGISTRY, Context, floor_height, planned_height
@@ -335,6 +335,7 @@ class Deck:
         self._footer(s)
 
     def save(self, path: str | Path) -> None:
+        mathfont.apply(self.prs, mathfont.face_of(self.t.brand.fonts))
         self.prs.save(str(path))
 
 
