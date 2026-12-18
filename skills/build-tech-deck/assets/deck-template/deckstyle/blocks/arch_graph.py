@@ -12,7 +12,7 @@
 
 分層架構圖寫 `bands`：一層一條淡底層帶，層名在左欄、節點在右邊的網格。跨層的邊一律上下進出，同一個節點收好幾條邊時
 在層與層之間併成一軌；一寬一窄的上下兩個節點（跨欄的中介層接各套系統）各拉一條垂直線，落在窄的那一端的中心。
-只交代脈絡、不在本圖系統範圍的層寫 `dash: true`：虛線框、灰字，接到它的線也是虛線。
+只交代脈絡、不在本圖系統範圍的層寫 `dash: true`：不畫層帶，方框虛線、灰字，接到它的線也是虛線。
 
 資料表的 ER 圖與本體、程式的類別圖，節點寫 `fields`：一列一個欄位，引擎畫成「名稱列＋對齊的欄位清單」（`_fields`）。"""
 
@@ -96,8 +96,11 @@ BAND_KINDS = ("gray", *SEMANTIC)
 
 
 def _dimmed(t: Theme) -> Theme:
-    """示意層的主題：卡片的標題與內文退成輔助灰，框線與底色照舊；墨底卡片的字本來就淺，不動。"""
-    cards = {k: c if k == "solid_dark" else replace(c, ink=t.muted, head=t.muted) for k, c in t.cards.items()}
+    """示意層的主題：卡片的字退成輔助灰、框線改輔助灰虛線，底色照舊；墨底卡片的字本來就淺，不動。"""
+    cards = {
+        k: c if k == "solid_dark" else replace(c, ink=t.muted, head=t.muted, line=t.muted, dash=True)
+        for k, c in t.cards.items()
+    }
     return replace(t, cards=MappingProxyType(cards))
 
 
@@ -109,9 +112,8 @@ def _context_nodes(nodes: Sequence[Mapping[str, Any]], bands: Sequence[Mapping[s
 
 def _draw_band(t: Theme, slide: Any, band: Mapping[str, Any], x: float, y: float, w: float, h: float) -> None:
     """一層的底帶與層名：底帶只有淡色、不畫框，框線留給裡面的節點；層名在左欄垂直置中。
-    示意層（`dash`）不上底色，改輔助灰虛線框，層名也退成灰。"""
+    示意層（`dash`）不上底色也不畫框，只有灰色層名：整層的虛線框會和跨層的虛線、線上的字疊在一起。"""
     if band.get("dash"):
-        rect(t, slide, x, y, w, h, line_color=t.muted, weight=t.cards["gray"].weight, dash=True)
         t = _dimmed(t)
     else:
         kind = band.get("kind", "gray")

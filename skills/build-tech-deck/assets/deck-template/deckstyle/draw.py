@@ -225,7 +225,7 @@ def outline(
 ) -> Any:
     """只畫外形的語義形狀（填色與框線同 `card` 的 kind），文字另用 `card(..., bare=True)` 疊上去。"""
     spec = t.cards.get(kind, t.cards["gray"])
-    return _shape(slide, mso, x, y, w, h, spec.fill, spec.line, spec.weight, dash=dash)
+    return _shape(slide, mso, x, y, w, h, spec.fill, spec.line, spec.weight, dash=dash or spec.dash)
 
 
 def _insets(tf: Any, pad_x: float, top: float, bottom: float, *, align: PP_ALIGN, valign: MSO_ANCHOR) -> None:
@@ -329,6 +329,7 @@ def card(
     """
     spec = t.cards.get(kind, t.cards["gray"])
     border = line_color or spec.line
+    dash = dash or spec.dash
     if diamond:
         # PowerPoint 與 LibreOffice 會把菱形的文字框先內縮成內接矩形（寬高各一半）再套內距，字會被擠成一行一字。
         # 菱形只畫外形，文字放在疊在上面的透明方框：方框寬就是文字可用寬，零折行檢查量到的也是這個寬。

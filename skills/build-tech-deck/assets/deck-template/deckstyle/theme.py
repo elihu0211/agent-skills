@@ -45,6 +45,7 @@ class Card:
     ink: RGBColor  # 內文
     head: RGBColor  # 標題
     weight: float  # 框線寬（pt）
+    dash: bool = False  # 框線是否虛線（分層圖的示意層）
 
 
 @dataclass(frozen=True)
