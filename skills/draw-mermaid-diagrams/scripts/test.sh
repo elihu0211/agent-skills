@@ -169,4 +169,49 @@ rc=$?
 set -e
 [ "$rc" -eq 2 ] && grep -q "legacy-init" "$TMP/hook.err" || { echo "FAIL: hook should return 2 on bad mermaid ($rc)" >&2; exit 1; }
 
+# 7. --check-pele：用替身打包檔驗證接線（不下載）；行號指到出錯行，.qmd 與 `.` 目錄不歸 Pele 管
+cat >"$TMP/pele-stub.js" <<'EOF'
+var pele = { parse: function (text) {
+  var i = text.split("\n").findIndex(function (l) { return l.indexOf(" -> ") >= 0; });
+  if (i >= 0) { var e = new Error("Parse error on line " + (i + 1) + ":\nExpecting LINK"); e.line = i + 1; throw e; }
+} };
+EOF
+printf '# t\n\n```mermaid\nflowchart LR\n    A -> B\n```\n' >"$TMP/arrow.md"
+cp "$TMP/arrow.md" "$TMP/arrow.qmd"
+set +e
+python3 "$SCRIPT" "$TMP/arrow.md" "$TMP/arrow.qmd" --check-pele "$TMP/pele-stub.js" >"$TMP/pele.out"
+rc=$?
+set -e
+[ "$rc" -eq 1 ] && grep -q 'arrow.md:5: \[pele-syntax\].*Expecting LINK' "$TMP/pele.out" && ! grep -q 'arrow.qmd' "$TMP/pele.out" \
+  || { echo "FAIL: --check-pele should report only the .md block ($rc)" >&2; cat "$TMP/pele.out" >&2; exit 1; }
+
+set +e
+printf '{"tool_input":{"file_path":"%s"}}' "$TMP/arrow.md" | python3 "$DIR/hook.py" --adapter claude --check-pele "$TMP/pele-stub.js" >/dev/null 2>"$TMP/pele-hook.err"
+rc=$?
+python3 "$SCRIPT" "$TMP/arrow.md" --check-pele latest >/dev/null 2>"$TMP/spec.err"
+rc_spec=$?
+set -e
+[ "$rc" -eq 2 ] && grep -q "pele-syntax" "$TMP/pele-hook.err" || { echo "FAIL: hook should block on pele-syntax ($rc)" >&2; exit 1; }
+[ "$rc_spec" -eq 2 ] && grep -q "版本號" "$TMP/spec.err" || { echo "FAIL: non-version spec should exit 2 ($rc_spec)" >&2; exit 1; }
+mkdir -p "$TMP/proj/.tools" && cp "$TMP/arrow.md" "$TMP/proj/.tools/arrow.md"
+(cd "$TMP/proj" && CLAUDE_PROJECT_DIR="$TMP/proj" python3 "$DIR/hook.py" --adapter plain --check-pele "$TMP/pele-stub.js" --files .tools/arrow.md >/dev/null) \
+  || { echo "FAIL: dot directories are not Obsidian notes" >&2; exit 1; }
+
+# 8. 版本號走 npm 下載一次、之後讀快取（替身 npm；Windows 的 npm 是 .cmd，替身不適用）
+case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) ;; *)
+  mkdir -p "$TMP/bin"
+  cat >"$TMP/bin/npm" <<'EOF'
+#!/bin/sh
+echo call >>"$NPM_LOG"
+mkdir -p "$3/node_modules/pele/dist" && cp "$PELE_STUB" "$3/node_modules/pele/dist/pele.global.js"
+EOF
+  chmod +x "$TMP/bin/npm"
+  for _ in 1 2; do
+    PATH="$TMP/bin:$PATH" XDG_CACHE_HOME="$TMP/cache" NPM_LOG="$TMP/npm.log" PELE_STUB="$TMP/pele-stub.js" \
+      python3 "$SCRIPT" "$TMP/good.md" --check-pele 9.9.9 >/dev/null
+  done
+  [ "$(grep -c call "$TMP/npm.log")" -eq 1 ] || { echo "FAIL: pele should be installed once" >&2; exit 1; }
+  ;;
+esac
+
 echo "draw-mermaid-diagrams tests passed"
