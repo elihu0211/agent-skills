@@ -196,3 +196,47 @@ def test_a_font_name_without_a_hyphen_still_matches(tmp_path: Path) -> None:
     deck = _deck(tmp_path / "a.pptx", "營收", ea="Microsoft JhengHei", latin="Segoe UI")
     pdf = _pdf_with_fonts(tmp_path / "a.pdf", "AAAAAA+MicrosoftJhengHeiRegular", "BBBBBB+SegoeUI")
     assert pdffonts.substituted(deck, pdf) == []
+
+
+def _cmap(body: str) -> str:
+    return f"begincmap\n1 begincodespacerange\n<0000><FFFF>\nendcodespacerange\n{body}\nendcmap\n"
+
+
+def test_radicals_in_the_text_layer_become_ideographs() -> None:
+    """康熙部首與相容字改回漢字；一般字元與符號不動。"""
+    cmap = _cmap(
+        "2 beginbfchar\n<0001> <2F00>\n<0002> <2227>\nendbfchar\n1 beginbfrange\n<0003><0003><2f64>\nendbfrange"
+    )
+    assert pdffonts.unfold_cmap(cmap) == _cmap(
+        "2 beginbfchar\n<0001> <4e00>\n<0002> <2227>\nendbfchar\n1 beginbfrange\n<0003><0003><7528>\nendbfrange"
+    )
+
+
+def test_supplement_radicals_without_a_decomposition_are_mapped_too() -> None:
+    """「民」「長」和部首補充區的字共用字形，Unicode 正規化換不回。"""
+    cmap = _cmap("2 beginbfchar\n<0001> <2EA0>\n<0002> <2ED1>\nendbfchar")
+    assert pdffonts.unfold_cmap(cmap) == _cmap("2 beginbfchar\n<0001> <6c11>\n<0002> <9577>\nendbfchar")
+
+
+def test_a_counting_range_is_spelled_out_when_any_member_changes() -> None:
+    cmap = _cmap("2 beginbfrange\n<0010><0011><2F00>\n<0020><0021>[<2F08> <0041>]\nendbfrange")
+    assert pdffonts.unfold_cmap(cmap) == _cmap(
+        "2 beginbfrange\n<0010><0011>[<4e00> <4e28>]\n<0020><0021>[<4eba> <0041>]\nendbfrange"
+    )
+
+
+def test_characters_the_deck_itself_uses_are_kept(tmp_path: Path) -> None:
+    """講部首的簡報，原稿寫的就是部首字。"""
+    cmap = _cmap("2 beginbfchar\n<0001> <2F00>\n<0002> <2F08>\nendbfchar")
+    deck = _deck(tmp_path / "a.pptx", "部首 ⼀", ea="Noto Sans CJK TC", latin="Noto Sans")
+    doc = pikepdf.new()
+    page = doc.add_blank_page(page_size=(100, 100))
+    font = pikepdf.Dictionary(
+        Type=pikepdf.Name.Font, Subtype=pikepdf.Name.Type0, ToUnicode=doc.make_stream(cmap.encode())
+    )
+    page.obj.Resources = pikepdf.Dictionary(Font=pikepdf.Dictionary(F1=doc.make_indirect(font)))
+    doc.save(tmp_path / "a.pdf")
+    assert pdffonts.restore_ideographs(tmp_path / "a.pdf", deck) == 1
+    with pikepdf.open(tmp_path / "a.pdf") as out:
+        text = out.pages[0].obj.Resources.Font.F1.ToUnicode.read_bytes().decode()
+    assert "<0001> <2F00>" in text and "<0002> <4eba>" in text
