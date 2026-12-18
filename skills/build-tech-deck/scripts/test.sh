@@ -36,7 +36,9 @@ uv run scripts/lint.py --help > /dev/null
 uv run --no-project python - "$tmp/deck/deck.yml" <<'PY'
 import sys, pathlib
 p = pathlib.Path(sys.argv[1])
-p.write_text(p.read_text(encoding="utf-8").replace("規則只在雲端一份", "呼叫 load_data 取得規則"), encoding="utf-8")
+s = p.read_text(encoding="utf-8")
+assert "規則僅存雲端一份" in s, "範本沒有要替換的句子"
+p.write_text(s.replace("規則僅存雲端一份", "呼叫 load_data 取得規則"), encoding="utf-8")
 PY
 uv run --isolated --project "$TEMPLATE" deckstyle build "$tmp/deck" -o "$tmp/bad.pptx" --no-lint
 if uv run scripts/lint.py "$tmp/bad.pptx" > /dev/null 2>&1; then
@@ -121,7 +123,8 @@ mv "$hp/other/deck.yml" "$hp/other/talk.yml"
 uv run --no-project python - "$hp/other/talk.yml" <<'PY'
 import sys, pathlib
 p = pathlib.Path(sys.argv[1]); s = p.read_text(encoding="utf-8")
-p.write_text(s.replace("規則只在雲端一份", "呼叫 load_data 取得規則"), encoding="utf-8")
+assert "規則僅存雲端一份" in s, "範本沒有要替換的句子"
+p.write_text(s.replace("規則僅存雲端一份", "呼叫 load_data 取得規則"), encoding="utf-8")
 PY
 cd "$hp"  # pre-commit 在 repo 根執行，給相對路徑
 hook "--adapter plain --files deck/deck.yml other/talk.yml _brand.yml" <<<""

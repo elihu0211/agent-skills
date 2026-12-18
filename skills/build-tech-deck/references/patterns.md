@@ -187,7 +187,7 @@ slides:
     title: 三層架構：現場掃碼、雲端判定、資料留存
     blocks:
       - {block: arch-graph, cols: 3, rows: 2, nodes: [...], edges: [...]}
-      - {block: note, lines: [規則只在雲端一份]}
+      - {block: note, lines: [規則僅存雲端一份]}
     notes: 講稿
   - ref: 成效
     title: 漏刷率逐週下降，第三週起穩定在 1% 以下
