@@ -39,6 +39,13 @@ INTEGER = re.compile(r"^-?\d+$")
 TIMESTAMP = re.compile(r"^\d{4}-\d{2}-\d{2}[Tt ]\d")
 DATE_OR_DATETIME = re.compile(r"^\d{4}-\d{2}-\d{2}([T ]\d{2}:\d{2}(:\d{2})?)?$")
 FRONTMATTER = re.compile(r"\A---\n(.*?)^---[ \t]*$", re.M | re.S)
+# 帶 `#` 的 wikilink：(目標，空字串是本篇；標題鏈或 `^區塊`)
+ANCHOR_LINK = re.compile(r"\[\[([^\]\[\\|#]*)#([^\]\[\\|]+)(?:\\?\|[^\]]*)?\]\]")
+# Obsidian 比對標題前先把這些字元換成空白（app 的 stripHeading，桌面版 1.15.1，2026-12-18 核對）
+HEADING_NOISE = re.compile(r'[!"#$%&()*+,.:;<=>?@^`{|}~/\[\]\\\r\n]')
+ATX_HEADING = re.compile(r"^[ \t>]*(#{1,6})[ \t]+(.*?)(?:[ \t]+#+)?[ \t]*$")
+SETEXT_UNDERLINE = re.compile(r"^[ \t]{0,3}(=+|-+)[ \t]*$")
+BLOCK_ID = re.compile(r"(?:^|\s)\^([A-Za-z0-9-]+)[ \t]*$")
 WIKILINK = re.compile(r"\[\[([^\]\\\|#]+)(?:#[^\]\\\|]+)?(?:\\?\|[^\]]+)?\]\]")
 # 不是知識庫內容的目錄（另加所有 `.` 開頭目錄，如 .git、.obsidian）：連附件都不收
 SKIP_DIRS = frozenset({"node_modules"})
@@ -430,6 +437,87 @@ def base_findings(vault: Vault) -> list[AuditFinding]:
 # ---- 兩種模式共用的規則 ----
 
 
+def _body_lines(text: str) -> list[tuple[int, str]]:
+    """frontmatter 與程式碼區塊以外的原始行（1-based）；行內程式碼保留，標題文字才完整。"""
+    lines = text.splitlines()
+    match = FRONTMATTER.match("\n".join(lines))
+    skip = set(range(match.group(0).count("\n") + 1)) if match else set()
+    for f in dc.fences(lines):
+        skip.update(range(f.start, f.end + 1))
+    return [(i + 1, line) for i, line in enumerate(lines) if i not in skip]
+
+
+def unclosed_findings(note: Note, graph: bool) -> list[AuditFinding]:
+    """沒收尾的區塊不是語法錯誤，Obsidian 只會默默把後面的內容當程式碼或藏起來。"""
+    out = [
+        AuditFinding("unclosed-block", note.rel, f.start + 1, "程式碼區塊沒收尾，之後的內容都變成程式碼", "warning")
+        for f in dc.fences(note.text.splitlines())
+        if not f.closed and not (graph and f.info.lower() == "base")  # base 區塊另由 base-error 回報
+    ]
+    marks = [n for n, line in _body_lines(note.text) for _ in range(dc.INLINE_CODE.sub("", line).count("%%"))]
+    if len(marks) % 2:
+        out.append(AuditFinding("unclosed-block", note.rel, marks[-1], "%% 註解沒收尾，閱讀檢視會藏掉之後的內容", "warning"))
+    return out
+
+
+def _strip_heading(heading: str) -> str:
+    return " ".join(HEADING_NOISE.sub(" ", heading).split()).lower()
+
+
+def anchors_of(text: str) -> tuple[list[tuple[int, str]], set[str]]:
+    """(標題：層級與比對用文字, 區塊 ID)。寧可多認（引言裡的標題也算），才不會誤報斷鏈。"""
+    body = _body_lines(text)
+    headings: list[tuple[int, str]] = []
+    for (n, line), (after_n, after) in zip(body, [*body[1:], (0, "")]):
+        if m := ATX_HEADING.match(line):
+            headings.append((len(m.group(1)), _strip_heading(m.group(2))))
+        elif line.strip() and after_n == n + 1 and (u := SETEXT_UNDERLINE.match(after)):
+            headings.append((1 if u.group(1)[0] == "=" else 2, _strip_heading(line)))
+    return headings, {m.group(1).lower() for _, line in body if (m := BLOCK_ID.search(line))}
+
+
+def has_anchor(anchor: str, headings: list[tuple[int, str]], blocks: set[str]) -> bool:
+    """照 app 的 resolveSubpath：單一 `^id` 找區塊；`A#B` 依序找層級越來越深的標題。"""
+    parts = [p for p in anchor.split("#") if p]
+    if not parts:
+        return True
+    if len(parts) == 1 and parts[0].startswith("^"):
+        return parts[0][1:].lower() in blocks
+    wanted = [_strip_heading(p) for p in parts]
+    depth = level = 0
+    for current, title in headings:
+        if current > level and title == wanted[depth]:
+            depth, level = depth + 1, current
+            if depth == len(wanted):
+                return True
+    return False
+
+
+def anchor_findings(vault: Vault) -> list[AuditFinding]:
+    """連到筆記裡不存在的標題或區塊：Obsidian 照樣開檔、停在開頭，不會提示。"""
+    by_rel = {note.rel: note for note in vault.notes}
+    cache: dict[str, tuple[list[tuple[int, str]], set[str]]] = {}
+    out: list[AuditFinding] = []
+    for note in vault.notes:
+        lines = note.text.splitlines()
+        for n, _ in dc.prose_lines(note.text):
+            code = [m.span() for m in dc.INLINE_CODE.finditer(lines[n - 1])]
+            for m in ANCHOR_LINK.finditer(lines[n - 1]):
+                if any(start <= m.start() < end for start, end in code):
+                    continue
+                target, anchor = m.group(1).strip(), m.group(2).strip()
+                hits = vault.resolve(target) if target else [note.rel]
+                if not hits or len(hits) != 1:  # 斷鏈、撞名另有規則；非筆記的目標（PDF 頁碼等）不查
+                    continue
+                rel = hits[0]
+                if rel not in cache:
+                    cache[rel] = anchors_of(by_rel[rel].text)
+                if not has_anchor(anchor, *cache[rel]):
+                    kind = "區塊" if anchor.startswith("^") else "標題"
+                    out.append(AuditFinding("broken-anchor", note.rel, n, f"[[{target}#{anchor}]] 目標裡沒有這個{kind}", "warning"))
+    return out
+
+
 def property_findings(rel: str, text: str, assigned: dict[str, str]) -> list[AuditFinding]:
     """Obsidian 讀不出或會標警告的屬性：YAML 壞掉、型別與指定不符、用了屬性不支援的巢狀值。"""
     data, error, line = load_frontmatter(text)
@@ -465,13 +553,14 @@ def common_findings(vault: Vault, index: str, rule: dict[str, Any]) -> list[Audi
     for note in vault.notes:
         stem_owners.setdefault(note.path.stem.casefold(), []).append(note.rel)
         out.extend(property_findings(note.rel, note.text, assigned))
+        out.extend(unclosed_findings(note, rule["layout"] == "graph"))
         out.extend(
             AuditFinding("broken-link", note.rel, line, f"[[{target}]] 找不到目標")
             for line, target in note.links
             if vault.resolve(target) is None
         )
         updated = note.scalars.get("updated", "")
-        if not ISO_DATE.match(updated):
+        if not ISO_DATE.match(updated) or not _is_date(updated):
             out.append(AuditFinding("missing-updated", note.rel, None, f"updated 須為 ISO 日期（實際：{updated or '缺'}）", "warning"))
         ntype = note.scalars.get("type", "")
         if rule["types"] and ntype not in rule["types"]:
@@ -497,6 +586,7 @@ def common_findings(vault: Vault, index: str, rule: dict[str, Any]) -> list[Audi
             alias_owners.setdefault(alias, []).append(note.rel)
         if note.rel != index:
             out.extend(_skeleton_findings(note, rule))
+    out.extend(anchor_findings(vault))
     for alias, owners in sorted(alias_owners.items()):
         others = [f for f in stem_owners.get(alias, []) if f not in owners]
         if len(owners) > 1 or others:
@@ -850,6 +940,8 @@ TEMPLATE_SECTIONS = (
     ("bad-yaml", "frontmatter 讀不出來", None),
     ("bad-property", "屬性值不符 Obsidian 型別", None),
     ("broken-link", "斷鏈", None),
+    ("broken-anchor", "連到不存在的標題或區塊", None),
+    ("unclosed-block", "沒收尾的區塊或註解", None),
     ("orphan", "孤兒筆記", None),
     ("missing-updated", "缺少 ISO updated", None),
     ("missing-moc", "MOC 缺 type: moc 或 tags: [moc]", None),
@@ -874,6 +966,8 @@ GRAPH_SECTIONS = (
     ("bad-yaml", "frontmatter 讀不出來", None),
     ("bad-property", "屬性值不符 Obsidian 型別", None),
     ("broken-link", "斷鏈", None),
+    ("broken-anchor", "連到不存在的標題或區塊", None),
+    ("unclosed-block", "沒收尾的區塊或註解", None),
     ("base-error", "Bases 語法錯誤", None),
     ("unreachable-moc", "無法從 Index 到達的 MOC", None),
     ("missing-topics", "缺少或無效 topics", None),
