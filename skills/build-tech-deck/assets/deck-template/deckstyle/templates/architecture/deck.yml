@@ -20,7 +20,7 @@ lint:
 notes: 五頁各示範一種架構圖：整體分層架構、上下分層、目標與支柱、多對多整合、跨角色交接。
 slides:
 # 整體分層架構：bands 一層一條淡底層帶，層名寫在左欄；要凸顯的那一層給語義 kind，其餘不寫就是中性灰。
-# 一層佔兩列時寫 row-span。跨層的邊不寫出入邊：引擎從上下進出，收進同一節點的幾條邊在層間併成一軌；
+# 一層佔兩列時寫 row-span；只交代脈絡、不在系統範圍的層寫 dash，虛線框、灰字，接到它的線也是虛線。跨層的邊不寫出入邊：引擎從上下進出，收進同一節點的幾條邊在層間併成一軌；
 # 跨欄的中介層（col-span）對上下每個節點各拉一條垂直線。一層裡沒有的關係就留白，不硬接。
 - ref: 整體
   title: 新增的整合層架在既有系統之上，原系統不必改
@@ -28,11 +28,12 @@ slides:
   - block: arch-graph
     align: center
     cols: 4
-    rows: 4
+    rows: 5
     bands:
     - {row: 0, title: 使用端}
     - {row: 1, kind: green, title: 整合層, sub: 這次新建}
     - {row: 2, row-span: 2, title: 既有環境, sub: 系統與設備}
+    - {row: 4, title: 現場, sub: 僅示意, dash: true}
     nodes:
     - {id: dash, col: 1, row: 0, kind: white, title: 戰情看板}
     - {id: plan, col: 2, row: 0, kind: white, title: 補貨預測}
@@ -46,9 +47,13 @@ slides:
     - {id: tms, col: 2, row: 2, kind: white, title: 運輸系統}
     - {id: crm, col: 3, row: 2, kind: white, title: 客服系統}
     - {id: gate, col: 1, row: 3, col-span: 2, kind: white, title: 設備閘道}
+    - {id: agv, col: 1, row: 4, kind: white, title: 搬運車}
+    - {id: scale, col: 2, row: 4, kind: white, title: 地磅}
     edges:
     - {from: gate, to: wms, arrow: both, label: 任務、實績}
     - {from: gate, to: tms, label: 裝車重量}
+    - {from: agv, to: gate}
+    - {from: scale, to: gate}
     - {from: oms, to: take}
     - {from: wms, to: take}
     - {from: tms, to: take}

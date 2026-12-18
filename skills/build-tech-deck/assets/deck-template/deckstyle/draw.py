@@ -196,10 +196,10 @@ def rect(
     fill: RGBColor | None = None,
     line_color: RGBColor | None = None,
     weight: float | None = None,
+    dash: bool = False,
 ) -> Any:
-    return _shape(
-        slide, MSO_SHAPE.RECTANGLE, x, y, w, h, fill, line_color, weight if weight is not None else t.line_normal
-    )
+    weight = weight if weight is not None else t.line_normal
+    return _shape(slide, MSO_SHAPE.RECTANGLE, x, y, w, h, fill, line_color, weight, dash=dash)
 
 
 def _rounded(

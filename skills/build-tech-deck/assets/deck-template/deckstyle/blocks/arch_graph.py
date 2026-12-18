@@ -12,12 +12,15 @@
 
 分層架構圖寫 `bands`：一層一條淡底層帶，層名在左欄、節點在右邊的網格。跨層的邊一律上下進出，同一個節點收好幾條邊時
 在層與層之間併成一軌；一寬一窄的上下兩個節點（跨欄的中介層接各套系統）各拉一條垂直線，落在窄的那一端的中心。
+只交代脈絡、不在本圖系統範圍的層寫 `dash: true`：虛線框、灰字，接到它的線也是虛線。
 
 資料表的 ER 圖與本體、程式的類別圖，節點寫 `fields`：一列一個欄位，引擎畫成「名稱列＋對齊的欄位清單」（`_fields`）。"""
 
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
+from dataclasses import replace
+from types import MappingProxyType
 from typing import Any
 
 from pptx.dml.color import RGBColor
@@ -91,10 +94,27 @@ SHAPES = ("box", "decision", "arrow-down", "arrow-up", "roof")
 BAND_KINDS = ("gray", *SEMANTIC)
 
 
+def _dimmed(t: Theme) -> Theme:
+    """示意層的主題：卡片的標題與內文退成輔助灰，框線與底色照舊；墨底卡片的字本來就淺，不動。"""
+    cards = {k: c if k == "solid_dark" else replace(c, ink=t.muted, head=t.muted) for k, c in t.cards.items()}
+    return replace(t, cards=MappingProxyType(cards))
+
+
+def _context_nodes(nodes: Sequence[Mapping[str, Any]], bands: Sequence[Mapping[str, Any]]) -> set[str]:
+    """示意層（`dash`）裡的節點 id。"""
+    rows = {r for b in bands if b.get("dash") for r in range(b["row"], b["row"] + b.get("row_span", 1))}
+    return {nd["id"] for nd in nodes if nd["row"] in rows}
+
+
 def _draw_band(t: Theme, slide: Any, band: Mapping[str, Any], x: float, y: float, w: float, h: float) -> None:
-    """一層的底帶與層名：底帶只有淡色、不畫框，框線留給裡面的節點；層名在左欄垂直置中。"""
-    kind = band.get("kind", "gray")
-    rect(t, slide, x, y, w, h, fill=t.tones[kind].tint if kind in t.tones else t.gray_fill)
+    """一層的底帶與層名：底帶只有淡色、不畫框，框線留給裡面的節點；層名在左欄垂直置中。
+    示意層（`dash`）不上底色，改輔助灰虛線框，層名也退成灰。"""
+    if band.get("dash"):
+        rect(t, slide, x, y, w, h, line_color=t.muted, weight=t.cards["gray"].weight, dash=True)
+        t = _dimmed(t)
+    else:
+        kind = band.get("kind", "gray")
+        rect(t, slide, x, y, w, h, fill=t.tones[kind].tint if kind in t.tones else t.gray_fill)
     card(
         t,
         slide,
@@ -383,17 +403,20 @@ def draw(
 
     # 2. 紀錄所有節點座標並繪製節點
     node_boxes: dict[str, tuple[float, float, float, float]] = {}
+    context = _context_nodes(nodes, bands or ())
+    faded = _dimmed(t)
     for nd in nodes:
         _, ny, _, nh = cell_rect(nd["col"], nd["row"], nd.get("col_span", 1), nd.get("row_span", 1))
         nx, nw = grid.node_x(nd, layout.slots)
         node_boxes[nd["id"]] = (nx, ny, nw, nh)
-        _draw_node(t, slide, nd, node_boxes[nd["id"]], layout.tiers[nd["id"]], align)
+        _draw_node(faded if nd["id"] in context else t, slide, nd, node_boxes[nd["id"]], layout.tiers[nd["id"]], align)
 
     # 3. 有向邊與邊標籤：先排好全部的路線再畫，繞線走欄距與列距的中線
     channels = ([grid.x(c) + grid.cw + gap / 2 for c, gap in enumerate(grid.gaps)], [gy + v for v in rows_at.channels])
     for wire in wires(
         t,
-        edges or (),
+        # 接到示意層的關係同樣只是脈絡：沒寫 kind 就畫成虛線
+        [{**e, "kind": "dashed"} if not e.get("kind") and context & {e["from"], e["to"]} else e for e in edges or ()],
         {nd["id"]: nd for nd in nodes},
         node_boxes,
         zones=zones or (),
@@ -449,6 +472,8 @@ def _check_bands(where: str, kw: Mapping[str, Any]) -> None:
     rows, seen = kw.get("rows", 3), set[int]()
     for i, band in enumerate(kw.get("bands") or ()):
         at = f"{where}的 bands[{i + 1}]「{band['title']}」"
+        if band.get("dash") and "kind" in band:
+            raise SpecError(f"{at}：示意層（dash）不上底色，拿掉 kind")
         covered = set(range(band["row"], band["row"] + band.get("row_span", 1)))
         if not covered or min(covered) < 0 or max(covered) >= rows:
             raise SpecError(f"{at}：第 {band['row']} 列起的層帶超出網格，這張圖的列是 0 到 {rows - 1}（rows: {rows}）")
@@ -579,7 +604,7 @@ BLOCK = Block(
             },
             "bands": {
                 "req": ("row", "title"),
-                "opt": ("row_span", "sub", "kind"),
+                "opt": ("row_span", "sub", "kind", "dash"),
                 "enums": {"kind": BAND_KINDS},
             },
             "side_thesis": TXT,
