@@ -27,6 +27,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
+from urllib.parse import unquote
 
 import yaml
 
@@ -47,6 +48,14 @@ ATX_HEADING = re.compile(r"^[ \t>]*(#{1,6})[ \t]+(.*?)(?:[ \t]+#+)?[ \t]*$")
 SETEXT_UNDERLINE = re.compile(r"^[ \t]{0,3}(=+|-+)[ \t]*$")
 BLOCK_ID = re.compile(r"(?:^|\s)\^([A-Za-z0-9-]+)[ \t]*$")
 WIKILINK = re.compile(r"\[\[([^\]\\\|#]+)(?:#[^\]\\\|]+)?(?:\\?\|[^\]]+)?\]\]")
+CLOSED_WIKILINK = re.compile(r"\[\[[^\[\]]*\]\]")
+# Markdown 連結與嵌入的目的地：`<含空格的路徑>`，或不含空白（可含一層括號）的路徑，後面可接標題文字
+MD_LINK = re.compile(
+    r"""\[(?:[^\[\]]|\[[^\[\]]*\])*\]\(\s*(?:<([^<>]*)>|((?:[^\s()]|\([^\s()]*\))+))(?:\s+(?:"[^"]*"|'[^']*'))?\s*\)"""
+)
+URL = re.compile(r"^(?:[A-Za-z][A-Za-z0-9+.-]+:|//)")  # http:、mailto:、obsidian: 等
+INLINE_MATH = re.compile(r"\$\$?[^$]+\$\$?")  # `$E[X](t)$` 不是連結
+FILE_SUFFIX = re.compile(r"\.[A-Za-z][A-Za-z0-9]{0,9}$")
 # 不是知識庫內容的目錄（另加所有 `.` 開頭目錄，如 .git、.obsidian）：連附件都不收
 SKIP_DIRS = frozenset({"node_modules"})
 DOC_FILES = frozenset({"README.md", "AGENTS.md", "CLAUDE.md"})
@@ -454,9 +463,37 @@ def unclosed_findings(note: Note, graph: bool) -> list[AuditFinding]:
         for f in dc.fences(note.text.splitlines())
         if not f.closed and not (graph and f.info.lower() == "base")  # base 區塊另由 base-error 回報
     ]
+    out.extend(
+        AuditFinding("unclosed-block", note.rel, n, "[[ 沒收尾，會照字面顯示而不是連結", "warning")
+        for n, line in dc.prose_lines(note.text)
+        if "[[" in CLOSED_WIKILINK.sub("", line)
+    )
     marks = [n for n, line in _body_lines(note.text) for _ in range(dc.INLINE_CODE.sub("", line).count("%%"))]
     if len(marks) % 2:
         out.append(AuditFinding("unclosed-block", note.rel, marks[-1], "%% 註解沒收尾，閱讀檢視會藏掉之後的內容", "warning"))
+    return out
+
+
+def _file_target(destination: str) -> str | None:
+    """連結目的地指到的檔案路徑；網址、頁內錨點與看不出是檔案的字串回傳 None。"""
+    if URL.match(destination):
+        return None
+    path = unquote(destination.split("#", 1)[0])
+    return path if "/" in path or FILE_SUFFIX.search(path) else None
+
+
+def md_link_findings(vault: Vault, note: Note) -> list[AuditFinding]:
+    """相對路徑的 Markdown 連結與嵌入：Obsidian 當內部連結解析（筆記旁、vault 根、路徑尾綴）。"""
+    out = []
+    for n, line in dc.prose_lines(note.text):
+        for m in MD_LINK.finditer(CLOSED_WIKILINK.sub("", INLINE_MATH.sub("", line))):
+            destination = m.group(1) if m.group(1) is not None else m.group(2)
+            path = _file_target(destination)
+            if path is None or vault.resolve(path) is not None:
+                continue
+            bases = (vault.root,) if path.startswith("/") else (note.path.parent, vault.root)
+            if not any(os.path.exists(base / path.lstrip("/")) for base in bases):
+                out.append(AuditFinding("broken-link", note.rel, n, f"]({destination}) 找不到目標", "warning"))
     return out
 
 
@@ -559,6 +596,7 @@ def common_findings(vault: Vault, index: str, rule: dict[str, Any]) -> list[Audi
             for line, target in note.links
             if vault.resolve(target) is None
         )
+        out.extend(md_link_findings(vault, note))
         updated = note.scalars.get("updated", "")
         if not ISO_DATE.match(updated) or not _is_date(updated):
             out.append(AuditFinding("missing-updated", note.rel, None, f"updated 須為 ISO 日期（實際：{updated or '缺'}）", "warning"))
@@ -941,7 +979,7 @@ TEMPLATE_SECTIONS = (
     ("bad-property", "屬性值不符 Obsidian 型別", None),
     ("broken-link", "斷鏈", None),
     ("broken-anchor", "連到不存在的標題或區塊", None),
-    ("unclosed-block", "沒收尾的區塊或註解", None),
+    ("unclosed-block", "沒收尾的區塊、註解或連結", None),
     ("orphan", "孤兒筆記", None),
     ("missing-updated", "缺少 ISO updated", None),
     ("missing-moc", "MOC 缺 type: moc 或 tags: [moc]", None),
@@ -967,7 +1005,7 @@ GRAPH_SECTIONS = (
     ("bad-property", "屬性值不符 Obsidian 型別", None),
     ("broken-link", "斷鏈", None),
     ("broken-anchor", "連到不存在的標題或區塊", None),
-    ("unclosed-block", "沒收尾的區塊或註解", None),
+    ("unclosed-block", "沒收尾的區塊、註解或連結", None),
     ("base-error", "Bases 語法錯誤", None),
     ("unreachable-moc", "無法從 Index 到達的 MOC", None),
     ("missing-topics", "缺少或無效 topics", None),
