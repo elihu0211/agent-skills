@@ -119,10 +119,11 @@
   every node/.style={font=\small, text=cInk, execute at begin node={\ifdefined\xeCJKsetup\xeCJKsetup{CJKglue={\hskip 0pt}}\fi}},
 }
 
-% ---------- xeCJK 相容：節點內的中文換行 ----------
-% 帶 text width 的節點用 \\ 換中文行時，xeCJK 的 boundary_par_carry 會讀一個不一定建立過的變數而編譯失敗
-% （Erroneous variable \g__xeCJK_boundary_par_level…）。這裡只在那個變數存在時才呼叫原函式。
-% 只有上游的定義與下面的 broken_carry 完全相同時才套用，不看版本號：上游改過這個函式，本段就自動不作用。
+% ---------- xeCJK 相容：TikZ 裡的中文換行 ----------
+% xeCJK 的 \__xeCJK_boundary_par_carry: 在分組結束後用 \aftergroup 執行，落在 TikZ 節點上時有兩種壞法：
+% 它讀的變數還不存在 → Erroneous variable \g__xeCJK_boundary_par_level…；前面的段落已建過那個變數 →
+% 插進正在解析的路徑，Package tikz Error: Giving up on this path。兩種都停用它就消失（回到沒有這個函式的行為）。
+% 只有上游的定義與下面的 broken_carry 完全相同時才停用，不看版本號：上游改過這個函式，本段就自動不作用。
 % tests/test_xecjk_compat.py 在不加本段也編得過時發出警告，屆時整段可刪。
 \ExplSyntaxOn
 \AddToHook { package/xeCJK/after }
@@ -136,15 +137,7 @@
           }
       }
     \cs_if_eq:NNT \__xeCJK_boundary_par_carry: \__bqd_xecjk_broken_carry:
-      {
-        \cs_gset_eq:NN \__bqd_xecjk_carry: \__xeCJK_boundary_par_carry:
-        \cs_gset_protected:Npn \__xeCJK_boundary_par_carry:
-          {
-            \tl_if_exist:cT
-              { g__xeCJK_boundary_par_level_ \int_eval:n { \tex_currentgrouplevel:D + 1 } _tl }
-              { \__bqd_xecjk_carry: }
-          }
-      }
+      { \cs_gset_protected:Npn \__xeCJK_boundary_par_carry: { } }
   }
 \ExplSyntaxOff
 
