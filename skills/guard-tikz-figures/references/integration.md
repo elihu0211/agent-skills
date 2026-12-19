@@ -51,7 +51,7 @@ uv run <技能目錄>/scripts/check.py FILE_OR_DIR... [--mode auto|quarto|latex]
 - **前置快取**：依 Quarto 版本（它的 LaTeX 範本隨版本改）、`_quarto*.yml`、沿路的 `_metadata.yml`、它們提到的 `.tex`／`.sty`／`.cls`／`.lua`／`.latex`／`.yml`／`.yaml`（含品牌濾鏡）與 `\input`/`\include`、品牌（`_brand.yml`、`_brand/`）、沿路 `_extensions/` 下的擴充與上述 frontmatter（含它提到的同類檔案）的雜湊快取，都沒變就不再呼叫 Quarto；改品牌色、濾鏡或升級 Quarto 會讓前置與每張圖重新量。
 - **latex**：以前置檔加上大頁面設定直接編譯。
 - 共用同一份前置的圖在一次 TeX 執行裡編完；某張圖編不過就記成 `compile`，拿掉它重編其餘的。
-- **量測快取**：每張圖量出的圖形與字依「前置、引擎、PyMuPDF 版本、來源目錄、圖原始碼、引用的本地檔」的雜湊存起來，只重編改過的圖。引用的本地檔是前置與圖以 `\input`、`\include`、`\usepackage`、`\documentclass`、`\usetikzlibrary` 這類指令讀進來、在來源與前置的目錄找得到的檔案（遞迴追下去）。圖形分類與規則判斷每次重算、不進快取，所以升級 Shapely 或改門檻不必清快取。
+- **量測快取**：每張圖量出的圖形與字依「前置、引擎、TeX 套件狀態、PyMuPDF 版本、來源目錄、圖原始碼、引用的本地檔」的雜湊存起來，只重編改過的圖。TeX 套件狀態取 kpathsea 的 `ls-R` 與 `texlive.tlpdb` 的大小與修改時間：套件升降版可能讓原本編得過的圖編不過，之後全部重編一次。引用的本地檔是前置與圖以 `\input`、`\include`、`\usepackage`、`\documentclass`、`\usetikzlibrary` 這類指令讀進來、在來源與前置的目錄找得到的檔案（遞迴追下去）。圖形分類與規則判斷每次重算、不進快取，所以升級 Shapely 或改門檻不必清快取。
 
 ## hook.py
 
