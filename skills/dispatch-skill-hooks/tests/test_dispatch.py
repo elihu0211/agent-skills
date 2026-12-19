@@ -123,6 +123,54 @@ def test_plain_mode_checks_given_files(project):
     assert done.returncode == 1 and "beta 不合格" in done.stderr
 
 
+def grok_edit(root: Path, name: str, tool: str = "search_replace") -> dict:
+    """Grok Build 的輸入：camelCase 欄位外加 Claude 拼法的別名，工具名是它自己的。"""
+    payload = edit(root, name, tool=tool)
+    return {
+        **payload,
+        "hookEventName": "post_tool_use",
+        "hook_event_name": "PostToolUse",
+        "workspaceRoot": str(root),
+        "toolName": tool,
+        "toolInput": payload["tool_input"],
+    }
+
+
+@pytest.mark.parametrize("tool", ["search_replace", "write"])
+def test_grok_tool_names_match_claude_matchers(project, tool):
+    done = call(project, "--adapter", "claude", "--host", "grok", payload=grok_edit(project, "bad.yml", tool))
+    assert done.returncode == 2 and "alpha 不合格" in done.stderr
+    call(project, "--adapter", "claude", "--host", "grok", payload=grok_edit(project, "a.yml", "read_file"))
+    assert len(ran(project, "alpha")) == 1
+
+
+def test_grok_names_only_apply_to_grok(project):
+    call(project, "--adapter", "claude", payload=edit(project, "a.yml", tool="search_replace"))
+    assert not ran(project, "alpha")
+
+
+def test_claude_wiring_stands_down_when_grok_has_its_own(project):
+    wiring = project / ".grok" / "hooks" / f"{NAME}.json"
+    wiring.parent.mkdir(parents=True)
+    wiring.write_text('{"command": "hook.py --adapter claude --host grok --event post_tool"}', encoding="utf-8")
+    claude = ("--adapter", "claude", "--host", "claude")
+    done = call(project, *claude, "--event", "post_tool", payload=grok_edit(project, "a.yml"))
+    assert (done.returncode, done.stdout, done.stderr) == (0, "", "") and not ran(project, "alpha")
+    call(project, "--adapter", "claude", "--host", "grok", "--event", "post_tool", payload=grok_edit(project, "a.yml"))
+    assert len(ran(project, "alpha")) == 1
+    # Claude Code 自己的輸入照跑；Grok 那邊沒接的事件也由這一條跑
+    call(project, *claude, "--event", "post_tool", payload=edit(project, "a.yml"))
+    assert len(ran(project, "alpha")) == 2
+    stop = {**grok_edit(project, "a.yml"), "hookEventName": "stop"}
+    assert call(project, *claude, "--event", "stop", payload=stop).returncode == 2
+
+
+def test_grok_skip_applies_to_the_claude_wiring(project):
+    (project / ".agents" / "dispatch-hooks.json").write_text('{"skip": ["alpha:post_tool:grok"]}', encoding="utf-8")
+    call(project, "--adapter", "claude", "--host", "claude", payload=grok_edit(project, "a.yml"))
+    assert not ran(project, "alpha") and ran(project, "beta")
+
+
 def old_handler(skill: str, adapter: str, variable: str, extra: str = "", **more) -> dict:
     command = f'uv run --quiet "${variable}"/.agents/skills/{skill}/scripts/hook.py --adapter {adapter}{extra}'
     return {"type": "command", "command": command, **more}
