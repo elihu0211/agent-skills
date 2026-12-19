@@ -371,10 +371,40 @@ def report(problems: list[str]) -> int:
     return 1 if problems else 0
 
 
+def run_update(program: str, command: Sequence[str], cwd: Path) -> int:
+    return subprocess.run([program, *command[1:]], cwd=cwd, stdin=subprocess.DEVNULL).returncode
+
+
+def refresh(repo: Repo, program: str, command: Sequence[str]) -> None:
+    """上一份更新還沒併入（多半是守門沒過）時，在同一個 worktree 接著更新：不然修好守門的新版技能被這份
+    舊更新擋住，永遠進不來。只動乾淨、沒有開著 PR 的 worktree；有新版就疊一個 commit，併入規則不變。"""
+    for tree, branch in update_worktrees(repo):
+        if not branch or status(tree) or is_landed(repo, tree) or pull_request_url(tree, branch):
+            continue
+        if not succeeds(tree, "rebase", "--quiet", repo.target):
+            succeeds(tree, "rebase", "--abort")
+            continue
+        done = False
+        try:
+            failed = run_update(program, command, tree / repo.subdir)
+            done = not failed
+        finally:  # 更新前是乾淨的，丟掉的只有這次的半套更新
+            if not done:
+                git(tree, "reset", "--quiet", "--hard")
+                git(tree, "clean", "--quiet", "--force", "-d")
+        if failed:
+            raise CannotRun(f"更新指令結束碼 {failed}，保留上一份更新：{tree}")
+        if status(tree):
+            git(tree, "add", "--all")
+            git(tree, "commit", "--quiet", "--message", COMMIT_MESSAGE)
+            print(f"上一份更新還沒併入，已在同一個 worktree 更新到最新版：{tree}")
+
+
 def start(repo: Repo, command: Sequence[str], worktree_dir: Path | None, trusted: frozenset[str]) -> int:
     program = shutil.which(command[0])
     if not program:
         raise CannotRun(f"找不到 {command[0]}")
+    refresh(repo, program, command)
     problems = finish(repo, trusted)
     if update_worktrees(repo):  # 疊第二份會在併入時互撞
         return report(problems)
@@ -387,7 +417,7 @@ def start(repo: Repo, command: Sequence[str], worktree_dir: Path | None, trusted
 
     done = False
     try:
-        failed = subprocess.run([program, *command[1:]], cwd=tree / repo.subdir, stdin=subprocess.DEVNULL).returncode
+        failed = run_update(program, command, tree / repo.subdir)
         done = not failed
     finally:  # 失敗或中斷：裡面只有可重新產生的半套更新
         if not done:

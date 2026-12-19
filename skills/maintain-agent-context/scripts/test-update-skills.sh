@@ -249,5 +249,21 @@ check "只接受 PR：自動開 PR、不直推、結束碼 1" bash -c '[[ "$1" -
 if pushed; then bad "（沒有直推預設分支）" "trunk 被改了"; else ok "（沒有直推預設分支）"; fi
 unset FAKE_GH
 
+# 上一份更新守門沒過，上游發了修好的版本
+locked stale
+printf '#!/bin/sh\n! grep -qx v2 %s/SKILL.md\n' "$SKILL" > "$P/.git/hooks/pre-push"
+auto >/dev/null 2>&1; rc=$?
+check "守門擋下舊版：結束碼 1、保留 worktree" test "$rc" -eq 1 -a "$(count)" = 2
+printf 'wip\n' > "$(tree)/wip.txt"
+updater fixed 'printf "v3\\n" > .agents/skills/demo/SKILL.md; sed "s/\"2\"/\"3\"/" skills-lock.json > l && mv l skills-lock.json'
+auto fixed >/dev/null 2>&1
+check "舊 worktree 有未提交的東西：不接著更新" test "$(cat "$(tree)/$SKILL/SKILL.md")" = v2 -a -f "$(tree)/wip.txt"
+rm "$(tree)/wip.txt"
+out="$(run start --trust acme/skills -- bash -c 'echo half > .agents/skills/demo/SKILL.md; exit 7' 2>&1)"; rc=$?
+check "接著更新失敗：以 2 結束、舊更新原樣保留" test "$rc" -eq 2 -a "$(cat "$(tree)/$SKILL/SKILL.md")" = v2 -a -z "$(git -C "$(tree)" status --porcelain)"
+check "上游修好後 start 接著更新並併入" auto fixed
+check "（遠端是修好的版本、worktree 已移除）" test "$(git -C "$W/origin.git" show trunk:$SKILL/SKILL.md)" = v3 -a "$(count)" = 1
+check "（主工作目錄已快轉且乾淨）" synced
+
 printf '\n合計：%s passed, %s failed\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]
