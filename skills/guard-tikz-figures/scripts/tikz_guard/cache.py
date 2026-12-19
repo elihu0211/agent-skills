@@ -12,6 +12,8 @@ import os
 from importlib import metadata
 from pathlib import Path
 
+from . import toolchain
+
 MEASURE_VERSION = 3  # 量測輸出格式變更時加一，讓舊快取失效
 DIR_NAME = "tikz-guard"
 
@@ -50,8 +52,8 @@ def write(cache: Path | None, kind: str, key: str, value) -> None:
 
 
 def figure_key(context_key: str, engine: str, body_head: str, source_dir: Path, code: str, refs: str = "") -> str:
-    """前置、引擎、PyMuPDF、圖原始碼與它讀進來的檔（refs 是它們的雜湊）都沒變，量測結果就不會變；
-    來源目錄影響圖裡 \\input 與圖檔的相對路徑。"""
+    """前置、引擎、TeX 套件狀態、PyMuPDF、圖原始碼與它讀進來的檔（refs 是它們的雜湊）都沒變，量測結果就
+    不會變；來源目錄影響圖裡 \\input 與圖檔的相對路徑。"""
     reader = metadata.version("pymupdf")
     return hashlib.sha256(
-        f"{context_key}|{engine}|pymupdf {reader}|{body_head}|{source_dir.resolve()}|{refs}|{code}".encode()).hexdigest()
+        f"{context_key}|{engine}|{toolchain.tex_state(engine)}|pymupdf {reader}|{body_head}|{source_dir.resolve()}|{refs}|{code}".encode()).hexdigest()

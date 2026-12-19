@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import shutil
+import subprocess
 
 import pytest
 import yaml
@@ -39,6 +40,29 @@ def test_figure_key_follows_pymupdf_version(monkeypatch, tmp_path):
     old = cache.figure_key(*args)
     monkeypatch.setattr(cache.metadata, "version", lambda name: "1.25.0")
     assert cache.figure_key(*args) != old
+
+
+def test_figure_key_follows_tex_packages(monkeypatch, tmp_path):
+    """套件升降版後引擎與前置都沒變，舊量測（含「編得過」）不能沿用。"""
+    root = tmp_path / "texlive"
+    (root / "tlpkg").mkdir(parents=True)
+    tlpdb = root / "tlpkg" / "texlive.tlpdb"
+    ls_r = root / "ls-R"
+    for f in (tlpdb, ls_r, tmp_path / "kpsewhich", tmp_path / "xetex"):
+        f.write_text("1", encoding="utf-8")
+
+    def fake_run(cmd, cwd, timeout, env=None):
+        return subprocess.CompletedProcess(cmd, 0, str(root) if cmd[-1].endswith("TEXMFROOT") else f"{ls_r}\n", "")
+
+    monkeypatch.setattr(toolchain, "run", fake_run)
+    args = ("ctx", str(tmp_path / "xetex"), "", tmp_path, "\\begin{tikzpicture}\\end{tikzpicture}")
+    keys = []
+    for content in ("1", "22"):
+        tlpdb.write_text(content, encoding="utf-8")
+        toolchain.tex_state.cache_clear()
+        keys.append(cache.figure_key(*args))
+    toolchain.tex_state.cache_clear()
+    assert keys[0] != keys[1]
 
 
 def test_preamble_key_follows_quarto_version(monkeypatch, tmp_path):
