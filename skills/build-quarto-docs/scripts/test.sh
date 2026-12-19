@@ -61,6 +61,8 @@ type: spec
 \begin{tikzpicture}[diagram/layout]
 \node[box-system] (a) {系統};
 \node[box-warn, right=of a] (b) {警示};
+% 帶 text width 的節點換中文行：tikz-styles.tex 的 xeCJK 相容段守的情況
+\node[box-system, below=of a, text width=3cm] (c) {資料奠基\\（已完成）};
 \DiagramFit{r}{diagram/region-auth}{(a)(b)}
 \end{tikzpicture}
 ```

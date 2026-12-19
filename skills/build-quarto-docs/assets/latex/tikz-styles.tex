@@ -119,6 +119,35 @@
   every node/.style={font=\small, text=cInk, execute at begin node={\ifdefined\xeCJKsetup\xeCJKsetup{CJKglue={\hskip 0pt}}\fi}},
 }
 
+% ---------- xeCJK 相容：節點內的中文換行 ----------
+% 帶 text width 的節點用 \\ 換中文行時，xeCJK 的 boundary_par_carry 會讀一個不一定建立過的變數而編譯失敗
+% （Erroneous variable \g__xeCJK_boundary_par_level…）。這裡只在那個變數存在時才呼叫原函式。
+% 只有上游的定義與下面的 broken_carry 完全相同時才套用，不看版本號：上游改過這個函式，本段就自動不作用。
+% tests/test_xecjk_compat.py 在不加本段也編得過時發出警告，屆時整段可刪。
+\ExplSyntaxOn
+\AddToHook { package/xeCJK/after }
+  {
+    \cs_set_protected:Npn \__bqd_xecjk_broken_carry:
+      {
+        \exp_args:Nv \__xeCJK_boundary_par_set:n
+          {
+            g__xeCJK_boundary_par_level_
+            \int_eval:n { \tex_currentgrouplevel:D + 1 } _tl
+          }
+      }
+    \cs_if_eq:NNT \__xeCJK_boundary_par_carry: \__bqd_xecjk_broken_carry:
+      {
+        \cs_gset_eq:NN \__bqd_xecjk_carry: \__xeCJK_boundary_par_carry:
+        \cs_gset_protected:Npn \__xeCJK_boundary_par_carry:
+          {
+            \tl_if_exist:cT
+              { g__xeCJK_boundary_par_level_ \int_eval:n { \tex_currentgrouplevel:D + 1 } _tl }
+              { \__bqd_xecjk_carry: }
+          }
+      }
+  }
+\ExplSyntaxOff
+
 % ---------- Reusable node styles ----------
 % 節點文字置中用 align=center（有限伸縮，TeX 會平衡各行，不會只剩一兩個字掛在末行），並把節點內中文字之間的
 % glue（xeCJK 的 CJKglue）設成不可伸縮：否則兩者一起分攤多出的寬度，被自動斷行或 \\ 換行的中文行會整行
