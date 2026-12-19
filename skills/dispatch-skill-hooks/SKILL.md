@@ -26,7 +26,7 @@ metadata:
 - **新增、移除、升級技能**：不用改宿主設定。技能宣告了原本沒有的事件或工具名時，`--status` 會指出，再跑一次 `--install`。
 - **啟用或停用**：改 `.agents/dispatch-hooks.json` 的 `skip`，條目是 `技能`、`技能:事件` 或 `技能:事件:宿主`。刪掉條目就啟用。
 - **代價**：符合工具名的每次操作都會啟動派發器一次，不相關的檔案不啟動任何技能掛鉤。
-- **Grok Build**：它也讀 `.claude/settings.json`，兩邊都有接線時只跑 `.grok/hooks/` 那一條。專案層掛鉤要先授信資料夾（`/hooks-trust`）才會執行；帶 `if` 的 Claude 掛鉤它整條略過。
+- **Grok Build**：它也讀 `.claude/settings.json`，兩邊都有接線時只跑 `.grok/hooks/` 那一條；工作階段結束時補送的 `Stop`（`reason` 不是 `end_turn`）不分派。專案層掛鉤要先授信資料夾（`/hooks-trust`）才會執行；帶 `if` 的 Claude 掛鉤它整條略過。
 
 ## 驗證
 
