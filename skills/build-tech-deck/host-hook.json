@@ -17,6 +17,7 @@
     },
     {
       "event": "stop",
+      "args": ["--stop"],
       "timeout": {
         "claude": 600,
         "grok": 600

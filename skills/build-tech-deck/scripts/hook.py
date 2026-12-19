@@ -506,6 +506,12 @@ def _install_host(data: dict, root: Path, host: dict, spec: dict) -> str | None:
     return None
 
 
+def _dispatched(root: Path, host: dict) -> bool:
+    """這個宿主已由 dispatch-skill-hooks 分派：再接一次本技能會跑兩遍。"""
+    path = root / host["file"].replace("{skill}", "dispatch-skill-hooks")
+    return path.is_file() and "skills/dispatch-skill-hooks/scripts/hook.py" in path.read_text(encoding="utf-8")
+
+
 def _precommit(root: Path) -> tuple[str | None, str | None]:
     """回傳 (新內容, 錯誤)。新內容為 None 表示這份檔不用改。"""
     path = root / ".pre-commit-config.yaml"
@@ -618,6 +624,8 @@ def install(root: Path) -> int:
         print(str(exc), file=sys.stderr)
         return 2
     for host in catalog["hosts"]:
+        if _dispatched(root, host):
+            continue
         rel = host["file"].replace("{skill}", spec["skill"])
 
         def mutate(data: dict, project: Path, host: dict = host, spec: dict = spec) -> str | None:

@@ -10,7 +10,7 @@
       "timeout": {
         "claude": 600,
         "grok": 600,
-        "gemini": 600
+        "gemini": 600000
       },
       "if": {
         "claude": ["Edit(//**/*.qmd)", "Write(//**/*.qmd)", "Edit(//**/*.tex)", "Write(//**/*.tex)"]
@@ -22,7 +22,7 @@
       "timeout": {
         "claude": 600,
         "grok": 600,
-        "gemini": 600
+        "gemini": 600000
       }
     }
   ]

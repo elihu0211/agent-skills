@@ -1,0 +1,39 @@
+{
+  "skill": "dispatch-skill-hooks",
+  "cases": [
+    {
+      "id": "single-dispatcher",
+      "query": "這個專案每裝一個技能就要改一次 .claude/settings.json 的掛鉤，能不能只接一條派發器？",
+      "expected_behavior": [
+        "裝 dispatch-skill-hooks 到專案層",
+        "先用 --install --dry-run 預覽並取得同意",
+        "之後新增技能不再改宿主設定"
+      ]
+    },
+    {
+      "id": "migrate-old-wiring",
+      "query": "把各技能逐條接的舊掛鉤遷移整併成單一派發器，原本的行為不要變。",
+      "expected_behavior": [
+        "先更新技能副本再遷移",
+        "原本沒接的組合寫進 .agents/dispatch-hooks.json 的 skip",
+        "自訂參數的指令原樣保留"
+      ]
+    },
+    {
+      "id": "not-triggering",
+      "query": "新裝技能的掛鉤沒有觸發，派發器要怎麼檢查？",
+      "expected_behavior": [
+        "跑 --status 列出啟用狀態與還沒接的事件",
+        "缺事件時再跑一次 --install"
+      ]
+    },
+    {
+      "id": "disable-one",
+      "query": "停用某個技能在收尾事件的掛鉤，但保留編輯時的檢查，改哪裡？",
+      "expected_behavior": [
+        "在 .agents/dispatch-hooks.json 的 skip 加 技能:stop",
+        "不改宿主設定"
+      ]
+    }
+  ]
+}
