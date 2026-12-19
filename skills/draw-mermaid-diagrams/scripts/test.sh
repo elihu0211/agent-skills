@@ -174,7 +174,7 @@ cat >"$TMP/pele-stub.js" <<'EOF'
 var pele = { parse: function (text) {
   var i = text.split("\n").findIndex(function (l) { return l.indexOf(" -> ") >= 0; });
   if (i >= 0) { var e = new Error("Parse error on line " + (i + 1) + ":\nExpecting LINK"); e.line = i + 1; throw e; }
-} };
+}, render: function () { return { svg: '<svg viewBox="0 0 2000 100"></svg>' }; } };
 EOF
 printf '# t\n\n```mermaid\nflowchart LR\n    A -> B\n```\n' >"$TMP/arrow.md"
 cp "$TMP/arrow.md" "$TMP/arrow.qmd"
@@ -211,6 +211,50 @@ EOF
       python3 "$SCRIPT" "$TMP/good.md" --check-pele 9.9.9 >/dev/null
   done
   [ "$(grep -c call "$TMP/npm.log")" -eq 1 ] || { echo "FAIL: pele should be installed once" >&2; exit 1; }
+  ;;
+esac
+
+# 9. --check-layout 量渲染出的尺寸（替身 mmdc 寫出指定大小的 SVG；Windows 的 mmdc 是 .cmd，替身不適用）
+case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) ;; *)
+  mkdir -p "$TMP/mm"
+  cat >"$TMP/mm/mmdc" <<'EOF'
+#!/bin/sh
+printf '<svg viewBox="0 0 %s %s"></svg>' "$SVG_W" "$SVG_H" >"$4"
+EOF
+  chmod +x "$TMP/mm/mmdc"
+  printf '```mermaid\n---\nconfig:\n  look: neo\n---\nflowchart TB\n    A --> B\n```\n' >"$TMP/size.md"
+  printf '```mermaid\nsequenceDiagram\n    A->>B: x\n```\n' >"$TMP/seq.md"
+  layout() { PATH="$TMP/mm:$PATH" SVG_W="$1" SVG_H="$2" python3 "$SCRIPT" "$3" --check-layout >"$TMP/layout.out"; }
+  layout 1200 1300 "$TMP/size.md" || { echo "FAIL: a readable diagram should pass" >&2; cat "$TMP/layout.out" >&2; exit 1; }
+  if layout 1900 200 "$TMP/size.md" || ! grep -q 'layout-wide' "$TMP/layout.out"; then
+    echo "FAIL: a diagram whose text shrinks below 9px should fail" >&2; exit 1
+  fi
+  if layout 600 1500 "$TMP/size.md" || ! grep -q 'layout-tall' "$TMP/layout.out"; then
+    echo "FAIL: a flowchart taller than two screens should fail" >&2; exit 1
+  fi
+  layout 600 3000 "$TMP/seq.md" || { echo "FAIL: a long sequence diagram is not layout-tall" >&2; exit 1; }
+  set +e
+  printf '{"tool_input":{"file_path":"%s"}}' "$TMP/size.md" |
+    PATH="$TMP/mm:$PATH" SVG_W=600 SVG_H=1500 python3 "$DIR/hook.py" --adapter claude --check-layout >/dev/null 2>"$TMP/layout-hook.err"
+  rc=$?
+  set -e
+  [ "$rc" -eq 2 ] && grep -q "layout-tall" "$TMP/layout-hook.err" || { echo "FAIL: hook should block on layout-tall ($rc)" >&2; exit 1; }
+  # Obsidian 筆記由 Pele 量版面：回報 layout-wide，而且不呼叫 mmdc
+  mkdir -p "$TMP/mm2"
+  printf '#!/bin/sh\ntouch "$MMDC_USED"\nexit 1\n' >"$TMP/mm2/mmdc"
+  chmod +x "$TMP/mm2/mmdc"
+  set +e
+  PATH="$TMP/mm2:$PATH" MMDC_USED="$TMP/mmdc.used" python3 "$SCRIPT" "$TMP/size.md" --check-pele "$TMP/pele-stub.js" --check-layout >"$TMP/pele-layout.out"
+  rc=$?
+  set -e
+  [ "$rc" -eq 1 ] && grep -q "layout-wide" "$TMP/pele-layout.out" && [ ! -e "$TMP/mmdc.used" ] \
+    || { echo "FAIL: Obsidian layout should be measured by Pele ($rc)" >&2; cat "$TMP/pele-layout.out" >&2; exit 1; }
+  # 知識庫裡沒給 --check-pele 的掛鉤（例如使用者層）不拿 mmdc 量，免得誤擋
+  mkdir -p "$TMP/vault/.obsidian" "$TMP/vault/notes"
+  cp "$TMP/size.md" "$TMP/vault/notes/size.md"
+  printf '{"tool_input":{"file_path":"%s"}}' "$TMP/vault/notes/size.md" |
+    PATH="$TMP/mm:$PATH" SVG_W=600 SVG_H=1500 python3 "$DIR/hook.py" --adapter claude --check-layout >/dev/null \
+    || { echo "FAIL: hook should not measure vault notes with mmdc" >&2; exit 1; }
   ;;
 esac
 

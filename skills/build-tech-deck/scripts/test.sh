@@ -205,7 +205,9 @@ if before != after:
 claude = json.loads((fresh / ".claude/settings.json").read_text())
 post = claude["hooks"]["PostToolUse"][0]["hooks"][0]
 stop = claude["hooks"]["Stop"][0]["hooks"][0]["command"]
-if post["if"] != "Edit(**/*.yml)" or "--stop" in post["command"].split() or "CLAUDE_PROJECT_DIR" not in post["command"]:
+rules = [h["if"] for h in claude["hooks"]["PostToolUse"][0]["hooks"]]
+want_rules = [f"{t}(//**/*.{x})" for x in ("yml", "yaml") for t in ("Edit", "Write")]
+if rules != want_rules or "--stop" in post["command"].split() or "CLAUDE_PROJECT_DIR" not in post["command"]:
     fail(f"Claude 編輯 hook 不對：{post}")
 if "--adapter claude --stop" not in stop:
     fail(f"Claude 收尾 hook 不對：{stop}")
@@ -222,6 +224,17 @@ if gemini["hooks"]["AfterTool"][0]["matcher"] != "write_file|replace":
 pre = (fresh / ".pre-commit-config.yaml").read_text()
 if "id: deckstyle" not in pre or "--adapter plain --files" not in pre or not pre.startswith("repos:\n"):
     fail(f"pre-commit 不對：{pre}")
+
+oldif = tmp / "install-edit-only"
+(oldif / ".claude").mkdir(parents=True)
+old_hook = {"type": "command", "command": 'uv run --quiet "$CLAUDE_PROJECT_DIR"/.agents/skills/build-tech-deck/scripts/hook.py --adapter claude', "if": "Edit(**/*.yml)", "timeout": 42}
+(oldif / ".claude/settings.json").write_text(json.dumps({"hooks": {"PostToolUse": [{"matcher": "Edit|Write|MultiEdit", "hooks": [old_hook]}]}}), encoding="utf-8")
+upgraded = run(oldif)
+if upgraded.returncode != 0:
+    fail(upgraded.stderr)
+fixed = json.loads((oldif / ".claude/settings.json").read_text())["hooks"]["PostToolUse"][0]["hooks"]
+if [h["if"] for h in fixed] != want_rules or {(h["timeout"], h["command"]) for h in fixed} != {(42, old_hook["command"])}:
+    fail(f"舊的 Edit 單一規則沒有補齊：{fixed}")
 
 merge = tmp / "install-merge"
 (merge / ".claude").mkdir(parents=True)
@@ -259,7 +272,7 @@ data = json.loads((merge / ".claude/settings.json").read_text())
 hooks = data["hooks"]["PostToolUse"][0]["hooks"]
 if data["$schema"] != kept["$schema"] or hooks[0]["command"] != "echo keep-me" or hooks[0]["statusMessage"] != "留著":
     fail(f"既有 Claude hook 被改掉：{data}")
-if len(hooks) != 2 or "build-tech-deck/scripts/hook.py" not in hooks[1]["command"]:
+if len(hooks) != 5 or any("build-tech-deck/scripts/hook.py" not in h["command"] for h in hooks[1:]) or [h["if"] for h in hooks[1:]] != want_rules:
     fail(f"沒有補上編輯 hook：{hooks}")
 stopped = data["hooks"]["Stop"][0]["hooks"]
 if len(stopped) != 1 or stopped[0].get("statusMessage") != "留著":

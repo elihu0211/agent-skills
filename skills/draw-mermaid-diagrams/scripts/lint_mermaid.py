@@ -10,6 +10,7 @@
     python3 scripts/lint_mermaid.py docs/
     uv run scripts/lint_mermaid.py docs/architecture.md --json
     uv run scripts/lint_mermaid.py docs/ --check-mmdc --require-frontmatter
+    uv run scripts/lint_mermaid.py docs/ --check-layout
     uv run scripts/lint_mermaid.py vault/ --check-pele 1.13.0
 
 結束碼：0 無問題；1 有問題；2 用法或環境錯誤（路徑不存在、找不到 mmdc 或 Node、Pele 下載失敗）。
@@ -59,6 +60,11 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--limit", type=int, default=50, help="文字輸出最多列幾筆（預設 50，0 為全部）")
     parser.add_argument("--check-mmdc", action="store_true", help="額外呼叫 mmdc 檢查 Mermaid 語法")
+    parser.add_argument(
+        "--check-layout",
+        action="store_true",
+        help="量畫出來的尺寸（layout-wide／layout-tall）；有 --check-pele 時 .md 用 Pele 排版，其餘用 mmdc",
+    )
     parser.add_argument("--mmdc-timeout", type=float, default=30.0, help="每個圖表呼叫 mmdc 的逾時秒數（預設 30）")
     parser.add_argument(
         "--require-frontmatter",
@@ -68,10 +74,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--check-pele", metavar="版本|JS", help=pele.HELP)
     args = parser.parse_args(argv)
 
-    if args.check_mmdc and not shutil.which("mmdc"):
-        raise dc.UsageError("找不到 mmdc 指令，請先安裝 @mermaid-js/mermaid-cli 或移除 --check-mmdc")
-
     files = collect_files(args.paths)
+    # 給了 --check-pele 時，.md 是 Obsidian 的筆記：版面以 Pele 為準，不用 Mermaid.js 量
+    by_mmdc = {f: args.check_layout and not (args.check_pele and f.suffix.lower() == ".md") for f in files}
+    if (args.check_mmdc or any(by_mmdc.values())) and not shutil.which("mmdc"):
+        raise dc.UsageError("找不到 mmdc 指令，請先安裝 @mermaid-js/mermaid-cli 或移除 --check-mmdc／--check-layout")
     findings: list[ml.Issue | dc.Finding] = []
     block_count = 0
     obsidian_blocks: list[tuple[str, int, str]] = []
@@ -86,11 +93,11 @@ def main(argv: list[str] | None = None) -> int:
             obsidian_blocks.extend((str(f), start_line, block) for start_line, block in blocks)
         for start_line, block in blocks:
             findings.extend(ml.lint_block(str(f), start_line, block, require_frontmatter=args.require_frontmatter))
-            if args.check_mmdc:
-                findings.extend(ml.check_mmdc(str(f), start_line, block, timeout=args.mmdc_timeout))
+        if args.check_mmdc or by_mmdc[f]:
+            findings.extend(ml.check_mmdc_file(str(f), blocks, timeout=args.mmdc_timeout, layout=by_mmdc[f]))
 
     if args.check_pele:
-        findings.extend(pele.check(args.check_pele, obsidian_blocks))
+        findings.extend(pele.check(args.check_pele, obsidian_blocks, layout=args.check_layout))
 
     return dc.emit_report(
         findings,

@@ -10,6 +10,7 @@
 from __future__ import annotations
 
 import argparse
+import shutil
 import sys
 from pathlib import Path
 
@@ -22,7 +23,14 @@ import pele
 LIMIT = 30
 
 
-def _check_paths(ctx: hr.HookContext, paths: list[Path], *, require_frontmatter: bool, check_pele: str | None) -> int:
+def _in_obsidian_vault(path: Path) -> bool:
+    return any((parent / ".obsidian").is_dir() for parent in path.resolve().parents)
+
+
+def _check_paths(
+    ctx: hr.HookContext, paths: list[Path], *, require_frontmatter: bool, check_pele: str | None, check_layout: bool
+) -> int:
+    mmdc = check_layout and bool(shutil.which("mmdc"))
     issues: list[ml.Issue] = []
     docs = blocks_seen = 0
     obsidian_blocks: list[tuple[str, int, str]] = []
@@ -40,6 +48,12 @@ def _check_paths(ctx: hr.HookContext, paths: list[Path], *, require_frontmatter:
         rel = str(path.relative_to(ctx.project_root)) if path.is_relative_to(ctx.project_root) else str(path)
         for start_line, block in blocks:
             issues.extend(ml.lint_block(rel, start_line, block, require_frontmatter=require_frontmatter))
+        # Obsidian 不用 Mermaid.js 畫圖，兩者排出的高寬差很多：知識庫裡的 .md 只用 Pele 量，沒給就不量
+        note = path.suffix.lower() == ".md" and (check_pele or _in_obsidian_vault(path))
+        if mmdc and not note:
+            # 只收版面結果：mmdc 跑不起來多半是環境問題，不能因此擋下每次編輯
+            rendered = ml.check_mmdc_file(rel, blocks, layout=True)
+            issues.extend(i for i in rendered if i.rule.startswith("layout-"))
         # Obsidian 只畫 .md，也不收 `.` 開頭目錄裡的檔案
         if path.suffix.lower() == ".md" and not any(part.startswith(".") for part in Path(rel).parts[:-1]):
             obsidian_blocks.extend((rel, start_line, block) for start_line, block in blocks)
@@ -48,7 +62,7 @@ def _check_paths(ctx: hr.HookContext, paths: list[Path], *, require_frontmatter:
         return hr.emit_pass(ctx)
     if check_pele:
         try:
-            issues.extend(pele.check(check_pele, obsidian_blocks))
+            issues.extend(pele.check(check_pele, obsidian_blocks, layout=check_layout))
         except dc.UsageError as e:
             return hr.emit_env(ctx, str(e))
     if issues:
@@ -70,6 +84,11 @@ def main(argv: list[str] | None = None) -> int:
         help="預設外觀為 neo 的圖表類型須在 config: 下寫明 look: neo",
     )
     ap.add_argument("--check-pele", metavar="版本|JS", help=pele.HELP)
+    ap.add_argument(
+        "--check-layout",
+        action="store_true",
+        help="另量畫出來的尺寸（layout-wide／layout-tall）；有 --check-pele 時 .md 用 Pele，其餘要 mmdc、沒有就略過",
+    )
     hr.add_host_args(ap)
     args = ap.parse_args(argv)
 
@@ -82,9 +101,14 @@ def main(argv: list[str] | None = None) -> int:
         changed = hr.git_changed_files(ctx.project_root)
         if changed is None:
             return hr.emit_env(ctx, "Mermaid hook 無法執行 git status，略過收尾檢查")
-        return _check_paths(ctx, changed, require_frontmatter=args.require_frontmatter, check_pele=args.check_pele)
-
-    return _check_paths(ctx, list(ctx.files), require_frontmatter=args.require_frontmatter, check_pele=args.check_pele)
+    paths = changed if args.stop else list(ctx.files)
+    return _check_paths(
+        ctx,
+        paths,
+        require_frontmatter=args.require_frontmatter,
+        check_pele=args.check_pele,
+        check_layout=args.check_layout,
+    )
 
 
 if __name__ == "__main__":

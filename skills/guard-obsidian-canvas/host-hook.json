@@ -6,6 +6,9 @@
       "matcher": "Edit|Write|MultiEdit",
       "matchers": {
         "gemini": "write_file|replace"
+      },
+      "if": {
+        "claude": ["Edit(//**/*.canvas)", "Write(//**/*.canvas)"]
       }
     },
     {

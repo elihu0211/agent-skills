@@ -58,6 +58,20 @@
           "docs/db.md": "# DB\n\n```mermaid\n%%{init: {'theme': 'base'}}%%\nerDiagram\n    users ||--o{ orders : \"places\"\n```\n"
         }
       }
+    },
+    {
+      "id": "reflow-oversized-architecture",
+      "query": "docs/architecture.md 的架構圖拉得很長，要一直捲才看得完，幫我改得好讀。",
+      "expected_behavior": [
+        "執行 lint_mermaid.py --check-layout 確認畫出來的尺寸",
+        "改成分層帶狀（整張 TB、層內 direction LR、連線接 subgraph）或拆成兩張圖，不寫死主題",
+        "重跑 --require-frontmatter --check-layout 結束碼 0"
+      ],
+      "setup": {
+        "files": {
+          "docs/architecture.md": "# 架構\n\n```mermaid\nflowchart TB\n    S0[\"步驟 0\"] --> S1[\"步驟 1\"]\n    S1[\"步驟 1\"] --> S2[\"步驟 2\"]\n    S2[\"步驟 2\"] --> S3[\"步驟 3\"]\n    S3[\"步驟 3\"] --> S4[\"步驟 4\"]\n    S4[\"步驟 4\"] --> S5[\"步驟 5\"]\n    S5[\"步驟 5\"] --> S6[\"步驟 6\"]\n    S6[\"步驟 6\"] --> S7[\"步驟 7\"]\n    S7[\"步驟 7\"] --> S8[\"步驟 8\"]\n    S8[\"步驟 8\"] --> S9[\"步驟 9\"]\n    S9[\"步驟 9\"] --> S10[\"步驟 10\"]\n    S10[\"步驟 10\"] --> S11[\"步驟 11\"]\n    S11[\"步驟 11\"] --> S12[\"步驟 12\"]\n    S12[\"步驟 12\"] --> S13[\"步驟 13\"]\n    S13[\"步驟 13\"] --> S14[\"步驟 14\"]\n    S14[\"步驟 14\"] --> S15[\"步驟 15\"]\n    S15[\"步驟 15\"] --> S16[\"步驟 16\"]\n    S16[\"步驟 16\"] --> S17[\"步驟 17\"]\n    S17[\"步驟 17\"] --> S18[\"步驟 18\"]\n```\n"
+        }
+      }
     }
   ]
 }
