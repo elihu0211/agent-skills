@@ -44,6 +44,16 @@ TOOL_EVENTS = ("pre_tool", "post_tool")
 TIMEOUT = 600  # 秒；宿主端的上限，各技能自己的上限在它的 host-hook.json
 SKILL_HOOK = re.compile(r"\.agents/skills/([A-Za-z0-9_-]+)/scripts/hook\.py")
 FILE_RULE = re.compile(r"\w+\(//\*\*/([^/()]+)\)")
+#: Grok Build 的掛鉤輸入帶它自己的工具名，matcher 寫的是 Claude 名稱（對照見 Grok 的 hooks 文件〈Tool Name Aliases〉）
+GROK_TOOLS = {
+    "search_replace": ("Edit", "Write", "MultiEdit"),
+    "hashline_edit": ("Edit", "Write", "MultiEdit"),
+    "StrReplace": ("Edit", "Write", "MultiEdit"),
+    "write": ("Write",),
+    "run_terminal_command": ("Bash",),
+    "Shell": ("Bash",),
+    "read_file": ("Read",),
+}
 #: 舊版接線：Cursor 改名 Grok Build 之前的格式，只用來遷移，不新建
 CURSOR = {
     "id": "cursor",
@@ -114,7 +124,8 @@ def matcher_of(spec: dict, host: str) -> str | None:
 def applies(spec: dict, ctx: hr.HookContext, host: str) -> bool:
     if ctx.event in TOOL_EVENTS:
         matcher = matcher_of(spec, host)
-        if matcher and ctx.tool_name and not re.fullmatch(matcher, ctx.tool_name):
+        names = (ctx.tool_name, *(GROK_TOOLS.get(ctx.tool_name, ()) if host == "grok" else ()))
+        if matcher and ctx.tool_name and not any(re.fullmatch(matcher, n) for n in names):
             return False
     globs = patterns(spec)
     if ctx.event == "post_tool" and globs:
@@ -221,14 +232,34 @@ def emit(ctx: hr.HookContext, outcomes: list[Outcome]) -> int:
     return hr.emit_pass(ctx, notes or None)
 
 
+def from_grok(raw: str) -> bool:
+    """Grok Build 的輸入另帶 camelCase 欄位；其他宿主沒有。看輸入不看環境變數，免得繼承來的變數誤判。"""
+    try:
+        data = json.loads(raw)
+    except ValueError:
+        return False
+    return isinstance(data, dict) and "hookEventName" in data and "workspaceRoot" in data
+
+
+def grok_has_own_wiring(event: str) -> bool:
+    try:
+        wiring = (SKILLS.parents[1] / ".grok" / "hooks" / f"{NAME}.json").read_text(encoding="utf-8")
+    except (OSError, ValueError):
+        return False
+    return f"--host grok --event {event}" in wiring
+
+
 def dispatch(args: argparse.Namespace) -> int:
     hr.utf8_stdio()
     raw = "" if args.files is not None or sys.stdin.isatty() else sys.stdin.read()
+    grok = from_grok(raw)
+    if grok and args.host == "claude" and grok_has_own_wiring(args.event):
+        return 0  # Grok 也讀 .claude/settings.json；這個事件另有 Grok 的接線時只跑那一條
     sys.stdin = io.StringIO(raw)
     ctx = hr.read_context(adapter=args.adapter, event=args.event, cli_files=args.files)
     if ctx.stdin_error:
         return hr.emit_env(ctx, ctx.stdin_error)
-    host = args.host or ctx.adapter
+    host = "grok" if grok else args.host or ctx.adapter  # skip 與 matcher 看實際的宿主，不看接線檔
     hooks, broken = declared()
     try:
         skip = load_skip()
