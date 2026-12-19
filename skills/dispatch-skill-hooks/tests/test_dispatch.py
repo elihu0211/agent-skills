@@ -165,6 +165,15 @@ def test_claude_wiring_stands_down_when_grok_has_its_own(project):
     assert call(project, *claude, "--event", "stop", payload=stop).returncode == 2
 
 
+@pytest.mark.parametrize(("reason", "runs"), [("end_turn", 1), ("shutdown", 0), ("channel_closed", 0)])
+def test_grok_session_end_stop_runs_nothing(project, reason, runs):
+    stop = {"cwd": str(project), "hookEventName": "stop", "hook_event_name": "Stop", "workspaceRoot": str(project), "reason": reason}
+    done = call(project, "--adapter", "claude", "--host", "claude", "--event", "stop", payload=stop)
+    assert len(ran(project, "alpha")) == runs
+    if not runs:
+        assert (done.returncode, done.stdout, done.stderr) == (0, "", "")
+
+
 def test_grok_skip_applies_to_the_claude_wiring(project):
     (project / ".agents" / "dispatch-hooks.json").write_text('{"skip": ["alpha:post_tool:grok"]}', encoding="utf-8")
     call(project, "--adapter", "claude", "--host", "claude", payload=grok_edit(project, "a.yml"))

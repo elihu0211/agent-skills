@@ -232,13 +232,13 @@ def emit(ctx: hr.HookContext, outcomes: list[Outcome]) -> int:
     return hr.emit_pass(ctx, notes or None)
 
 
-def from_grok(raw: str) -> bool:
+def grok_input(raw: str) -> dict | None:
     """Grok Build 的輸入另帶 camelCase 欄位；其他宿主沒有。看輸入不看環境變數，免得繼承來的變數誤判。"""
     try:
         data = json.loads(raw)
     except ValueError:
-        return False
-    return isinstance(data, dict) and "hookEventName" in data and "workspaceRoot" in data
+        return None
+    return data if isinstance(data, dict) and "hookEventName" in data and "workspaceRoot" in data else None
 
 
 def grok_has_own_wiring(event: str) -> bool:
@@ -252,7 +252,10 @@ def grok_has_own_wiring(event: str) -> bool:
 def dispatch(args: argparse.Namespace) -> int:
     hr.utf8_stdio()
     raw = "" if args.files is not None or sys.stdin.isatty() else sys.stdin.read()
-    grok = from_grok(raw)
+    payload = grok_input(raw)
+    grok = payload is not None
+    if grok and args.event == "stop" and payload.get("reason") not in (None, "end_turn"):
+        return 0  # 工作階段結束時補送的 Stop：回覆沒人看，而且 1.5 秒就砍掉，建置會停在一半
     if grok and args.host == "claude" and grok_has_own_wiring(args.event):
         return 0  # Grok 也讀 .claude/settings.json；這個事件另有 Grok 的接線時只跑那一條
     sys.stdin = io.StringIO(raw)
