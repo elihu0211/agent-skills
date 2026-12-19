@@ -9,11 +9,13 @@
 - 抓 `sequenceDiagram` 的 `rect rgb(...)`／`rgba(...)`
 - `require_frontmatter=True` 時，預設外觀為 neo 的圖表類型須在 `config:` 下寫明 `look: neo`
 - 每筆問題報在出問題的那一行；`check_mmdc(..., timeout=30.0)` 具明確逾時保護
+- `check_mmdc(..., layout=True)` 另量渲染出的尺寸：縮到閱讀欄後字太小，或流程圖高過兩個畫面
 """
 
 from __future__ import annotations
 
 import re
+import shutil
 import subprocess
 import tempfile
 from dataclasses import dataclass
@@ -48,6 +50,12 @@ NEO_DEFAULT = re.compile(
     r"^(flowchart|graph|classDiagram|erDiagram|requirementDiagram|sequenceDiagram|stateDiagram"
     r"|agentflow-beta|swimlane-beta|usecase-beta|venn-beta)\b"
 )
+
+
+VIEWBOX = re.compile(r'viewBox="[-\d.]+ [-\d.]+ ([\d.]+) ([\d.]+)"')
+# 以約 800px 寬的閱讀欄估算：比欄寬的圖整張等比縮小（預設字級 16px），比欄窄的照原尺寸
+COLUMN_PX, TEXT_PX, MIN_TEXT_PX, MAX_SHOWN_HEIGHT_PX = 800, 16, 9.0, 1400
+BANDS = "改成分層帶狀（整張 TB、層內節點用線或 ~~~ 串起並設 direction LR、跨層連線接 subgraph）或拆成兩張圖"
 
 
 @dataclass(frozen=True)
@@ -277,24 +285,93 @@ def lint_block(
     return issues
 
 
+def layout_issues(rel_file: str, start_line: int, block: str, svg: str) -> list[Issue]:
+    """渲染出的 SVG 在閱讀欄裡還讀不讀得了。高度只看流程圖：時序圖本來就隨訊息數變長。"""
+    box = VIEWBOX.search(svg)
+    if not box:
+        return []
+    width, height = float(box.group(1)), float(box.group(2))
+    scale = min(1.0, COLUMN_PX / width) if width else 1.0
+    lines = block.replace("\r\n", "\n").split("\n")
+    body_from = (_frontmatter_span(lines) or (0, -1))[1] + 1
+    first = next((ln.strip() for ln in lines[body_from:] if ln.strip() and not ln.strip().startswith("%%")), "")
+    size = f"畫出來 {width:.0f}×{height:.0f}px"
+    issues = []
+    if TEXT_PX * scale < MIN_TEXT_PX:
+        issues.append(Issue(rel_file, start_line, "layout-wide",
+                            f"{size}，縮到 {COLUMN_PX}px 的閱讀欄後字只剩 {TEXT_PX * scale:.1f}px：{BANDS}"))
+    if re.match(r"(flowchart|graph)\b", first) and height * scale > MAX_SHOWN_HEIGHT_PX:
+        issues.append(Issue(rel_file, start_line, "layout-tall",
+                            f"{size}，在閱讀欄裡高 {height * scale:.0f}px、超過兩個畫面：{BANDS}"))
+    return issues
+
+
+def _mmdc_source(rel_file: str, block: str) -> str:
+    if not rel_file.lower().endswith(".qmd"):
+        return block
+    # Quarto 拿掉 `%%|` 選項列才交給 Mermaid（quarto 1.11.9 實測，2026-12-09）；留著它 frontmatter 就不在開頭
+    lines = block.split("\n")
+    return "\n".join(lines[_option_lines(lines) :])
+
+
+def check_mmdc_file(
+    rel_file: str,
+    blocks: list[tuple[int, str]],
+    *,
+    timeout: float = 30.0,
+    layout: bool = False,
+) -> list[Issue]:
+    """一份檔案的圖交給 mmdc 一次渲染，只啟動一次瀏覽器。
+
+    整批失敗（任何一張壞掉、逾時、輸出不齊）才逐張重跑，才指得出是哪一行。
+    """
+    sources = [_mmdc_source(rel_file, block) for _, block in blocks]
+    if len(blocks) > 1 and not any("```" in source for source in sources):
+        with tempfile.TemporaryDirectory() as tmp:
+            src = Path(tmp) / "all.md"
+            src.write_text("".join(f"```mermaid\n{source}\n```\n\n" for source in sources), encoding="utf-8")
+            try:
+                proc = subprocess.run(
+                    [shutil.which("mmdc") or "mmdc", "-i", str(src), "-o", str(Path(tmp) / "out.md")],
+                    check=False,
+                    capture_output=True,
+                    timeout=timeout * len(blocks),
+                )
+                ok = proc.returncode == 0
+            except subprocess.TimeoutExpired:
+                ok = False
+            svgs = [Path(tmp) / f"out-{i}.svg" for i in range(1, len(blocks) + 1)]
+            if ok and all(svg.is_file() for svg in svgs):
+                if not layout:
+                    return []
+                return [
+                    issue
+                    for (start_line, _), source, svg in zip(blocks, sources, svgs)
+                    for issue in layout_issues(rel_file, start_line, source, svg.read_text(encoding="utf-8"))
+                ]
+    return [
+        issue
+        for start_line, block in blocks
+        for issue in check_mmdc(rel_file, start_line, block, timeout=timeout, layout=layout)
+    ]
+
+
 def check_mmdc(
     rel_file: str,
     start_line: int,
     block: str,
     *,
     timeout: float = 30.0,
+    layout: bool = False,
 ) -> list[Issue]:
-    if rel_file.lower().endswith(".qmd"):
-        # Quarto 拿掉 `%%|` 選項列才交給 Mermaid（quarto 1.11.9 實測，2026-12-09）；留著它 frontmatter 就不在開頭
-        lines = block.split("\n")
-        block = "\n".join(lines[_option_lines(lines) :])
+    block = _mmdc_source(rel_file, block)
     with tempfile.TemporaryDirectory() as tmp:
         src = Path(tmp) / "diagram.mmd"
         out = Path(tmp) / "diagram.svg"
         src.write_text(block, encoding="utf-8")
         try:
             proc = subprocess.run(
-                ["mmdc", "-i", str(src), "-o", str(out)],
+                [shutil.which("mmdc") or "mmdc", "-i", str(src), "-o", str(out)],  # Windows 的 mmdc 是 .cmd
                 check=False,
                 capture_output=True,
                 text=True,
@@ -307,4 +384,6 @@ def check_mmdc(
         if proc.returncode != 0:
             err = (proc.stderr or proc.stdout).strip().splitlines()[:3]
             return [Issue(rel_file, start_line, "mmdc-syntax", "mmdc 渲染失敗：" + " | ".join(err))]
+        if layout and out.is_file():
+            return layout_issues(rel_file, start_line, block, out.read_text(encoding="utf-8"))
     return []

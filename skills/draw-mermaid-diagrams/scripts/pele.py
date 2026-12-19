@@ -64,14 +64,19 @@ def bundle(spec: str) -> Path:
     return cache / BUNDLE
 
 
-def check(spec: str, blocks: list[tuple[str, int, str]]) -> list[ml.Issue]:
-    """`blocks` 是 (檔名, 圍欄行號, 內容)；一個 Node 行程解析全部。"""
+def check(spec: str, blocks: list[tuple[str, int, str]], *, layout: bool = False) -> list[ml.Issue]:
+    """`blocks` 是 (檔名, 圍欄行號, 內容)；一個 Node 行程解析全部。`layout` 另量 Pele 排出的尺寸。"""
     if not blocks:
         return []
-    done = _run([_tool("node"), str(CHECKER), str(bundle(spec))], input=json.dumps([b[2] for b in blocks]), timeout=120)
+    command = [_tool("node"), str(CHECKER), str(bundle(spec)), *(["--layout"] if layout else [])]
+    done = _run(command, input=json.dumps([b[2] for b in blocks]), timeout=120)
     if done.returncode:
         raise dc.UsageError(f"Pele 檢查器執行失敗：{done.stderr.strip()[-300:]}")
-    return [
+    result = json.loads(done.stdout)
+    issues = [
         ml.Issue(blocks[f["index"]][0], blocks[f["index"]][1] + f["line"], "pele-syntax", f"Obsidian（Pele）畫不出來：{f['message']}")
-        for f in json.loads(done.stdout)
+        for f in result["failures"]
     ]
+    for size in result["sizes"]:
+        issues.extend(ml.layout_issues(*blocks[size["index"]], size["viewBox"]))
+    return issues

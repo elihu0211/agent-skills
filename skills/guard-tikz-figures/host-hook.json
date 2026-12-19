@@ -11,6 +11,9 @@
         "claude": 600,
         "grok": 600,
         "gemini": 600
+      },
+      "if": {
+        "claude": ["Edit(//**/*.qmd)", "Write(//**/*.qmd)", "Edit(//**/*.tex)", "Write(//**/*.tex)"]
       }
     },
     {

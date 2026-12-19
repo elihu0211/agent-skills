@@ -8,6 +8,13 @@
 - **Gemini CLI**：`.gemini/settings.json`、`AfterTool`、`AfterAgent` 與 `GEMINI_PROJECT_DIR` 依 [Gemini CLI hooks](https://geminicli.com/docs/hooks/)、工具名 `write_file`／`replace` 依 [tools reference](https://geminicli.com/docs/reference/tools/) 核對。免費與 Google AI Pro／Ultra 使用者自 2026-06-18 起改由 Antigravity CLI 提供服務，Gemini Code Assist Standard／Enterprise 授權與付費 API key 不受影響（[公告](https://developers.googleblog.com/an-important-update-transitioning-gemini-cli-to-antigravity-cli/)）。[Antigravity 的 hooks](https://antigravity.google/docs/hooks/) 用另外的設定檔（如 `.agents/hooks.json`）與事件名稱，接線見本頁的 Antigravity CLI 段落。
 - **Grok Build**：事件在 `host-hook.json`，宿主檔案在倉庫根目錄 `host-hooks.json`。`python scripts/host_hooks.py install --skill draw-mermaid-diagrams --root <專案>` 寫入 `.grok/hooks/draw-mermaid-diagrams.json`。
 
+## 目錄
+
+- [方式一：Git / CI](#方式一git--ci完全與-ai-工具無關)
+- [方式二：Claude Code](#方式二claude-code)
+- [方式三：Grok Build / Gemini CLI](#方式三grok-build--gemini-cli)
+- [方式四：Antigravity CLI](#方式四antigravity-cliagentshooksjson)
+
 ## 方式一：Git / CI（完全與 AI 工具無關）
 
 ```yaml
@@ -34,7 +41,27 @@ repos:
         "hooks": [
           {
             "type": "command",
-            "command": "uv run --quiet --no-project \"$CLAUDE_PROJECT_DIR\"/.agents/skills/draw-mermaid-diagrams/scripts/hook.py --adapter claude --require-frontmatter"
+            "command": "uv run --quiet --no-project \"$CLAUDE_PROJECT_DIR\"/.agents/skills/draw-mermaid-diagrams/scripts/hook.py --adapter claude --require-frontmatter --check-layout",
+            "timeout": 120,
+            "if": "Edit(//**/*.md)"
+          },
+          {
+            "type": "command",
+            "command": "uv run --quiet --no-project \"$CLAUDE_PROJECT_DIR\"/.agents/skills/draw-mermaid-diagrams/scripts/hook.py --adapter claude --require-frontmatter --check-layout",
+            "timeout": 120,
+            "if": "Write(//**/*.md)"
+          },
+          {
+            "type": "command",
+            "command": "uv run --quiet --no-project \"$CLAUDE_PROJECT_DIR\"/.agents/skills/draw-mermaid-diagrams/scripts/hook.py --adapter claude --require-frontmatter --check-layout",
+            "timeout": 120,
+            "if": "Edit(//**/*.qmd)"
+          },
+          {
+            "type": "command",
+            "command": "uv run --quiet --no-project \"$CLAUDE_PROJECT_DIR\"/.agents/skills/draw-mermaid-diagrams/scripts/hook.py --adapter claude --require-frontmatter --check-layout",
+            "timeout": 120,
+            "if": "Write(//**/*.qmd)"
           }
         ]
       }
@@ -44,7 +71,8 @@ repos:
         "hooks": [
           {
             "type": "command",
-            "command": "uv run --quiet --no-project \"$CLAUDE_PROJECT_DIR\"/.agents/skills/draw-mermaid-diagrams/scripts/hook.py --adapter claude --stop --require-frontmatter"
+            "command": "uv run --quiet --no-project \"$CLAUDE_PROJECT_DIR\"/.agents/skills/draw-mermaid-diagrams/scripts/hook.py --adapter claude --stop --require-frontmatter --check-layout",
+            "timeout": 300
           }
         ]
       }
@@ -55,9 +83,15 @@ repos:
 
 路徑以專案安裝（`.agents/skills/draw-mermaid-diagrams`）為例：`$CLAUDE_PROJECT_DIR`、`$CURSOR_PROJECT_DIR`、`$GEMINI_PROJECT_DIR` 由宿主帶入專案根目錄，agent 切到子目錄也找得到 hook；全域安裝改成 `$HOME/.agents/skills/draw-mermaid-diagrams`。
 
+`if` 讓其他檔案連行程都不啟動，但它依工具名比對（和權限規則不同）：只寫 `Edit(...)` 時用 `Write` 新建的檔案不會觸發，所以兩種都要寫，一條規則一個 handler（Claude Code 2.1.347 實測，於 2026-12-19 核對）。
+
+掛鉤沒有觸發時先看接在哪一層：專案的 `.claude/settings.json` 只套用在開在該專案的工作階段，從別的倉庫改到這裡的文件不會檢查。要跨倉庫都檢查，在 `agent-skills` 倉庫跑 `python scripts/host_hooks.py install --skill draw-mermaid-diagrams --user`，寫進使用者的 `~/.claude/settings.json`（路徑用 `$HOME`，不帶 `--require-frontmatter`，不把單一專案的規範套到所有倉庫）：`PostToolUse` 檢查被編輯的那個檔案，不限專案；`Stop` 只看工作階段所在倉庫的 `git status`。用 shell 重導向寫出的檔案不經過 `Edit|Write`，只有 `Stop` 看得到。
+
+`--check-layout` 要另外安裝 `mmdc`，沒有就只略過版面這一項；一份文件的圖合併成一次渲染（4 張圖實測 0.7 秒，逐張是 2 秒，於 2026-12-19 核對）。Obsidian 知識庫同時給 `--check-pele <版本>`，`.md` 改由 Pele 排版量測，只需要 Node；知識庫（有 `.obsidian/` 的目錄）裡沒給 `--check-pele` 時，掛鉤不量版面，因為 Mermaid.js 排出的高寬與 Obsidian 差很多。
+
 ## 方式三：Grok Build / Gemini CLI
 
-- **Grok Build（`.grok/hooks/draw-mermaid-diagrams.json`）**：`PostToolUse` 與 `Stop` 由 `scripts/host_hooks.py install` 寫入，都帶 `--require-frontmatter`，`--adapter claude`。
+- **Grok Build（`.grok/hooks/draw-mermaid-diagrams.json`）**：`PostToolUse` 與 `Stop` 由 `scripts/host_hooks.py install` 寫入，都帶 `--require-frontmatter --check-layout`，`--adapter claude`。
 - **Gemini CLI（`.gemini/settings.json`）**：`AfterTool`（`write_file|replace`）與 `AfterAgent` 分別呼叫 `uv run --quiet --no-project "$GEMINI_PROJECT_DIR"/.agents/skills/draw-mermaid-diagrams/scripts/hook.py --adapter gemini --require-frontmatter`（`AfterAgent` 再加 `--stop`）。
 
 ## 方式四：Antigravity CLI（`.agents/hooks.json`）

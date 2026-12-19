@@ -6,6 +6,7 @@
 
 - [建議語意邊框色票](#建議語意邊框色票)
 - [分層系統架構圖（flowchart LR）](#分層系統架構圖flowchart-lr)
+- [分層帶狀（flowchart TB、層內 LR）](#分層帶狀flowchart-tb層內-lr)
 - [端對端時序圖（sequenceDiagram）](#端對端時序圖sequencediagram)
 - [實體關聯圖（erDiagram）](#實體關聯圖erdiagram)
 - [狀態機圖（stateDiagram-v2）](#狀態機圖statediagram-v2)
@@ -64,6 +65,53 @@ flowchart LR
     style Ingress fill:transparent,stroke:#2563EB,stroke-width:1.5px
     style Core fill:transparent,stroke:#059669,stroke-width:1.5px
     style Future stroke-dasharray: 5 5
+```
+
+## 分層帶狀（flowchart TB、層內 LR）
+
+處理流程有多個階段或分支時用這個版面：階段由上而下疊，階段內由左而右，寬高都落在一個閱讀欄讀得了的範圍。分支寫成不同的 subgraph，跨階段的連線一律接 subgraph；要在階段內分流時，把分流的兩端都留在同一個 subgraph 裡。
+
+層內要橫排，節點之間要有連線（實線，或不可見的 `~~~`）再設 `direction LR`。彼此沒有連線的節點只寫 `direction LR`，Mermaid.js（mmdc 12.2.0）與 Pele 1.13.0 都會把它們直排成一欄，圖因此拉高；`~~~` 同時固定左右順序（2026-12-19 實測）。
+
+```mermaid
+---
+config:
+  look: neo
+---
+flowchart TB
+    subgraph Entry["入口"]
+        direction LR
+        Client["呼叫端"] --> Gate["閘道"]
+    end
+
+    subgraph Read["逐筆處理"]
+        direction LR
+        Split["切分"] --> Model["辨識"]
+        Model --> Judge{"仲裁"}
+    end
+
+    subgraph Direct["整批處理"]
+        direction LR
+        Whole["整份讀取"]
+    end
+
+    subgraph Keep["保存"]
+        direction LR
+        Db[("資料庫")] ~~~ Files["原始檔"] ~~~ Keys["密鑰"]
+    end
+
+    Out["回應"]
+
+    Entry --> Read
+    Entry --> Direct
+    Read --> Out
+    Direct --> Out
+    Out --> Keep
+
+    style Entry fill:transparent,stroke:#2563EB,stroke-width:1.5px
+    style Read fill:transparent,stroke:#D97706,stroke-width:1.5px
+    style Direct fill:transparent,stroke:#7C3AED,stroke-width:1.5px
+    style Keep fill:transparent,stroke:#059669,stroke-width:1.5px
 ```
 
 ## 端對端時序圖（sequenceDiagram）

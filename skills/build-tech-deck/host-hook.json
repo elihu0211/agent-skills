@@ -8,8 +8,7 @@
         "gemini": "write_file|replace"
       },
       "if": {
-        "claude": "Edit(**/*.yml)",
-        "grok": "Edit(**/*.yml)"
+        "claude": ["Edit(//**/*.yml)", "Write(//**/*.yml)", "Edit(//**/*.yaml)", "Write(//**/*.yaml)"]
       },
       "timeout": {
         "claude": 300,

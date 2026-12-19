@@ -416,8 +416,23 @@ def _hooks_object(data: dict) -> dict | str:
     return hooks
 
 
+# Claude Code 的 `if` 依工具名比對：舊版只寫 `Edit(...)`，用 Write 新建規格時不會觸發
+_STALE_IF = "Edit(**/*.yml)"
+
+
+def _fix_stale(nested: list, wanted: list[dict]) -> None:
+    fixed = []
+    for old in nested:
+        if not (isinstance(old, dict) and old.get("if") == _STALE_IF):
+            fixed.append(old)
+            continue
+        base = {key: value for key, value in old.items() if key != "if"}
+        fixed.extend({**base, **({"if": new["if"]} if "if" in new else {})} for new in wanted)
+    nested[:] = fixed
+
+
 def _add_grouped(
-    data: dict, event: str, matcher: str | None, handler: dict, adapter: str, stop: bool
+    data: dict, event: str, matcher: str | None, wanted: list[dict], adapter: str, stop: bool
 ) -> str | None:
     hooks = _hooks_object(data)
     if isinstance(hooks, str):
@@ -435,6 +450,7 @@ def _add_grouped(
         if isinstance(nested, list) and any(
             isinstance(h, dict) and _is_ours(h.get("command"), adapter, stop) for h in nested
         ):
+            _fix_stale(nested, wanted)
             return None
         if _is_ours(item.get("command"), adapter, stop):
             return None
@@ -450,7 +466,7 @@ def _add_grouped(
     if target is None:
         target = {"matcher": matcher, "hooks": []} if matcher is not None else {"hooks": []}
         groups.append(target)
-    target["hooks"].append(handler)
+    target["hooks"].extend(wanted)
     return None
 
 
@@ -478,13 +494,13 @@ def _install_host(data: dict, root: Path, host: dict, spec: dict) -> str | None:
         matcher = hook.get("matchers", {}).get(host["id"], hook.get("matcher"))
         stop = hook["event"] == "stop"
         handler: dict = {"type": "command", "command": _command(root, host["project_dir"], adapter, stop)}
-        if_value = hook.get("if", {}).get(host["id"])
-        if if_value:
-            handler["if"] = if_value
         timeout = hook.get("timeout", {}).get(host["id"])
         if timeout is not None:
             handler["timeout"] = timeout
-        err = _add_grouped(data, event, matcher, handler, adapter, stop)
+        # `if` 一次只能寫一條規則，多條就多個 handler
+        rules = hook.get("if", {}).get(host["id"])
+        wanted = [{**handler, "if": rule} for rule in ([rules] if isinstance(rules, str) else rules)] if rules else [handler]
+        err = _add_grouped(data, event, matcher, wanted, adapter, stop)
         if err:
             return err
     return None

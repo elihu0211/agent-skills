@@ -3,15 +3,34 @@
   "hooks": [
     {
       "event": "post_tool",
-      "args": ["--require-frontmatter"],
+      "args": ["--require-frontmatter", "--check-layout"],
       "matcher": "Edit|Write|MultiEdit",
       "matchers": {
         "gemini": "write_file|replace"
-      }
+      },
+      "if": {
+        "claude": ["Edit(//**/*.md)", "Write(//**/*.md)", "Edit(//**/*.qmd)", "Write(//**/*.qmd)"]
+      },
+      "timeout": {
+        "claude": 120,
+        "grok": 120
+      },
+      "previous_args": [
+        ["--require-frontmatter"]
+      ],
+      "user_args": ["--check-layout"]
     },
     {
       "event": "stop",
-      "args": ["--stop", "--require-frontmatter"]
+      "args": ["--stop", "--require-frontmatter", "--check-layout"],
+      "timeout": {
+        "claude": 300,
+        "grok": 300
+      },
+      "previous_args": [
+        ["--stop", "--require-frontmatter"]
+      ],
+      "user_args": ["--stop", "--check-layout"]
     }
   ]
 }
