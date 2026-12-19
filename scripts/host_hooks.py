@@ -6,6 +6,10 @@
     python scripts/host_hooks.py install --skill structure-docs --root <專案>
     python scripts/host_hooks.py install --all --root <專案>
     python scripts/host_hooks.py install --skill draw-mermaid-diagrams --user
+    python scripts/host_hooks.py upgrade --root <專案>
+
+`upgrade` 只把專案裡既有的接線換成現行架構（含 build-tech-deck），不新增事件、宿主或檔案；
+自訂的指令、`statusMessage`、`timeout` 原樣保留。先更新專案裡的技能副本再跑。
 
 `--user` 寫進 `~/.claude/settings.json`（只有 Claude Code），任何 repo 都生效；只收 host-hook.json
 宣告了 `user_args` 的技能，避免把某個專案的規範套到所有 repo。
@@ -23,8 +27,6 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 CATALOG = ROOT / "host-hooks.json"
 SKIP = {"build-tech-deck"}
-# Claude Code 的 `if` 依工具名比對，和權限規則不同：`Edit(...)` 不會比對到 Write（2.1.347 實測，2026-12-19）
-STALE_IF = {"Edit(**/*.yml)"}
 
 
 def load_json(path: Path) -> dict:
@@ -34,8 +36,8 @@ def load_json(path: Path) -> dict:
     return data
 
 
-def skills(selected: list[str] | None, install_all: bool) -> list[Path]:
-    found = sorted(p for p in (ROOT / "skills").glob("*/host-hook.json") if p.parent.name not in SKIP)
+def skills(selected: list[str] | None, install_all: bool, skip: set[str] = SKIP) -> list[Path]:
+    found = sorted(p for p in (ROOT / "skills").glob("*/host-hook.json") if p.parent.name not in skip)
     if install_all:
         return found
     if not selected:
@@ -76,22 +78,51 @@ def handlers_for(skill: str, host: dict, hook: dict, *, user: bool) -> list[dict
     return [{**handler, "if": rule} for rule in ([rules] if isinstance(rules, str) else rules)]
 
 
-def upgrade(old: dict, wanted: list[dict], previous: set[str]) -> list[dict]:
-    """舊版寫出的 handler 換成現行接線；使用者改過的指令與其他欄位原樣保留。"""
-    stale = old.get("if") in STALE_IF
-    outdated = old.get("command") in previous and "if" not in old
-    if not (stale or outdated):
-        return [old]
-    result = []
-    for new in wanted:
-        merged = {key: value for key, value in old.items() if key != "if"}
-        if old.get("command") in previous:
-            merged["command"] = new["command"]
-        if "if" in new:
-            merged["if"] = new["if"]
-        if "timeout" in new:
-            merged.setdefault("timeout", new["timeout"])
-        result.append(merged)
+def edit_only(handler: dict, mine: list[dict]) -> bool:
+    """只寫了 `Edit(...)`、沒有對應的 `Write(...)`：用 Write 建檔時不會觸發。
+
+    Claude Code 的 `if` 依工具名比對，和權限規則不同（2.1.347 實測，2026-12-19）。
+    """
+    rule = str(handler.get("if", ""))
+    if not rule.startswith("Edit("):
+        return False
+    pair = "Write(" + rule.removeprefix("Edit(")
+    return not any(o.get("command") == handler.get("command") and o.get("if") == pair for o in mine)
+
+
+def migrate(handlers: list, script: str, wanted: list[dict], previous: set[str]) -> list:
+    """把一組裡舊版的接線換成現行架構；同一個指令的舊 handler 合併成一套，不重複。
+
+    使用者改過的指令與其他欄位原樣保留。
+    """
+
+    def ours(handler: object) -> bool:
+        return isinstance(handler, dict) and script in str(handler.get("command", ""))
+
+    mine = [h for h in handlers if ours(h)]
+    outdated = {
+        h["command"] for h in mine if edit_only(h, mine) or (h["command"] in previous and "if" not in h)
+    }
+    result: list = []
+    done: set[str] = set()
+    for old in handlers:
+        if not ours(old) or old["command"] not in outdated:
+            result.append(old)
+            continue
+        if old["command"] in done:
+            continue
+        done.add(old["command"])
+        for new in wanted:
+            merged = dict(old)  # 欄位順序不變，設定檔的差異才好讀
+            if old["command"] in previous:
+                merged["command"] = new["command"]
+            if "if" in new:
+                merged["if"] = new["if"]
+            else:
+                merged.pop("if", None)
+            if "timeout" in new:
+                merged.setdefault("timeout", new["timeout"])
+            result.append(merged)
     return result
 
 
@@ -111,7 +142,7 @@ def add_grouped(
     wired = [g for g in groups if isinstance(g, dict) and isinstance(g.get("hooks"), list) and any(map(ours, g["hooks"]))]
     if wired:
         for group in wired:
-            group["hooks"] = [h for old in group["hooks"] for h in (upgrade(old, wanted, previous) if ours(old) else [old])]
+            group["hooks"] = migrate(group["hooks"], script, wanted, previous)
         return
     target = None
     for item in groups:
@@ -172,6 +203,38 @@ def install_skill(project: Path, spec_path: Path, catalog: dict, *, user: bool =
     return written
 
 
+def upgrade_skill(project: Path, spec_path: Path, catalog: dict) -> list[str]:
+    """只改專案裡已經接上的事件；沒接的宿主、事件、檔案都不新增。"""
+    spec = load_json(spec_path)
+    skill = spec["skill"]
+    script = f"skills/{skill}/scripts/hook.py"
+    # 副本還不認得新旗標時只修 `if`，指令保持原樣
+    behind = outdated_flags(project / ".agents" / script, spec, user=False)
+    written: list[str] = []
+    for host in catalog["hosts"]:
+        rel = host["file"].replace("{skill}", skill)
+        path = project / rel
+        if not path.is_file():
+            continue
+        data = load_json(path)
+        before = json.dumps(data, ensure_ascii=False, sort_keys=True)
+        hooks = data.get("hooks")
+        for hook in spec["hooks"]:
+            groups = hooks.get(host["events"][hook["event"]]) if isinstance(hooks, dict) else None
+            previous = set() if behind else {command(skill, host, hook, args=a) for a in hook.get("previous_args", [])}
+            wanted = handlers_for(skill, host, hook, user=False)
+            for group in groups if isinstance(groups, list) else []:
+                if isinstance(group, dict) and isinstance(group.get("hooks"), list):
+                    group["hooks"] = migrate(group["hooks"], script, wanted, previous)
+        if json.dumps(data, ensure_ascii=False, sort_keys=True) == before:
+            continue
+        path.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        written.append(rel)
+        if behind:
+            print(f"{skill}：副本是舊版（不認得 {' '.join(behind)}），指令未改", file=sys.stderr)
+    return written
+
+
 def user_level(specs: list[Path], install_all: bool) -> list[Path]:
     """只留宣告了 `user_args` 的技能，且家目錄真的裝了它：腳本不存在時 uv 以 2 結束，會擋下每一次編輯。"""
     allowed = [p for p in specs if all("user_args" in h for h in load_json(p)["hooks"])]
@@ -190,7 +253,7 @@ def user_level(specs: list[Path], install_all: bool) -> list[Path]:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="依 host-hooks.json 寫入各技能的宿主接線")
-    parser.add_argument("action", choices=["install"])
+    parser.add_argument("action", choices=["install", "upgrade"])
     parser.add_argument("--skill", action="append", default=[])
     parser.add_argument("--all", action="store_true")
     where = parser.add_mutually_exclusive_group(required=True)
@@ -202,6 +265,19 @@ def main(argv: list[str] | None = None) -> int:
         raise SystemExit(f"找不到專案根：{project}")
     catalog = load_json(CATALOG)
     wrote = False
+    if args.action == "upgrade":
+        if args.user:
+            raise SystemExit("upgrade 只用在專案：給 --root")
+        changed = [
+            rel
+            for spec in skills(args.skill, args.all or not args.skill, skip=set())
+            for rel in upgrade_skill(project, spec, catalog)
+        ]
+        for rel in dict.fromkeys(changed):
+            print(rel)
+        if not changed:
+            print("沒有舊版接線", file=sys.stderr)
+        return 0
     specs = skills(args.skill, args.all)
     if args.user:
         specs = user_level(specs, args.all)

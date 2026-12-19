@@ -180,3 +180,44 @@ def test_refuses_to_wire_an_outdated_skill_copy(tmp_path: Path) -> None:
     with pytest.raises(SystemExit, match="--check-layout"):
         host_hooks.main(["install", "--skill", "draw-mermaid-diagrams", "--root", str(tmp_path)])
     assert not (tmp_path / ".claude").exists()
+
+
+def _deck(extra: str = "", **more: object) -> dict:
+    script = '"$CLAUDE_PROJECT_DIR"/.agents/skills/build-tech-deck/scripts/hook.py'
+    return {"type": "command", "command": f"uv run --quiet {script} --adapter claude{extra}", **more}
+
+
+def test_upgrade_migrates_only_what_is_wired(tmp_path: Path) -> None:
+    tikz = {"statusMessage": "TikZ 圖", "timeout": 600}
+    _seed(
+        tmp_path,
+        _deck(**{"if": "Edit(**/*.yml)", "statusMessage": "簡報", "timeout": 300}),
+        _old("guard-tikz-figures", **{"if": "Edit(**/*.qmd)", **tikz}),
+        _old("guard-tikz-figures", **{"if": "Edit(**/*.tex)", **tikz}),
+        {"type": "command", "command": "echo keep-me"},
+    )
+    args = ["upgrade", "--root", str(tmp_path)]
+    assert host_hooks.main(args) == 0
+    deck = _claude_post(tmp_path, "build-tech-deck")
+    assert [h["if"] for h in deck] == [f"{t}(//**/*.{x})" for x in ("yml", "yaml") for t in ("Edit", "Write")]
+    assert {(h["command"], h["statusMessage"], h["timeout"]) for h in deck} == {(_deck()["command"], "簡報", 300)}
+    figures = _claude_post(tmp_path, "guard-tikz-figures")
+    assert [h["if"] for h in figures] == [f"{t}(//**/*.{x})" for x in ("qmd", "tex") for t in ("Edit", "Write")]
+    assert {h["statusMessage"] for h in figures} == {"TikZ 圖"}
+    data = _load(tmp_path / ".claude/settings.json")
+    assert set(data["hooks"]) == {"PostToolUse"}
+    assert {"type": "command", "command": "echo keep-me"} in data["hooks"]["PostToolUse"][0]["hooks"]
+    assert sorted(p.name for p in tmp_path.iterdir()) == [".claude"]
+    before = (tmp_path / ".claude/settings.json").read_bytes()
+    assert host_hooks.main(args) == 0
+    assert (tmp_path / ".claude/settings.json").read_bytes() == before
+
+
+def test_upgrade_keeps_command_when_copy_is_behind(tmp_path: Path) -> None:
+    script = tmp_path / ".agents/skills/draw-mermaid-diagrams/scripts/hook.py"
+    script.parent.mkdir(parents=True)
+    script.write_text('add_argument("--stop")\nadd_argument("--require-frontmatter")\n', encoding="utf-8")
+    old = _old("draw-mermaid-diagrams", " --require-frontmatter")
+    _seed(tmp_path, old)
+    assert host_hooks.main(["upgrade", "--root", str(tmp_path)]) == 0
+    assert _claude_post(tmp_path, "draw-mermaid-diagrams") == [old]

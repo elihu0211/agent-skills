@@ -85,6 +85,8 @@ repos:
 
 `if` 讓其他檔案連行程都不啟動，但它依工具名比對（和權限規則不同）：只寫 `Edit(...)` 時用 `Write` 新建的檔案不會觸發，所以兩種都要寫，一條規則一個 handler（Claude Code 2.1.347 實測，於 2026-12-19 核對）。
 
+舊版接線（指令沒有 `--check-layout`，或只寫 `Edit(...)`）先更新專案裡的技能副本，再在 `agent-skills` 倉庫跑 `python scripts/host_hooks.py upgrade --root <專案>`：只改既有接線，不新增事件或檔案。
+
 掛鉤沒有觸發時先看接在哪一層：專案的 `.claude/settings.json` 只套用在開在該專案的工作階段，從別的倉庫改到這裡的文件不會檢查。要跨倉庫都檢查，在 `agent-skills` 倉庫跑 `python scripts/host_hooks.py install --skill draw-mermaid-diagrams --user`，寫進使用者的 `~/.claude/settings.json`（路徑用 `$HOME`，不帶 `--require-frontmatter`，不把單一專案的規範套到所有倉庫）：`PostToolUse` 檢查被編輯的那個檔案，不限專案；`Stop` 只看工作階段所在倉庫的 `git status`。用 shell 重導向寫出的檔案不經過 `Edit|Write`，只有 `Stop` 看得到。
 
 `--check-layout` 要另外安裝 `mmdc`，沒有就只略過版面這一項；一份文件的圖合併成一次渲染（4 張圖實測 0.7 秒，逐張是 2 秒，於 2026-12-19 核對）。Obsidian 知識庫同時給 `--check-pele <版本>`，`.md` 改由 Pele 排版量測，只需要 Node；知識庫（有 `.obsidian/` 的目錄）裡沒給 `--check-pele` 時，掛鉤不量版面，因為 Mermaid.js 排出的高寬與 Obsidian 差很多。
