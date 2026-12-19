@@ -27,6 +27,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 CATALOG = ROOT / "host-hooks.json"
 SKIP = {"build-tech-deck"}
+DISPATCHER = "dispatch-skill-hooks"
 
 
 def load_json(path: Path) -> dict:
@@ -47,6 +48,12 @@ def skills(selected: list[str] | None, install_all: bool, skip: set[str] = SKIP)
     if missing:
         raise SystemExit(f"沒有 host-hook.json：{', '.join(missing)}")
     return [by_name[name] for name in selected]
+
+
+def dispatched(project: Path, host: dict) -> bool:
+    """這個宿主已由派發器分派：再逐技能接一次會跑兩遍。"""
+    path = project / host["file"].replace("{skill}", DISPATCHER)
+    return path.is_file() and f"skills/{DISPATCHER}/scripts/hook.py" in path.read_text(encoding="utf-8")
 
 
 def command(skill: str, host: dict, hook: dict, *, user: bool = False, args: list | None = None) -> str:
@@ -177,6 +184,9 @@ def install_skill(project: Path, spec_path: Path, catalog: dict, *, user: bool =
     written: list[str] = []
     for host in catalog["hosts"]:
         if user and host["id"] != "claude":
+            continue
+        if not user and dispatched(project, host):
+            print(f"{skill}：{host['id']} 由 {DISPATCHER} 分派，不另外接", file=sys.stderr)
             continue
         rel = host["file"].replace("{skill}", skill)
         path = project / rel

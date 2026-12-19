@@ -221,3 +221,17 @@ def test_upgrade_keeps_command_when_copy_is_behind(tmp_path: Path) -> None:
     _seed(tmp_path, old)
     assert host_hooks.main(["upgrade", "--root", str(tmp_path)]) == 0
     assert _claude_post(tmp_path, "draw-mermaid-diagrams") == [old]
+
+
+def test_dispatched_project_is_not_wired_per_skill(tmp_path):
+    settings = tmp_path / ".claude" / "settings.json"
+    settings.parent.mkdir()
+    entry = '"$CLAUDE_PROJECT_DIR"/.agents/skills/dispatch-skill-hooks/scripts/hook.py'
+    settings.write_text(json.dumps({"hooks": {"Stop": [{"hooks": [{"command": entry}]}]}}), encoding="utf-8")
+    before = settings.read_text(encoding="utf-8")
+    assert host_hooks.main(["install", "--skill", "structure-docs", "--root", str(tmp_path)]) == 0
+    assert settings.read_text(encoding="utf-8") == before
+
+
+def test_dispatcher_catalog_matches_root():
+    assert (ROOT / "skills/dispatch-skill-hooks/scripts/host-hooks.json").read_bytes() == (ROOT / "host-hooks.json").read_bytes()

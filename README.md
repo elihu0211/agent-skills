@@ -11,6 +11,7 @@
 | [`build-quarto-docs`](skills/build-quarto-docs) | Quarto＋XeLaTeX 引擎：品牌、TikZ、doclint、環境檢查 |
 | [`build-tech-deck`](skills/build-tech-deck) | 宣告式 YAML 簡報（任何主題，PPTX／可選 PDF）與版面 lint |
 | [`clean-merged-branches`](skills/clean-merged-branches) | 清理遠端已刪、或從未推上已進主幹的本機分支與 worktree（含租約檢查） |
+| [`dispatch-skill-hooks`](skills/dispatch-skill-hooks) | 一個專案一條宿主掛鉤，依各技能宣告分派；遷移逐技能的舊接線 |
 | [`draw-layered-diagrams`](skills/draw-layered-diagrams) | YAML 分層架構圖 → 高解析 PNG（品牌、溢位檢查） |
 | [`draw-mermaid-diagrams`](skills/draw-mermaid-diagrams) | 深淺色自動切換的 Mermaid（`look: neo`）與離線 lint |
 | [`guard-obsidian-canvas`](skills/guard-obsidian-canvas) | Obsidian Canvas（`.canvas`）版面幾何守門：檢查浮動標題、連線穿框與標籤壓疊 |
@@ -23,7 +24,7 @@
 
 | 安裝層 | 適用 |
 |--------|------|
-| 專案 | `audit-obsidian-vault`、`build-quarto-docs`、`build-tech-deck`、`draw-layered-diagrams`、`guard-tikz-figures`（建置／CI／雲端會呼叫腳本） |
+| 專案 | `dispatch-skill-hooks`、`audit-obsidian-vault`、`build-quarto-docs`、`build-tech-deck`、`draw-layered-diagrams`、`guard-tikz-figures`（建置／CI／雲端會呼叫腳本） |
 | 全域 | 其餘；同名時專案層蓋過全域；雲端 session 只讀專案層（[說明](https://code.claude.com/docs/en/skills)） |
 
 ## 結構
@@ -60,7 +61,7 @@
 | marketplace | `/plugin marketplace add elihu0211/agent-skills` |
 | 安裝 | `/plugin install <name>@elihu0211-skills` |
 
-Hook 接法：宿主路徑只改根目錄 `host-hooks.json`，各技能事件在 `skills/<name>/host-hook.json`。在本倉庫執行 `python scripts/host_hooks.py install --skill <name> --root <專案>`，或加 `--all` 一次寫入除 `build-tech-deck` 以外的技能。`build-tech-deck` 用自己的 `scripts/hook.py --install`（含 pre-commit）。細節在各技能 `references/integration.md`（`build-quarto-docs` → `setup.md`）。
+Hook 接法：專案裝 `dispatch-skill-hooks` 後執行它的 `scripts/hook.py --install`，一個事件只接一條，之後新增、移除、升級技能不必改宿主設定。逐技能接線（`--user`、單一技能）仍可用以下方式：宿主路徑只改根目錄 `host-hooks.json`，各技能事件在 `skills/<name>/host-hook.json`。在本倉庫執行 `python scripts/host_hooks.py install --skill <name> --root <專案>`，或加 `--all` 一次寫入除 `build-tech-deck` 以外的技能。`build-tech-deck` 用自己的 `scripts/hook.py --install`（含 pre-commit）。細節在各技能 `references/integration.md`（`build-quarto-docs` → `setup.md`）。
 
 ## 更新
 
