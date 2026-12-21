@@ -397,8 +397,14 @@ def wires(
     done: dict[int, Wire] = {}
 
     def private(i: int) -> list[Segment]:
-        """第 i 條邊不能共用路段的連線。"""
-        return [s for w in done.values() if not (layered and _joins(edges[i], w.edge)) for s in w.segments]
+        """第 i 條邊不能共用路段的連線；不同 kind（如阻斷紅虛線與正常實線）不共軌，避免顏色互疊。"""
+        kind_i = edges[i].get("kind")
+        return [
+            s
+            for w in done.values()
+            if not (layered and _joins(edges[i], w.edge) and w.edge.get("kind") == kind_i)
+            for s in w.segments
+        ]
 
     free = [i for i, ed in enumerate(edges) if not (ed.get("from_side") or ed.get("to_side"))]
     plain = {i: _direct(t, edges[i], nodes, boxes, zones) for i in free}

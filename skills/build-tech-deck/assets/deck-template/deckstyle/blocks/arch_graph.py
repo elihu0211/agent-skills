@@ -210,11 +210,48 @@ def _draw_node(t: Theme, slide: Any, nd: Mapping[str, Any], box: Rect, tier: Tie
             _draw_pill(t, slide, nx, ny, nw, b_str, b_kind)
 
 
+def _pill_width(nw: float, text: str) -> float:
+    return max(0.62, min(nw - 0.16, 0.16 + 0.11 * sum(1.35 if ord(c) > 127 else 0.72 for c in text)))
+
+
 def _draw_pill(t: Theme, slide: Any, nx: float, ny: float, nw: float, text: str, kind: str) -> None:
     """三字以上的徽章：膠囊壓在方框上緣的左側。"""
-    pw = max(0.62, min(nw - 0.16, 0.16 + 0.11 * sum(1.35 if ord(c) > 127 else 0.72 for c in text)))
+    pw = _pill_width(nw, text)
     top, h = ny - t.diagram.pill_h / 2, t.diagram.pill_h
     pill(t, slide, nx + 0.06, top, pw, h, text, kind=pill_kind(kind), fs=t.size("arch-graph", "pill"))
+
+
+def _clear_pills(
+    t: Theme,
+    routed: list[Any],
+    nodes_by_id: Mapping[str, Mapping[str, Any]],
+    node_boxes: Mapping[str, Rect],
+) -> list[Any]:
+    """垂直箭頭從上方進入帶膠囊徽章的節點時，若終點落在膠囊範圍內，箭頭停在膠囊上緣而不刺入徽章。"""
+    from ._arch_edges import EDGE_INSET, Wire
+
+    out = []
+    half_pill = t.diagram.pill_h / 2
+    for wire in routed:
+        pts = list(wire.points)
+        target = wire.edge["to"]
+        nd = nodes_by_id.get(target)
+        b_str = str(nd["badge"]) if nd and nd.get("badge") else ""
+        if len(b_str) > BADGE_DOT_CHARS and len(pts) >= 2 and nd and nd.get("shape", "box") == "box":
+            nx, ny, nw, _ = node_boxes[target]
+            pw = _pill_width(nw, b_str)
+            (px, py), (qx, qy) = pts[-2], pts[-1]
+            # 垂直向下進入上緣且 X 落在膠囊內
+            if (
+                abs(px - qx) < 1e-6
+                and qy > py
+                and abs(qy - (ny - EDGE_INSET)) < 0.03
+                and nx + 0.06 - 0.04 <= qx <= nx + 0.06 + pw + 0.04
+            ):
+                pts[-1] = (qx, min(qy, ny - half_pill - EDGE_INSET))
+                wire = Wire(wire.edge, pts, wire.mark, wire.box, wire.ink, wire.align, wire.anchor)
+        out.append(wire)
+    return out
 
 
 def _cell(nd: Mapping[str, Any]) -> tuple[int, int, int, int]:
@@ -438,11 +475,12 @@ def draw(
 
     # 3. 有向邊與邊標籤：先排好全部的路線再畫，繞線走欄距與列距的中線
     channels = ([grid.x(c) + grid.cw + gap / 2 for c, gap in enumerate(grid.gaps)], [gy + v for v in rows_at.channels])
+    nodes_by_id = {nd["id"]: nd for nd in nodes}
     routed = wires(
         t,
         # 接到示意層的關係同樣只是脈絡：沒寫 kind 就畫成虛線
         [{**e, "kind": "dashed"} if not e.get("kind") and context & {e["from"], e["to"]} else e for e in edges or ()],
-        {nd["id"]: nd for nd in nodes},
+        nodes_by_id,
         node_boxes,
         zones=zones or (),
         zone_boxes=zone_boxes,
@@ -450,7 +488,7 @@ def draw(
         bounds=(grid.x(0), gy, grid.span(0, cols), rows_at.total),
         layered=bool(bands),
     )
-    for wire in through(routed, gate_boxes, node_boxes):
+    for wire in _clear_pills(t, through(routed, gate_boxes, node_boxes), nodes_by_id, node_boxes):
         draw_wire(t, slide, wire)
 
     # 4. 右側結構化論證面板（side_thesis）
