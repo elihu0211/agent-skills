@@ -360,11 +360,12 @@ def draw(
             grid.x(c_idx),
             y,
             grid.cw,
-            0.28,
+            layout.header,
             h_text,
             size=t.size("arch-graph", "header"),
             color=t.muted,
             bold=True,
+            anchor=MSO_ANCHOR.MIDDLE,
         )
     gy = y + layout.header + layout.pad_top
     pad = layout.pad_top if bands else 0.0  # 底帶比節點外擴一圈，留在區塊配到的高度裡
