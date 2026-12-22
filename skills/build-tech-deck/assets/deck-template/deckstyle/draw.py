@@ -569,13 +569,14 @@ def best_ink(t: Theme, fill: RGBColor) -> RGBColor:
     return max((t.ink, t.white), key=lambda c: contrast_ratio(f"#{c}", f"#{fill}"))
 
 
-def badge_fill(t: Theme, kind: str | None) -> RGBColor:
-    """序號徽章底色：語義卡片取 `-text` 深色（白字在上面要 4.5:1，本色如綠、琥珀不到），墨框與實心墨底用墨色
-    （實心墨底上的徽章反白，否則數字隱形）。"""
+def badge_look(t: Theme, kind: str | None) -> dict[str, RGBColor]:
+    """圓形徽章的底色、字色與外框，直接傳給 `badge`。語義卡片取 `-text` 深色配白字（要 4.5:1，本色如綠、琥珀不到），
+    其餘用墨色；實心墨底上的徽章反白成白底墨字，三個顏色一起換，少換一個數字就隱形。"""
     if kind == "solid_dark":
-        return t.white
+        return {"fill": t.white, "ink": t.ink, "line_color": t.ink}
     base = (kind or "").removesuffix("_fill")
-    return t.tones[base].text if base in t.tones else t.ink
+    fill = t.tones[base].text if base in t.tones else t.ink
+    return {"fill": fill, "ink": t.white, "line_color": fill}
 
 
 def pill_kind(kind: str | None) -> str:

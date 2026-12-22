@@ -620,6 +620,30 @@ def test_badges_have_a_white_ring_to_stand_off_same_colored_cards(build_spec: Bu
     assert dot.line.width == Pt(theme.line_strong)
 
 
+def _dark(**extra: Any) -> dict[str, Any]:
+    return {"id": "n", "title": "品質", "kind": "solid_dark", **extra}
+
+
+@pytest.mark.parametrize(
+    "block",
+    [
+        ("arch_graph", {"nodes": [_dark(col=0, row=0, badge="1")], "cols": 2, "rows": 2}),
+        ("arch_graph", {"nodes": [_dark(col=0, row=0, badges=["1"])], "cols": 2, "rows": 2}),
+        ("arch_graph", {"nodes": [_dark(col=0, row=0, shape="decision", badge="1")], "cols": 2, "rows": 2}),
+        ("arch_graph", {"nodes": [_dark(col=0, row=0, shape="decision", badges=["1"])], "cols": 2, "rows": 2}),
+        ("flowchart", {"nodes": [_dark(badge="1"), {"id": "m", "title": "結束"}], "edges": [{"from": "n", "to": "m"}]}),
+    ],
+    ids=["方塊", "方塊多枚", "菱形", "菱形多枚", "流程圖"],
+)
+def test_badge_on_a_solid_dark_node_is_readable(
+    build_spec: Build, theme: Theme, block: tuple[str, dict[str, Any]]
+) -> None:
+    """實心墨底節點的圓形徽章反白：白底墨字加墨色外框，壓在節點上或露在頁面底色上都看得到數字。"""
+    (dot,) = _dots(build_spec(one_slide([block])))
+    ink = dot.text_frame.paragraphs[0].runs[0].font.color.rgb
+    assert (dot.fill.fore_color.rgb, ink, dot.line.color.rgb) == (theme.white, theme.ink, theme.ink)
+
+
 @pytest.mark.parametrize(
     ("extra", "match"),
     [

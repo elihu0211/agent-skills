@@ -124,7 +124,8 @@ def _back_edges(ids: Sequence[str], edges: Sequence[Edge]) -> set[int]:
 
 
 def _ranks(nodes: Sequence[Node], edges: Sequence[Edge], back: set[int]) -> dict[str, int]:
-    """最長路徑分層；沒有前驅的節點往下拉到緊貼它的後繼，`rank` 釘的是最小層。"""
+    """最長路徑分層；沒有前驅的節點往下拉到緊貼它的後繼，`rank` 釘的是最小層。
+    `rank` 跳號時，沒有節點也沒有連線經過的層不留：空層沒有東西可以定位。"""
     ids = [n.id for n in nodes]
     pins = {n.id: n.rank for n in nodes if n.rank is not None}
     fwd = [(e.src, e.dst) for k, e in enumerate(edges) if k not in back]
@@ -150,8 +151,9 @@ def _ranks(nodes: Sequence[Node], edges: Sequence[Edge], back: set[int]) -> dict
     for node in reversed(order):
         if not preds[node] and succs[node] and node not in pins:
             rank[node] = min(rank[s] for s in succs[node]) - 1
-    low = min(rank.values(), default=0)
-    return {k: r - low for k, r in rank.items()}
+    used = set(rank.values()) | {r for s, d in fwd for r in range(rank[s], rank[d])}
+    level = {r: i for i, r in enumerate(sorted(used))}
+    return {k: level[r] for k, r in rank.items()}
 
 
 # ---- 3：層內排序 ----

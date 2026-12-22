@@ -24,7 +24,7 @@ from pptx.enum.text import MSO_ANCHOR, PP_ALIGN
 from ..design import EDGE_KINDS
 from ..draw import (
     badge,
-    badge_fill,
+    badge_look,
     card,
     card_text_height,
     edge_label_color,
@@ -378,10 +378,9 @@ def draw(
                 x + t.box.badge_d / 2,
                 yy,
                 b_str,
-                fill=badge_fill(t, kind),
-                ink=t.white,
                 d=t.box.badge_d,
                 fs=t.type.label,
+                **badge_look(t, kind),
             )
         else:
             pill(t, slide, *pills[nd["id"]], b_str, kind=pill_kind(kind), fs=t.size("flowchart", "pill"))

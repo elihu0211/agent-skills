@@ -9,7 +9,7 @@ from pptx.enum.text import MSO_ANCHOR
 
 from ..draw import (
     badge,
-    badge_fill,
+    badge_look,
     card,
     edge_label_color,
     edge_style,
@@ -137,9 +137,7 @@ def draw(
             pad_top=pad_top,
             **text,
         )
-        fill = badge_fill(t, kind)
-        ink, ring = (t.ink, t.ink) if kind == "solid_dark" else (t.white, fill)
-        badge(t, slide, sx, sy, str(k + 1), fill=fill, ink=ink, line_color=ring, d=t.box.badge_d, fs=t.type.label)
+        badge(t, slide, sx, sy, str(k + 1), d=t.box.badge_d, fs=t.type.label, **badge_look(t, kind))
 
     # 5. 下方論證註記列
     ty = y + lane_area_h + thesis_gap
