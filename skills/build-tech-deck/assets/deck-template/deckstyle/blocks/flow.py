@@ -7,7 +7,7 @@ from typing import Any
 
 from pptx.enum.text import MSO_ANCHOR, PP_ALIGN
 
-from ..draw import badge, card, seg, split, text_box
+from ..draw import badge, badge_look, card, seg, split, text_box
 from ..outline import md_titled
 from ..schema import BOOL, STR, STRS
 from ..theme import Theme
@@ -89,9 +89,9 @@ def draw(
         look = {"valign": MSO_ANCHOR.MIDDLE, "align": ALIGN[align], "pad_x": t.box.node_pad_x, "pad_top": pad_top}
         card(t, slide, x, by, cw, box_h, kind, **text, **look)
         if numbered:
-            fill, ink = (t.white, t.ink) if kind == "solid_dark" else (t.ink, t.white)
             at = x + _BADGE_AT, by + _BADGE_AT
-            badge(t, slide, *at, str(i + 1), fill=fill, ink=ink, line_color=t.ink, d=t.box.badge_d, fs=t.type.label)
+            look = badge_look(t, "solid_dark" if kind == "solid_dark" else None)  # 序號不分語義，一律墨色
+            badge(t, slide, *at, str(i + 1), d=t.box.badge_d, fs=t.type.label, **look)
         if i < n - 1:
             ay = by + box_h / 2
             seg(t, slide, x + cw + 0.04, ay, x + cw + gap - 0.04, ay)

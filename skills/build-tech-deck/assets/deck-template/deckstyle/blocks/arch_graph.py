@@ -30,7 +30,7 @@ from pptx.enum.text import MSO_ANCHOR, PP_ALIGN
 from ..design import EDGE_KINDS
 from ..draw import (
     badge,
-    badge_fill,
+    badge_look,
     card,
     card_stack,
     card_text_height,
@@ -158,21 +158,19 @@ def _draw_node(t: Theme, slide: Any, nd: Mapping[str, Any], box: Rect, tier: Tie
         "align": ALIGN[align],
     }
     card(t, slide, *box, nd.get("kind", "gray"), **look, **text)
-    _draw_dots(t, slide, dots, b_kind, nx + t.diagram.badge_inset, ny + t.diagram.badge_inset, dark_ink=t.ink)
+    _draw_dots(t, slide, dots, b_kind, nx + t.diagram.badge_inset, ny + t.diagram.badge_inset)
     if len(b_str) > BADGE_DOT_CHARS:
         _draw_pill(t, slide, nx, ny, nw, b_str, b_kind)
     elif b_str:
-        ink = t.ink if b_kind == "solid_dark" else t.white
         badge(
             t,
             slide,
             nx + t.diagram.badge_inset,
             ny + t.diagram.badge_inset,
             b_str,
-            fill=badge_fill(t, b_kind),
-            ink=ink,
             d=t.box.badge_d,
             fs=t.type.label,
+            **badge_look(t, b_kind),
         )
 
 
@@ -183,12 +181,10 @@ def _draw_dots(
     kind: str,
     cx: float,
     cy: float,
-    dark_ink: RGBColor,
 ) -> None:
     """`badges` 的圓形徽章，從圓心 (cx, cy) 起由左往右排；各自取 kind 的顏色，沒寫的沿用節點的 `kind`。"""
     for i, (text, own) in enumerate(dots):
-        k = own or kind
-        look = {"fill": badge_fill(t, k), "ink": dark_ink if k == "solid_dark" else t.white}
+        look = badge_look(t, own or kind)
         dot = badge(
             t,
             slide,
@@ -199,9 +195,10 @@ def _draw_dots(
             fs=t.type.label,
             **look,
         )
-        # 白色外圈把徽章和卡片隔開：同色的徽章壓在同色卡片或框線上也看得出圓形
-        dot.line.color.rgb = t.white
-        dot.line.width = Pt(t.line_strong)
+        # 白色外圈把徽章和卡片隔開：同色的徽章壓在同色卡片或框線上也看得出圓形；白底的徽章留墨色外框
+        if look["fill"] != t.white:
+            dot.line.color.rgb = t.white
+            dot.line.width = Pt(t.line_strong)
 
 
 def _pill_box(t: Theme, nx: float, ny: float, nw: float, text: str) -> Rect:
@@ -272,7 +269,7 @@ def _draw_decision(
         )
     look = {"valign": MSO_ANCHOR.MIDDLE, "align": PP_ALIGN.CENTER, "pad_x": pad_x, "pad_y": 0.0}
     card(t, slide, *box, nd.get("kind", "gray"), diamond=True, **look, **text)
-    _draw_dots(t, slide, dots, b_kind, nx + t.box.badge_d / 2, ny, dark_ink=t.white)
+    _draw_dots(t, slide, dots, b_kind, nx + t.box.badge_d / 2, ny)
     if len(b_str) > BADGE_DOT_CHARS:
         h, pw = t.diagram.pill_h, max(0.62, min(nw / 2 - 0.08, pill_w(t, b_str)))
         pill(t, slide, nx, ny - h / 2, pw, h, b_str, kind=pill_kind(b_kind), fs=t.size("arch-graph", "pill"))
@@ -283,10 +280,9 @@ def _draw_decision(
             nx + t.box.badge_d / 2,
             ny,
             b_str,
-            fill=badge_fill(t, b_kind),
-            ink=t.white,
             d=t.box.badge_d,
             fs=t.type.label,
+            **badge_look(t, b_kind),
         )
 
 

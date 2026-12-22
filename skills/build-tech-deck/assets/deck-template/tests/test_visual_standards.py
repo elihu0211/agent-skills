@@ -326,12 +326,12 @@ def _luminance(color: str) -> float:
     return brand._brand_common.contrast_ratio(color, "#000000")
 
 
-def test_badges_with_white_digits_reach_text_contrast(theme: Theme) -> None:
-    from deckstyle.draw import badge_fill
+def test_badge_digits_reach_text_contrast(theme: Theme) -> None:
+    from deckstyle.draw import badge_look
 
-    for kind in SEMANTIC:
-        fill = badge_fill(theme, kind)
-        assert brand._brand_common.contrast_ratio("#FFFFFF", f"#{fill}") >= 4.5, kind
+    for kind in (*SEMANTIC, "dark", "solid_dark", "gray", None):
+        look = badge_look(theme, kind)
+        assert brand._brand_common.contrast_ratio(f"#{look['ink']}", f"#{look['fill']}") >= 4.5, kind
 
 
 # ---- 文字卡片畫成無框註記；墨底只留給一頁唯一的終點 ----

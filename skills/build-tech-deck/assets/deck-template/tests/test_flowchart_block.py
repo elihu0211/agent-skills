@@ -75,6 +75,27 @@ def test_chain_ranks_downward_on_one_straight_line() -> None:
     assert all(len(r) == 2 for r in lay.routes)  # 主線是一段直線
 
 
+@pytest.mark.parametrize("direction", ["TB", "LR"])
+def test_skipped_rank_leaves_no_empty_layer(direction: str) -> None:
+    """不相連的節點 `rank` 跳號：中間沒有東西的層不留空，畫出來和緊接著排的一樣。"""
+
+    def build(pin: int) -> Layout:
+        nodes = [_n("a"), _n("b"), Node("c", 1.2, 0.5, rank=pin), _n("d")]
+        return layout(nodes, [_e("a", "b"), _e("c", "d")], direction=direction)
+
+    assert build(5).nodes == build(2).nodes
+
+
+def test_skipped_rank_keeps_the_layers_an_edge_passes() -> None:
+    """跳過的層有連線經過時照留：兩端都釘住，就是要把它們拉開。"""
+
+    def gap(pin: int) -> float:
+        lay = layout([Node("a", 1.2, 0.5, rank=0), Node("b", 1.2, 0.5, rank=pin)], [_e("a", "b")])
+        return lay.nodes["b"][1] - lay.nodes["a"][1]
+
+    assert gap(3) > gap(1)
+
+
 @pytest.mark.parametrize(
     ("direction", "axis", "sign"),
     [("TB", 1, 1), ("BT", 1, -1), ("LR", 0, 1), ("RL", 0, -1)],
