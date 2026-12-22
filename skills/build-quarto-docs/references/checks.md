@@ -44,9 +44,13 @@
   - 片段印在幾份文件裡，就要從每一份的目錄都找得到；由不同目錄的主檔共用的片段，用 `/` 開頭最省事。
   - 主檔只在同一個文件庫裡找；庫裡沒有文件 include 的片段，從它自己的目錄算，等於把它當主檔編譯。
   - `\includegraphics` 不由 `links` 驗：找不到圖時 XeLaTeX 會讓編譯失敗。
+  - 主檔在程式碼圍欄裡 include 片段來展示原始碼時，片段裡的連結也照「印在主檔裡」驗，不分辨它只是展示。
 - **哪些 include 會展開**：單獨成行、寫成 `{{< include 路徑 >}}`（`<` 之後與 `>` 之前各有空白）的才會；路徑可加引號，含空白時必須加（Quarto 1.11.9，2026-12-22 同上核對）。
-  - 程式碼圍欄與多行 HTML 註解裡單獨成行的照樣展開，目標不存在就編不過，所以 `links` 也驗。要示範寫法就用三個大括號 `{{{< include 路徑 >}}}`。`{shortcodes=false}` 的圍欄只在主檔裡有效，而且不能併寫別的屬性。README、AGENTS 這類說明檔 Quarto 不編譯，圍欄裡的不驗。
+  - 程式碼圍欄與多行 HTML 註解裡單獨成行的照樣展開，目標不存在就編不過，所以 `links` 也驗。要示範寫法就用三個大括號 `{{{< include 路徑 >}}}`。`{shortcodes=false}` 的圍欄只在主檔裡有效，而且不能併寫別的屬性。
+  - 沒有文件 include 的 `.md`，圍欄裡的當示範、不驗：README、AGENTS、CLAUDE（含 `.local`）與 `*.llms.md` Quarto 不編譯，其他 `.md` 看專案的 `project.render`。
   - 前後還有字、放在 `- ` 或 `> ` 後面、空白寫法不對的，片段的內容不會出現，印出來的是短代碼原文，在清單與引言裡連警告都沒有。`links` 會報出來。
+  - 後面還有字、但那一行以另一個短代碼收尾的（`{{< include a.qmd >}} 結論 {{< pagebreak >}}`），include 照樣展開，後面的字與短代碼全丟掉，沒有警告。`links` 也報，圍欄裡的一樣。
+  - 片段互相 include 繞成一圈時 Quarto 編譯失敗，但訊息多半只有 `Maximum call stack size exceeded`；`links` 會指出是哪幾行。
 - **錨點的範圍**：交叉引用以同一份 PDF 為範圍。主檔 include 進來的片段與主檔彼此引用得到；沒 include 某個片段的文件引用它的錨點，算懸空。錨點可以是 `\label{}`、Pandoc 屬性 `{#id}`（標題、區塊、圖、表、式），或程式碼區塊的 `{#lst-x}` 與 `#| label: fig-x`。
 - **書目的範圍**：照 Quarto 的合併方式，專案 `_quarto.yml`、各層 `_metadata.yml` 與文件 frontmatter 的 `bibliography` 串在一起（各自相對宣告處的目錄，清單裡每一份都算）；文件自己 frontmatter 的書目只算那份文件和它 include 的片段（2026-12-22 以實際編譯核對）。片段印在幾份文件裡，就要在每一份都查得到。
 - **Quarto 交叉引用的型別**：Quarto 內建的（圖表、式、節、callout、定理與證明類），加上專案、庫或文件以 `crossref.custom` 自訂的 `key`；文件宣告的也適用於它 include 的片段。`@` 接這些前綴的是交叉引用、不是文獻。內建清單在 `scripts/lint/quarto_facts.py`，測試會拿它和安裝的 Quarto 比對。

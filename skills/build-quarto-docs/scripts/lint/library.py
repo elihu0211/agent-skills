@@ -28,12 +28,13 @@ from lint.text import includes
 LIBRARY_FILES = ("_metadata.yml", "_metadata.yaml")
 #: 給外部腳本比對檔名用的慣用名稱；本技能的程式一律經 metadata_file() 找，兩種副檔名才不會漏一種。
 LIBRARY_MARK = LIBRARY_FILES[0]
-#: 各層的說明檔與流水帳（給人與代理看的入口），不是庫的來源：不算 `.qmd` 來源。
-ENTRY_STEMS = frozenset({"README", "AGENTS", "CHANGELOG"})
+#: 各層的說明檔與流水帳（給人與代理看的入口），不是庫的來源：不算 `.qmd` 來源。除了 CHANGELOG，都是 Quarto 專案
+#: 不編譯的檔名（1.11.9 原始碼的 projectHiddenIgnoreGlob，2026-12-22 核對）。
+ENTRY_STEMS = frozenset({"README", "AGENTS", "AGENTS.LOCAL", "CLAUDE", "CLAUDE.LOCAL", "CHANGELOG"})
 
 
 def is_entry(path: PurePath) -> bool:
-    return path.stem.upper() in ENTRY_STEMS
+    return path.stem.upper() in ENTRY_STEMS or path.name.lower().endswith(".llms.md")
 
 
 def metadata_file(d: Path) -> Path | None:
@@ -162,12 +163,11 @@ def target_file(target: str, doc: Path, project: Path) -> Path:
     return Path(os.path.normpath(path))
 
 
-def documents(library: Path) -> dict[Path, set[Path]]:
-    """庫裡每份會單獨編譯的文件，與印在它裡面的檔案：它自己加上直接或間接 include 的 `.qmd` 與 `.md`。
+def include_graphs(library: Path) -> dict[Path, dict[Path, dict[str, Path]]]:
+    """庫裡每份會單獨編譯的文件（主檔）展開 include 的圖：印在它裡面的檔案 → {include 的目標: 指到的 `.qmd` 或 `.md`}。
 
     路徑照 `target_file` 從主檔算，所以逐份主檔走訪：同一個片段在不同目錄的主檔裡，同一行 include 可能指到
-    不同的檔案。哪些 include 會展開見 `text.includes`。同一份 PDF 裡的錨點彼此引用得到，產物層也要到這份
-    PDF 去驗它的片段。
+    不同的檔案。哪些 include 會展開見 `text.includes`。
     """
     project = project_root(library)
     by_path = {os.path.abspath(p): p for p in markdown_sources(library)}
@@ -177,16 +177,37 @@ def documents(library: Path) -> dict[Path, set[Path]]:
     for doc in sources(library):
         if is_fragment(doc, library):
             continue
-        members, todo = {doc}, [doc]
+        graph, todo = {}, [doc]
         while todo:
-            src = todo.pop()
-            for _line, target in includes(texts[doc]) if src == doc else nested[src]:
-                hit = by_path.get(os.path.abspath(target_file(target, doc, project)))
-                if hit is not None and hit not in members:
-                    members.add(hit)
-                    todo.append(hit)
-        out[doc] = members
+            if (src := todo.pop()) in graph:
+                continue
+            found = includes(texts[doc]) if src == doc else nested[src]
+            hits = {i.target: by_path.get(os.path.abspath(target_file(i.target, doc, project))) for i in found}
+            graph[src] = {target: hit for target, hit in hits.items() if hit is not None}
+            todo += graph[src].values()
+        out[doc] = graph
     return out
+
+
+def loops_back(graph: dict[Path, dict[str, Path]], src: Path, target: str) -> bool:
+    """在一份主檔的 include 圖裡，`src` 的這個 include 會不會繞回 `src` 自己；Quarto 遇到就編譯失敗。"""
+    seen: set[Path] = set()
+    todo = [hit] if (hit := graph.get(src, {}).get(target)) else []
+    while todo:
+        if (path := todo.pop()) == src:
+            return True
+        if path not in seen:
+            seen.add(path)
+            todo += graph[path].values()
+    return False
+
+
+def documents(library: Path) -> dict[Path, set[Path]]:
+    """庫裡每份會單獨編譯的文件，與印在它裡面的檔案：它自己加上直接或間接 include 的 `.qmd` 與 `.md`。
+
+    同一份 PDF 裡的錨點彼此引用得到，產物層也要到這份 PDF 去驗它的片段。
+    """
+    return {doc: set(graph) for doc, graph in include_graphs(library).items()}
 
 
 def printed_in(library: Path, files: Iterable[Path] | None = None) -> dict[Path, list[Path]]:

@@ -456,6 +456,7 @@ def test_only_the_document_can_switch_shortcodes_off(repo: Path, lib: Path):
     "```\n前文 {{< include missing.qmd >}}\n```\n",
     "<!-- {{< include missing.qmd >}} -->\n",
     "```{=latex}\n% {{< include missing.qmd >}}\n```\n",
+    "寫法是 ``{{< include missing.qmd >}}`` 或 `` {{< include missing.qmd >}} ``。\n",
 ])
 def test_includes_that_print_as_written_on_purpose_are_not_references(repo: Path, lib: Path, text: str):
     doc = write(lib / "a.qmd", text)
@@ -469,11 +470,27 @@ def test_an_include_inside_a_multiline_comment_is_still_expanded(repo: Path, lib
     assert r.returncode == 1 and "a.qmd:2" in r.stderr
 
 
-def test_the_readme_is_not_compiled_so_its_fences_are_examples(repo: Path, lib: Path):
-    page = write(lib / "README.md", "```\n{{< include missing.qmd >}}\n```\n")
-    assert lint(repo, "links", page).returncode == 0
+@pytest.mark.parametrize("name", ["README.md", "CLAUDE.md", "CLAUDE.local.md", "AGENTS.local.md", "a.llms.md", "notes.md"])
+def test_fences_in_markdown_nobody_includes_are_examples(repo: Path, lib: Path, name: str):
+    """說明檔 Quarto 不編譯，其他 `.md` 看專案的 `project.render`：沒有文件 include 它，圍欄裡的就當示範。"""
+    page = write(lib / name, "```\n{{< include missing.qmd >}}\n```\n")
+    r = lint(repo, "links", page)
+    assert r.returncode == 0, r.stderr
     write(page, "{{< include missing.qmd >}}\n")
     assert lint(repo, "links", page).returncode == 1
+
+    write(page, "```\n{{< include missing.qmd >}}\n```\n")
+    write(lib / "a.qmd", f"{{{{< include {name} >}}}}\n")  # 印進文件就會展開
+    r = lint(repo, "links", page)
+    assert r.returncode == 1 and f"{name}:2" in r.stderr
+
+
+@pytest.mark.parametrize(("name", "entry"), [
+    ("README.qmd", True), ("CLAUDE.md", True), ("CLAUDE.local.md", True), ("AGENTS.local.md", True),
+    ("a.llms.md", True), ("a.llms.qmd", False), ("notes.md", False),
+])
+def test_entry_files_follow_the_ones_quarto_skips(name: str, entry: bool):
+    assert library.is_entry(Path(name)) is entry
 
 
 @pytest.mark.parametrize("text", [
@@ -484,6 +501,7 @@ def test_the_readme_is_not_compiled_so_its_fences_are_examples(repo: Path, lib: 
     "{{<include _parts/_q.qmd>}}\n",
     "{{<  include _parts/_q.qmd >}}\n",
     "```{=latex}\n前文 {{< include _parts/_q.qmd >}}\n```\n",
+    "```{=latex}\n``甲'' {{< include _parts/_q.qmd >}} ``乙''\n```\n",  # LaTeX 的引號不是行內程式碼
 ])
 def test_an_include_quarto_does_not_expand_is_flagged(repo: Path, lib: Path, text: str):
     """目標存在也一樣：Quarto 把短代碼原文印進文件（或編不過），片段的內容不會出現。"""
@@ -492,6 +510,41 @@ def test_an_include_quarto_does_not_expand_is_flagged(repo: Path, lib: Path, tex
     r = lint(repo, "links", main)
     assert r.returncode == 1 and "不會展開" in r.stderr and "a.qmd:" in r.stderr
     assert library.documents(lib) == {main: {main}}
+
+
+@pytest.mark.parametrize(("text", "lost"), [
+    ("{{< include _q.qmd >}}{{< include missing.qmd >}}\n", "{{< include missing.qmd >}}"),
+    ("{{< include _q.qmd >}} 重要結論 {{< pagebreak >}}\n", "重要結論 {{< pagebreak >}}"),
+    ("```\n{{< include _q.qmd >}} 結論 {{< pagebreak >}}\n```\n", "結論 {{< pagebreak >}}"),
+])
+def test_text_after_an_include_on_the_same_line_is_lost(repo: Path, lib: Path, text: str, lost: str):
+    """行尾是另一個短代碼時，Quarto 照樣展開 include，但把它後面的字與短代碼全丟掉，沒有警告。"""
+    part = write(lib / "_q.qmd", "內文。\n")
+    main = write(lib / "a.qmd", text)
+    r = lint(repo, "links", main)
+    assert r.returncode == 1 and "丟掉" in r.stderr and lost in r.stderr
+    assert library.documents(lib) == {main: {main, part}}
+
+
+def test_includes_that_loop_back_are_flagged(repo: Path, lib: Path):
+    part = write(lib / "_x.qmd", "{{< include _y.qmd >}}\n")
+    write(lib / "_y.qmd", "內文。\n")
+    main = write(lib / "a.qmd", "{{< include _x.qmd >}}\n\n{{< include _y.qmd >}}\n")  # 同一片段用兩次不是迴圈
+    assert lint(repo, "links", main).returncode == 0
+    for back in ("_x.qmd", "_y.qmd", "a.qmd"):  # 繞回上一層、自己、主檔
+        write(lib / "_y.qmd", f"{{{{< include {back} >}}}}\n")
+        r = lint(repo, "links", part)
+        assert r.returncode == 1 and "_y.qmd:1" in r.stderr and "繞回自己" in r.stderr, back
+
+
+def test_a_data_uri_or_an_overlong_path_does_not_stop_the_check(repo: Path, lib: Path):
+    """Python 3.11–3.13 的 Path.exists() 遇到過長的檔名會丟 OSError，整支檢查就看不到別的死連結。"""
+    doc = write(lib / "a.qmd", f"![圖](data:image/png;base64,{'A' * 5000})\n")
+    r = lint(repo, "links", doc)
+    assert r.returncode == 0, r.stderr
+    write(doc, f"![圖]({'a' * 5000}.png)\n\n[x]({'b' * 5000}.qmd)\n\n[y](missing.txt)\n")
+    r = lint(repo, "links", doc)
+    assert r.returncode == 1 and "missing.txt" in r.stderr
 
 
 @pytest.mark.parametrize("name", ["_q.qmd", "_有 空白.qmd"])
