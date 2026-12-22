@@ -2,6 +2,8 @@
 # structure-docs 腳本測試（CI 以 skills/*/scripts/test.sh 執行）。
 set -euo pipefail
 cd "$(dirname "$0")"
+# 宿主帶入的專案根會蓋過測試給的 cwd
+unset CLAUDE_PROJECT_DIR CURSOR_PROJECT_DIR GEMINI_PROJECT_DIR
 
 python3 check_docs.py --help >/dev/null
 python3 hook.py --help >/dev/null
@@ -266,7 +268,7 @@ got = {(f["rule"], f["file"], f["line"]) for f in json.loads(sys.argv[1])["findi
 assert got == {("broken-link", "docs/README.md", 12), ("unindexed-doc", "docs/unused.md", None)}, got
 PY
 
-# 8. --files（pre-commit）：只有檔案清單裡有文件目錄或索引才檢查
+# 9. --files（pre-commit）：只有檔案清單裡有文件目錄或索引才檢查
 H="$TMP/h"
 mkdir -p "$H/docs"
 git init -q "$H"
@@ -280,5 +282,44 @@ files main.py docs/README.md; RC6=$?
 files docs/deleted.md; RC7=$?
 set -e
 [ "$RC6" -eq 1 ] && [ "$RC7" -eq 1 ]
+
+# 10. MADR 的 frontmatter：標成已取代時 date 一起更新要放行，本文與其他欄位改了照擋；`/` 開頭的連結從專案根算起
+M="$TMP/m"
+mkdir -p "$M/docs/decisions" "$M/.agents"
+git -C "$TMP" init -q "$M"
+madr() {  # $1 狀態  $2 日期  $3 決策者  $4 本文
+  printf -- '---\nstatus: "%s"\ndate: %s\ndecision-makers: %s\n---\n\n# 用 SQLite\n\n%s\n' "$1" "$2" "$3" "$4" \
+    > "$M/docs/decisions/0001-use-sqlite.md"
+}
+mrules() {
+  python3 check_docs.py --root "$M" --json |
+    python3 -c 'import json,sys; [print(f["rule"], f["file"]) for f in json.load(sys.stdin)["findings"]]' || true
+}
+madr accepted 2026-01-05 "資料組" "單機使用，不需要伺服器。"
+echo '# demo' > "$M/README.md"
+printf '# Docs\n\n- [0001](/docs/decisions/0001-use-sqlite.md)\n- [專案說明](/README.md)\n' > "$M/docs/README.md"
+git -C "$M" add . && git -C "$M" -c user.email=test@example.com -c user.name=Test commit -qm init
+[ -z "$(mrules)" ]
+madr "superseded by ADR-0002" 2026-06-01 "資料組" "單機使用，不需要伺服器。"
+[ -z "$(mrules)" ]
+madr accepted 2026-06-01 "平台組" "單機使用，不需要伺服器。"
+[ "$(mrules)" = 'accepted-adr-modified docs/decisions/0001-use-sqlite.md' ]
+printf -- '- [沒有](/docs/nope.md)\n' >> "$M/docs/README.md"
+madr accepted 2026-01-05 "資料組" "單機使用，不需要伺服器。"
+[ "$(mrules)" = 'broken-link docs/README.md' ]
+git -C "$M" checkout -q -- .
+
+# 11. 專案自訂的狀態寫法：adr_statuses 追加後才鎖得住；代碼打錯是用法錯誤
+madr "已核准" 2026-01-05 "資料組" "單機使用，不需要伺服器。"
+git -C "$M" -c user.email=test@example.com -c user.name=Test commit -qam approved
+madr "已核准" 2026-01-05 "資料組" "改寫過的理由。"
+[ -z "$(mrules)" ]
+echo '{"adr_statuses": {"accepted": ["已核准"]}}' > "$M/.agents/structure-docs.json"
+[ "$(mrules)" = 'accepted-adr-modified docs/decisions/0001-use-sqlite.md' ]
+echo '{"adr_statuses": {"approved": ["已核准"]}}' > "$M/.agents/structure-docs.json"
+set +e
+python3 check_docs.py --root "$M" >/dev/null 2>"$TMP/err6"; RC8=$?
+set -e
+[ "$RC8" -eq 2 ] && grep -q "不認得 approved" "$TMP/err6"
 
 echo "structure-docs test.sh OK"

@@ -26,7 +26,13 @@ import _doc_checker as dc
 import _hook_runtime as hr
 
 CONFIG_NAME = ".agents/structure-docs.json"
-CONFIG_SCHEMA = {"docs_dir": "str", "index_file": "str", "adr_dir": "str", "ignore_files": "list[str]"}
+CONFIG_SCHEMA = {
+    "docs_dir": "str",
+    "index_file": "str",
+    "adr_dir": "str",
+    "adr_statuses": "dict[str,list[str]]",
+    "ignore_files": "list[str]",
+}
 
 _LINK_START = re.compile(r"!?\[[^\]]*\]\(")
 _SCHEME = re.compile(r"^[a-zA-Z][a-zA-Z0-9+.-]*:")
@@ -44,22 +50,21 @@ _STATUS_LINE_RE = re.compile(
 _STATUS_HEADING_RE = re.compile(
     r"(?i)^ {0,3}#{1,6}[ \t]+(?:\*\*)?(?:狀態|status)(?:\*\*)?[ \t]*(?:[:：][ \t]*(.*?))?[ \t#]*$"
 )
-# 長詞與終局狀態在前：「accepted gap」不能先被「accepted」吃掉，「Superseded（原 Accepted）」算已取代
-_STATUS_WORDS = (
-    ("accepted gap", "gap"),
-    ("接受的缺口", "gap"),
-    ("superseded", "superseded"),
-    ("已取代", "superseded"),
-    ("deprecated", "deprecated"),
-    ("已棄用", "deprecated"),
-    ("accepted", "accepted"),
-    ("已採用", "accepted"),
-    ("proposed", "proposed"),
-    ("規劃中", "proposed"),
-)
-# 已採用的決策只能維持原狀，或依 Nygard（2011）標成 deprecated／superseded 並註明取代者
+# 決策狀態與認得的寫法；專案用設定檔的 adr_statuses 追加。依序比對，所以長詞與終局狀態在前：
+# 「accepted gap」不能先被「accepted」吃掉，「Superseded（原 Accepted）」算已取代
+ADR_STATUSES: dict[str, tuple[str, ...]] = {
+    "gap": ("accepted gap", "接受的缺口"),
+    "superseded": ("superseded", "已取代"),
+    "deprecated": ("deprecated", "已棄用"),
+    "accepted": ("accepted", "已採用"),
+    "proposed": ("proposed", "規劃中"),
+    "rejected": ("rejected", "已否決"),
+}
+# 已採用的決策只能維持原狀，或標成 superseded／deprecated 並註明取代者
 _LOCKED_NEXT = {"accepted", "superseded", "deprecated"}
 _REPLACEMENT_REF = re.compile(r"(?i)\b(?:superseded|replaced|deprecated)\s+(?:by|in\s+favou?r\s+of)\b|取代")
+# MADR 範本的 frontmatter `date` 是「決策最後更新日」，改狀態時會一起改，不算改本文
+_FRONTMATTER_DATE = re.compile(r"^date[ \t]*:")
 _ADR_DIRS = {"adr", "adrs", "decisions"}
 _ADR_WORDS = {"adr", "decision", "decisions"}
 
@@ -72,6 +77,7 @@ class Layout:
     index_rel: str
     index_path: Path
     adr_root: Path | None
+    adr_statuses: dict[str, tuple[str, ...]]
     ignore_files: frozenset[str]
 
     def touches(self, path: Path) -> bool:
@@ -85,6 +91,9 @@ def resolve_layout(root: Path, docs_dir: str | None = None, index: str | None = 
     docs_rel = docs_dir or cfg.get("docs_dir") or "docs"
     index_rel = index or cfg.get("index_file") or f"{docs_rel.rstrip('/')}/README.md"
     adr_rel = cfg.get("adr_dir")
+    extra = cfg.get("adr_statuses") or {}
+    if unknown := sorted(set(extra) - set(ADR_STATUSES)):
+        raise dc.UsageError(f"{CONFIG_NAME} 的 adr_statuses 不認得 {'、'.join(unknown)}；可用：{'、'.join(ADR_STATUSES)}")
     return Layout(
         root=root,
         docs_rel=docs_rel,
@@ -92,6 +101,7 @@ def resolve_layout(root: Path, docs_dir: str | None = None, index: str | None = 
         index_rel=index_rel,
         index_path=(root / index_rel).resolve(),
         adr_root=(root / adr_rel).resolve() if adr_rel else None,
+        adr_statuses={code: (*words, *(w.lower() for w in extra.get(code, ()))) for code, words in ADR_STATUSES.items()},
         ignore_files=frozenset(cfg.get("ignore_files") or ()),
     )
 
@@ -164,24 +174,29 @@ def reference_destinations(text: str) -> list[tuple[int, str]]:
     return [entry for label, entry in defined.items() if label in used]
 
 
-def _links(text: str) -> list[tuple[int, str, str]]:
-    """[(行號, 原始目的地, 本機路徑)]，略過程式碼圍欄與行內程式碼。"""
+def _links(text: str, doc: Path, root: Path) -> list[tuple[int, str, Path]]:
+    """[(行號, 原始目的地, 指到的檔案)]，略過程式碼圍欄與行內程式碼；`/` 開頭的連結從專案根算起（與 GitHub 相同）。"""
     found = [(lno, dest) for lno, line in dc.prose_lines(text) for dest in link_destinations(line)]
     found += reference_destinations(text)
-    return [(lno, dest, path) for lno, dest in sorted(found) if (path := local_path(dest))]
+    return [
+        (lno, dest, root / path.lstrip("/") if path.startswith("/") else doc.parent / path)
+        for lno, dest in sorted(found)
+        if (path := local_path(dest))
+    ]
 
 
-def _normalize_status(val: str) -> str:
+def _normalize_status(val: str, statuses: dict[str, tuple[str, ...]]) -> str:
     plain = re.sub(r"[\[\]`*（）()]", " ", val).strip().lower()
-    for word, code in _STATUS_WORDS:
-        if word in plain:
+    for code, words in statuses.items():
+        if any(word in plain for word in words):
             return code
     return plain.split()[0] if plain.split() else ""
 
 
-def _section_status_lines(lines: list[str]) -> dict[int, str]:
+def _section_status_lines(lines: list[str], statuses: dict[str, tuple[str, ...]]) -> dict[int, str]:
     """{行索引: 狀態文字}：段落式狀態。標題下第一行不是以狀態詞開頭時不當狀態行（例如日期清單）。"""
     fenced = {i for f in dc.fences(lines) for i in range(f.start, f.end + 1)}
+    known = tuple(word for words in statuses.values() for word in words)
     out: dict[int, str] = {}
     expect = False
     for i, line in enumerate(lines):
@@ -194,18 +209,25 @@ def _section_status_lines(lines: list[str]) -> dict[int, str]:
         elif expect and line.strip():
             expect = False
             plain = re.sub(r"^\s*(?:[-*+]\s+)?[\[`*_（(]*", "", line).lower()
-            if plain.startswith(tuple(word for word, _ in _STATUS_WORDS)):
+            if plain.startswith(known):
                 out[i] = line
     return out
 
 
-def _statuses_and_body(text: str) -> tuple[set[str], list[str]]:
-    """(狀態代碼, 去掉狀態行的本文)：同時認 `狀態：…` 單行與 `## 狀態` 段落兩種寫法。"""
+def _statuses_and_body(text: str, statuses: dict[str, tuple[str, ...]]) -> tuple[set[str], list[str]]:
+    """(狀態代碼, 去掉狀態行的本文)：同時認 `狀態：…` 單行（含 frontmatter）與 `## 狀態` 段落兩種寫法。"""
     lines = text.splitlines()
-    section = _section_status_lines(lines)
+    section = _section_status_lines(lines, statuses)
+    frontmatter = 0
+    if lines and lines[0].strip() == "---":
+        frontmatter = next((i for i in range(1, len(lines)) if lines[i].strip() == "---"), 0)
     values = [m.group(1) for m in _STATUS_LINE_RE.finditer(text)] + list(section.values())
-    body = [ln for i, ln in enumerate(lines) if i not in section and not _STATUS_LINE_RE.match(ln)]
-    return {_normalize_status(v) for v in values}, body
+    body = [
+        line
+        for i, line in enumerate(lines)
+        if i not in section and not _STATUS_LINE_RE.match(line) and not (i < frontmatter and _FRONTMATTER_DATE.match(line))
+    ]
+    return {_normalize_status(v, statuses) for v in values}, body
 
 
 def _git(root: Path, *args: str) -> str | None:
@@ -260,16 +282,16 @@ def _only_reference_lines_added(old: list[str], new: list[str]) -> bool:
     return True
 
 
-def _check_adr_append_only(root: Path, rel_posix: str, cur_text: str, ref: str) -> list[dc.Finding]:
+def _check_adr_append_only(layout: Layout, rel_posix: str, cur_text: str, ref: str) -> list[dc.Finding]:
     # `./` 讓路徑相對 root 解析；root 可能是 repo 的子目錄
-    old_text = _git(root, "show", f"{ref}:./{rel_posix}")
+    old_text = _git(layout.root, "show", f"{ref}:./{rel_posix}")
     if old_text is None:
         return []
-    old_statuses, old_body = _statuses_and_body(old_text)
+    old_statuses, old_body = _statuses_and_body(old_text, layout.adr_statuses)
     if "accepted" not in old_statuses:
         return []
 
-    cur_statuses, cur_body = _statuses_and_body(cur_text)
+    cur_statuses, cur_body = _statuses_and_body(cur_text, layout.adr_statuses)
     if not _only_reference_lines_added(old_body, cur_body):
         return [
             dc.Finding(
@@ -311,13 +333,15 @@ def check_docs(layout: Layout, base: str | None = None) -> tuple[list[dc.Finding
     findings: list[dc.Finding] = []
     indexed: set[Path] = set()
     if layout.index_path.is_file():
-        index_text = layout.index_path.read_text(encoding="utf-8", errors="replace")
-        indexed = {(layout.index_path.parent / path).resolve() for _, _, path in _links(index_text)}
-        if layout.index_path.resolve() not in md_resolved:
-            rel_idx = _rel(layout.index_path.resolve(), layout.root)
-            for lno, dest, path in _links(index_text):
-                if not (layout.index_path.parent / path).exists():
-                    findings.append(dc.Finding("broken-link", rel_idx, lno, f"連結目標不存在：{dest}"))
+        index_links = _links(layout.index_path.read_text(encoding="utf-8", errors="replace"), layout.index_path, layout.root)
+        indexed = {target.resolve() for _, _, target in index_links}
+        if layout.index_path not in md_resolved:  # 索引在文件目錄外，下面的迴圈不會查到它
+            rel_index = _rel(layout.index_path, layout.root)
+            findings.extend(
+                dc.Finding("broken-link", rel_index, lno, f"連結目標不存在：{dest}")
+                for lno, dest, target in index_links
+                if not target.exists()
+            )
     else:
         findings.append(dc.Finding("missing-index", layout.index_rel, None, "找不到文件索引：每份文件必須登記於單一索引"))
 
@@ -331,12 +355,12 @@ def check_docs(layout: Layout, base: str | None = None) -> tuple[list[dc.Finding
         if doc != layout.index_path and not ignored and layout.index_path.is_file() and doc not in indexed:
             findings.append(dc.Finding("unindexed-doc", rel_doc, None, f"未登記在 {layout.index_rel}，請補上類型與連結"))
 
-        for lno, dest, path in _links(text):
-            if not (doc.parent / path).exists():
+        for lno, dest, target in _links(text, doc, layout.root):
+            if not target.exists():
                 findings.append(dc.Finding("broken-link", rel_doc, lno, f"連結目標不存在：{dest}"))
 
         if _is_adr(doc, layout.adr_root, layout.docs_root) and doc.is_relative_to(layout.root):
-            findings.extend(_check_adr_append_only(layout.root, rel_doc, text, ref))
+            findings.extend(_check_adr_append_only(layout, rel_doc, text, ref))
 
     return findings, len(md_files)
 
