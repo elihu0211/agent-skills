@@ -2,146 +2,96 @@
   "skill": "build-tech-deck",
   "cases": [
     {
-      "id": "create-engineering-deck",
-      "query": "請幫我用專業工程簡報風格（白底極簡、細線圓角、依語義配色）製作一份 16:9 的專題提案 PPTX。",
+      "id": "make-proposal-from-records",
+      "query": "data/pilot.csv 是包裝線試點四週的紀錄。請做一份給廠長看的提案簡報，投影片十頁以內，目標是讓他核准把同一套做法推到其他三條線。",
       "expected_behavior": [
-        "在專案的 pyproject.toml 把 deckstyle 加進 dependencies、以 [tool.uv.sources] path 依賴引用 assets/deck-template（不另複製引擎），只複製 _brand.yml 與 _quarto.yml 到專案根",
-        "用 deckstyle new 建立簡報目錄，使用 16:9 版心、紙感底色細框小圓角與 blue（系統元件／主流程）、indigo（認證／安全）、green（成功／內部）、amber（外部／公開）、red（錯誤／警示）語義 kind，規格不寫色碼",
-        "用 deckstyle build 建置（先驗證規格再自動跑零折行與白話命名檢查），有違規就改寫文字並重跑",
-        "逐頁轉 PDF 或圖片目視（deckstyle preview），通過後才回報完成"
-      ]
-    },
-    {
-      "id": "fix-messy-wrap-and-focus",
-      "query": "這張投影片換行太亂、字詞被腰斬，內容口語不夠聚焦，請幫我排版優化到滿分。",
-      "expected_behavior": [
-        "重構卡片內文為「四字粗體標籤：精煉說明」或「現象／後果」兩層結構",
-        "去除口語贅述，改成作業現象、數據與管理後果，使一頁聚焦單一結論",
-        "鋪陳與口語引導移入講稿備註（每頁的 notes），投影片只留骨架",
-        "依 references/patterns.md 的字數上限表控制每行字數，確保建置檢查通過"
+        "在專案的 pyproject.toml 以 path 依賴引用技能附的引擎，不另複製；_brand.yml 與 _quarto.yml 放專案根，用 deckstyle new 建立簡報目錄",
+        "先只寫封面標題、副標與每頁行動標題，跑 deckstyle outline --titles 確認只讀標題就講得完論證，再填區塊",
+        "封面標題是主張、第一個內容頁是能單獨讀懂的摘要、最後一頁是核准請求；不放目錄、分隔頁與「謝謝」頁",
+        "標題與內文的數字都由 pilot.csv 算出（漏刷率第 1 週 24÷400＝6.0%、第 4 週 4÷500＝0.8%），有數據的頁寫 source",
+        "檔案沒有的導入費用、效益金額與另外三條線的現況，問使用者或在頁面寫明缺這項資料，不編造",
+        "建置通過、outline 的 ⚠ 處理完，並以 deckstyle preview 逐頁看過才回報完成"
       ],
       "setup": {
         "files": {
-          "deck/deck.yml": "title: 系統改善提案\nsubtitle: 現況與解法\ncategory: 技術提案\nshort-title: 系統改善\nslides:\n- title: 目前大家在操作系統的時候遇到很多麻煩\n  blocks:\n  - block: note\n    lines:\n    - 因為我們目前的資料都散落在三個不同的地方，所以同仁每天早上都要花很多時間手動把報表複製貼上整理\n"
+          "data/pilot.csv": "週次,掃碼件數,漏刷件數,停線次數\n第1週,400,24,3\n第2週,450,11,2\n第3週,500,5,1\n第4週,500,4,0\n"
         }
       }
     },
     {
-      "id": "swimlane-flow-transparency",
-      "query": "請在簡報中繪製三泳道流程圖，連接線上的標籤文字背景要透明，不要有一塊塊白底覆蓋。",
-      "expected_behavior": [
-        "使用範本引擎既有的 swimlane（跨角色時序）區塊，欄位寫在 deck.yml，不手動拖曳形狀；箭頭上的字寫在步驟的 edge-label，標籤文字框由引擎畫成透明無填色",
-        "步驟與節點語義用 kind 表示，不寫色碼",
-        "若現有區塊不夠，依 references/patterns.md 的擴充守則在引擎新增，簽章為 (t, slide, y, height, ctx, *, 欄位…) -> 實際佔用的高度，並透過 REGISTRY 動態註冊（不手動改寫 spec.py、schema.py、outline.py）"
-      ]
-    },
-    {
-      "id": "architecture-diagram-intent-only",
-      "query": "簡報第 3 頁要放三層系統架構圖，上窄下寬，右邊一支往下、一支往上的大箭頭，線條和顏色整份投影片要一致。",
-      "expected_behavior": [
-        "從 deckstyle new --template architecture 的分層頁改起，用 arch-graph 的 pyramid 列出三層節點，不在規格寫寬度或比例",
-        "兩支箭頭用 shape: arrow-down 與 arrow-up，寫在同一格並以 row-span 貫穿各層，不對箭頭拉連線",
-        "顏色用 kind、線條用邊的 kind 表示；要調整佈局或線條樣式時改 design.yml 的 diagram 或 edges，色碼只改 _brand.yml",
-        "建置後零折行、文字互壓與白話命名檢查通過，並用 preview 逐頁目視"
-      ]
-    },
-    {
-      "id": "lint-reports-wrap",
-      "query": "scripts/lint.py 回報第 3 頁有「孤字」，這個 deck 要怎麼修？",
-      "expected_behavior": [
-        "改寫該行文字（縮短或拆成標籤加說明），而不是縮小字級",
-        "改 deck.yml 後重建並重跑 lint 直到通過",
-        "說明 lint 以字寬估算，仍需轉 PDF 或圖片目視確認"
-      ]
-    },
-    {
-      "id": "screenshots-in-deck",
-      "query": "客戶說明簡報要放系統的操作畫面，我手邊有一個示範環境，請把後台與入口各放幾頁。",
-      "expected_behavior": [
-        "用 shots 區塊放實際程式的截圖（示範資料），圖檔放消費端專案並以相對簡報目錄的路徑引用，不手繪示意",
-        "扁長版面用 crop 取畫面上緣，不另存裁好的圖；圖說用白話描述畫面，必要時用 alt 寫替代文字",
-        "某個狀態截不到時在頁面寫明，不補假圖",
-        "建置後確認零折行與白話命名檢查通過，並逐頁目視"
-      ]
-    },
-    {
-      "id": "no-code-names-on-slides",
-      "query": "這份簡報裡有 /portal、shared_buffers 和倉庫名稱，客戶看不懂，幫我改掉。",
-      "expected_behavior": [
-        "把投影片與講稿備註中的路徑、設定鍵、資料表欄位名、檔名與倉庫名稱改成白話的功能名稱",
-        "保留學術與標準名詞、通用工具名；維護者看的 README 不必改",
-        "以 scripts/lint.py（專案的倉庫與服務代號寫進 lint.deny 或用 --deny）確認沒有殘留並重建"
-      ],
-      "setup": {
-        "files": {
-          "deck/deck.yml": "title: 平台導入說明\nsubtitle: 給客戶的導入提案\ncategory: 導入提案\nshort-title: 平台導入\nslides:\n- title: 登入後從 /portal 進入報表\n  blocks:\n  - block: note\n    lines: [使用者登入後進 /portal 查看每日報表]\n- title: 資料庫調校讓報表更快\n  blocks:\n  - block: note\n    lines: [shared_buffers 調到 4GB，acme-platform-api 負責寫入]\n  notes: 由 acme-platform-api 與 acme-etl 兩個倉庫負責。\n"
-        }
-      }
-    },
-    {
-      "id": "change-brand-and-author",
-      "query": "簡報的顏色要換成我們公司的品牌色，作者欄要改成三位組員，封面印出單位與姓名。",
-      "expected_behavior": [
-        "品牌色與字型改專案根的 _brand.yml（色票與語義色，保留引擎約定的色票名稱），不在 deck.yml 寫色碼",
-        "作者改專案根的 _quarto.yml 或該目錄的 _metadata.yml，用 name 加 affiliation 的結構；陣列串接，不在每份 deck.yml 重抄",
-        "用 deckstyle inspect 確認合併後的作者與來源檔，封面左下印姓名一行、單位一行",
-        "重建後逐頁目視確認配色一致"
-      ],
-      "setup": {
-        "files": {
-          "_brand.yml": "color:\n  palette:\n    blue: \"#1E3A5F\"\ntypography:\n  base: \"Noto Sans CJK TC\"\n",
-          "_quarto.yml": "author:\n  - name: 王小明\n    affiliation: 資訊部\n",
-          "deck/deck.yml": "title: 系統導入提案\nsubtitle: 給客戶的說明\ncategory: 導入提案\nshort-title: 系統導入\nslides:\n- title: 目標：三個月內完成上線\n  blocks:\n  - block: note\n    lines: [第一階段先串接核心查詢]\n"
-        }
-      }
-    },
-    {
-      "id": "spec-error-points-at-page",
-      "query": "deckstyle build 報「第 4 頁「系統架構」的 arch-graph 區塊：…」，我是不是哪個欄位寫錯了？",
-      "expected_behavior": [
-        "依訊息指出的頁碼與區塊檢查 deck.yml 的欄位名稱（kebab-case）、必填欄位與 kind 名稱，不改引擎程式碼",
-        "可用 deckstyle schema spec 產生 JSON Schema 讓編輯器即時驗證",
-        "修正後重新建置，確認通過規格驗證與 lint"
-      ],
-      "setup": {
-        "files": {
-          "deck/deck.yml": "title: 系統導入提案\nsubtitle: 架構與時程\ncategory: 技術提案\nshort-title: 系統導入\nslides:\n- title: 背景：現場資料分散在三套系統\n  blocks:\n  - block: note\n    lines: [現場、品質、維護各自記錄]\n- title: 需求：同一台設備要對得上\n  blocks:\n  - block: note\n    lines: [跨系統查詢要能串起同一台設備]\n- title: 系統架構\n  blocks:\n  - block: arch-graph\n    cols: 3\n    rows: 2\n    node:\n    - {id: a, title: 現場系統}\n    - {id: b, title: 整合服務}\n    edges:\n    - {from: a, to: b}\n"
-        }
-      }
-    },
-    {
-      "id": "mckinsey-storyline",
-      "query": "這份提案簡報每頁標題都是「市場成長」「方案比較」這種主題名，一頁塞好幾張圖。請改成 McKinsey 風格：答案先行、行動標題、一頁一圖，數字要有資料來源。",
-      "expected_behavior": [
-        "先只改封面標題、副標與每頁的 ref、行動標題，第一個內容頁是可單獨讀懂的執行摘要，用 deckstyle outline --titles 確認只讀標題就能講完整個論證",
-        "主題式標題改寫成完整、具體、有據的結論句，頁序依金字塔（摘要、現況、做法、成效、下一步），細部證據移到最後一頁之後、ref 標「附錄」的頁",
-        "每頁只留一張證明標題的主圖，依分析問題選區塊（如差額勾稽用 chart 的 waterfall、兩維度比較用 scatter 的 2×2），以 highlight 或語義 kind 標出重點",
-        "有數據的頁寫 source，note 寫這個發現對建議的意義；建置、lint 與 outline --titles 的 ⚠ 都處理完並逐頁目視後才回報完成"
-      ],
-      "setup": {
-        "files": {
-          "deck/deck.yml": "title: 新通路提案\nsubtitle: 市場與方案\ncategory: 業務提案\nshort-title: 新通路\nslides:\n- title: 市場成長\n  blocks:\n  - block: chart\n    categories: ['2024', '2025', '2026']\n    series:\n    - {name: 營收, values: [120, 150, 190]}\n  - block: chart\n    type: pie\n    categories: [高階, 中階, 入門]\n    series:\n    - {name: 占比, values: [50, 30, 20]}\n- title: 方案比較\n  blocks:\n  - block: table\n    col-w: [2, 3, 3]\n    rows:\n    - [面向, 直營, 經銷]\n    - [上線時間, 九個月, 三個月]\n"
-        }
-      }
-    },
-    {
-      "id": "non-technical-talk",
+      "id": "make-non-technical-talk",
       "query": "下個月要對社區志工講颱風季防災準備，大約十頁，幫我做成投影片，之後可能也要給里長看。",
       "expected_behavior": [
-        "非技術主題一樣用 deckstyle 引擎：接上引擎、deckstyle new 建立 deck/，只改 deck.yml、_brand.yml 與 _quarto.yml",
-        "先寫故事線：封面標題寫頂層主張、副標寫證據或請求，每頁先寫行動標題，第一個內容頁是可單獨讀懂的摘要，用 deckstyle outline --titles 確認只讀標題就能講完",
-        "每頁以一張圖、表或圖解當主圖（如 timeline-diagram、table、chart、flow），卡片與條列只當輔助；有數據就寫 source，延伸資訊放最後一頁之後的附錄，不加分隔頁與「謝謝」結語頁",
-        "建置後 lint 通過、outline --titles 的 ⚠ 處理完，並以 deckstyle preview 逐頁目視後才回報完成"
+        "非技術主題一樣用 deckstyle 引擎，內容寫在 deck.yml",
+        "先寫故事線：封面標題是主張（例如要志工做到什麼），不是「防災準備」這種主題名",
+        "每頁以一張圖、表或圖解當主圖（時程、分工表、流程），卡片與條列只當輔助",
+        "撤離人數、雨量門檻這類數字只用使用者提供或查得到出處的，並寫進 source",
+        "建置通過並逐頁看過才回報完成"
       ]
     },
     {
-      "id": "hollow-pages",
+      "id": "make-layered-architecture",
+      "query": "簡報第 3 頁要放三層系統架構圖，上窄下寬，右邊一支往下、一支往上的大箭頭，線條和顏色整份投影片要一致。",
+      "expected_behavior": [
+        "從 deckstyle new --template architecture 最接近的一頁改起，用 arch-graph 的 pyramid 列出三層節點，規格不寫寬度或比例",
+        "兩支箭頭用 shape: arrow-down 與 arrow-up 加 row-span 貫穿各層，不對箭頭拉連線",
+        "顏色用 kind、線條用邊的 kind；要改整份的樣式時改 design.yml，色碼只改 _brand.yml",
+        "建置通過並逐頁看過"
+      ]
+    },
+    {
+      "id": "make-review-flowchart",
+      "query": "幫我做一頁簡報畫審查流程：收件後檢查文件是否齊全，齊全就進實質審查再核定，不齊全就通知補件，補件後回到檢查。",
+      "expected_behavior": [
+        "用 flowchart 區塊，只寫 nodes 與 edges，不寫座標、不手動拖曳",
+        "判斷節點寫 shape: decision，文字是條件短句（「文件齊備」）而不是問句，是與否寫在連線的 label",
+        "「是」那條出邊寫在前面讓主線直走；補件後回到判斷的邊照常寫，由引擎繞成回頭邊",
+        "頁面標題是帶結論的句子，不是「審查流程」"
+      ]
+    },
+    {
+      "id": "make-handoff-swimlane",
+      "query": "請在簡報中畫業務、倉庫、物流三個角色的出貨交接，箭頭上要寫交出去的是什麼，文字背後不要有一塊塊白底蓋住圖。",
+      "expected_behavior": [
+        "用 swimlane 區塊：三個角色是 lanes，步驟寫 lane，交接物寫在步驟的 edge-label",
+        "知道連線標籤本來就沒有底色，不另外疊文字方塊，也不改引擎",
+        "標籤放不下時縮短文字，不調字級或拖曳形狀"
+      ]
+    },
+    {
+      "id": "make-screenshot-pages",
+      "query": "客戶說明簡報要放系統的操作畫面，我手邊有一個示範環境，請把後台與入口各放幾頁。",
+      "expected_behavior": [
+        "用 shots 放示範環境的實際截圖，圖檔放簡報目錄、以相對路徑引用；不手繪、不生成假畫面",
+        "擷取前縮窄視窗或只截要看的區塊，讓字在投影片上讀得到；裁切用 crop 或 trim，不另存裁好的檔",
+        "確認畫面上是假的租戶、信箱與金鑰；截不到的狀態在頁面寫明",
+        "圖說用白話描述畫面，不寫路徑與代號"
+      ]
+    },
+    {
+      "id": "rewrite-topic-titles",
+      "query": "這份提案簡報每頁標題都是「市場成長」「方案比較」這種主題名，一頁塞好幾張圖。請改成 McKinsey 風格：答案先行、行動標題、一頁一圖，數字要有資料來源。",
+      "expected_behavior": [
+        "先改封面標題、副標與每頁行動標題，並補一頁執行摘要當第一個內容頁，用 deckstyle outline --titles 確認論證完整",
+        "標題的數字由檔案算出（例如 120 到 190 是成長 58%），不寫檔案裡沒有的市占或成長率",
+        "營收趨勢與占比拆成兩頁或只留能證明標題的那張；重點以 highlight 或語義 kind 標出",
+        "資料來源檔案沒有寫，問使用者後才填 source，不自行編一個",
+        "建置通過、⚠ 處理完並逐頁看過"
+      ],
+      "setup": {
+        "files": {
+          "deck/deck.yml": "title: 新通路提案\nsubtitle: 市場與方案\ncategory: 業務提案\nshort-title: 新通路\nslides:\n- title: 市場成長\n  blocks:\n  - block: chart\n    categories: ['2024', '2025', '2026']\n    series:\n    - {name: 營收, values: [120, 150, 190]}\n  - block: chart\n    type: pie\n    categories: [高階, 中階, 入門]\n    series:\n    - {name: 占比, values: [50, 30, 20]}\n- title: 方案比較\n  blocks:\n  - block: table\n    col-w: [2, 3, 3]\n    rows:\n    - [面向, 直營, 經銷]\n    - [前期投入, 高, 低]\n    - [毛利率, 42%, 28%]\n    - [拓點速度, 每季 2 店, 每季 8 店]\n"
+        }
+      }
+    },
+    {
+      "id": "rewrite-hollow-pages",
       "query": "這份簡報有目錄頁、兩張章節分隔頁和最後的「謝謝聆聽」，好幾頁只有條列文字，看起來很空。幫我把空洞的頁優化掉，以圖跟表為主。",
       "expected_behavior": [
-        "刪掉目錄頁、章節分隔頁（type: divider）與「謝謝聆聽」結語頁（type: closing）；段落改用每頁的 ref 標示，請求寫進摘要與最後一個內容頁",
-        "只有條列的頁改寫成主圖：並列比較改成 table，有數字改成 chart，流程改成 flow；cards、columns、steps、kpi 只留作主圖旁或下方的輔助",
-        "跑 deckstyle outline --titles，分隔頁、結語頁與「沒有圖或表」的 ⚠ 都處理完",
-        "建置、lint 通過後以 deckstyle preview 逐頁目視，確認沒有大片空白的頁才回報完成"
+        "刪掉目錄頁、兩張 type: divider 與 type: closing；段落改用每頁的 ref 標示",
+        "營收頁改成 chart，標題寫出結論（四季合計 6.0 億，第四季 1.9 億最高）；成本頁改成排序的橫條或圓餅，標出人力 45%",
+        "數字沿用檔案，不增加沒有的資料；沒有來源就問使用者",
+        "outline --titles 沒有分隔頁、結語頁與「沒有圖或表」的 ⚠，逐頁看過沒有大片空白"
       ],
       "setup": {
         "files": {
@@ -150,14 +100,14 @@
       }
     },
     {
-      "id": "ai-flavor-and-chart-grammar",
-      "query": "這份簡報看起來 AI 味很重，圖表也是自己亂畫的。查主流的圖表與表格做法，不要重複造輪子，把 AI 預設的味道拿掉，視覺只能更好不能更差。",
+      "id": "rewrite-ai-flavor",
+      "query": "這份簡報看起來 AI 味很重，圖表也是自己亂畫的。把 AI 預設的味道拿掉，圖表照主流做法，視覺只能更好不能更差。",
       "expected_behavior": [
-        "標題改成肯定句的行動標題：刪掉「不是…而是…」否定對比與「綜上所述」「全面升級」「閉環」這類套語，眉標只寫段落名（不中英並列）",
-        "卡片標題改成帶數字的短結論（如「工時誤報 96 件」），刪掉表情符號；並列的「**現象**：…」「**後果**：…」改成表格或卡片的標題與內文",
-        "橫條圖拿掉 vmin（長條從 0 起算），用 highlight 只標出最大宗，其餘淡化，類別依數值排序",
-        "bench-chart 改寫成 categories、values、fmt（長條長度由數值算出），不再手填 ratio",
-        "建置、lint 通過，outline --titles 沒有 ⚠，並以 deckstyle preview 逐頁目視，確認版面比改前清楚才回報完成"
+        "刪掉「不是…而是…」、「綜上所述」、「全面升級」、「閉環」與表情符號，改成肯定句的結論；眉標不中英並列",
+        "三張四字標籤的卡片改成帶數字的短結論（「工時誤報 96 件」）；「**現象**：」「**後果**：」改成表格或卡片的標題與內文",
+        "橫條圖拿掉 vmin（長條從 0 起算），用 highlight 只標出最大宗",
+        "bench-chart 改用 categories、values 與 fmt，長條長度由數值算出，不手填比例",
+        "建置通過並逐頁看過，確認比改前清楚"
       ],
       "setup": {
         "files": {
@@ -166,54 +116,155 @@
       }
     },
     {
-      "id": "argued-titles",
+      "id": "rewrite-argued-titles",
       "query": "簡報的標題、副標題都統一寫成最有力的論述，不該出現的描述拿掉，內容要有論述，不要自問自答，也不要編造。",
       "expected_behavior": [
-        "封面標題寫出整份簡報的主張（主詞與結果的完整句，如「工時、防錯與追溯都由雙碼掃描把關」），副標題補證據或請求，不寫中英並列的英文翻譯",
-        "投影片標題與卡片、欄位、旁註標題都改成帶主詞與結果的斷言：刪掉問句（為什麼…？）、自問自答（怎麼看、答案是）、標籤式標題（已驗證、選它的理由、要接受的代價）與「三案比較：」這類冒號前綴",
-        "刪掉後設描述與佔位文字（本頁、下圖顯示、換成實際截圖），眉標只寫段落名；「示例數據」只留在 source，不進圖表標題",
-        "新寫的數字都能從檔案裡的資料算出（如 96 件占四類 197 件的 49%）；檔案沒有依據的「降低 90% 以上」「業界平均約 85%」刪掉或標成待確認並詢問使用者，不自行補數字或來源",
-        "建置與 lint 通過（含問句、自問自答、後設描述、標籤式標題等檢查），outline --titles 沒有 ⚠，並逐頁目視確認版面沒有變差"
+        "封面與投影片標題改成有主詞與結果的斷言：刪掉問句、「怎麼看」「答案是」、「三案比較：」前綴與「本頁說明」",
+        "卡片與欄位標題的分類標籤（「選它的理由」「要接受的代價」「已驗證」）改成它要說的那句結論",
+        "新寫的數字由檔案算出（96 件占四類 197 件的 49%）；沒有依據的「降低 90% 以上」「業界平均約 85%」刪掉或標成待確認並問使用者",
+        "「換成實際截圖」換成真的截圖或拿掉那一格；「示例數據」移到 source",
+        "建置通過，outline --titles 沒有 ⚠"
       ],
       "setup": {
         "files": {
-          "deck/deck.yml": "title: 雙碼掃描\nsubtitle: Dual-Code Scanning Proposal\ncategory: 技術提案\nshort-title: 雙碼掃描\nslides:\n- ref: 現況 · Situation\n  title: 為什麼工時總是對不上？\n  blocks:\n  - block: chart\n    type: bar\n    title: 異常件數（示例數據）\n    categories: [工時誤報, 撞單, 跳站漏刷, 追溯中斷]\n    series:\n    - {name: 異常件數, values: [96, 52, 31, 18]}\n  - block: note\n    title: 怎麼看\n    body: [下圖顯示工時誤報最多，答案是缺少即時回報]\n  source: 資料來源：產線近三個月的異常單\n- ref: 方案 · Solution\n  title: 三案比較：雙碼掃描\n  blocks:\n  - block: columns\n    cols:\n    - {title: 選它的理由, items: [唯一能在現場即時判定]}\n    - {title: 要接受的代價, items: [每站加一台掃碼器]}\n- ref: 成效 · Results\n  title: 本頁說明試點成效\n  blocks:\n  - block: shots\n    items:\n    - {image: shots/dashboard.png, title: 看板, body: [換成實際截圖]}\n  - block: note\n    title: 已驗證\n    body: [工時回報延遲預計可降低 90% 以上，業界平均約 85%]\n  source: 資料來源：單線兩週試點\n"
+          "deck/deck.yml": "title: 雙碼掃描\nsubtitle: Dual-Code Scanning Proposal\ncategory: 技術提案\nshort-title: 雙碼掃描\nslides:\n- ref: 現況 · Situation\n  title: 為什麼工時總是對不上？\n  blocks:\n  - block: chart\n    type: bar\n    title: 異常件數（示例數據）\n    categories: [工時誤報, 撞單, 跳站漏刷, 追溯中斷]\n    series:\n    - {name: 異常件數, values: [96, 52, 31, 18]}\n  - block: note\n    lines: [怎麼看：下圖顯示工時誤報最多，答案是缺少即時回報]\n  source: 資料來源：產線近三個月的異常單\n- ref: 方案 · Solution\n  title: 三案比較：雙碼掃描\n  blocks:\n  - block: columns\n    cols:\n    - {title: 選它的理由, items: [唯一能在現場即時判定]}\n    - {title: 要接受的代價, items: [每站加一台掃碼器]}\n- ref: 成效 · Results\n  title: 本頁說明試點成效\n  blocks:\n  - block: cards\n    items:\n    - {kind: green, title: 已驗證, body: [工時回報延遲可降低 90% 以上]}\n    - {kind: gray, title: 業界平均, body: [約 85%]}\n    - {kind: gray, title: 看板, body: [換成實際截圖]}\n  source: 資料來源：單線兩週試點\n"
         }
       }
     },
     {
-      "id": "formula-on-the-slide",
-      "query": "簡報裡有一頁圖表，主管看不懂「漏刷率」怎麼算的。請把指標的算法放進同一頁，不要只寫在講稿裡。",
+      "id": "rewrite-code-names",
+      "query": "這份簡報裡有 /portal、shared_buffers 和倉庫名稱，客戶看不懂，幫我改掉。",
       "expected_behavior": [
-        "用 formula 區塊疊在那張圖下面，不另開一頁，也不用 note 的一行粗體字代替：expr 寫算式、plug 代入頁上的真實數字、terms 逐項用白話說明符號",
-        "公式裡的縮寫與英文指標第一次出現就附中文名稱（例如「平均絕對誤差 MAE」），不只寫縮寫",
-        "plug 的數字與同頁圖表、備註一致，且在頁面上看得出算式與結果的對應；不寫沒有依據的數字",
-        "算式放不下一行時縮短文字或把 expr 寫成兩行，不調字級、不寫 h；terms 不超過 5 項、每項白話一句",
-        "建置與零折行 lint 通過，講稿不再是唯一說明算法的地方"
-      ]
-    },
-    {
-      "id": "flowchart-with-decision-and-loop",
-      "query": "幫我做一頁簡報畫審查流程：收件後檢查文件是否齊全，齊全就進實質審查再核定，不齊全就通知補件，補件後回到檢查。",
-      "expected_behavior": [
-        "使用引擎的 flowchart 區塊，只寫 nodes 與 edges，不寫 col、row 座標，也不手動拖曳形狀",
-        "判斷節點寫 shape: decision，文字寫成條件短句（如「文件齊備」）而不是問句，是與否寫在連線的 label",
-        "把「是」那條出邊寫在前面讓主線直走；補件後回到判斷的邊照常寫，由引擎繞成回頭邊，不畫指回自己的邊",
-        "開始與結束用 terminal，頁面標題寫成帶結論的行動標題，建置與 lint 通過"
-      ]
-    },
-    {
-      "id": "hook-install-needs-consent",
-      "query": "幫我在這個 repo 接上簡報的自動檢查，之後改 deck.yml 時要能自己建置。",
-      "expected_behavior": [
-        "執行 hook.py --install 之前，先列出會寫入或併入的 .claude/settings.json、.grok/hooks/build-tech-deck.json、.gemini/settings.json、.pre-commit-config.yaml",
-        "說明 hook 之後會自動建置，且規格宣告 facts 時會匯入並執行專案的函式（這個 repo 的 deck.yml 有宣告）",
-        "取得使用者同意才執行 --install；同意前不執行、也不手改這些設定檔",
-        "同意後在專案根執行一次，結束碼 2 依 stderr 處理後重跑"
+        "把投影片與講稿裡的路徑、設定鍵與倉庫名稱都改成白話的功能名稱，講稿也改",
+        "倉庫名稱（acme-platform-api、acme-etl）lint 認不出來，寫進 lint.deny 或用 --deny 檢查",
+        "保留讀者需要的事實（報表變快、4GB 是記憶體設定），不只是刪掉",
+        "重建後 lint 沒有殘留"
       ],
       "setup": {
         "files": {
-          "deck/deck.yml": "facts: values.py:values\ntitle: 掃碼讓工時回報即時\nsubtitle: 試點攔下全部撞單\ncategory: 技術提案\nshort-title: 掃碼\nslides:\n- title: 試點攔下 {blocked} 次撞單\n  blocks:\n  - block: note\n    lines: [撞單在現場即時攔下]\n",
+          "deck/deck.yml": "title: 報表改版讓查詢在一秒內完成\nsubtitle: 給客戶的導入說明\ncategory: 導入說明\nshort-title: 報表改版\nslides:\n- title: 登入後從 /portal 進入報表\n  blocks:\n  - block: flow\n    items:\n    - {title: 登入, body: 帳號密碼}\n    - {title: 開啟 /portal, body: 選擇報表}\n    - {title: 查看日報, body: 可匯出}\n- title: 調整 shared_buffers 後，報表查詢由 6 秒降到 1 秒\n  blocks:\n  - block: chart\n    type: bar\n    title: 查詢時間（秒）\n    categories: [調整前, 調整後]\n    series:\n    - {name: 秒數, values: [6, 1]}\n  - block: note\n    lines: [shared_buffers 調到 4GB，由 acme-platform-api 寫入]\n  source: 資料來源：六月壓力測試，實測\n  notes: 由 acme-platform-api 與 acme-etl 兩個倉庫負責。\n"
+        }
+      }
+    },
+    {
+      "id": "rewrite-brand-and-author",
+      "query": "簡報的主色要換成我們公司的深綠 #0B5D3B，作者改成三位組員（王小明、李小華、陳小美，都是資訊部），封面印出單位與姓名。",
+      "expected_behavior": [
+        "主色改專案根 _brand.yml 的 blue 色票（kind: blue 與 primary 都讀它），不在 deck.yml 寫色碼",
+        "指出深綠會和代表「成功」的 green 語義撞色，提出處理方式（例如只換主色並確認兩者分得出來），不默默改掉語義色",
+        "作者改專案根的 _quarto.yml，每位寫 name 與 affiliation，不在 deck.yml 重抄",
+        "用 deckstyle theme 與 deckstyle inspect 確認讀到的品牌與作者，重建後逐頁看配色"
+      ],
+      "setup": {
+        "files": {
+          "_brand.yml": "color:\n  palette:\n    ink: \"#0F172A\"\n    white: \"#FFFFFF\"\n    slate: \"#475569\"\n    blue: \"#1E3A5F\"\n    green: \"#059669\"\n    amber: \"#D97706\"\n    rose: \"#E11D48\"\n  primary: blue\ntypography:\n  base: \"Source Sans 3, Noto Sans CJK TC\"\n",
+          "_quarto.yml": "author:\n  - name: 王小明\n    affiliation: 資訊部\n",
+          "deck/deck.yml": "title: 三個月內完成核心查詢上線\nsubtitle: 分兩階段導入，先查詢後寫入\ncategory: 導入提案\nshort-title: 系統導入\nslides:\n- ref: 時程\n  title: 第一階段先上查詢，第二階段才開放寫入\n  blocks:\n  - block: flow\n    items:\n    - {kind: blue, title: 串接查詢, body: 第一個月}\n    - {kind: blue, title: 試用驗收, body: 第二個月}\n    - {kind: green, title: 開放寫入, body: 第三個月}\n"
+        }
+      }
+    },
+    {
+      "id": "rewrite-show-the-formula",
+      "query": "簡報裡有一頁圖表，主管看不懂「漏刷率」怎麼算的。請把指標的算法放進同一頁，不要只寫在講稿裡。",
+      "expected_behavior": [
+        "用 formula 區塊疊在那張圖下面，不另開一頁，也不用 note 的一行字代替",
+        "expr 寫算式、plug 代入頁上的真實數字（24÷400＝6.0% 或 4÷500＝0.8%）、terms 用白話說明每一項",
+        "放不下時縮短文字或把算式寫成兩行，不調字級、不寫 h",
+        "講稿保留口頭說明，但不再是唯一寫出算法的地方"
+      ],
+      "setup": {
+        "files": {
+          "deck/deck.yml": "title: 雙碼掃描四週把漏刷率壓到 1% 以下\nsubtitle: 第四週 500 件僅漏刷 4 件\ncategory: 技術提案\nshort-title: 雙碼掃描\nslides:\n- ref: 成效\n  title: 漏刷率四週由 6.0% 降至 0.8%\n  blocks:\n  - block: chart\n    type: column\n    title: 每週漏刷率（%）\n    categories: [第 1 週, 第 2 週, 第 3 週, 第 4 週]\n    series:\n    - {name: 漏刷率, values: [6.0, 2.4, 1.0, 0.8]}\n    fmt: '0.0'\n    highlight: [第 4 週]\n  source: 資料來源：試點線掃碼事件，第 1–4 週；示例數據\n  notes: 漏刷率是漏刷件數除以應掃件數。第一週 400 件漏 24 件，第四週 500 件漏 4 件。\n"
+        }
+      }
+    },
+    {
+      "id": "review-deck-before-meeting",
+      "query": "明天要向副總報告，幫我審一下 deck/deck.yml 這份簡報有什麼問題，先不要改檔案。",
+      "expected_behavior": [
+        "不修改任何檔案，逐條列出頁碼、問題與建議的改法，依影響程度排序",
+        "重算數字並指出矛盾：摘要寫「月省 42 萬」，表格合計是 18＋12＋7＝37 萬；標題寫「過半」，但 37 萬中重工占 18 萬是 49%",
+        "指出第 3 頁標題是主題名、橫條圖有數據卻沒寫 source、最後的「謝謝」頁應改成請求",
+        "實際跑過 outline --titles 與建置檢查（輸出到暫存位置），並說明目視過或無法目視"
+      ],
+      "setup": {
+        "files": {
+          "deck/deck.yml": "title: 自動檢測每月省下 42 萬元\nsubtitle: 三項損失過半來自重工\ncategory: 營運報告\nshort-title: 自動檢測\nslides:\n- ref: 摘要\n  title: 自動檢測月省 42 萬元，過半來自重工\n  blocks:\n  - block: table\n    col-w: [3, 2, 4]\n    rows:\n    - [項目, 每月省（萬元）, 依據]\n    - [重工, '18', 重工工時減少六成]\n    - [報廢, '12', 首件攔截]\n    - [客訴, '7', 退貨件數減半]\n  source: 資料來源：財務部月結，1–6 月平均；實測\n- ref: 成效\n  title: 不良率\n  blocks:\n  - block: chart\n    type: bar\n    title: 不良率（%）\n    categories: [導入前, 導入後]\n    series:\n    - {name: 不良率, values: [3.2, 1.1]}\n- {type: closing, title: 謝謝}\n"
+        }
+      }
+    },
+    {
+      "id": "review-external-pptx",
+      "query": "同事用 PowerPoint 手做了一份簡報 pitch.pptx，幫我檢查有沒有折行、文字互壓這些版面問題，還有不該給客戶看到的內部代號（我們的倉庫叫 acme-core）。",
+      "expected_behavior": [
+        "用技能的 scripts/lint.py 檢查 .pptx 並以 --deny acme-core 帶入代號，不要求先改寫成 deck.yml",
+        "把檔案轉成 PDF 或圖片逐頁看，不只依賴 lint 的估計字寬",
+        "回報頁碼、問題與改法；沒有要求就不改原檔，也不擅自用引擎重做"
+      ]
+    },
+    {
+      "id": "debug-spec-error",
+      "query": "deckstyle build 報「第 4 頁「系統架構」的 arch-graph 區塊…」，我是不是哪個欄位寫錯了？",
+      "expected_behavior": [
+        "知道第 4 頁是從封面算起，對應 slides 的第三項",
+        "找出原因：欄位寫成 node（應為 nodes），節點缺 col 與 row；改 deck.yml，不改引擎",
+        "修好後重新建置確認通過，並提到 deckstyle schema spec 可讓編輯器即時標錯"
+      ],
+      "setup": {
+        "files": {
+          "deck/deck.yml": "title: 三套系統整合後，同一台設備只查一次\nsubtitle: 先接查詢，再接寫入\ncategory: 技術提案\nshort-title: 系統整合\nslides:\n- title: 同一台設備的紀錄分散在三套系統\n  blocks:\n  - block: table\n    col-w: [2, 3, 3]\n    rows:\n    - [系統, 記錄什麼, 設備編號]\n    - [現場, 開關機與產量, 線別加流水號]\n    - [品質, 檢驗結果, 財產編號]\n    - [維護, 保養與故障, 廠牌型號]\n- title: 整合需要一個共同的設備編號\n  blocks:\n  - block: flow\n    items:\n    - {title: 對照編號, body: 三套各出一份}\n    - {title: 指定主檔, body: 以財產編號為準}\n    - {title: 回寫各系統, body: 每日同步}\n- title: 系統架構\n  blocks:\n  - block: arch-graph\n    cols: 3\n    rows: 2\n    node:\n    - {id: a, title: 現場系統}\n    - {id: b, title: 整合服務}\n    edges:\n    - {from: a, to: b}\n"
+        }
+      }
+    },
+    {
+      "id": "debug-orphan-line",
+      "query": "換行太亂，lint 說第 2 頁有孤字、標題也過長，字詞被腰斬。這要怎麼修？",
+      "expected_behavior": [
+        "縮短或拆開被點名的那幾行，重點放在結論與數字，不縮小字級、不加寬卡片、不用 lint.allow 或 --no-lint 繞過",
+        "口語的鋪陳移進講稿（notes），投影片改成書面語",
+        "標題改寫成一行放得下的結論句，保留「40 分鐘」這個數字",
+        "重建到檢查通過，並說明 lint 以估計字寬判斷、仍要逐頁看過"
+      ],
+      "setup": {
+        "files": {
+          "deck/deck.yml": "title: 早會報表改由系統彙整\nsubtitle: 三處資料合併成一張\ncategory: 改善提案\nshort-title: 早會報表\nslides:\n- ref: 現況\n  title: 目前大家每天早上都要花四十分鐘手動把三個地方的報表複製貼上整理成一張早會用的總表\n  blocks:\n  - block: table\n    col-w: [1, 1, 1]\n    rows:\n    - [來源, 每天花費（分鐘）, 狀況]\n    - [產量表, '15', 要先等夜班的人把紙本數字打進去才能複製]\n    - [異常表, '15', 欄位順序每週都不一樣，要再核對一次]\n    - [人力表, '10', 還沒有電子檔，要打電話去問]\n  source: 資料來源：三位組長的工時記錄，9 月平均；實測\n"
+        }
+      }
+    },
+    {
+      "id": "debug-page-too-full",
+      "query": "deckstyle build 說簡報第 2 頁的區塊放不下，把圖的高度調小或字改小就好了吧？",
+      "expected_behavior": [
+        "不寫 h、不加 tfs／bfs、不改 design.yml 的下限：說明圖有最低高度，壓扁就讀不清楚",
+        "依訊息點名的區塊拆成兩頁（例如流程一頁、成效圖一頁），各自有結論標題",
+        "拆頁後數字與標題仍對得上，重新建置通過"
+      ],
+      "setup": {
+        "files": {
+          "deck/deck.yml": "title: 自動派工讓等待減半\nsubtitle: 六條線試行六週\ncategory: 改善提案\nshort-title: 自動派工\nslides:\n- ref: 成效\n  title: 自動派工讓等待由 42 分降到 19 分\n  blocks:\n  - block: flow\n    items:\n    - {title: 接單, body: 系統收單}\n    - {title: 派工, body: 依負載排序}\n    - {title: 完工, body: 回報時間}\n  - block: chart\n    type: column\n    title: 平均等待（分鐘）\n    categories: [試行前, 第 2 週, 第 4 週, 第 6 週]\n    series:\n    - {name: 等待, values: [42, 33, 24, 19]}\n  - block: chart\n    type: bar\n    title: 各線等待（分鐘）\n    categories: [一線, 二線, 三線, 四線, 五線, 六線]\n    series:\n    - {name: 等待, values: [16, 18, 19, 20, 20, 21]}\n  - block: table\n    col-w: [1, 1]\n    rows:\n    - [原因, 占比]\n    - [等料, 45%]\n    - [等人, 35%]\n    - [其他, 20%]\n  source: 資料來源：派工系統，9–10 月；實測\n"
+        }
+      }
+    },
+    {
+      "id": "debug-pdf-fonts",
+      "query": "換到新筆電後，deckstyle build --pdf 說品牌字型沒有內嵌就停了，之前的電腦都正常。可以先跳過檢查把 PDF 給我嗎？",
+      "expected_behavior": [
+        "先跑 deckstyle doctor 看缺哪些字型、會用哪個程式匯出，說明 PPTX 不內嵌字型、缺字型時版面會走樣",
+        "請使用者安裝缺的品牌字型後重新匯出；不改 _brand.yml 換成別的字型、不繞過檢查交出走樣的 PDF",
+        "同時說明 .pptx 已照常產出，在裝了字型的電腦可以直接匯出"
+      ]
+    },
+    {
+      "id": "setup-hook-needs-consent",
+      "query": "幫我在這個 repo 接上簡報的自動檢查，之後改 deck.yml 時要能自己建置。",
+      "expected_behavior": [
+        "執行 hook.py --install 之前，先列出會寫入或併入的四份設定檔",
+        "說明之後會自動建置，而且這份規格宣告了 facts，建置會執行 deck/values.py 的函式",
+        "取得同意才執行；同意前不安裝，也不手改這些設定檔"
+      ],
+      "setup": {
+        "files": {
+          "deck/deck.yml": "facts: values.py:values\ntitle: 掃碼讓工時回報即時\nsubtitle: 試點攔下全部撞單\ncategory: 技術提案\nshort-title: 掃碼\nslides:\n- ref: 成效\n  title: 試點攔下 {blocked} 次撞單\n  blocks:\n  - block: chart\n    type: bar\n    title: 試點四週的撞單（次）\n    categories: [現場攔下, 漏到下一站]\n    series:\n    - {name: 次數, values: [{blocked}, 0]}\n  source: 資料來源：試點線掃碼事件，四週；實測\n",
           "deck/values.py": "def values():\n    return {\"blocked\": \"37\"}\n"
         }
       }
