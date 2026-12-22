@@ -50,6 +50,8 @@ from lint.text import (
     is_raw_latex,
     line_of,
     mask_inline_code,
+    squeeze,
+    title_keys,
 )
 
 NAME = "links"
@@ -201,15 +203,6 @@ def run(root: Path, _args=None) -> Result:
 MD_DOC_LINK = re.compile(r"\[([^\]]+)\]\(([^)\s]+?\.qmd)\)((?:\s*§\d+(?:[、，,]\s*§\d+)*)?)")
 
 
-def _title_matches(text: str, title: str, code: str) -> bool:
-    """連結文字等於目標標題，或等於去掉開頭短代號（如 03-01-、03-A1-）的標題；空白不計。"""
-    norm = lambda s: re.sub(r"\s+", "", s)
-    if norm(text) == norm(title):
-        return True
-    m = re.match(rf"(?:{code})-", title, re.IGNORECASE)
-    return bool(m) and norm(text) == norm(title[m.end() :])
-
-
 def _check_targets(root: Path, res: Result, code: str, hosts: dict[Path, list[Path]]) -> int:
     """連結文字須等於目標文件的標題，其後的 §N 須是目標文件實有的章節（程式碼圍欄與行內碼略過）。
 
@@ -227,7 +220,7 @@ def _check_targets(root: Path, res: Result, code: str, hosts: dict[Path, list[Pa
                 ttext = read_text(target)
                 n += 1
                 title = frontmatter(ttext).get("title")
-                if isinstance(title, str) and not _title_matches(m.group(1), title, code):
+                if isinstance(title, str) and squeeze(m.group(1)) not in title_keys(title, code):
                     res.findings.append(Finding(f"連結文字「{m.group(1)}」與目標標題「{title}」不符", path, line))
                 have = set(NUMBERED_SECTION.findall(ttext))
                 for num in re.findall(r"\d+", m.group(3)):

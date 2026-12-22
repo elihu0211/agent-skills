@@ -26,8 +26,11 @@
 | `forbidden-chars` | source | 西文與中文字型多半都缺的字元（○、圓圈數字、狀態 emoji）；不需要字型就能查，沒有品牌檔的專案與沒裝字型的 CI 靠它 | 無 |
 | `glyph-coverage` | source | 每個字元都在 XeLaTeX 會交給它的品牌字型裡：照 xeCJK 預設分類分給英數或中文字型，正文、標題、程式碼各用 `base`、`headings`、`monospace`；書目檔會印出的欄位一併比對（LaTeX 重音巨集先轉成 Unicode）；數學式、註解與圖表圍欄不算 | 專案有品牌檔且寫了 `typography.base`，品牌字型裝在這台機器 |
 | `punctuation` | source | 中文字後緊接的 `, ; : (` 用全形；`.md` 的程式碼不算 | 無 |
-| `section-numbering` | source | `## N.` 連續不重複、順序正確；`\ref`／`\cref` 與 Quarto 交叉引用（`@sec-x`、`@fig-x` 等）都有錨點；散文 `§N` 與短代號 `\texttt{03-05} §4` 指到實有的節（短代號可跨庫） | 無 |
-| `table-columns` | source | 文字欄用 `X`、`p{}` 換掉、`\hsize` 係數配平、l/c/r 欄總寬有上限 | 無 |
+| `section-numbering` | source | `## N.` 連續不重複、順序正確；`\ref`／`\cref` 與 Quarto 交叉引用（`@sec-x`、`@fig-x` 等）都有錨點；散文 `§N`、短代號 `\texttt{03-05} §4` 與 `《篇名》§N` 指到實有的節（短代號與篇名可跨庫）。raw LaTeX 圍欄裡的 `\S N` 同 `§N`，`《篇名》\S N` 寫在哪裡都驗 | 無 |
+| `unparsed-markdown` | source | 不會被解析、原樣印出的 Markdown：raw LaTeX 圍欄裡的連結與粗體；正文裡清單或標題前少空行、`**` 沒成對、行內程式碼或數學式沒收尾、散文千分位 `1{,}234` | 正文部分要有 Quarto 內附或 PATH 上的 pandoc（沒有時只查圍欄） |
+| `algorithm-comments` | source | algorithm2e 的 `\tcp*{}` 沒有多出只有行號的空行：單行條件（`\lIf` 等）裡與後面的要帶 `[f]`，後面不接 `\;` | 無 |
+| `cjk-line-break` | source | 兩個中文字之間沒有原始檔換行（正文與 raw LaTeX 圍欄），否則 PDF 多一個空白 | 庫以 xelatex 編 PDF |
+| `table-columns` | source | 文字欄用 `X`、`p{}` 換掉、`\hsize` 係數配平、l/c/r 欄總寬有上限、l/c/r 欄裡不寫沒有作用的 `\newline` | 無 |
 | `table-template` | source | 表格型別、標題位置與跨頁機制合模板 | 無 |
 | `tikz-layout` | source | 每張圖掛 `diagram/layout`，不寫 `at (1.2,3)` 這類數值絕對座標 | 無 |
 | `mermaid` | source | Mermaid 圖支援深淺色、不寫死色碼 | 無 |
@@ -36,6 +39,8 @@
 | `doc-type` | source | frontmatter `type` 是庫宣告的詞彙；`paper-type` 的文件要有文獻與編號章節；`_` 開頭的片段不驗 | 庫宣告了 `types` |
 | `layout` | pdf | 表格欄被壓成一兩字寬、內容印到紙外（跨在紙張邊緣的字；整個落在紙外的字 `pdftotext` 不輸出） | 庫編 LaTeX PDF，引擎是 xelatex 或 lualatex |
 | `float-adjacency` | pdf | 沒有交叉引用的圖表和導入它的段落在同一頁 | 同上 |
+
+`cjk-line-break` 的前提是 Quarto 的 LaTeX 範本以 `space` 選項載入 xeCJK；專案前置已改回 `\xeCJKsetup{CJKspace=false}` 的，在 `doc-lint.skip` 略過它。故意要印出 Markdown 記號時照 Markdown 寫反斜線跳脫，`unparsed-markdown` 不報。
 
 不適用的檢查寫進該庫的 `doc-lint.skip`。`skip` 裡寫了不存在的檢查名稱，回結束碼 2，不會默默忽略。
 

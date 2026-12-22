@@ -7,6 +7,9 @@ render 也照樣成功，只會安靜產出跳號的 PDF。\\ref 指向不存在
 引用有三種寫法：LaTeX 的 \\ref／\\cref、Quarto 的 @sec-x 這類交叉引用，以及散文裡直接寫「§N」——
 最後一種不經過任何錨點，錨點檢查完全看不到它。錨點以「同一份 PDF」為範圍：include 進來的片段與
 include 它的文件彼此引用得到。
+
+raw LaTeX 圍欄裡連結不解析，節號寫成 `《篇名》\\S N`：圍欄裡的 `\\S N` 與 `§N` 同樣看待（正文裡單獨的 `\\S`
+多半是在講寫法，不驗），`《篇名》` 後的節號不論寫在哪裡都到標題相同的那份文件查。標題不是本專案任何文件的（法規、標準），或那份文件沒有手寫節號，就無從判斷、不報。
 """
 
 from __future__ import annotations
@@ -15,7 +18,7 @@ import re
 from pathlib import Path
 
 from lint import thresholds
-from lint.files import read_text
+from lint.files import frontmatter, read_text
 from lint.library import documents, libraries_in, sources, target_file
 from lint.project import label, project_config, project_root
 from lint.result import Finding, Result
@@ -27,7 +30,11 @@ from lint.text import (
     cross_refs,
     is_raw_latex,
     line_of,
+    mask_inline_code,
     quarto_refs,
+    raw_latex_only,
+    squeeze,
+    title_keys,
 )
 
 NAME = "section-numbering"
@@ -41,6 +48,14 @@ ANY_HEADING = re.compile(r"^#{2,4} (\d+(?:\.\d+)*)[.\s、]", re.MULTILINE)
 #: 同檔：只驗帶小數點的 §N.M。法條的 § 用「§159 II 二」「§26 III」這種寫法，
 #: 條號本身不帶小數點，故限定小數形式即可把法條引用整批排除，不必維護法規名清單。
 PROSE_SELF = re.compile(r"§\s?(\d+\.\d+(?:\.\d+)*)")
+#: LaTeX 的節號符號 \\S 3、\\S{}3、\\S~3；換成 § 後和散文寫法走同一條路
+LATEX_SIGN = re.compile(r"\\S(?![A-Za-z])(?:\{\})?[ \t~]*(?=\d)")
+#: 《篇名》後的節號，可連寫多節（§1、§3 至 §5）
+_SIGN = r"(?:§|\\S(?![A-Za-z])(?:\{\})?)[ \t~]*"
+_NUMBER = r"\d+(?:\.\d+)*"
+SECTION_SIGN = re.compile(rf"{_SIGN}({_NUMBER})")
+_ONE = _SIGN + _NUMBER
+TITLED = re.compile(rf"《([^《》\n]+)》[ \t~]*\n?[ \t~]*({_ONE}(?:(?:\s|[、，,與及和或至到–—～~-])*{_ONE})*)")
 #: 出現在 §N 之前就代表這個 § 屬於別份文件，同檔檢查不管它。「主篇」「正文」是
 #: 附錄指涉其本文的寫法，本文是哪一份無法自檔名機械推得，故只排除不驗證。
 SELF_SKIP = ("主篇", "正文")
@@ -86,16 +101,38 @@ def _refers_to_self(pre: str) -> bool:
     return last_self > last_skip
 
 
-def _prose_refs(path, text, docs, project, by_path, by_short, patterns, context: int) -> list[Finding]:
+def _titled_refs(path, text, by_title) -> tuple[list[Finding], set[int]]:
+    """`《篇名》§N`：（查無此節的, 這種寫法裡每個 § 的位置）。後者指的是《》那一份，其他規則不再認它。"""
+    out: list[Finding] = []
+    claimed: set[int] = set()
+    written_out = mask_inline_code(text)  # 行內程式碼裡的是寫法示範，不驗
+    for m in TITLED.finditer(text):
+        signs = [(m.start(2) + s.start(), s.group(1)) for s in SECTION_SIGN.finditer(m.group(2))]
+        claimed.update(pos for pos, _ in signs)
+        written = re.sub(r"\\([&_%#])", r"\1", m.group(1))
+        if have := by_title.get(squeeze(written)):
+            out += [
+                Finding(f"散文引用《{written}》§{num}，該文件無此節", path, line_of(text, pos))
+                for pos, num in signs
+                if num not in have and written_out[pos] != " "
+            ]
+    return out, claimed
+
+
+def _prose_refs(path, text, docs, project, by_path, by_short, by_title, patterns, context: int) -> list[Finding]:
     """散文式 §引用是否指向存在的節；本檔的 §N.M 看它前面 `context` 個字元（門檻 self-context）判斷指誰。
 
     連結的路徑從印出這份來源的每一份主檔 `docs` 算，和 links 檢查同一條規則。
     """
-    out: list[Finding] = []
+    text = "\n".join(
+        LATEX_SIGN.sub("§", line) if raw else line
+        for line, raw in zip(text.split("\n"), raw_latex_only(text).split("\n"), strict=True)
+    )
+    out, claimed = _titled_refs(path, text, by_title)
     prose_link, prose_code, self_skip_code = patterns
     for m in prose_link.finditer(text):
         target, gap, num = m.group(1), m.group(2), m.group(3)
-        if any(k in gap for k in SELF_MARK):
+        if any(k in gap for k in SELF_MARK) or text.rfind("§", 0, m.start(3)) in claimed:
             continue
         try:
             resolved = {target_file(target, doc, project).resolve() for doc in docs}
@@ -106,7 +143,7 @@ def _prose_refs(path, text, docs, project, by_path, by_short, patterns, context:
             out.append(Finding(f"散文引用 {target} §{num}，該文件無此節", path, line_of(text, m.start())))
     for m in prose_code.finditer(text):
         short, gap, num = m.group(1).upper(), m.group(2), m.group(3)
-        if any(k in gap for k in SELF_MARK):
+        if any(k in gap for k in SELF_MARK) or text.rfind("§", 0, m.start(3)) in claimed:
             continue
         secs = by_short.get(short)
         if secs is None:
@@ -115,6 +152,8 @@ def _prose_refs(path, text, docs, project, by_path, by_short, patterns, context:
             out.append(Finding(f"散文引用 {short} §{num}，該文件無此節", path, line_of(text, m.start())))
     own = by_path.get(path.resolve(), set())
     for m in PROSE_SELF.finditer(text):
+        if m.start() in claimed:
+            continue
         pre = text[max(0, m.start() - context) : m.start()]
         other = any(k in pre for k in SELF_SKIP) or OTHER_DOC.search(pre) or self_skip_code.search(pre)
         if not _refers_to_self(pre) and other:
@@ -139,12 +178,18 @@ def run(root: Path, _args=None) -> Result:
         # 章節標題、錨點與散文引用只認圍欄外；raw LaTeX 圍欄（表格、圖）原樣進 PDF，其中的 \label 是真的錨點
         headings[path] = blank_fences(texts[path], is_raw_latex)
         by_path[path.resolve()] = _sections(headings[path])
-    # 短代號可指到別的文件庫（如論文引用技術報告），所以全專案蒐集
+    # 短代號與篇名可指到別的文件庫（如論文引用技術報告），所以全專案蒐集
     by_short: dict = {}
+    by_title: dict[str, set[str]] = {}
     for lib in libraries_in(project):
         for path in sources(lib):
+            text = read_text(path)
+            sections = by_path.get(path.resolve()) or _sections(blank_fences(text, is_raw_latex))
             if (short := _short(path.stem, code)) is not None:
-                by_short[short] = by_path.get(path.resolve()) or _sections(blank_fences(read_text(path), is_raw_latex))
+                by_short[short] = sections
+            if isinstance(title := frontmatter(text).get("title"), str):
+                for key in title_keys(title, code):
+                    by_title.setdefault(key, set()).update(sections)
 
     own = {path: anchors(text) for path, text in texts.items()}
     printed = [(doc, members, set().union(*(own[m] for m in members if m in own))) for doc, members in documents(root).items()]
@@ -172,7 +217,8 @@ def run(root: Path, _args=None) -> Result:
         if dangling:
             res.findings.append(Finding(f"交叉引用指向不存在的錨點：{', '.join(dangling)}", path))
         res.findings.extend(_prose_refs(
-            path, body_for_refs, [doc for doc, _ in pools_of[path]], project, by_path, by_short, patterns, limits["self-context"]
+            path, body_for_refs, [doc for doc, _ in pools_of[path]], project, by_path, by_short, by_title, patterns,
+            limits["self-context"],
         ))
     res.summary = f"{len(texts)} 份編號連續、錨點與散文 §引用皆不懸空"
     return res

@@ -23,6 +23,8 @@ SOURCE_CHECKS = (
     "table-template",
     "tikz-layout",
     "mermaid",
+    "unparsed-markdown",
+    "algorithm-comments",
 )
 
 
@@ -54,6 +56,8 @@ def test_a_clean_document_passes_the_source_checks(repo: Path, lib: Path):
         ("section-numbering", "## 3. 跳號\n", "缺少"),
         ("table-columns", "\\begin{tabular}{p{3cm}}a\\end{tabular}\n", "p{固定寬度}"),
         ("table-template", "\\begin{tabularx}{\\linewidth}{X}a\\\\\\end{tabularx}\n", "無 \\caption"),
+        ("unparsed-markdown", "```{=latex}\n**重點**\n```\n", "粗體"),
+        ("algorithm-comments", "```{=latex}\n\\begin{algorithm}\n$x$ \\tcp*{y}\\;\n\\end{algorithm}\n```\n", "空行號"),
         ("tikz-layout", "\\begin{tikzpicture}[x]\n\\node at (1,2) {a};\n\\end{tikzpicture}\n", "絕對座標"),
         (
             "mermaid",
