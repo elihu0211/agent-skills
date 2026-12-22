@@ -1,10 +1,10 @@
 # Mermaid 現代圖表範本與語意邊框參考
 
-本檔收錄符合深／淺色原生主題切換的各類 Mermaid 範本。所有範本均不使用寫死的背景填色或字色，僅於 `subgraph` 採透明底（`fill:transparent`）搭配語意色邊框。
+範本都不寫主題、填色與字色，只替 `subgraph` 設透明底與語意色邊框。
 
 ## 目錄
 
-- [建議語意邊框色票](#建議語意邊框色票)
+- [語意邊框色票](#語意邊框色票)
 - [分層系統架構圖（flowchart LR）](#分層系統架構圖flowchart-lr)
 - [分層帶狀（flowchart TB、層內 LR）](#分層帶狀flowchart-tb層內-lr)
 - [端對端時序圖（sequenceDiagram）](#端對端時序圖sequencediagram)
@@ -12,36 +12,41 @@
 - [狀態機圖（stateDiagram-v2）](#狀態機圖statediagram-v2)
 - [品牌靜態雙圖切換（HTML picture）](#品牌靜態雙圖切換html-picture)
 
-## 建議語意邊框色票
+## 語意邊框色票
 
-若專案已定義 `_brand.yml`（例如與文件／簡報共用），優先取其 `color.palette` 的對應語意主色；未定義品牌時，用以下中等明度的語意色，僅用於 `stroke` 邊框；它們對白底 `#ffffff` 與深底 `#0d1117` 的對比都在 3:1 以上（依 WCAG 相對亮度公式計算，2026-12-02）：
+專案有 `_brand.yml` 就取 `color.palette` 的對應色票（專案命名不同時取語意相同的那個），沒有才用下表的預設值。色碼只用在 `stroke`，而且對白底 `#ffffff` 與深底 `#0d1117`（GitHub 深色主題的底色）的對比都要在 3:1 以上（[WCAG 2.2 SC 1.4.11](https://www.w3.org/TR/WCAG22/#non-text-contrast) 對圖形的下限）；品牌色太深或太淺時改取同色系的中間明度。
 
-| 語意層級 | 色碼 | 適用場景 |
+| 用在 | 品牌色票 | 預設值 |
 | --- | --- | --- |
-| 琥珀（Amber） | `#D97706` | 外部來源、閘道、邊緣設備、警告 |
-| 藍（Blue） | `#2563EB` | API 介面、接入層、核心關聯儲存 |
-| 紫（Violet） | `#7C3AED` | 語意引擎、推論核心、領域邏輯 |
-| 綠（Emerald） | `#059669` | 協同服務、知識輸出、通過狀態 |
-| 灰（Slate） | `#64748B` | 保留原庫、延伸未實作項目（搭 `stroke-dasharray: 5 5`） |
+| 外部來源、閘道、邊緣設備、警告 | `amber` | `#D97706` |
+| API、接入層、核心儲存 | `blue` | `#2563EB` |
+| 推論、領域邏輯 | `purple` | `#7C3AED` |
+| 協同服務、輸出、通過狀態 | `green` | `#059669` |
+| 既有系統、規劃中的項目（加 `stroke-dasharray: 5 5`） | `slate` | `#64748B` |
+
+預設值是 [Tailwind CSS v3 色票](https://v3.tailwindcss.com/docs/customizing-colors)的 amber-600、blue-600、violet-600、emerald-600 與 slate-500（2026-12-22 核對）。
 
 ## 分層系統架構圖（flowchart LR）
 
-各層內部由上而下排（`direction TB`），層與層之間由左而右。subgraph 的 `direction` 只在它的節點都沒有連到外部時生效，所以跨層連線連 subgraph 本身（`Sources --> Ingress`），不連進內部節點（Mermaid flowchart 文件〈Direction in subgraphs〉Limitation，2026-12-06 核對；以 mmdc 12.2.0 繪製本範例確認）。
+各層內部由上而下排，層與層之間由左而右。三件事決定層內排不排得出想要的方向（[Mermaid flowchart〈Direction in subgraphs〉](https://mermaid.js.org/syntax/flowchart.html#direction-in-subgraphs)；2026-12-22 以 Mermaid 11.12、12.3、13.0 與 Pele 1.13.0 實際繪製確認）：
+
+- 跨層連線接 subgraph 本身（`Sources --> Ingress`）。連進內部節點，該層的 `direction` 就失效。
+- 每個 subgraph 都寫明 `direction`。沒寫時的預設方向各版本不同。
+- 層內彼此沒有連線的節點不照 `direction` 排（多數版本排成與它垂直的一列）；用不可見的 `~~~` 串起來，方向與順序就固定。
+
+frontmatter 只在預設間距太鬆或太擠時才加，這張圖示範寫法。
 
 ```mermaid
 ---
 config:
-  look: neo
   flowchart:
-    curve: basis
     nodeSpacing: 28
     rankSpacing: 46
 ---
 flowchart LR
     subgraph Sources["來源層"]
         direction TB
-        App["企業系統（REST）"]
-        Edge["邊緣閘道（MQTT）"]
+        App["企業系統（REST）"] ~~~ Edge["邊緣閘道（MQTT）"]
     end
 
     subgraph Ingress["接入層"]
@@ -71,13 +76,7 @@ flowchart LR
 
 處理流程有多個階段或分支時用這個版面：階段由上而下疊，階段內由左而右，寬高都落在一個閱讀欄讀得了的範圍。分支寫成不同的 subgraph，跨階段的連線一律接 subgraph；要在階段內分流時，把分流的兩端都留在同一個 subgraph 裡。
 
-層內要橫排，節點之間要有連線（實線，或不可見的 `~~~`）再設 `direction LR`。彼此沒有連線的節點只寫 `direction LR`，Mermaid.js（mmdc 12.2.0）與 Pele 1.13.0 都會把它們直排成一欄，圖因此拉高；`~~~` 同時固定左右順序（2026-12-19 實測）。
-
 ```mermaid
----
-config:
-  look: neo
----
 flowchart TB
     subgraph Entry["入口"]
         direction LR
@@ -117,10 +116,6 @@ flowchart TB
 ## 端對端時序圖（sequenceDiagram）
 
 ```mermaid
----
-config:
-  look: neo
----
 sequenceDiagram
     autonumber
     participant Client as 來源端
@@ -141,10 +136,6 @@ sequenceDiagram
 ## 實體關聯圖（erDiagram）
 
 ```mermaid
----
-config:
-  look: neo
----
 erDiagram
     identities ||--o{ events : "關聯事件"
 
@@ -163,10 +154,6 @@ erDiagram
 ## 狀態機圖（stateDiagram-v2）
 
 ```mermaid
----
-config:
-  look: neo
----
 stateDiagram-v2
     [*] --> Pending: 接收事件
     Pending --> Persisted: 檢核通過
@@ -177,7 +164,7 @@ stateDiagram-v2
 
 ## 品牌靜態雙圖切換（HTML picture）
 
-若圖表需要固定品牌色票而非跟隨主題，於 GitHub Markdown 使用標準 `<picture>` 搭配 `prefers-color-scheme`：
+圖表必須呈現精確品牌色、不能跟隨主題時，輸出深／淺兩張 SVG，以 `<picture>` 切換：
 
 ```html
 <picture>

@@ -6,13 +6,8 @@ from dataclasses import dataclass
 from xml.sax.saxutils import escape
 
 from base import (
-    BOX_DASH,
-    BRIDGE_DASH,
-    HEAD_Y,
-    LABEL_GAP,
-    LABEL_W,
-    LINE_STYLE,
-    MARGIN,
+    CANVAS,
+    PANEL,
     Canvas,
     Issue,
     canvas_widths,
@@ -28,19 +23,10 @@ from base import (
     is_text as _str,
 )
 from brand import FAMILIES, Theme
+from design import DESIGN
 
 ARROWS = ("none", "down", "up", "both")
-WIDTH = 2000  # 層帶模式的畫布寬從這裡起試（節點圖從 2200）
-
-COL_GAP = 34
-ROW_H, ROW_GAP, BOX_H, BOX_GAP = 132, 16, 104, 14
-BRIDGE_GAP = 40  # 層間說明框另外占用的高度
-ARROW_ROOM = 24  # 說明框帶箭頭時再加的高度
-HEAD_H = 70
-# 方塊內各行（標題、重點、補充）的基線與字級；行數少時整組垂直置中
-LINE_Y = {1: (60,), 2: (45, 77), 3: (35, 65, 91)}
-# 左側層名面板各行（層名、英文、附註）相對層帶頂端的基線
-LABEL_Y = {1: (75,), 2: (58, 92), 3: (46, 80, 112)}
+BANDS, BOX = DESIGN.bands, DESIGN.box
 
 
 # ---------- 規格 ----------
@@ -172,94 +158,103 @@ class Grid:
 
     @classmethod
     def of(cls, w: int, n_cols: int) -> Grid:
-        x0, x1 = MARGIN, w - MARGIN
-        cx0, cx1 = x0 + LABEL_W + LABEL_GAP, x1 - LABEL_GAP
-        return cls(w, x0, x1, cx0, (cx1 - cx0 - COL_GAP * (n_cols - 1)) / n_cols, n_cols)
+        x0, x1 = CANVAS.margin, w - CANVAS.margin
+        cx0, cx1 = x0 + PANEL.width + PANEL.gap, x1 - PANEL.gap
+        return cls(w, x0, x1, cx0, (cx1 - cx0 - BANDS.col_gap * (n_cols - 1)) / n_cols, n_cols)
 
     def col_x(self, i: int) -> float:
-        return self.cx0 + i * (self.col_w + COL_GAP)
+        return self.cx0 + i * (self.col_w + BANDS.col_gap)
+
+    def box_w(self, count: int) -> float:
+        """一格放 count 個方塊時每個的寬。"""
+        return (self.col_w - BANDS.box_gap * (count - 1)) / count
 
 
 def draw_header(c: Canvas, g: Grid, m: dict) -> float:
     draw_title(c, g.w, m)
     if not m["columns"]:
-        return HEAD_Y
-    t, y = c.theme, HEAD_Y
-    c.rect(g.x0, y, LABEL_W, HEAD_H, 16, t.white, t.tone("gray").border)
-    c.text(g.x0 + LABEL_W / 2, y + 44, m["label"], 26, t.ink, 800, "label", LABEL_W - 20)
+        return CANVAS.top
+    t, y, head = c.theme, CANVAS.top, BANDS.head
+    label, title, note = head.label, head.title, head.note
+    c.rect(g.x0, y, PANEL.width, head.height, head.radius, t.white, t.tone("gray").border, head.label_stroke)
+    c.text(g.x0 + PANEL.width / 2, y + label.baseline, m["label"], label.size, t.ink, label.weight, "label",
+           PANEL.width - head.inset)
     for i, col in enumerate(m["columns"]):
         cx, color = g.col_x(i), t.tone(col["color"]).text
-        c.rect(cx, y, g.col_w, HEAD_H, 16, t.white, color, 2.5)
-        need = width(col["title"], 27, True) + (8 + width(col["note"], 21, True) if col["note"] else 0)
-        if need > g.col_w - 20:
-            c.issues.append(Issue("overflow", f"columns[{i + 1}]", f"欄標題估 {need:.0f}px，可用 {g.col_w - 20:.0f}px"))
-        note = (
-            f'<tspan font-size="21" font-weight="700" fill="{color}" dx="8">{escape(col["note"])}</tspan>'
-            if col["note"]
-            else ""
-        )
+        c.rect(cx, y, g.col_w, head.height, head.radius, t.white, color, head.stroke)
+        need, room = width(col["title"], title.size, True), g.col_w - head.inset
+        tail = ""
+        if col["note"]:
+            need += note.gap + width(col["note"], note.size, True)
+            tail = (f'<tspan font-size="{note.size}" font-weight="{note.weight}" fill="{color}" dx="{note.gap}">'
+                    f'{escape(col["note"])}</tspan>')
+        if need > room:
+            c.issues.append(Issue("overflow", f"columns[{i + 1}]", f"欄標題估 {need:.0f}px，可用 {room:.0f}px"))
         c.parts.append(
-            f'<text x="{cx + g.col_w / 2:.1f}" y="{y + 45:.1f}" text-anchor="middle">'
-            f'<tspan font-size="27" font-weight="800" fill="{t.ink}">{escape(col["title"])}</tspan>{note}</text>'
+            f'<text x="{cx + g.col_w / 2:.1f}" y="{y + title.baseline:.1f}" text-anchor="middle">'
+            f'<tspan font-size="{title.size}" font-weight="{title.weight}" fill="{t.ink}">{escape(col["title"])}</tspan>'
+            f'{tail}</text>'
         )
-    return y + HEAD_H + 22
+    return y + head.height + head.after
 
 
 def draw_band(c: Canvas, g: Grid, y: float, band: dict, idx: int) -> None:
     t, tone = c.theme, c.theme.tone(band["color"])
     ink, box_line = tone.text, tone.line
     x0 = g.x0
-    draw_band_frame(c, x0, g.x1, y, ROW_H, band["color"], band["dashed"])
-    lx, where = x0 + LABEL_W / 2, f"bands[{idx}]"
-    label = [(band["name"], 29, ink, 800), (band["en"], 20, ink, 700), (band["note"], 17, t.mute, 600)]
+    draw_band_frame(c, x0, g.x1, y, BANDS.row_h, band["color"], band["dashed"])
+    lx, where = x0 + PANEL.width / 2, f"bands[{idx}]"
+    label = zip((band["name"], band["en"], band["note"]), BANDS.label, (ink, ink, t.mute), strict=True)
     label = [line for line in label if line[0]]
-    for (s, size, color, weight), ly in zip(label, LABEL_Y[len(label)], strict=True):
-        c.text(lx, y + ly, s, size, color, weight, f"{where}.label", LABEL_W - 20)
+    for (s, style, color), ly in zip(label, BANDS.label_baseline[len(label)], strict=True):
+        c.text(lx, y + ly, s, style.size, color, style.weight, f"{where}.label", PANEL.width - BANDS.label_inset)
     for col, boxes in enumerate(band["cells"]):
         if not boxes:
             continue
         cx = g.col_x(col)
-        bw = (g.col_w - BOX_GAP * (len(boxes) - 1)) / len(boxes)
-        by = y + (ROW_H - BOX_H) / 2
+        bw = g.box_w(len(boxes))
+        by = y + (BANDS.row_h - BANDS.box_h) / 2
         for j, lines in enumerate(boxes):
-            bx = cx + j * (bw + BOX_GAP)
-            c.rect(bx, by, bw, BOX_H, 12, t.white, box_line, 2.5, BOX_DASH if band["dashed"] else None)
+            bx = cx + j * (bw + BANDS.box_gap)
+            c.rect(bx, by, bw, BANDS.box_h, BOX.radius, t.white, box_line, BOX.stroke, BOX.dash if band["dashed"] else None)
             colors = (t.ink, ink, t.mute)
-            for k, (s, ly) in enumerate(zip(lines, LINE_Y[len(lines)], strict=True)):
-                size, weight = LINE_STYLE[k]
-                c.text(bx + bw / 2, by + ly, s, size, colors[k], weight, f"{where}.box", bw - 20)
+            for k, (s, ly) in enumerate(zip(lines, BANDS.line_baseline[len(lines)], strict=True)):
+                style = BANDS.line[k]
+                c.text(bx + bw / 2, by + ly, s, style.size, colors[k], style.weight, f"{where}.box", bw - BOX.inset)
 
 
 def bridge_gap(band: dict) -> float:
     """有箭頭的說明框上下各多留空間，箭頭才不會被層帶框線吃掉。"""
-    return BRIDGE_GAP + (ARROW_ROOM if band["bridge"]["arrow"] != "none" else 0)
+    return BANDS.bridge.room + (BANDS.bridge.arrow_room if band["bridge"]["arrow"] != "none" else 0)
 
 
 def draw_bridge(c: Canvas, g: Grid, top: float, band: dict) -> None:
     """層間說明框：置於兩層間隙正中，虛線貫穿，可加方向箭頭（尖端頂到層帶邊緣）。"""
-    tone = c.theme.tone(band["color"])
+    tone, style = c.theme.tone(band["color"]), BANDS.bridge
     border, ink = tone.border, tone.text
     text, arrow = band["bridge"]["text"], band["bridge"]["arrow"]
-    span = ROW_GAP + bridge_gap(band)
+    span = BANDS.row_gap + bridge_gap(band)
     bottom, mid, cx = top + span, top + span / 2, g.w / 2
     c.parts.append(
-        f'<line x1="{cx}" y1="{top}" x2="{cx}" y2="{bottom}" stroke="{border}" stroke-width="2" '
-        f'stroke-dasharray="{BRIDGE_DASH}"/>'
+        f'<line x1="{cx}" y1="{top}" x2="{cx}" y2="{bottom}" stroke="{border}" stroke-width="{style.stroke}" '
+        f'stroke-dasharray="{style.dash}"/>'
     )
+    half, length = style.arrow.half, style.arrow.length
     for tip, sign in ((bottom, 1), (top, -1)):
         if arrow == "both" or (arrow == "down" and sign == 1) or (arrow == "up" and sign == -1):
             c.parts.append(
-                f'<path d="M{cx - 8},{tip - 13 * sign} L{cx},{tip} L{cx + 8},{tip - 13 * sign} Z" fill="{ink}"/>'
+                f'<path d="M{cx - half},{tip - length * sign} L{cx},{tip} L{cx + half},{tip - length * sign} Z" '
+                f'fill="{ink}"/>'
             )
-    pw = width(text, 19, True) + 56
-    c.check("bridge", text, 19, True, g.w - 2 * MARGIN - 40)
-    c.rect(cx - pw / 2, mid - 19, pw, 38, 19, c.theme.white, border)
-    c.text(cx, mid + 7, text, 19, ink, 700)
+    pw = width(text, style.size, True) + style.pad
+    c.check("bridge", text, style.size, True, g.w - 2 * CANVAS.margin - style.inset)
+    c.rect(cx - pw / 2, mid - style.height / 2, pw, style.height, style.radius, c.theme.white, border, style.box_stroke)
+    c.text(cx, mid + style.baseline, text, style.size, ink, style.weight)
 
 
 def render(m: dict, theme: Theme) -> tuple[str, list[Issue], tuple[int, int]]:
     """從預設寬起放寬，取第一個放得下所有文字的寬；都放不下就回報最寬的那次。"""
-    for w in canvas_widths(WIDTH):
+    for w in canvas_widths(BANDS.width):
         result = draw(m, w, theme)
         if not result[1]:
             return result
@@ -272,10 +267,10 @@ def draw(m: dict, w: int, theme: Theme) -> tuple[str, list[Issue], tuple[int, in
     y = draw_header(c, g, m)
     for i, band in enumerate(m["bands"], 1):
         draw_band(c, g, y, band, i)
-        y += ROW_H + ROW_GAP
+        y += BANDS.row_h + BANDS.row_gap
         if band["bridge"]:
-            draw_bridge(c, g, y - ROW_GAP, band)
+            draw_bridge(c, g, y - BANDS.row_gap, band)
             y += bridge_gap(band)
-    bottom = y - ROW_GAP
+    bottom = y - BANDS.row_gap
     h = draw_footer(c, g.w, bottom, m["footer"])
     return wrap_svg(c, g.w, h, m["title"]), c.issues, (g.w, h)

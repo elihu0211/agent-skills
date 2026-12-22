@@ -21,7 +21,7 @@ def _stale(capsys, folder) -> str:
 
 def test_fingerprint_lifecycle(capsys, monkeypatch, tmp_path, fake_chrome):
     spec = tmp_path / "d.yml"
-    shutil.copy(EXAMPLES / "three-tier-web.yml", spec)
+    shutil.copy(EXAMPLES / "lakehouse-bands.yml", spec)
     assert "沒有這張 PNG" in _stale(capsys, tmp_path)
     # 指紋要跨行程重現：畫的時候與比對的時候用不同的雜湊種子
     draw_py = SCRIPTS / "draw.py"
@@ -47,12 +47,28 @@ def test_fingerprint_lifecycle(capsys, monkeypatch, tmp_path, fake_chrome):
     assert "不是 PNG" in _stale(capsys, tmp_path)
 
 
+def test_finished_screenshot_survives_a_failed_browser_shutdown(capsys, monkeypatch, tmp_path, fake_chrome):
+    """瀏覽器寫完圖才在收尾時出錯：圖完整、尺寸對就照用；寫到一半或尺寸不對的仍要失敗。"""
+    monkeypatch.setenv("CHROME_PATH", str(fake_chrome))
+    fake = fake_chrome.read_text(encoding="utf-8")
+    spec, out = EXAMPLES / "lakehouse-bands.yml", tmp_path / "d.png"
+    _, (record,), _ = run_draw(capsys, spec, "--check", "--json")
+    width, height = (2 * n for n in record["size"])
+    full = fake.replace(">IIBBBBB\", 1, 1", f">IIBBBBB\", {width}, {height}") + "sys.exit(2)\n"
+    assert full.count(str(width)) == 1
+    for text, code in ((full, 0), (full.replace(' + chunk(b"IEND", b"")', ""), 2), (fake + "sys.exit(2)\n", 2)):
+        fake_chrome.write_text(text, encoding="utf-8")
+        assert run_draw(capsys, spec, "-o", out)[0] == code
+        assert out.is_file() is (code == 0)
+        out.unlink(missing_ok=True)
+
+
 @pytest.mark.skipif(export.find_browser().path is None, reason="這台機器沒有 Chrome、Chromium 或 Edge")
 def test_real_browser_png_is_twice_the_canvas(capsys, tmp_path):
-    _, (record,), _ = run_draw(capsys, EXAMPLES / "three-tier-web.yml", "--check", "--json")
+    _, (record,), _ = run_draw(capsys, EXAMPLES / "lakehouse-bands.yml", "--check", "--json")
     out = tmp_path / "web.png"
-    assert run_draw(capsys, EXAMPLES / "three-tier-web.yml", "-o", out)[0] == 0
+    assert run_draw(capsys, EXAMPLES / "lakehouse-bands.yml", "-o", out)[0] == 0
     data = out.read_bytes()
     assert data[:8] == b"\x89PNG\r\n\x1a\n"
     assert struct.unpack(">II", data[16:24]) == tuple(2 * n for n in record["size"])
-    assert run_draw(capsys, EXAMPLES / "three-tier-web.yml", "--check", "--verify-png", "-o", out)[0] == 0
+    assert run_draw(capsys, EXAMPLES / "lakehouse-bands.yml", "--check", "--verify-png", "-o", out)[0] == 0

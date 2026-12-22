@@ -9,6 +9,7 @@ from pathlib import Path
 import layered
 import pytest
 from conftest import EXAMPLES, run_draw, write_spec
+from design import DESIGN
 
 OVERFLOW = """\
 title: 溢字測試
@@ -33,7 +34,7 @@ def test_overflow_blocks_with_room_at_the_widest_canvas(capsys, tmp_path):
     rc, (record,), _ = run_draw(capsys, write_spec(tmp_path / "o.yml", OVERFLOW), "--check", "--json")
     assert rc == 1 and not record["ok"] and {i["rule"] for i in record["issues"]} == {"overflow"}
     grid = layered.Grid.of(3000, 1)
-    room = (grid.col_w - layered.BOX_GAP * 3) / 4 - 20
+    room = grid.box_w(4) - DESIGN.box.inset
     assert record["size"][0] == 3000 and f"可用 {room:.0f}px" in record["issues"][0]["message"]
 
 
@@ -74,7 +75,7 @@ bands:
 
 
 def test_svg_is_valid_xml(capsys, tmp_path):
-    run_draw(capsys, EXAMPLES / "three-tier-web.yml", "--check", "--svg", tmp_path / "web.svg")
+    run_draw(capsys, EXAMPLES / "lakehouse-bands.yml", "--check", "--svg", tmp_path / "web.svg")
     ET.parse(tmp_path / "web.svg")
 
 
@@ -82,8 +83,8 @@ def _repo(tmp_path):
     repo = tmp_path / "repo"
     for d in ("docs/sub", ".agents", "node_modules"):
         (repo / d).mkdir(parents=True)
-    shutil.copy(EXAMPLES / "three-tier-web.yml", repo / "docs" / "ok.yml")
-    shutil.copy(EXAMPLES / "osi-bms-iiot.yml", repo / "docs" / "sub" / "ok-too.yaml")
+    shutil.copy(EXAMPLES / "lakehouse-bands.yml", repo / "docs" / "ok.yml")
+    shutil.copy(EXAMPLES / "http2-http3-columns.yml", repo / "docs" / "sub" / "ok-too.yaml")
     bad = "title: 壞色票\nbands:\n  - {color: pink, name: 一層, boxes: [[甲]]}\n"
     for rel in ("docs/sub/bad.yml", ".agents/hidden.yml", "node_modules/vendored.yml"):
         (repo / rel).write_text(bad, encoding="utf-8")

@@ -1,9 +1,10 @@
-"""版面守門：任何一條不過就不出圖。門檻與判斷式只寫在這裡；layout 找位置時呼叫同一組判斷式（標籤另加 slack
-多留的空氣），守門與自動版面才不會各說各話。數字改了，../../references/spec.md〈版面守門〉要一起改。"""
+"""版面守門：任何一條不過就不出圖。判斷式只寫在這裡，門檻在 design.yml 的 graph.guard；layout 找位置時呼叫同一組
+判斷式（標籤另加 slack 多留的空氣），守門與自動版面才不會各說各話。"""
 
 from __future__ import annotations
 
 from base import Issue
+from design import DESIGN
 
 from .geometry import (
     Box,
@@ -13,20 +14,10 @@ from .geometry import (
     same_port,
     seg_len,
     segments,
+    weight_of,
 )
-from .style import WEIGHTS
 
-NODE_GAP = 8         # 節點之間至少隔這麼遠
-END_INSET = 2        # 線接到自己兩端的節點：進到框內超過這麼多才算穿過
-NODE_CLEAR = 5       # 線經過別的節點：離框線不到這麼遠就算貼到
-PANEL_AIR = 4        # 連線與標籤離左側層名面板至少這麼遠
-ARROW_RUN = 5        # 箭頭後面至少露出這麼長的線身
-OVERLAP_MAX = 6      # 兩條線共線重疊超過這個長度就算疊在一起
-FRAME_GAP = 4        # 標籤和層框邊線至少隔這麼遠：壓在邊線上就分不出屬於哪一層
-LABEL_NODE_GAP = 3   # 標籤離節點
-LABEL_LABEL_GAP = 4  # 標籤離別的標籤
-LABEL_HEAD_GAP = 2   # 標籤離箭頭
-LABEL_LINE_GAP = 2   # 標籤離不相干的線
+T = DESIGN.graph.guard
 
 # 引擎已沿線試過每個位置、也加大過留白與間距，標籤仍放不下就只剩改結構
 LABEL_FIX = "引擎找不到乾淨的位置：拉開兩端節點（at）、換接點（@），或把標籤拆成多行、縮短"
@@ -34,34 +25,34 @@ LABEL_FIX = "引擎找不到乾淨的位置：拉開兩端節點（at）、換�
 
 def edge_hits_box(p, q, box: Box, own_end: bool) -> bool:
     """這一段線穿過或貼到方框；own_end 是線自己接的節點，只看有沒有真的穿進去。"""
-    return box.crossed_by(p, q, -END_INSET if own_end else NODE_CLEAR)
+    return box.crossed_by(p, q, -T.end_inset if own_end else T.node_clear)
 
 
 def in_panel(p, q, panel_right: float) -> bool:
-    return min(p[0], q[0]) < panel_right + PANEL_AIR
+    return min(p[0], q[0]) < panel_right + T.panel_air
 
 
 def arrow_too_short(edge: dict, points) -> bool:
-    _, head, _ = WEIGHTS[edge["weight"]]
-    return any(seg_len(p, q) < head + ARROW_RUN for p, q in arrow_tips(edge, points))
+    head = weight_of(edge).head
+    return any(seg_len(p, q) < head + T.arrow_run for p, q in arrow_tips(edge, points))
 
 
 def stacked(p, q, r, s) -> bool:
     """兩段線疊在一起。"""
-    return overlap_length(p, q, r, s) > OVERLAP_MAX
+    return overlap_length(p, q, r, s) > T.overlap_max
 
 
 def inside(pill: Box, panel_right: float, area: Box, slack: float = 0) -> bool:
     """標籤整個在層帶區域內、離層名面板夠遠。"""
     return (
-        pill.x >= panel_right + slack + PANEL_AIR and pill.x + pill.w <= area.w and pill.y >= area.y
+        pill.x >= panel_right + slack + T.panel_air and pill.x + pill.w <= area.w and pill.y >= area.y
         and pill.y + pill.h <= area.y + area.h
     )
 
 
 def clear_of_frame(pill: Box, frame: Box, slack: float = 0) -> bool:
-    """整個在層框內或整個在層框外，兩者都離邊線至少 FRAME_GAP。"""
-    gap = FRAME_GAP + slack
+    """整個在層框內或整個在層框外，兩者都離邊線至少 frame_gap。"""
+    gap = T.frame_gap + slack
     within = (
         pill.x >= frame.x + gap
         and pill.x + pill.w <= frame.x + frame.w - gap
@@ -72,19 +63,19 @@ def clear_of_frame(pill: Box, frame: Box, slack: float = 0) -> bool:
 
 
 def pill_hits_node(pill: Box, box: Box, slack: float = 0) -> bool:
-    return pill.hits(box, LABEL_NODE_GAP + slack)
+    return pill.hits(box, T.label_node + slack)
 
 
 def pill_hits_pill(pill: Box, other: Box, slack: float = 0) -> bool:
-    return pill.hits(other, LABEL_LABEL_GAP + slack)
+    return pill.hits(other, T.label_label + slack)
 
 
 def pill_hits_head(pill: Box, head: Box, slack: float = 0) -> bool:
-    return pill.hits(head, LABEL_HEAD_GAP + slack)
+    return pill.hits(head, T.label_head + slack)
 
 
 def pill_on_line(pill: Box, p, q, slack: float = 0) -> bool:
-    return pill.crossed_by(p, q, LABEL_LINE_GAP + slack)
+    return pill.crossed_by(p, q, T.label_line + slack)
 
 
 def lint(m: dict, lay, paths: list, pills: list) -> list[Issue]:
@@ -95,8 +86,8 @@ def lint(m: dict, lay, paths: list, pills: list) -> list[Issue]:
     names = list(boxes)
     for i, a in enumerate(names):
         for b in names[i + 1 :]:
-            if b not in members.get(a, ()) and a not in members.get(b, ()) and boxes[a].hits(boxes[b], NODE_GAP):
-                issues.append(Issue("layout", a, f"節點和 {b} 重疊或間距不到 {NODE_GAP}px：調整 at"))
+            if b not in members.get(a, ()) and a not in members.get(b, ()) and boxes[a].hits(boxes[b], T.node_gap):
+                issues.append(Issue("layout", a, f"節點和 {b} 重疊或間距不到 {T.node_gap}px：調整 at"))
     for edge, points in zip(m["edges"], paths, strict=True):
         where, ends = edge["where"], (edge["from"][0], edge["to"][0])
         for p, q in segments(points):
