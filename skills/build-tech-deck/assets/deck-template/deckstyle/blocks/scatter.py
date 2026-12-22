@@ -13,7 +13,7 @@ from typing import Any
 
 from pptx.enum.text import PP_ALIGN
 
-from ..draw import badge, line, seg, text_box
+from ..draw import badge, kind_line, line, seg, text_box
 from ..flowlayout import Point, Rect, overlaps
 from ..measure import text_em
 from ..outline import md_parts, md_table
@@ -27,7 +27,6 @@ from ._plot import (
     box_of,
     chart_block,
     check_axis,
-    color_of,
     floor_of,
     format_value,
     frame,
@@ -215,7 +214,8 @@ def draw(
     widths = [text_w(t, str(it["label"]), label_fs, bold=True) for it in items]
     boxes = label_boxes(plot, dots, widths, line_h(t, label_fs), t.plot.scatter_d, t.plot.scatter_gap, names)
     for it, (cx, cy) in zip(items, dots, strict=True):
-        fill = color_of(t, it.get("kind") or "blue")
+        kind = it.get("kind") or "blue"
+        fill = t.muted if kind == "gray" else kind_line(t, kind)  # gray 是退後的點，墨色是強調的點
         badge(t, slide, cx, cy, "", d=t.plot.scatter_d, fs=label_fs, fill=fill, line_color=t.white)
     for it, (cx, _), (bx, by, bw, bh) in zip(items, dots, boxes, strict=True):
         align = PP_ALIGN.LEFT if bx > cx else PP_ALIGN.RIGHT if bx + bw < cx else PP_ALIGN.CENTER

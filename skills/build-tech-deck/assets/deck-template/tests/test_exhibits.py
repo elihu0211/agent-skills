@@ -10,6 +10,7 @@ from typing import Any
 import pytest
 from conftest import one_slide
 from pptx import Presentation
+from pptx.enum.shapes import MSO_SHAPE_TYPE
 from pptx.util import Emu
 
 from deckstyle import outline
@@ -110,6 +111,35 @@ def test_gray_series_recedes_behind_the_highlighted_one(kind: str, build_spec: B
     drawn = next(sh for sh in _slide(path).shapes if sh.has_chart).chart.plots[0].series
     colors = [(s.format.line.fill if kind == "line" else s.format.fill).fore_color.rgb for s in drawn]
     assert colors == [theme.muted, theme.tones["green"].line]
+
+
+@pytest.mark.parametrize(
+    "kinds",
+    [(None, None, None, "gray", None), ("green", None), ("amber", None, None)],
+)
+def test_a_series_without_a_kind_skips_the_colors_already_taken(
+    kinds: tuple[str | None, ...], build_spec: Build, theme: Theme
+) -> None:
+    series = [{"name": f"系列{k}", "values": [1, 2]} | ({"kind": kind} if kind else {}) for k, kind in enumerate(kinds)]
+    path = build_spec(one_slide([("chart", {"categories": ["甲", "乙"], "series": series})]))
+    drawn = next(sh for sh in _slide(path).shapes if sh.has_chart).chart.plots[0].series
+    colors = [s.format.fill.fore_color.rgb for s in drawn]
+    assert len(set(colors)) == len(kinds)
+    assert len(kinds) > 3 or theme.tones["red"].line not in colors  # 紅色是警示，三個系列以內不自動用
+
+
+@pytest.mark.parametrize(("kind", "color"), [("solid_dark", "ink"), ("dark", "ink"), ("gray", "muted")])
+def test_scatter_dots_emphasize_in_ink_and_recede_in_gray(
+    kind: str, color: str, build_spec: Build, theme: Theme
+) -> None:
+    items = [{"label": "甲", "x": 2, "y": 80, "kind": kind}, {"label": "乙", "x": 8, "y": 20}]
+    path = build_spec(one_slide([("scatter", {**SCATTER, "items": items})]))
+    fills = [
+        sh.fill.fore_color.rgb
+        for sh in _slide(path).shapes
+        if sh.shape_type == MSO_SHAPE_TYPE.AUTO_SHAPE and sh.fill.type
+    ]
+    assert getattr(theme, color) in fills and theme.tones["blue"].line in fills
 
 
 @pytest.mark.parametrize(

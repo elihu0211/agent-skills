@@ -318,6 +318,17 @@ def test_blocked_edge_carries_a_cross_mark(build_spec: Build) -> None:
     assert any(sh.has_text_frame and sh.text_frame.text == "✕" for sh in shapes)
 
 
+@pytest.mark.parametrize("direction", ["TB", "BT", "LR", "RL"])
+def test_a_label_keeps_clear_of_the_cross_mark(direction: str, build_spec: Build) -> None:
+    """✕ 與標籤都想放在最長那一段的中點：標籤讓開。"""
+    nodes = [{"id": k, "title": title} for k, title in zip("abc", ("收件", "建檔", "退件"), strict=True)]
+    edges = [{"from": "a", "to": "b"}, {"from": "a", "to": "c", "label": "逾期", "kind": "blocked"}]
+    shapes = _shapes(build_spec(_flow(nodes=nodes, edges=edges, direction=direction)))
+    mark, label = (next(sh for sh in shapes if sh.has_text_frame and sh.text_frame.text == s) for s in ("✕", "逾期"))
+    boxes = [(sh.left, sh.top, sh.width, sh.height) for sh in (mark, label)]
+    assert not flowlayout.overlaps(*boxes)
+
+
 def test_groups_draw_titled_dashed_boxes(build_spec: Build) -> None:
     nodes = [{"id": k, "title": f"步驟{k}"} for k in "abcd"]
     edges = [{"from": "a", "to": "b"}, {"from": "b", "to": "c"}, {"from": "c", "to": "d"}]

@@ -53,7 +53,8 @@ def _tokens(line: str) -> list[str]:
 def wrap_count(text: str, size: float, width_in: float, first_in: float | None = None) -> int:
     """`text` 在可用寬 `width_in` 英吋裡折成幾行（貪婪法）。
 
-    明確換行各起一行；`first_in` 是每段首行的可用寬（懸掛縮排時首行比續行寬）。單一詞比整行還寬時照字寬硬切。
+    明確換行各起一行；`first_in` 是每段首行的可用寬（懸掛縮排時首行比續行寬）。單一詞比整行還寬時照字寬硬切；
+    可用寬不是正數就怎麼切都放不下，停在 `SpecError`。
     """
     em_in = size / 72.0
     total = 0
@@ -67,6 +68,8 @@ def wrap_count(text: str, size: float, width_in: float, first_in: float | None =
             if cur and cur + w > avail:
                 lines += 1
                 cur, avail = 0.0, width_in
+            if w > avail and width_in <= 0:
+                raise SpecError(f"「{text}」沒有可用的寬度（{width_in:.2f} 吋）：減少欄數、旁欄或圖示，讓出寬度")
             while w > avail:  # 超長的詞（網址、DOI）硬切
                 lines += 1
                 w -= avail
