@@ -244,6 +244,29 @@ def test_markdown_links_resolve_like_obsidian():
     assert report.failed(True) and not report.failed(False)
 
 
+def test_only_notes_resolve_without_extension():
+    """名稱含「.」時先比原樣，其餘一律找同名的 .md；補上或省略 .md 都不會連到其他類型的檔案。"""
+    with tempfile.TemporaryDirectory() as d:
+        root = Path(d)
+        make_vault(root, "[[甲]]\n")
+        (root / "LICENSE").write_text("x", encoding="utf-8")
+        (root / "圖.canvas").write_text("{}", encoding="utf-8")
+        (root / "T" / "00 總論" / "v1.2.md").write_text(FM + "[[甲]]\n", encoding="utf-8")
+        page = root / "T" / "00 總論" / "甲.md"
+        page.write_text(FM + "[[甲.md]] [[V1.2]] [[v1.2.md]] [[圖.canvas]] [x](../../圖.canvas) [y](v1.2.md)\n", encoding="utf-8")
+        assert diagnose(root).of("broken-link") == []
+        page.write_text(FM + "[[LICENSE.md]]\n[[LICENSE]]\n[[圖]]\n[a](../../LICENSE.md)\n[b](圖.canvas.md)\n", encoding="utf-8")
+        assert [f.message for f in diagnose(root).of("broken-link")] == [
+            "[[LICENSE.md]] 找不到目標", "[[LICENSE]] 找不到目標", "[[圖]] 找不到目標",
+            "](../../LICENSE.md) 找不到目標", "](圖.canvas.md) 找不到目標",
+        ]
+
+
+def test_destination_longer_than_a_file_name_is_a_broken_link():
+    report = content_report(f"[1](註：{'長' * 300}/其他)\n")  # 單段超過 255：Python 3.13 以前的 Path.exists() 會拋例外
+    assert [f.line for f in report.of("broken-link")] == [4]
+
+
 def test_updated_must_be_a_real_date():
     with tempfile.TemporaryDirectory() as d:
         root = Path(d)
@@ -723,6 +746,31 @@ def test_graph_order_and_chapter_entries():
         assert diagnose(root, rules={**rules, "chapter_step": None}).of("order-mismatch") == []
 
 
+def test_chapter_entry_is_checked_before_it_has_notes():
+    with tempfile.TemporaryDirectory() as d:
+        root = Path(d)
+        fm = '---\ntype: {}\ntopics: ["[[{}]]"]\norder: {}\nupdated: 2026-12-01\n---\n'
+        write_all(root, {
+            "Index.md": "---\ntype: moc\nupdated: 2026-12-01\n---\n[[網路]] [[地圖]]\n",
+            "專論/網路/網路.md": fm.format("moc", "Index", 1) + "[[網路 定址總覽]] [[流程]] [[網路 收尾總覽]]\n",
+            "專論/網路/網路 定址總覽.md": fm.format("moc", "網路", 100),
+            "專論/網路/流程.md": fm.format("moc", "網路", 250),
+            "專論/網路/網路 收尾總覽.md": fm.format("moc", "網路", -200),
+            "專論/網路/詞彙.md": fm.format("concept", "網路", -1),
+            "專論/地圖/地圖.md": fm.format("moc", "Index", 2) + "[[跨主題]]\n",
+            "專論/地圖/跨主題.md": fm.format("moc", "Index", 3),  # 掛在總入口下的 MOC 不是章入口
+        })
+        rep = diagnose(root, rules={"layout": "graph", "chapter_step": 100, "chapter_name_pattern": "{topic} .+總覽"})
+        assert rules_of(rep, "order-mismatch") == [
+            ("專論/網路/網路 收尾總覽.md", "order 不可為負（實際：-200）"),
+            ("專論/網路/詞彙.md", "order 不可為負（實際：-1）"),
+            ("專論/網路/流程.md", "章入口的 order 須為 100 的倍數（實際：250）"),
+        ]
+        assert files_of(rep, "chapter-name") == ["專論/網路/流程.md"]
+        rep = diagnose(root, rules={"layout": "graph", "chapter_step": 100, "chapter_index": True})
+        assert files_of(rep, "order-mismatch").count("專論/網路/流程.md") == 1  # 章入口不再報「缺那一章的入口」
+
+
 def test_platforms_rules_follow_layer_declared_by_topic_moc():
     """資料夾屬於哪一層由底下主題 MOC 的 layer 推得；設定只寫層名，資料夾改名或重新編號都不必動設定。"""
     with tempfile.TemporaryDirectory() as d:
@@ -983,12 +1031,14 @@ def test_graph_snapshot():
             ("bad-platforms", "warning", here + "封包.md", 0),
             ("bad-type", "warning", here + "封包.md", 0),
             ("base-error", "error", here + "孤立.md", 11),
+            ("chapter-name", "warning", here + "孤立.md", 0),
             ("deep-nesting", "error", here + "深/一層/封包.md", 0),
             ("duplicate-name", "error", here + "封包.md", 0),
             ("h1-mismatch", "warning", here + "路由表.md", 10),
             ("lead-link", "warning", here + "子網路.md", 11),
             ("missing-topics", "warning", here + "封包.md", 0),
             ("missing-topics", "warning", here + "封包.md", 0),
+            ("order-mismatch", "warning", here + "孤立.md", 0),
             ("order-mismatch", "warning", here + "深/一層/封包.md", 0),
             ("order-mismatch", "warning", here + "路由表.md", 0),
             ("section-order", "warning", here + "封包.md", 13),

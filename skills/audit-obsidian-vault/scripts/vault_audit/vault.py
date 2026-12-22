@@ -51,37 +51,37 @@ class Vault:
     notes: list[Note] = field(default_factory=list)
     unreadable: list[tuple[str, str]] = field(default_factory=list)
     bases: list[tuple[str, str]] = field(default_factory=list)  # 獨立 .base 檔（相對路徑, 內容）
-    files: dict[str, list[str]] = field(default_factory=dict)  # 路徑尾綴（不分大小寫）→ 檔案相對路徑
+    files: dict[str, list[str]] = field(default_factory=dict)  # 含副檔名的路徑尾綴（轉小寫）→ 檔案相對路徑
     by_rel: dict[str, Note] = field(default_factory=dict)
 
     def add_file(self, rel: str) -> None:
-        """`a/b/c` 登記成 `a/b/c`、`b/c`、`c`；筆記去掉 .md，其他檔案保留副檔名。"""
-        parts = _link_key(rel).split("/")
+        """`a/b/c.md` 登記成 `a/b/c.md`、`b/c.md`、`c.md`。"""
+        parts = rel.casefold().split("/")
         for i in range(len(parts)):
             self.files.setdefault("/".join(parts[i:]), []).append(rel)
 
     def resolve(self, target: str, source: str = "") -> list[str] | None:
         """`source` 裡的 `[[target]]` 對到的筆記；對到其他既有檔案時回傳空串列，找不到回傳 None。
 
-        照桌面版 1.15.1 實測（2026-12-22）：不分大小寫；`/a` 從知識庫根目錄、`./a` 與 `../a` 從來源筆記的
-        資料夾算完整路徑，其餘比對路徑尾綴。尾綴以整段資料夾名比對，比 app 的字串尾綴嚴一點。
+        照桌面版 1.15.1 的程式與實測（2026-12-22）：不分大小寫；名稱含「.」且有同名檔案時照原樣比對，其餘
+        一律補上 .md。`/a` 從知識庫根目錄、`./a` 與 `../a` 從來源筆記的資料夾算完整路徑，其餘比對路徑尾綴。
+        尾綴以整段資料夾名比對，比 app 的字串尾綴嚴一點。
         """
-        key = _link_key(target)
+        key = target.casefold()
+        name = posixpath.basename(key)
+        if "." not in name or name not in self.files:
+            key += ".md"
         anchored = key.startswith(("/", "./", "../"))
         if anchored:
             folder = "" if key.startswith("/") else posixpath.dirname(source.casefold())
             key = posixpath.normpath(posixpath.join(folder, key.lstrip("/")))
-        hits = [rel for rel in self.files.get(key, []) if not anchored or _link_key(rel) == key]
+        hits = [rel for rel in self.files.get(key, []) if not anchored or rel.casefold() == key]
         return [rel for rel in hits if rel in self.by_rel] if hits else None
 
     def only_note(self, target: str, source: str) -> str | None:
         """目標恰好是一篇筆記時的相對路徑。"""
         hits = self.resolve(target, source)
         return hits[0] if hits and len(hits) == 1 else None
-
-
-def _link_key(path: str) -> str:
-    return path.casefold().removesuffix(".md")
 
 
 def body_lines(text: str) -> list[tuple[int, str]]:

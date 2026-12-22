@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import os
 import re
 from collections.abc import Iterator
 from functools import cache
@@ -57,7 +58,8 @@ def _md_link_findings(vault: Vault, note: Note) -> Iterator[AuditFinding]:
             if path is None or vault.resolve(path, note.rel) is not None:
                 continue
             bases = (vault.root,) if path.startswith("/") else (folder, vault.root)
-            if not any((base / path.lstrip("/")).exists() for base in bases):
+            # os.path.exists 把過長的名稱當成不存在；Path.exists() 到 3.13 都會拋例外
+            if not any(os.path.exists(base / path.lstrip("/")) for base in bases):
                 yield warning("broken-link", note.rel, f"]({destination}) 找不到目標", n)
 
 

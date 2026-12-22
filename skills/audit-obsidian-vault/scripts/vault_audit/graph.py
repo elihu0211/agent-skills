@@ -183,15 +183,20 @@ def _unlisted_findings(graph: Graph, children: dict[str, list[str]]) -> Iterator
 
 
 def _order_findings(graph: Graph, children: dict[str, list[str]]) -> Iterator[AuditFinding]:
-    """章入口的順序是步長倍數、子筆記落在章號區間、同一父 MOC 下不重號。"""
+    """順序不為負、章入口是步長倍數、子筆記落在章號區間、同一父 MOC 下不重號。"""
     key, step = graph.rule["order_key"], graph.rule["chapter_step"]
     orders = {note.rel: int(text) for note in graph.vault.notes if INTEGER.match(text := note.scalar(key))}
-    for parent, kids in children.items():
-        if not graph.is_topic_moc(parent):
+    for rel in [rel for rel, order in orders.items() if order < 0]:
+        yield warning("order-mismatch", rel, f"{key} 不可為負（實際：{orders.pop(rel)}）")
+    under_topic = {kid for parent, kids in children.items() if graph.is_topic_moc(parent) for kid in kids}
+    chapters = {rel for rel in children.keys() | (under_topic & graph.mocs) if not graph.is_topic_moc(rel)}
+    for parent in sorted(children.keys() | chapters):
+        kids = children.get(parent, [])  # 剛建好的章入口還沒有子筆記，一樣要查
+        if parent in chapters:
             yield from _chapter_findings(graph, parent, kids, orders)
         elif graph.rule["chapter_index"]:
             for kid in kids:
-                if (order := orders.get(kid, 0)) > step and order % step:
+                if kid not in chapters and (order := orders.get(kid, 0)) > step and order % step:
                     opener = order // step * step
                     yield warning("order-mismatch", kid, f"{key}: {order} 屬於第 {opener} 號章，topics 第一項須為那一章的入口")
         name = graph.vault.by_rel[parent].path.stem
