@@ -93,10 +93,13 @@ def segment_issues(seg: str, *, is_file: bool, rules: Rules, source_dir: bool = 
     # 開頭的 `_` 是工具標記（Quarto 片段、_extensions、Jekyll 的 _posts），其後照常檢查
     parts = (seg[1:] if seg.startswith("_") else seg).split(".")
     tokens = re.split(r"[-_ ]+", parts[0].lower())
-    if len(tokens) > 1 and _VERSION_MARK.match(tokens[-1]):
+    named = [p for p in parts if p in rules.allow_names]
+    marked = len(tokens) > 1 and _VERSION_MARK.match(tokens[-1])
+    # README.old.md、Dockerfile.final：工具規定的名稱可以當其中一段，但不是用來留舊版
+    if marked or (named and any(_VERSION_MARK.match(p.lower()) for p in parts if p not in named)):
         out.append(("version-word", f"'{seg}' 結尾帶版本／複本字樣（版本交給 git）"))
     # 多段副檔名（archive.tar.gz、site.min.css）逐段檢查；工具規定的名稱可以是其中一段（README.rst、Dockerfile.dev）
-    if not out and not all(_KEBAB.match(p) or p in rules.allow_names for p in parts) and not (source_dir and _SNAKE_DIR.match(seg)):
+    if not out and not all(_KEBAB.match(p) or p in named for p in parts) and not (source_dir and _SNAKE_DIR.match(seg)):
         kind = "檔名" if is_file else "目錄"
         out.append(("not-kebab-case", f"{kind} '{seg}' 應改用小寫 ASCII kebab-case（a-z、0-9、-，副檔名用 .）"))
     return out

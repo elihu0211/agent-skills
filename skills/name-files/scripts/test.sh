@@ -184,6 +184,12 @@ names() {
 # 專案追加的語言副檔名：命名照語言慣例，可攜規則照查；少了開頭的點是用法錯誤
 echo '{"language_exts": [".graphqls"], "allow_names": ["My_Env"]}' > "$N/.agents/name-files.json"
 [ "$(names)" = "[('non-ascii', 'README.中文.md')]" ]
+# 工具規定的名稱接版本字樣照擋；lock、環境名與範例檔照過
+V="$TMP/versions"
+mkdir -p "$V/Makefile.old"
+touch "$V/README.old.md" "$V/LICENSE.bak" "$V/Dockerfile.final" "$V/README.v2.md" "$V/Makefile.old/a.md" \
+  "$V/Gemfile.lock" "$V/Dockerfile.dev" "$V/Dockerfile.copy-assets" "$V/README.rst"
+[ "$(N="$V" names)" = "[('version-word', 'Dockerfile.final'), ('version-word', 'LICENSE.bak'), ('version-word', 'Makefile.old'), ('version-word', 'README.old.md'), ('version-word', 'README.v2.md')]" ]
 echo '{"language_exts": ["graphqls"]}' > "$N/.agents/name-files.json"
 set +e
 python3 lint_names.py --root "$N" >/dev/null 2>"$TMP/err4"; RC4=$?

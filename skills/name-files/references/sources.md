@@ -17,6 +17,7 @@
 | [Quarto: Managing Extensions](https://quarto.org/docs/extensions/managing.html) | 擴充套件裝在 `_extensions/`，與程式碼一起提交；檔名由上游決定，所以預設略過 | 已讀，2026-12-22 |
 | [PEP 8](https://peps.python.org/pep-0008/#package-and-module-names)、[Effective Dart](https://dart.dev/effective-dart/style) | Python 模組與 Dart 檔案用小寫加底線；PEP 8 不鼓勵套件目錄用底線，但沒有禁止 | 已讀，2026-12-22 |
 | [git log](https://git-scm.com/docs/git-log) 的 `--follow` 與 `--find-renames` | 改名靠比對內容相似度得出，預設門檻 50%；`--follow` 只能追單一檔案 | 已讀，2026-12-22 |
+| [Pro Git：Recording Changes to the Repository](https://git-scm.com/book/en/v2/Git-Basics-Recording-Changes-to-the-Repository) 的 Moving Files | Git 不記錄檔案搬移，提交後才推斷；`git mv` 等於搬檔、`git rm`、`git add` 三步 | 該節已讀，2026-12-22 |
 
 `papers/`、`shared/`、根目錄的 `references.bib` 與 `_output/` 是本技能的建議，沒有外部依據。只改大小寫的搬法在 macOS 以 git 2.98.0 實測（2026-12-22）。
 

@@ -17,7 +17,7 @@ python3 scripts/lint_names.py [路徑 ...] [--root 專案根] [--limit N] [--jso
 | 規則 | 查什麼 | 工具規定的名稱 | 原始碼 |
 | :--- | :--- | :--- | :--- |
 | `not-kebab-case` | 大寫、底線或其他符號 | 不查 | 不查 |
-| `version-word` | 結尾是 `final`、`copy`、`old`、`bak` 或 `v` 加數字；只看結尾，`copy-editing-guide` 不算 | 不查 | 不查 |
+| `version-word` | 結尾是 `final`、`copy`、`old`、`bak` 或 `v` 加數字；只看結尾，`copy-editing-guide` 不算 | 完整名稱不查 | 不查 |
 | `whitespace`、`non-ascii` | 空白、ASCII 以外的字元 | 不查 | 查 |
 | `windows-reserved` | 裝置名稱，加副檔名也算 | 不查 | 查 |
 | `windows-char`、`windows-trailing` | `< > : " / \ \| ? *` 與控制字元；結尾是空白或句點 | 不查 | 查 |
@@ -25,7 +25,7 @@ python3 scripts/lint_names.py [路徑 ...] [--root 專案根] [--limit N] [--jso
 | `path-too-long` | 相對路徑超過上限 | 查 | 查 |
 
 - 目錄裡（含子目錄）有原始碼時，目錄名稱可用 `snake_case`。
-- 工具規定的名稱可以是整個檔名，也可以是以 `.` 分隔的其中一段：清單裡有 `Dockerfile`，`Dockerfile.dev` 與 `test.Dockerfile` 就通過；其餘各段照查。
+- 工具規定的名稱可以是整個檔名，也可以是以 `.` 分隔的其中一段：清單裡有 `Dockerfile`，`Dockerfile.dev` 與 `test.Dockerfile` 就通過；其餘各段照查，`README.old.md` 與 `Dockerfile.final` 仍是 `version-word`。
 - `.` 開頭的檔案與目錄是工具設定，不查。`ignore_dirs` 裡的目錄也不查，直接指定裡面的檔案也一樣。
 
 ## 設定
