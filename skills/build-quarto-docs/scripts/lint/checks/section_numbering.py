@@ -16,7 +16,7 @@ from pathlib import Path
 
 from lint import thresholds
 from lint.files import read_text
-from lint.library import documents, libraries_in, sources
+from lint.library import documents, libraries_in, sources, target_file
 from lint.project import label, project_config, project_root
 from lint.result import Finding, Result
 from lint.settings import crossref_types
@@ -86,8 +86,11 @@ def _refers_to_self(pre: str) -> bool:
     return last_self > last_skip
 
 
-def _prose_refs(path, text, by_path, by_short, patterns, context: int) -> list[Finding]:
-    """散文式 §引用是否指向存在的節；本檔的 §N.M 看它前面 `context` 個字元（門檻 self-context）判斷指誰。"""
+def _prose_refs(path, text, docs, project, by_path, by_short, patterns, context: int) -> list[Finding]:
+    """散文式 §引用是否指向存在的節；本檔的 §N.M 看它前面 `context` 個字元（門檻 self-context）判斷指誰。
+
+    連結的路徑從印出這份來源的每一份主檔 `docs` 算，和 links 檢查同一條規則。
+    """
     out: list[Finding] = []
     prose_link, prose_code, self_skip_code = patterns
     for m in prose_link.finditer(text):
@@ -95,13 +98,11 @@ def _prose_refs(path, text, by_path, by_short, patterns, context: int) -> list[F
         if any(k in gap for k in SELF_MARK):
             continue
         try:
-            resolved = (path.parent / target).resolve()
+            resolved = {target_file(target, doc, project).resolve() for doc in docs}
         except OSError:
             continue
-        secs = by_path.get(resolved)
-        if secs is None:
-            continue  # 目標不在本庫；links 檢查另有把關
-        if num not in secs:
+        # 不在本庫的目標不驗；links 檢查另有把關
+        if any(num not in by_path[p] for p in resolved if p in by_path):
             out.append(Finding(f"散文引用 {target} §{num}，該文件無此節", path, line_of(text, m.start())))
     for m in prose_code.finditer(text):
         short, gap, num = m.group(1).upper(), m.group(2), m.group(3)
@@ -170,7 +171,9 @@ def run(root: Path, _args=None) -> Result:
         })
         if dangling:
             res.findings.append(Finding(f"交叉引用指向不存在的錨點：{', '.join(dangling)}", path))
-        res.findings.extend(_prose_refs(path, body_for_refs, by_path, by_short, patterns, limits["self-context"]))
+        res.findings.extend(_prose_refs(
+            path, body_for_refs, [doc for doc, _ in pools_of[path]], project, by_path, by_short, patterns, limits["self-context"]
+        ))
     res.summary = f"{len(texts)} 份編號連續、錨點與散文 §引用皆不懸空"
     return res
 

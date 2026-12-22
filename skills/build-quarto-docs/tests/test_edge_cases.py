@@ -368,6 +368,215 @@ def test_nested_fragments_use_the_settings_and_anchors_of_the_document(repo: Pat
         assert r.returncode == 0, r.stderr
 
 
+# ---- 哪些 include 會展開、片段裡的連結從哪裡算（以 Quarto 1.11.9 實際編譯核對，2026-12-22）----
+
+
+@pytest.mark.parametrize("link", ["[x]({})", "![圖]({})", "\\href{{{}}}{{x}}", "```{{=latex}}\n\\href{{{}}}{{x}}\n```"])
+def test_a_link_in_a_fragment_resolves_from_the_document(repo: Path, lib: Path, link: str):
+    """Quarto 把片段原樣併進主檔：片段旁邊的檔案要從主檔的目錄寫起，只寫檔名就是死連結。"""
+    write(lib / "main.txt", "")
+    write(lib / "_parts" / "near.txt", "")
+    main = write(lib / "a.qmd", "{{< include _parts/_q.qmd >}}\n")
+    part = write(lib / "_parts" / "_q.qmd", f"{link.format('main.txt')}\n\n{link.format('_parts/near.txt')}\n")
+    r = lint(repo, "links", main)
+    assert r.returncode == 0, r.stderr
+
+    write(part, link.format("near.txt") + "\n")
+    r = lint(repo, "links", main)
+    assert r.returncode == 1
+    assert "死連結：near.txt" in r.stderr and "_q.qmd" in r.stderr and "a.qmd" in r.stderr
+
+
+def test_a_link_in_a_shared_fragment_must_resolve_in_every_document(repo: Path, lib: Path):
+    part = write(lib / "_parts" / "_q.qmd", "見 [資料](data.txt)。\n")
+    for name in ("one", "two"):
+        write(lib / name / "a.qmd", "{{< include ../_parts/_q.qmd >}}\n")
+    write(lib / "one" / "data.txt", "")
+    r = lint(repo, "links", part)
+    assert r.returncode == 1 and "two/a.qmd" in r.stderr and "one/a.qmd" not in r.stderr
+
+    write(part, "見 [資料](/demo/docs/one/data.txt)。\n")  # 開頭是 / 的從專案根算，哪份主檔都一樣
+    assert lint(repo, "links", part).returncode == 0
+
+
+def test_a_leading_slash_in_href_is_not_the_project_root(repo: Path, lib: Path):
+    """raw LaTeX 的路徑 Quarto 不改寫：`/` 開頭在 PDF 裡就是檔案系統的絕對路徑。"""
+    write(lib / "data.txt", "")
+    doc = write(lib / "a.qmd", "\\href{/demo/docs/data.txt}{x}\n")
+    r = lint(repo, "links", doc)
+    assert r.returncode == 1 and "死連結：/demo/docs/data.txt" in r.stderr and "絕對路徑" in r.stderr
+
+
+def test_link_text_and_sections_in_a_fragment_follow_the_document(repo: Path, lib: Path):
+    """同名檔案在主檔旁與片段旁各有一份：標題與 §N 要拿讀者點得到的那一份比。"""
+    write(lib / "b.qmd", "---\ntitle: 甲篇\n---\n\n## 1. 一\n\n## 2. 二\n")
+    write(lib / "_parts" / "b.qmd", "---\ntitle: 乙篇\n---\n\n## 1. 一\n")
+    write(lib / "a.qmd", "{{< include _parts/_q.qmd >}}\n")
+    part = write(lib / "_parts" / "_q.qmd", "見 [甲篇](b.qmd) §2。\n")
+    for check in ("links", "section-numbering"):
+        r = lint(repo, check, part)
+        assert r.returncode == 0, r.stderr
+
+    write(part, "見 [乙篇](b.qmd) §3。\n")
+    r = lint(repo, "links", part)
+    assert r.returncode == 1 and "與目標標題「甲篇」不符" in r.stderr and "§3" in r.stderr
+    r = lint(repo, "section-numbering", part)
+    assert r.returncode == 1 and "§3" in r.stderr
+
+
+@pytest.mark.parametrize("fence", ["```", "~~~", "```{.markdown}", "```{.markdown shortcodes=false}"])
+def test_an_include_on_its_own_line_in_a_fence_is_expanded(repo: Path, lib: Path, fence: str):
+    part = write(lib / "_parts" / "_q.qmd", "內文。\n")
+    close = fence[:3]
+    main = write(lib / "a.qmd", f"{fence}\n{{{{< include _parts/_q.qmd >}}}}\n{close}\n")
+    assert lint(repo, "links", main).returncode == 0
+    assert library.documents(lib) == {main: {main, part}}
+
+    part.unlink()
+    r = lint(repo, "links", main)
+    assert r.returncode == 1 and "a.qmd:2" in r.stderr and "死連結：_parts/_q.qmd" in r.stderr
+
+
+def test_only_the_document_can_switch_shortcodes_off(repo: Path, lib: Path):
+    """`{shortcodes=false}` 的圍欄只在主檔裡有效；寫在片段裡的照樣展開。"""
+    shown = "```{shortcodes=false}\n{{< include missing.qmd >}}\n```\n"
+    main = write(lib / "a.qmd", shown + "\n````\n" + shown + "````\n")
+    r = lint(repo, "links", main)
+    assert r.returncode == 0, r.stderr
+    write(main, "{{< include _parts/_q.qmd >}}\n")
+    part = write(lib / "_parts" / "_q.qmd", shown)
+    r = lint(repo, "links", part)
+    assert r.returncode == 1 and "_q.qmd:2" in r.stderr
+
+
+@pytest.mark.parametrize("text", [
+    "寫法是 `{{< include missing.qmd >}}`。\n",
+    "```\n{{{< include missing.qmd >}}}\n```\n",
+    "寫法是 {{{< include missing.qmd >}}}。\n",
+    "```\n前文 {{< include missing.qmd >}}\n```\n",
+    "<!-- {{< include missing.qmd >}} -->\n",
+    "```{=latex}\n% {{< include missing.qmd >}}\n```\n",
+    "寫法是 ``{{< include missing.qmd >}}`` 或 `` {{< include missing.qmd >}} ``。\n",
+])
+def test_includes_that_print_as_written_on_purpose_are_not_references(repo: Path, lib: Path, text: str):
+    doc = write(lib / "a.qmd", text)
+    r = lint(repo, "links", doc)
+    assert r.returncode == 0, r.stderr
+
+
+def test_an_include_inside_a_multiline_comment_is_still_expanded(repo: Path, lib: Path):
+    doc = write(lib / "a.qmd", "<!--\n{{< include missing.qmd >}}\n-->\n")
+    r = lint(repo, "links", doc)
+    assert r.returncode == 1 and "a.qmd:2" in r.stderr
+
+
+@pytest.mark.parametrize("name", ["README.md", "CLAUDE.md", "CLAUDE.local.md", "AGENTS.local.md", "a.llms.md", "notes.md"])
+def test_fences_in_markdown_nobody_includes_are_examples(repo: Path, lib: Path, name: str):
+    """說明檔 Quarto 不編譯，其他 `.md` 看專案的 `project.render`：沒有文件 include 它，圍欄裡的就當示範。"""
+    page = write(lib / name, "```\n{{< include missing.qmd >}}\n```\n")
+    r = lint(repo, "links", page)
+    assert r.returncode == 0, r.stderr
+    write(page, "{{< include missing.qmd >}}\n")
+    assert lint(repo, "links", page).returncode == 1
+
+    write(page, "```\n{{< include missing.qmd >}}\n```\n")
+    write(lib / "a.qmd", f"{{{{< include {name} >}}}}\n")  # 印進文件就會展開
+    r = lint(repo, "links", page)
+    assert r.returncode == 1 and f"{name}:2" in r.stderr
+
+
+@pytest.mark.parametrize(("name", "entry"), [
+    ("README.qmd", True), ("CLAUDE.md", True), ("CLAUDE.local.md", True), ("AGENTS.local.md", True),
+    ("a.llms.md", True), ("a.llms.qmd", False), ("notes.md", False),
+    ("claude.qmd", False), ("CLAUDE.local.qmd", False), ("AGENTS.local.qmd", False),
+])
+def test_entry_files_follow_the_ones_quarto_skips(name: str, entry: bool):
+    assert library.is_entry(Path(name)) is entry
+
+
+def test_a_document_named_claude_is_still_checked(repo: Path, lib: Path):
+    """Quarto 只略過 CLAUDE.md；`claude.qmd` 照樣編譯，是庫的來源。"""
+    doc = write(lib / "claude.qmd", "## 1. 一\n\n## 3. 三\n\n見 @fig-none。\n")
+    assert library.sources(lib) == [doc]
+    r = lint(repo, "section-numbering", doc)
+    assert r.returncode == 1 and "§2" in r.stderr and "fig-none" in r.stderr
+
+
+@pytest.mark.parametrize("text", [
+    "見 {{< include _parts/_q.qmd >}}。\n",
+    "{{< include _parts/_q.qmd >}} <!-- 第一章 -->\n",
+    "- {{< include _parts/_q.qmd >}}\n",
+    "> {{< include _parts/_q.qmd >}}\n",
+    "{{<include _parts/_q.qmd>}}\n",
+    "{{<  include _parts/_q.qmd >}}\n",
+    "```{=latex}\n前文 {{< include _parts/_q.qmd >}}\n```\n",
+    "```{=latex}\n``甲'' {{< include _parts/_q.qmd >}} ``乙''\n```\n",  # LaTeX 的引號不是行內程式碼
+])
+def test_an_include_quarto_does_not_expand_is_flagged(repo: Path, lib: Path, text: str):
+    """目標存在也一樣：Quarto 把短代碼原文印進文件（或編不過），片段的內容不會出現。"""
+    write(lib / "_parts" / "_q.qmd", "內文。\n")
+    main = write(lib / "a.qmd", text)
+    r = lint(repo, "links", main)
+    assert r.returncode == 1 and "不會展開" in r.stderr and "a.qmd:" in r.stderr
+    assert library.documents(lib) == {main: {main}}
+
+
+@pytest.mark.parametrize(("text", "lost"), [
+    ("{{< include _q.qmd >}}{{< include missing.qmd >}}\n", "{{< include missing.qmd >}}"),
+    ("{{< include _q.qmd >}} 重要結論 {{< pagebreak >}}\n", "重要結論 {{< pagebreak >}}"),
+    ("```\n{{< include _q.qmd >}} 結論 {{< pagebreak >}}\n```\n", "結論 {{< pagebreak >}}"),
+])
+def test_text_after_an_include_on_the_same_line_is_lost(repo: Path, lib: Path, text: str, lost: str):
+    """行尾是另一個短代碼時，Quarto 照樣展開 include，但把它後面的字與短代碼全丟掉，沒有警告。"""
+    part = write(lib / "_q.qmd", "內文。\n")
+    main = write(lib / "a.qmd", text)
+    r = lint(repo, "links", main)
+    assert r.returncode == 1 and "丟掉" in r.stderr and lost in r.stderr
+    assert library.documents(lib) == {main: {main, part}}
+
+
+def test_includes_that_loop_back_are_flagged(repo: Path, lib: Path):
+    part = write(lib / "_x.qmd", "{{< include _y.qmd >}}\n")
+    write(lib / "_y.qmd", "內文。\n")
+    main = write(lib / "a.qmd", "{{< include _x.qmd >}}\n\n{{< include _y.qmd >}}\n")  # 同一片段用兩次不是迴圈
+    assert lint(repo, "links", main).returncode == 0
+    for back in ("_x.qmd", "_y.qmd", "a.qmd"):  # 繞回上一層、自己、主檔
+        write(lib / "_y.qmd", f"{{{{< include {back} >}}}}\n")
+        r = lint(repo, "links", part)
+        assert r.returncode == 1 and "_y.qmd:1" in r.stderr and "繞回自己" in r.stderr, back
+
+
+def test_a_data_uri_or_an_overlong_path_does_not_stop_the_check(repo: Path, lib: Path):
+    """Python 3.11–3.13 的 Path.exists() 遇到過長的檔名會丟 OSError，整支檢查就看不到別的死連結。"""
+    doc = write(lib / "a.qmd", f"![圖](data:image/png;base64,{'A' * 5000})\n")
+    r = lint(repo, "links", doc)
+    assert r.returncode == 0, r.stderr
+    write(doc, f"![圖]({'a' * 5000}.png)\n\n[x]({'b' * 5000}.qmd)\n\n[y](missing.txt)\n")
+    r = lint(repo, "links", doc)
+    assert r.returncode == 1 and "missing.txt" in r.stderr
+
+
+@pytest.mark.parametrize("name", ["_q.qmd", "_有 空白.qmd"])
+@pytest.mark.parametrize("quote", ['"', "'"])
+def test_an_include_path_may_be_quoted(repo: Path, lib: Path, quote: str, name: str):
+    part = write(lib / "_parts" / name, "內文。\n")
+    main = write(lib / "a.qmd", f"{{{{< include {quote}_parts/{name}{quote} >}}}}\n")
+    r = lint(repo, "links", main)
+    assert r.returncode == 0, r.stderr
+    assert library.documents(lib) == {main: {main, part}}
+
+    part.unlink()
+    r = lint(repo, "links", main)
+    assert r.returncode == 1 and f"死連結：_parts/{name}" in r.stderr
+
+
+def test_an_include_target_has_no_anchor(repo: Path, lib: Path):
+    """Quarto 把 `#` 之後也當成檔名，找不到就編不過。"""
+    write(lib / "_parts" / "_q.qmd", "內文。\n")
+    main = write(lib / "a.qmd", "{{< include _parts/_q.qmd#sec-x >}}\n")
+    assert lint(repo, "links", main).returncode == 1
+
+
 # ---- 表格（table-columns、table-template）----
 
 
@@ -688,8 +897,8 @@ def test_nested_includes_resolve_to_the_rendered_document(repo: Path, lib: Path,
 
 
 def test_a_fragment_nobody_includes_cannot_be_verified(repo: Path, lib: Path, monkeypatch):
-    # 寫在程式碼區塊與行內程式碼裡的 include 是示範，不算引用
-    shown = "```\n{{< include _chapters/a.qmd >}}\n```\n寫法是 `{{< include _chapters/a.qmd >}}`。\n"
+    # 三個大括號與行內程式碼裡的 include 是示範，沒單獨成行的不會展開，都不算引用
+    shown = "```\n{{{< include _chapters/a.qmd >}}}\n```\n`{{< include _chapters/a.qmd >}}` 與 {{< include _chapters/a.qmd >}}。\n"
     report, parts = _report(lib, monkeypatch, shown, a=GOOD)
     _built(report, [report, *parts])
 

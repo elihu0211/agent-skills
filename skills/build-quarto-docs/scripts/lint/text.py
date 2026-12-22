@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable, Iterable
+from typing import NamedTuple
 
 # 圍欄配對照 CommonMark，與 Mermaid 檢查共用同一份實作
 from lint._mermaid_lint import fences
@@ -107,11 +108,66 @@ def anchors(text: str) -> set[str]:
     return found
 
 
-#: Quarto 的 include 短代碼
-INCLUDE = re.compile(r"\{\{<\s*include\s+([^\s>]+)\s*>\}\}")
+# include 的判讀照 Quarto 1.11.9 的原始碼（processMarkdownIncludes、isBlockShortcode），並以實際編譯核對（2026-12-22）。
+
+#: 會展開的 include：單獨成行，`{{<` 之後與 `>}}` 之前各有空白；目標可加引號
+INCLUDE_LINE = re.compile(
+    r"""^\s*\{\{< include(?![A-Za-z0-9_])\s*(?:"([^"]+)"|'([^']+)'|([^"'\s]+)).* >\}\}\s*$"""
+)
+#: 任何寫法的 include 短代碼；`{{{< … >}}}` 是 Quarto 用來示範的寫法，不算
+ANY_INCLUDE = re.compile(r"(?<!\{)\{\{<\s*include(?![A-Za-z0-9_]).*?(?:>\}\}|$)")
+#: 關掉短代碼的圍欄；屬性只能有這一個，寫成 `{.markdown shortcodes=false}` 沒有作用
+NO_SHORTCODES = re.compile(r"```\s*\{\s*shortcodes\s*=\s*false\s*\}")
+HTML_COMMENT = re.compile(r"<!--.*?-->", re.DOTALL)
+#: 行內程式碼的完整寫法：幾個反引號開頭就幾個收尾。只能用在 Markdown：raw LaTeX 的 ``…'' 是引號
+CODE_SPAN = re.compile(r"(?<!`)(`+)(?!`).+?(?<!`)\1(?!`)")
 
 
-def includes(text: str) -> list[str]:
-    """文字裡 include 的目標路徑。程式碼圍欄與行內程式碼裡的是示範，不算。"""
-    shown = mask_inline_code(blank_fences(text))
-    return [m.group(1).strip("\"'") for m in INCLUDE.finditer(shown)]
+class Include(NamedTuple):
+    line: int
+    target: str
+    #: 同一行 include 之後的字。行尾是另一個短代碼時 Quarto 仍當成單獨成行，只展開 include，這些字全丟掉
+    lost: str
+
+
+def includes(text: str, *, nested: bool = False) -> list[Include]:
+    """會展開的 include。
+
+    Quarto 逐行找，不看那一行在哪裡：程式碼圍欄與多行 HTML 註解裡單獨成行的照樣展開。只有主檔裡
+    `{shortcodes=false}` 的圍欄例外；`nested` 是把 `text` 當片段讀，片段裡的這種圍欄沒有作用。
+    """
+    lines = text.split("\n")
+    if not nested and NO_SHORTCODES.search(text):
+        for start, end, _info in fences(lines):
+            if NO_SHORTCODES.search("\n".join(lines[start : end + 1])):
+                lines[start : end + 1] = [""] * (end + 1 - start)
+    return [
+        Include(n, next(filter(None, m.groups())), line.split(">}}", 1)[1].strip())
+        for n, line in enumerate(lines, 1)
+        if "{{<" in line and (m := INCLUDE_LINE.match(line))
+    ]
+
+
+def inert_includes(text: str) -> list[tuple[int, str]]:
+    """正文裡不會展開的 include：（行號, 原文）。Quarto 把短代碼原文印進文件，在清單與引言裡連警告都沒有。
+
+    行內程式碼、程式碼圍欄與註解裡的是示範或已停用，不算；raw LaTeX 圍欄原樣進 PDF，算正文。
+    """
+    written = text.split("\n")
+    if not any("{{<" in line and ANY_INCLUDE.search(line) and not INCLUDE_LINE.match(line) for line in written):
+        return []  # 多數檔案到這裡就結束，不必遮罩全文
+
+    def blank(m: re.Match[str]) -> str:
+        return re.sub(r"[^\n]", " ", m.group(0))
+
+    kept = blank_fences(text, is_raw_latex)
+    lines, prose = kept.split("\n"), CODE_SPAN.sub(blank, kept).split("\n")
+    for start, end, _info in fences(lines):
+        prose[start + 1 : end] = [strip_latex_comments(line) for line in lines[start + 1 : end]]
+    shown_lines = HTML_COMMENT.sub(blank, "\n".join(prose)).split("\n")
+    return [
+        (n, m.group(0).strip())
+        for n, (line, shown) in enumerate(zip(written, shown_lines, strict=True), 1)
+        if not INCLUDE_LINE.match(line)
+        for m in ANY_INCLUDE.finditer(shown)
+    ]
