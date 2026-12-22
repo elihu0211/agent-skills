@@ -12,6 +12,7 @@ from .toolchain import EnvError
 
 # quarto 模式在來源旁暫放的探針與整批編譯的暫存目錄都以這個開頭；消費端的 .gitignore 也靠它
 TEMP_PREFIX = "tikz-guard-"
+SOURCE_SUFFIXES = {".qmd", ".tex"}
 SKIP_DIRS = {"node_modules", "site_libs"}  # site_libs：Quarto 網站輸出的 JS／CSS
 ALLOW = re.compile(r"%\s*tikz-guard:\s*allow\s+([^\r\n]+)")
 BEGIN_FIG = re.compile(r"\\begin\{(figure|wrapfigure|subfigure|SCfigure|marginfigure)\*?\}")
@@ -158,9 +159,19 @@ def scan_file(path: Path) -> tuple[list[Figure], list[str]]:
         text = path.read_text(encoding="utf-8")
     except (OSError, UnicodeDecodeError) as e:
         raise EnvError(f"讀不到 {path}：{e}") from e
-    if path.suffix == ".qmd":
+    if path.suffix.lower() == ".qmd":
         return scan_qmd(text, path)
     return scan_latex(text, path, 1, None, 0), []
+
+
+def has_tikz(path: Path) -> bool:
+    """這個檔案是不是可能有圖的來源（.qmd、.tex 且有 tikzpicture 環境）；讀不到就當成不是。"""
+    if path.suffix.lower() not in SOURCE_SUFFIXES or path.name.startswith(TEMP_PREFIX):
+        return False
+    try:
+        return "\\begin{tikzpicture}" in path.read_text(encoding="utf-8", errors="ignore")
+    except OSError:
+        return False
 
 
 def find_sources(paths: list[Path]) -> list[Path]:
@@ -176,12 +187,5 @@ def find_sources(paths: list[Path]) -> list[Path]:
         for root, dirs, files in os.walk(path):
             dirs[:] = sorted(d for d in dirs if not d.startswith((".", "_")) and d not in SKIP_DIRS
                              and not d.endswith("_files"))
-            for name in sorted(files):
-                p = Path(root) / name
-                if p.suffix in (".qmd", ".tex") and not name.startswith(TEMP_PREFIX):
-                    try:
-                        if "tikzpicture" in p.read_text(encoding="utf-8", errors="ignore"):
-                            out.append(p)
-                    except OSError:
-                        continue
+            out += [p for name in sorted(files) if has_tikz(p := Path(root) / name)]
     return list(dict.fromkeys(out))
