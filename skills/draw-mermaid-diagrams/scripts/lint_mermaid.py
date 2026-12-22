@@ -35,6 +35,7 @@ LAYOUT_HELP = (
     f"量畫出來的尺寸：縮到 {ml.COLUMN_PX}px 的閱讀欄後字小於 {ml.MIN_TEXT_PX:g}px 報 layout-wide，"
     f"流程圖高過 {ml.MAX_SHOWN_HEIGHT_PX}px 報 layout-tall；由畫這份文件的引擎量（.md 給了 --check-pele 就用 Pele，其餘用 mmdc）"
 )
+NO_EFFECT_HELP = "沒有作用；只為既有的接線指令保留"
 
 
 @dataclass(frozen=True)
@@ -61,13 +62,6 @@ def check_docs(
         notes = [(doc.label, *block) for doc in docs if doc.engine == "pele" for block in doc.blocks]
         issues.extend(pele.check(pele_spec, notes, layout=layout))
     return issues
-
-
-def add_check_args(parser: argparse.ArgumentParser) -> None:
-    """命令列與 hook 共用的檢查旗標。"""
-    parser.add_argument("--check-layout", action="store_true", help=LAYOUT_HELP)
-    parser.add_argument("--check-pele", metavar="版本|JS", help=pele.HELP)
-    parser.add_argument("--require-frontmatter", action="store_true", help="沒有作用；只為既有的接線指令保留")
 
 
 def collect_files(paths: list[Path]) -> list[Path]:
@@ -100,7 +94,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--limit", type=int, default=50, help="文字輸出最多列幾筆（預設 50，0 為全部）")
     parser.add_argument("--check-mmdc", action="store_true", help="額外呼叫 mmdc 檢查 Mermaid 語法")
     parser.add_argument("--mmdc-timeout", type=float, default=30.0, help="每個圖表呼叫 mmdc 的逾時秒數（預設 30）")
-    add_check_args(parser)
+    parser.add_argument("--check-layout", action="store_true", help=LAYOUT_HELP)
+    parser.add_argument("--check-pele", metavar="版本|JS", help=pele.HELP)
+    parser.add_argument("--require-frontmatter", action="store_true", help=NO_EFFECT_HELP)
     args = parser.parse_args(argv)
 
     files = collect_files(args.paths)

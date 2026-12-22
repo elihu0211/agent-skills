@@ -2,7 +2,7 @@
 name: draw-mermaid-diagrams
 description: "在 Markdown／Quarto 文件裡撰寫與優化 Mermaid 圖表程式碼，顏色交給閱讀器主題、隨深／淺色自動切換，版面控制在閱讀欄讀得清楚的大小，並以離線 lint 腳本驗證。\
   用於新增或優化 Mermaid 流程圖、架構圖、時序圖（sequenceDiagram）、ER 圖（erDiagram）、狀態圖或類別圖，\
-  圖拉得太長太寬、字太小、連線交錯要重排版面，\
+  圖拉得太長太寬、字太小、連線交錯或 subgraph 的 direction 沒有作用要重排版面，\
   或修正 Mermaid 在暗黑模式撞色、黑字配黑底看不見與語法錯誤時。"
 license: MIT
 compatibility: 需要 python3（>=3.11，僅標準函式庫，亦可用 uv run 執行）；--check-mmdc 為選用，需安裝 mmdc；--check-pele 為選用，需 Node 20 以上（首次另需 npm 下載 pele）。

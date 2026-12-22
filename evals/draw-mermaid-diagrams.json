@@ -31,7 +31,7 @@
     },
     {
       "id": "subgraph-direction-ignored",
-      "query": "docs/architecture.md 這張圖我每一層都寫了 direction LR，畫出來層內還是直的，線也繞來繞去，為什麼？幫我修。",
+      "query": "docs/architecture.md 的 Mermaid 架構圖，每個 subgraph 我都寫了 direction LR，畫出來層內還是直的，線也繞來繞去，為什麼？幫我修。",
       "expected_behavior": [
         "指出原因：層內節點直接連到別層的節點，subgraph 的 direction 因此失效",
         "跨層連線改接 subgraph 本身，層內原有的先後順序保留",

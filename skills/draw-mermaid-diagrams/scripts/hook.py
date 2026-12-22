@@ -18,7 +18,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import _doc_checker as dc
 import _hook_runtime as hr
 import _mermaid_lint as ml
-from lint_mermaid import Doc, add_check_args, check_docs
+import pele
+from lint_mermaid import LAYOUT_HELP, NO_EFFECT_HELP, Doc, check_docs
 
 LIMIT = 30
 
@@ -71,7 +72,9 @@ def main(argv: list[str] | None = None) -> int:
     hr.utf8_stdio()
     ap = argparse.ArgumentParser(description="跨宿主 Mermaid 圖表檢查 Hook（PostToolUse / Stop）")
     ap.add_argument("--stop", action="store_true", help="Stop 事件：檢查工作樹改過的 .md／.qmd")
-    add_check_args(ap)
+    ap.add_argument("--check-layout", action="store_true", help=f"{LAYOUT_HELP}；沒有 mmdc 就略過")
+    ap.add_argument("--check-pele", metavar="版本|JS", help=pele.HELP)
+    ap.add_argument("--require-frontmatter", action="store_true", help=NO_EFFECT_HELP)
     hr.add_host_args(ap)
     args = ap.parse_args(argv)
 
