@@ -19,7 +19,7 @@
     },
     {
       "id": "fix-hook-feedback",
-      "query": "hook 擋下 docs/arch.tex，照它的建議修：\n- docs/arch.tex:8 fig:auth [label-on-node] 標籤「否」壓到節點 「一般使用者首頁」：改 pos 或 above／below／left／right，或拉開節點\n- docs/arch.tex:8 fig:auth [label-on-arrow] 標籤「否」蓋住連線 「帳號是否屬於管理者」→「一般使用者首頁」（標籤「否」）的箭頭：pos 往線段中間移，或拉開兩端節點\n- docs/arch.tex:8 fig:auth [text-overflow] 「帳號是否屬於管理者」超出節點 「帳號是否屬於管理者」 的外形：縮短字句、用 \\ 換行或加 text width；菱形加大 inner sep 或 aspect",
+      "query": "hook 擋下 docs/arch.tex，照它的建議修：\n- docs/arch.tex:8 fig:auth [label-on-node] 標籤「否」壓到節點 「一般使用者首頁」：改 pos 或 above／below／left／right，或拉開節點\n- docs/arch.tex:8 fig:auth [label-on-arrow] 標籤「否」蓋住連線 「帳號是否屬於管理者」→「一般使用者首頁」（標籤「否」）的箭頭：pos 往線段中間移，或拉開兩端節點\n- docs/arch.tex:8 fig:auth [text-overflow] 「帳號是否屬於管理者」超出節點 「帳號是否屬於管理者」 的外形：縮短字句、用 \\\\ 換行或加 text width；菱形加大 inner sep 或 aspect",
       "expected_behavior": [
         "讀 references/rules.md 裡這三條規則的修法",
         "拉長菱形到方框的線段並把標籤放回中段（或放到線的一側），修完不留下 pos-near-arrow",

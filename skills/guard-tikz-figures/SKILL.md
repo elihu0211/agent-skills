@@ -4,7 +4,7 @@ description: "把 .qmd／.tex 裡的每張 TikZ 圖單獨編譯（Quarto 專案�
   遇到壓疊就列出位置與修法並以非零結束碼擋下；附跨宿主 hook 與建置、pre-push 接法。\
   用於畫或修改 TikZ 的流程圖、狀態與序列圖（標籤壓到菱形或方框、連線穿過方框），\
   修正 check.py 或 hook 回報的 node-overlap、edge-through-node、label-on-node、label-on-arrow、text-overflow 等問題，\
-  或替用 TikZ 的 LaTeX／Quarto 文件專案接上圖版面檢查時。"
+  把每張 TikZ 圖的寬度限制在版心或雙欄的一欄之內，或替用 TikZ 的 LaTeX／Quarto 文件專案接上圖版面檢查時。"
 license: MIT
 compatibility: 需要 uv（pymupdf、shapely、pyyaml 由腳本的 PEP 723 宣告安裝）與 TeX（xelatex 等，TeX Live、TinyTeX 或 MiKTeX；macOS、Linux、Windows 皆可）；quarto 模式另需 Quarto。
 metadata:
