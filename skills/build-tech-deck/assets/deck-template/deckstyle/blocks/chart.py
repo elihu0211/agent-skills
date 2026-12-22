@@ -21,7 +21,6 @@ from pptx.enum.chart import (
 from pptx.enum.text import MSO_ANCHOR, PP_ALIGN
 from pptx.oxml.ns import qn
 from pptx.oxml.xmlchemy import OxmlElement
-from pptx.util import Inches, Pt
 
 from ..chartdata import StableChartData, stable
 from ..draw import alt_text, badge_reserve, best_ink, kind_head, kind_line, seg, text_box
@@ -30,6 +29,7 @@ from ..outline import md_parts, md_table
 from ..schema import BOOL, NUM, STR, STRS
 from ..spec import SpecError
 from ..theme import Theme
+from ..units import Inches, Pt
 from ._base import TXT, Context, side_col, side_floor
 from ._plot import REFS, Plot, box_of, chart_block, draw_refs, format_value, put_side
 

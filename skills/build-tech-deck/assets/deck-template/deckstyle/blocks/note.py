@@ -5,12 +5,11 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from pptx.util import Inches
-
 from ..draw import runs
 from ..schema import BOOL, NUM, STRS
 from ..spec import SpecError
 from ..theme import Theme
+from ..units import Inches
 from ._base import Block, Context
 
 

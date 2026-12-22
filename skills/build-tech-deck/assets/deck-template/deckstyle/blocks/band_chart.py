@@ -12,13 +12,13 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 from pptx.enum.text import MSO_ANCHOR
-from pptx.util import Inches
 
 from ..draw import badge, rect, seg, text_box
 from ..outline import md_parts, md_refs, md_table
 from ..schema import STR
 from ..spec import SEMANTIC, SpecError
 from ..theme import Theme
+from ..units import Inches
 from ._base import TXT, Context, check_unique
 from ._plot import (
     REFS,
@@ -253,7 +253,7 @@ def _spread(ys: list[float], gap: float, lo: float, hi: float) -> list[float]:
 
 def _polygon(slide: Any, pts: Sequence[tuple[float, float]], fill: Any) -> Any:
     """多邊形（折線帶）：頂點以英吋給。"""
-    emu = [(int(Inches(px)), int(Inches(py))) for px, py in pts]
+    emu = [(Inches(px), Inches(py)) for px, py in pts]
     fb = slide.shapes.build_freeform(emu[0][0], emu[0][1], scale=1.0)
     fb.add_line_segments(emu[1:], close=True)
     shape = fb.convert_to_shape()
