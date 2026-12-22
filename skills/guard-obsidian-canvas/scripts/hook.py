@@ -22,32 +22,26 @@ LIMIT = 30
 
 
 def _check_paths(ctx: hr.HookContext, paths: list[Path], *, check_files: bool, geometry: canvas_check.Geometry) -> int:
-    issues: list[dc.Finding] = []
-    canvas_seen = nodes_seen = edges_seen = 0
+    checks: list[canvas_check.CanvasCheck] = []
     for path in paths:
         if path.suffix.lower() != canvas_check.CANVAS_SUFFIX or not path.is_file():
             continue
-        canvas_seen += 1
         rel = str(path.relative_to(ctx.project_root)) if path.is_relative_to(ctx.project_root) else str(path)
-        f_issues, n_cnt, e_cnt = canvas_check.check_canvas_file(
-            path,
-            display_path=rel,
-            check_files=check_files,
-            geometry=geometry,
-        )
-        issues.extend(f_issues)
-        nodes_seen += n_cnt
-        edges_seen += e_cnt
+        checks.append(canvas_check.check_canvas_file(path, display_path=rel, check_files=check_files, geometry=geometry))
 
-    if not canvas_seen:
+    if not checks:
         return hr.emit_pass(ctx)
+    issues = [finding for c in checks for finding in c.findings]
+    notes = [f"提示：{c.note}" for c in checks if c.note]
     if issues:
         lines = [f"Obsidian Canvas 版面守門發現 {len(issues)} 個問題："]
         lines.extend(f"- {dc.format_finding(i)}" for i in issues[:LIMIT])
         if len(issues) > LIMIT:
             lines.append(f"…另有 {len(issues) - LIMIT} 筆")
-        return hr.emit_fail(ctx, "\n".join(lines))
-    return hr.emit_pass(ctx, f"Obsidian Canvas 檢查通過：{canvas_seen} 份畫布（{nodes_seen} 節點、{edges_seen} 連線）無結構與壓疊問題。")
+        return hr.emit_fail(ctx, "\n".join(lines + notes))
+    nodes, edges = sum(c.nodes for c in checks), sum(c.edges for c in checks)
+    passed = f"Obsidian Canvas 檢查通過：{len(checks)} 份畫布（{nodes} 節點、{edges} 連線）無結構與壓疊問題。"
+    return hr.emit_pass(ctx, "\n".join([passed, *notes]))
 
 
 def main(argv: list[str] | None = None) -> int:
