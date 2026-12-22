@@ -42,7 +42,7 @@
 
 `typography.base` 是整張圖的字型，`typography.headings` 是圖的標題與副標（沒寫就同 `base`）；`typography.monospace` 不讀，圖裡沒有程式碼類的字。值照 CSS `font-family` 以逗號分隔，可寫字串或 `{family: …}`，引擎轉成字型組並在最後補通用家族 `sans-serif`，例如 `"Source Sans 3, Noto Sans CJK TC"` 變成 `'Source Sans 3','Noto Sans CJK TC',sans-serif`。品牌沒寫字型就用瀏覽器預設的 `sans-serif`。
 
-溢字守門的估寬只看字元類別（中日文一字寬，英數依大小寫與粗細折算），不看字型名稱，所以換字型不會讓同一份規格的版面改變。估寬是近似值：2026-12-02 以 Chrome 量技能範例（Source Sans 3＋Noto Sans CJK TC）與另外四張只用 Noto Sans CJK TC 的圖的每一行字，前者最多比估寬寬 6%（都是大標題，字距不算進估寬），後者約 17%，同樣的圖改用蘋方約 19%；最寬的都是粗體大寫縮寫（如 `WMS`）。差距多半落在短字串，字句緊貼上限時出圖後要目視。
+溢字守門的估寬只看字元類別（中日文一字寬，英數依大小寫與粗細折算），不看字型名稱，所以換字型不會讓同一份規格的版面改變。估寬是近似值：2026-12-02 以 Chrome 量兩組圖的每一行字（各四張：Source Sans 3＋Noto Sans CJK TC、只用 Noto Sans CJK TC），前者最多比估寬寬 6%（都是大標題，字距不算進估寬），後者約 17%，同樣的圖改用蘋方約 19%；最寬的都是粗體大寫縮寫（如 `WMS`）。差距多半落在短字串，字句緊貼上限時出圖後要目視。
 
 截圖時瀏覽器只用這台機器裝了的字型，沒裝就換成別的字型，畫出的 PNG 會和別台機器不同（內容指紋看的是 SVG，不會因此過期）。出圖的機器先跑 `draw.py --doctor`：品牌 `base` 與 `headings` 指名的每個字型家族都要裝好，缺了以結束碼 `1` 列出；比對的是字型檔 name 表裡的家族名稱（CSS `font-family` 比的就是它）。
 
