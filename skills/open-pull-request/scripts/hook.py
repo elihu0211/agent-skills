@@ -81,8 +81,11 @@ def _allow_direct_push(repo: Path, project_root: Path) -> bool:
 def _is_protected(branch: str | None, repo: Path) -> bool:
     if not branch:
         return False
-    defaults = _git(repo, "for-each-ref", "--format=%(symref:lstrip=3)", "refs/remotes/*/HEAD") or ""
-    return branch in defaults.splitlines() or bool(protected_pattern().search(branch))
+    if protected_pattern().search(branch):
+        return True
+    # 不用 for-each-ref：遠端把預設分支改名、本機 prune 之後 HEAD 會懸空，它會略過
+    remotes = {"origin", *(_git(repo, "remote") or "").splitlines()}
+    return any(_git(repo, "symbolic-ref", "--quiet", f"refs/remotes/{r}/HEAD") == f"refs/remotes/{r}/{branch}" for r in remotes)
 
 
 def _push_destination(refspec: str, current: str | None) -> str | None:

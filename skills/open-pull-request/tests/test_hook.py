@@ -175,6 +175,19 @@ def test_allowed_on_default_branch(on_trunk: Path, cmd: str) -> None:
     assert check(cmd, on_trunk) is None
 
 
+@pytest.mark.parametrize("remote", ["origin", "upstream"])
+def test_default_branch_renamed_on_the_remote(on_trunk: Path, remote: str) -> None:
+    """遠端把預設分支改名、本機 fetch --prune 之後，`<遠端>/HEAD` 指向已不存在的分支；記錄的名字仍受保護。"""
+    if remote != "origin":
+        git(on_trunk, "remote", "rename", "origin", remote)
+        git(on_trunk, "remote", "add", "origin", "elsewhere")
+    git(on_trunk, "update-ref", "-d", f"refs/remotes/{remote}/trunk")
+    assert git(on_trunk, "symbolic-ref", f"refs/remotes/{remote}/HEAD") == f"refs/remotes/{remote}/trunk"
+    for cmd in ("git commit -m x", "git push", f"git push {remote} trunk"):
+        assert check(cmd, on_trunk), cmd
+    assert check(f"git push {remote} feat/x", on_trunk) is None
+
+
 # ---- 指令指到別的目錄 -----------------------------------------------------------
 
 
