@@ -59,7 +59,6 @@ def _stop(ctx: HookContext) -> int:
 def main() -> int:
     utf8_stdio()
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    # 與 clean-merged-branches 的 hook 一致：模式明寫在指令上
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--guard", action="store_true", help="PreToolUse 守衛：檢查要寫入或編輯的檔案")
     mode.add_argument("--stop", action="store_true", help="Stop 事件：檢查 .claude/skills/ 的逐技能軟連結")

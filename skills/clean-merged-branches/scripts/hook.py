@@ -5,10 +5,9 @@
 # ///
 """agent hook：依 session 登記 worktree 佔用租約，並攔截未經稽核的強刪分支、worktree 與遠端分支指令。
 
-租約以宿主給的 session 識別（`HookContext.session_id`：Claude Code、Gemini CLI 的 `session_id`，
-Grok Build（原 Cursor）的 `conversation_id`、Antigravity 的 `conversationId`）為鍵，寫在 `<git-common-dir>/agent-leases/`：session 開始時寫入，
-每次經過守衛的 shell 指令前更新檔案時間（心跳），session 結束時刪除（Antigravity 沒有結束事件）；超過 `LEASE_TTL_SECS`
-沒有心跳就算過期，`audit.py` 不再把它當成佔用。宿主沒給 session 識別時不寫租約。
+租約以宿主給的 session 識別（`HookContext.session_id`）為鍵，寫在 `<git-common-dir>/agent-leases/`：session 開始時寫入，
+每次經過守衛的 shell 指令前更新檔案時間（心跳），session 結束時刪除；超過 `LEASE_TTL_SECS` 沒有心跳就算過期，
+`audit.py` 不再把它當成佔用。宿主沒給 session 識別時不寫租約。
 """
 
 from __future__ import annotations
@@ -23,15 +22,16 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _hook_runtime import HookContext, add_host_args, emit_deny, emit_pass, read_context, utf8_stdio  # noqa: E402
-from _shell_cmd import commands, has_option, split_options  # noqa: E402
-from audit import LEASE_DIR, git_common_dir, git_out, lease_ttl  # noqa: E402
+from _git_forge import git_aliases  # noqa: E402
+from _shell_cmd import PUSH_VALUES, commands, has_option, split_options  # noqa: E402
+from gitcmd import git_common_dir, git_out  # noqa: E402
+from occupancy import LEASE_DIR, threshold  # noqa: E402
 
 _BRANCH_LONG_VALUES = ("--set-upstream-to", "--sort", "--format", "--contains", "--no-contains", "--points-at")
-_PUSH_LONG_VALUES = ("--repo", "--push-option", "--receive-pack", "--exec")
 _WT_GLOBAL_WITH_VALUE = {"-C", "--config", "--config-set"}
 
 DENY_BRANCH = (
-    "禁止直接強制刪除分支（`git branch -D`、`--delete --force`、`git update-ref -d refs/heads/…`、"
+    "禁止直接強制刪除分支（`git branch -D`、`--delete --force`、`git update-ref -d refs/heads/…`／`--stdin`、"
     "`wt remove -D`）：先跑稽核 `uv run scripts/audit.py` 確認貢獻已進主幹，再執行它產生的 `plan.sh`"
     "（含 tip 與佔用守衛）。"
 )
@@ -63,7 +63,7 @@ def _session_key(session_id: str) -> str:
 
 
 def _prune_expired(lease_dir: Path) -> None:
-    cutoff = time.time() - lease_ttl()
+    cutoff = time.time() - threshold("LEASE_TTL_SECS")
     for f in lease_dir.glob("*.json"):
         try:
             if f.stat().st_mtime < cutoff:
@@ -123,14 +123,15 @@ def _check_git(sub: str, args: list[str]) -> str | None:
             return DENY_BRANCH
     elif sub == "update-ref":
         opts, operands = split_options(args, short_values="m")
-        if "-d" in {n for n, _ in opts} and any(o.startswith("refs/heads/") for o in operands[:1]):
+        # --stdin 要刪哪些 ref 在標準輸入裡，看不到
+        if has_option(opts, "--stdin") or (has_option(opts, "-d") and operands[:1] and operands[0].startswith("refs/heads/")):
             return DENY_BRANCH
     elif sub == "worktree" and args[:1] == ["remove"]:
         opts, _ = split_options(args[1:])
         if has_option(opts, "-f", "--force"):
             return DENY_WORKTREE
     elif sub == "push":
-        opts, operands = split_options(args, short_values="o", long_values=_PUSH_LONG_VALUES)
+        opts, operands = split_options(args, **PUSH_VALUES)
         if has_option(opts, "-d", "--delete", "--prune", "--mirror"):
             return DENY_PUSH
         if any(r.removeprefix("+").startswith(":") and len(r.removeprefix("+")) > 1 for r in operands[1:]):
@@ -152,8 +153,9 @@ def _check_wt(args: list[str]) -> str | None:
     return None
 
 
-def detect_dangerous_command(cmd: str) -> str | None:
-    for c in commands(cmd):
+def detect_dangerous_command(cmd: str, cwd: Path) -> str | None:
+    aliases = git_aliases(cwd) if "git" in cmd else {}
+    for c in commands(cmd, aliases=aliases):
         if c.program == "git" and c.args:
             reason = _check_git(c.args[0], list(c.args[1:]))
         elif c.program == "wt":
@@ -189,7 +191,7 @@ def main() -> int:
 
     ctx = read_context(adapter=args.adapter, event="pre_tool", cli_command=args.command)
     heartbeat(ctx)
-    reason = detect_dangerous_command(ctx.command or "")
+    reason = detect_dangerous_command(ctx.command or "", ctx.work_dir)
     return emit_deny(ctx, reason) if reason else emit_pass(ctx)
 
 
