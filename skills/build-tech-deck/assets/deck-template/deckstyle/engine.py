@@ -125,15 +125,19 @@ def _placeholder(slide: Any, idx: int) -> Any | None:
     return next((p for p in slide.placeholders if p.placeholder_format.idx == idx), None)
 
 
+def _add_run(t: Theme, par: Any, text: str) -> None:
+    run = par.add_run()
+    run.text = text
+    run._r.get_or_add_rPr().set("lang", t.lang)
+
+
 def _set_text(t: Theme, ph: Any, text: str) -> None:
     """寫入 placeholder：`\\n` 是同一段內的換行；字級、粗細與顏色繼承版面。"""
     par = ph.text_frame.paragraphs[0]
     for i, part in enumerate(text.split("\n")):
         if i:
             par.add_line_break()
-        run = par.add_run()
-        run.text = part
-        run._r.get_or_add_rPr().set("lang", t.lang)
+        _add_run(t, par, part)
 
 
 def _fill(t: Theme, slide: Any, idx: int, text: str) -> None:
@@ -167,9 +171,7 @@ def _fill_meta(t: Theme, slide: Any, meta: str) -> None:
     for i, text in enumerate(lines):
         par = tf.paragraphs[0] if i == 0 else tf.add_paragraph()
         par.level = min(i, 1)
-        run = par.add_run()
-        run.text = text
-        run._r.get_or_add_rPr().set("lang", t.lang)
+        _add_run(t, par, text)
 
 
 class Deck:
@@ -204,24 +206,21 @@ class Deck:
         """頁尾文字與頁碼：版面 placeholder 的頁面版本。頁碼是欄位，換頁序會自動更新。"""
         if not self.t.page.footer:
             return
-        lang = self.t.lang
-        tree = s.shapes._spTree
-        ftr_id = s.shapes._next_shape_id
-        tree.append(
-            parse_xml(
-                f'<p:sp {_NSDECL}><p:nvSpPr><p:cNvPr id="{ftr_id}" name="頁尾"/><p:cNvSpPr><a:spLocks noGrp="1"/></p:cNvSpPr>'
-                f'<p:nvPr><p:ph type="ftr" sz="quarter" idx="{template.IDX_FTR}"/></p:nvPr></p:nvSpPr><p:spPr/>'
-                f'<p:txBody><a:bodyPr/><a:lstStyle/><a:p><a:r><a:rPr lang="{lang}"/><a:t>{escape(self.short)}</a:t></a:r></a:p></p:txBody></p:sp>'
-            )
+        text = f'<a:rPr lang="{self.t.lang}"/><a:t>{{}}</a:t>'
+        number = (
+            '<a:fld id="{B6F15528-21DE-4FAA-801E-634DDDAF4B2B}" type="slidenum">' + text.format(self.n) + "</a:fld>"
         )
-        tree.append(
-            parse_xml(
-                f'<p:sp {_NSDECL}><p:nvSpPr><p:cNvPr id="{ftr_id + 1}" name="頁碼"/><p:cNvSpPr><a:spLocks noGrp="1"/></p:cNvSpPr>'
-                f'<p:nvPr><p:ph type="sldNum" sz="quarter" idx="{template.IDX_SLDNUM}"/></p:nvPr></p:nvSpPr><p:spPr/>'
-                f'<p:txBody><a:bodyPr/><a:lstStyle/><a:p><a:fld id="{{B6F15528-21DE-4FAA-801E-634DDDAF4B2B}}" type="slidenum">'
-                f'<a:rPr lang="{lang}"/><a:t>{self.n}</a:t></a:fld></a:p></p:txBody></p:sp>'
-            )
+        parts = (
+            ("頁尾", "ftr", template.IDX_FTR, f"<a:r>{text.format(escape(self.short))}</a:r>"),
+            ("頁碼", "sldNum", template.IDX_SLDNUM, number),
         )
+        for sid, (name, kind, idx, run) in enumerate(parts, s.shapes._next_shape_id):
+            xml = (
+                f'<p:sp {_NSDECL}><p:nvSpPr><p:cNvPr id="{sid}" name="{name}"/><p:cNvSpPr><a:spLocks noGrp="1"/></p:cNvSpPr>'
+                f'<p:nvPr><p:ph type="{kind}" sz="quarter" idx="{idx}"/></p:nvPr></p:nvSpPr><p:spPr/>'
+                f"<p:txBody><a:bodyPr/><a:lstStyle/><a:p>{run}</a:p></p:txBody></p:sp>"
+            )
+            s.shapes._spTree.append(parse_xml(xml))
 
     # ---- 頁面 ----
 
@@ -313,25 +312,12 @@ class Deck:
         for kind, kw in tail:
             REGISTRY[kind].draw(t, s, bottom - lay.note_h, lay.note_h, ctx, **kw)
         if lede:
-            box = text_box(
-                t, s, lay.left, t.frame.lede_y, lay.width, lay.lede_h, lede, size=t.type.lede, color=t.gray, space=0
-            )
+            box = text_box(t, s, lay.left, t.frame.lede_y, lay.width, lay.lede_h, lede, size=t.type.lede, color=t.gray)
             box.name = "標題下資料列"
         if source:
             pad = lay.source_h - t.type.source / 72 * t.type.line_em
-            box = text_box(
-                t,
-                s,
-                lay.left,
-                lay.bottom - lay.source_h + pad,
-                lay.width,
-                lay.source_h - pad,
-                source,
-                size=t.type.source,
-                color=t.gray,
-                space=0,
-            )
-            box.name = "資料來源"
+            sy, sh, size = lay.bottom - lay.source_h + pad, lay.source_h - pad, t.type.source
+            text_box(t, s, lay.left, sy, lay.width, sh, source, size=size, color=t.gray).name = "資料來源"
         self._footer(s)
 
     def save(self, path: str | Path) -> None:

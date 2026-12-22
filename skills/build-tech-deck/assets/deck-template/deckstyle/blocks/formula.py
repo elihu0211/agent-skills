@@ -1,6 +1,6 @@
 """`formula`：把一條算式畫成置中的大字，附代入數字與逐項符號說明；高度依內容。
 
-一塊淡底面板，由上而下：公式名稱（語義字色）、算式（粗體墨色大字）、代入數字（一般字）、符號說明列
+一塊淡底面板，由上而下：公式名稱（粗體小字）、算式（粗體墨色大字）、代入數字（一般字）、符號說明列
 （每項是粗體符號加灰字白話）。每個區塊都選填，只留 `expr`；面板寬等於版心，算式不折行，放不下就縮短或拆成兩行，
 不調字級。面板只包住這些字：它是主圖下面的輔助，不做成和第二張主圖一樣高的方塊。
 """
@@ -13,7 +13,7 @@ from typing import Any
 from pptx.enum.shapes import MSO_SHAPE
 from pptx.enum.text import PP_ALIGN
 
-from ..draw import note_colors, outline, text_box
+from ..draw import outline, text_box
 from ..measure import line_height
 from ..schema import STR, TEXT
 from ..spec import SpecError, as_lines
@@ -88,7 +88,7 @@ def draw(
     panel = outline(t, slide, MSO_SHAPE.ROUNDED_RECTANGLE, x, y, w, box_h, kind)
     panel.adjustments[0] = min(0.5, t.radius_pt / 72.0 / box_h)  # 圓角同卡片：半徑取 geometry.radius-pt
     inner_x, inner_w = x + _PAD_X, w - 2 * _PAD_X
-    _, head = note_colors(t, kind)
+
     cy = y + pad
 
     def put(
@@ -103,7 +103,7 @@ def draw(
         return height_
 
     if title:
-        cy += put(title, t_size, head, True, inner_x, inner_w, cy) + _GAP_TITLE
+        cy += put(title, t_size, t.ink, True, inner_x, inner_w, cy) + _GAP_TITLE
     cy += put(expr, e_size, t.ink, True, inner_x, inner_w, cy)
     if plug:
         cy += _GAP_PLUG + put(plug, p_size, t.ink, False, inner_x, inner_w, cy + _GAP_PLUG)

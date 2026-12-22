@@ -102,10 +102,8 @@ def test_nice_ticks_cover_the_range_with_round_steps() -> None:
     assert nice_step(0.7) == 1 and nice_step(1.1) == 2 and nice_step(3) == 5
 
 
-def test_resolve_axis_pins_explicit_bounds_and_includes_zero_when_asked() -> None:
+def test_resolve_axis_pins_explicit_bounds() -> None:
     assert resolve_axis([3, 9], 0, 12)[:2] == (0, 12)
-    lo, hi, _ = resolve_axis([3, 9], None, None, zero=True)
-    assert lo <= 0 < hi
     with pytest.raises(SpecError, match="vmin 須小於 vmax"):
         resolve_axis([1, 2], 5, 1)
 

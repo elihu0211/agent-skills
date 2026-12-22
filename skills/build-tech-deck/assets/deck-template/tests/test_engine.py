@@ -21,6 +21,7 @@ from pptx.util import Inches, Pt
 from deckstyle import blocks, design, engine, lint
 from deckstyle.blocks import Context, floor_height
 from deckstyle.blocks._base import side_width
+from deckstyle.blocks._plot import format_value
 from deckstyle.draw import stack_need
 from deckstyle.measure import line_height, text_em
 from deckstyle.spec import SpecError
@@ -1089,7 +1090,7 @@ def test_stacked_charts_share_side_and_label_columns(build_spec: Build) -> None:
 
 def test_bar_chart_reserves_room_for_value_labels() -> None:
     """資料標籤的估寬看數字格式：小數位、千分位、百分比。"""
-    assert blocks.chart._value_text(0.788, "0.000") == "0.788"
-    assert blocks.chart._value_text(1234.5, "#,##0.0") == "1,234.5"
-    assert blocks.chart._value_text(0.452, "0.0%") == "45.2%"
-    assert blocks.chart._value_text(3.0, "General") == "3"
+    assert format_value(0.788, "0.000") == "0.788"
+    assert format_value(1234.5, "#,##0.0") == "1,234.5"
+    assert format_value(0.452, "0.0%") == "45.2%"
+    assert format_value(3.0, "General") == "3"

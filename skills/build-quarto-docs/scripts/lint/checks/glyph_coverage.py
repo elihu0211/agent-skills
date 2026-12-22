@@ -34,18 +34,19 @@ HINT = (
     "在品牌檔把 base 寫成「英數字型, 中文字型」兩套，英數那套選涵蓋它們的字型（doctor.py 會確認裝了沒）。"
 )
 
-#: xeCJK 3.10.6（xeCJK.sty 的 \c__xeCJK_CJK_chars_clist）預設歸為 CJK 的區段：交給中文字型
-_CJK_RANGES = (
+#: xeCJK 預設歸為 CJK 的區段（xeCJK.sty 的 \c__xeCJK_CJK_chars_clist）：交給中文字型。
+#: 2026-12-22 核對 3.11.0；tests/test_upstream.py 拿它和這台機器裝的版本比對
+CJK_RANGES = (
     (0x02EA, 0x02EB), (0x2E80, 0x2FDF), (0x2FF0, 0x2FFF), (0x3000, 0x4DBF), (0x4DC0, 0x9FFF),
     (0xA000, 0xA4CF), (0xAC00, 0xD7AF), (0xF900, 0xFAFF), (0xFE10, 0xFE1F), (0xFE30, 0xFE4F),
     (0xFF00, 0xFFEF), (0x16FE0, 0x18DFF), (0x1AFF0, 0x1B2FF), (0x1F200, 0x1F2FF), (0x20000, 0x2A6DF),
     (0x2A700, 0x2EE5F), (0x2F800, 0x2FA1F), (0x30000, 0x3347F),
 )
-#: 同一版的 FullLeft、FullRight 標點（OP、PR、CL、NS、EX、IS、PO 與連接號）中落在上面區段以外的：也交給中文字型
-_CJK_PUNCT = frozenset({
+#: 全形標點（FullLeft、FullRight 兩類）中落在上面區段以外的：也交給中文字型
+CJK_PUNCT = frozenset({
     0x2018, 0x201C, 0x00B7, 0x2019, 0x201D, 0x2013, 0x2014, 0x2025, 0x2026, 0x2027, 0x2E3A,
     0xFE59, 0xFE5B, 0xFE5D, 0xFE69, 0xFE50, 0xFE52, 0xFE5A, 0xFE5C, 0xFE5E, 0xFE54, 0xFE55,
-    0xFE56, 0xFE57, 0xFE6A, 0xFF65,
+    0xFE56, 0xFE57, 0xFE6A,
 })
 #: 不佔字形的控制字元：異體字選擇器、零寬字元與方向控制交給字型的 shaping，不必在字元表裡
 _NO_GLYPH = re.compile(r"[\u200b-\u200f\u2060-\u2064\ufe00-\ufe0f\U000e0100-\U000e01ef]")
@@ -70,7 +71,7 @@ ROLE_NAMES = {"body": "正文", "heading": "標題", "code": "程式碼"}
 
 def is_cjk(cp: int) -> bool:
     """xeCJK 預設把這個字元交給中文字型嗎。"""
-    return cp in _CJK_PUNCT or any(lo <= cp <= hi for lo, hi in _CJK_RANGES)
+    return cp in CJK_PUNCT or any(lo <= cp <= hi for lo, hi in CJK_RANGES)
 
 
 def _blank(m: re.Match) -> str:

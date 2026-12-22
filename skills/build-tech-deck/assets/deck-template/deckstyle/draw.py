@@ -7,7 +7,7 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from typing import Any
 
 from pptx.dml.color import RGBColor
@@ -17,6 +17,7 @@ from pptx.enum.text import MSO_ANCHOR, PP_ALIGN
 from pptx.oxml.ns import qn
 from pptx.util import Inches, Pt
 
+from ._brand_common import contrast_ratio
 from .measure import line_height, text_em, wrap_count
 from .spec import SEMANTIC, SpecError, as_lines
 from .theme import Theme
@@ -51,6 +52,17 @@ def alt_text(shape: Any, text: str) -> None:
     shape._element.xpath(".//p:cNvPr")[0].set("descr", text)
 
 
+def plain_box(slide: Any, x: float, y: float, w: float, h: float, anchor: MSO_ANCHOR | None = None) -> Any:
+    """沒有內距、會折行的空文字框；`anchor` 省略時不寫垂直對齊。"""
+    tb = slide.shapes.add_textbox(Inches(x), Inches(y), Inches(w), Inches(h))
+    tf = tb.text_frame
+    tf.word_wrap = True
+    if anchor is not None:
+        tf.vertical_anchor = anchor
+    tf.margin_left = tf.margin_right = tf.margin_top = tf.margin_bottom = 0
+    return tb
+
+
 def text_box(
     t: Theme,
     slide: Any,
@@ -70,12 +82,8 @@ def text_box(
     line_spacing: float = 1.15,
 ) -> Any:
     color = color or t.ink
-    tb = slide.shapes.add_textbox(Inches(x), Inches(y), Inches(w), Inches(h))
+    tb = plain_box(slide, x, y, w, h, anchor)
     tf = tb.text_frame
-    tf.word_wrap = True
-    tf.vertical_anchor = anchor
-    tf.margin_left = tf.margin_right = 0
-    tf.margin_top = tf.margin_bottom = 0
     items = [paras] if isinstance(paras, str) else list(paras)
     for i, text in enumerate(items):
         p = tf.paragraphs[0] if i == 0 else tf.add_paragraph()
@@ -243,6 +251,17 @@ def _insets(tf: Any, pad_x: float, top: float, bottom: float, *, align: PP_ALIGN
     tf.margin_top, tf.margin_bottom = Inches(top), Inches(bottom)
 
 
+def center_text(t: Theme, shape: Any, text: str, size: float, color: RGBColor) -> None:
+    """在形狀正中央寫一行粗體字：不留內距、不折行（徽章、標籤、熱圖的格子）。"""
+    tf = shape.text_frame
+    tf.word_wrap = False
+    tf.vertical_anchor = MSO_ANCHOR.MIDDLE
+    tf.margin_left = tf.margin_right = tf.margin_top = tf.margin_bottom = 0
+    p = tf.paragraphs[0]
+    p.alignment = PP_ALIGN.CENTER
+    runs(t, p, text, size, color, bold=True)
+
+
 def badge(
     t: Theme,
     slide: Any,
@@ -257,29 +276,22 @@ def badge(
     line_color: RGBColor | None = None,
 ) -> Any:
     """繪製圓形序號或狀態徽章（置中於 cx, cy），直徑 `d` 英吋、字級 `fs` pt。"""
-    fill, ink = fill or t.ink, ink or t.white
+    fill = fill or t.ink
     sh = _shape(slide, MSO_SHAPE.OVAL, cx - d / 2, cy - d / 2, d, d, fill, line_color or fill, t.line_normal)
-    tf = sh.text_frame
-    tf.word_wrap = False
-    tf.vertical_anchor = MSO_ANCHOR.MIDDLE
-    tf.margin_left = tf.margin_right = tf.margin_top = tf.margin_bottom = 0
-    p = tf.paragraphs[0]
-    p.alignment = PP_ALIGN.CENTER
-    runs(t, p, text, fs, ink, bold=True)
+    center_text(t, sh, text, fs, ink or t.white)
     return sh
+
+
+def pill_w(text: str) -> float:
+    """節點圖上的膠囊徽章放得下這些字的寬（英吋）：全形字算 1.35、半形算 0.72 個 0.11 吋的字寬，兩側共留 0.16 吋。"""
+    return 0.16 + 0.11 * sum(1.35 if ord(c) > 127 else 0.72 for c in text)
 
 
 def pill(t: Theme, slide: Any, x: float, y: float, w: float, h: float, text: str, *, kind: str, fs: float) -> Any:
     """繪製狀態標籤：圓角取 geometry.radius-pt（2px 以內），不做膠囊形。"""
     spec = t.cards.get(kind, t.cards["gray"])
     sh = _rounded(t, slide, x, y, w, h, spec.fill, spec.line, t.line_normal)
-    tf = sh.text_frame
-    tf.word_wrap = False
-    tf.vertical_anchor = MSO_ANCHOR.MIDDLE
-    tf.margin_left = tf.margin_right = tf.margin_top = tf.margin_bottom = 0
-    p = tf.paragraphs[0]
-    p.alignment = PP_ALIGN.CENTER
-    runs(t, p, text, fs, spec.head, bold=True)
+    center_text(t, sh, text, fs, spec.head)
     return sh
 
 
@@ -422,13 +434,12 @@ _NOTE_GAP = 0.34  # 註記之間的距離上限（英吋）
 _NOTE_GAP_MIN = 0.12  # 註記之間的距離下限（英吋）：再擠，上一則的末行就貼到下一則的上緣線
 
 
-def note_colors(t: Theme, kind: str | None) -> tuple[RGBColor, RGBColor]:
-    """註記的（上緣線色, 標題色）：語義 kind（含 `_fill`）上緣線取色族本色，`dark`、`solid_dark` 取墨色，
-    其餘（gray、white）是中性灰線；標題一律墨色，同方框（`Card.head`）。"""
+def note_color(t: Theme, kind: str | None) -> RGBColor:
+    """註記上緣線的顏色：語義 kind（含 `_fill`）取色族本色，`dark`、`solid_dark` 取墨色，其餘（gray、white）是中性灰線。"""
     base = (kind or "gray").removesuffix("_fill")
     if base in t.tones:
-        return t.tones[base].line, t.ink
-    return (t.ink, t.ink) if base in ("dark", "solid_dark") else (t.muted, t.ink)
+        return t.tones[base].line
+    return t.ink if base in ("dark", "solid_dark") else t.muted
 
 
 _BADGE_GAP = 0.14  # 標題與判定徽章之間的最小距離（英吋）
@@ -447,20 +458,12 @@ def badge_reserve(t: Theme, text: str, tfs: float) -> tuple[float, float, float]
 
 
 def note_height(
-    t: Theme,
-    w: float,
-    title: str,
-    body: str | Sequence[str] | None,
-    tfs: float,
-    bfs: float,
-    *,
-    bullet: bool = False,
-    rule: bool = True,
-    badge: str | None = None,
+    t: Theme, w: float, it: Mapping[str, Any], tfs: float, bfs: float, *, bullet: bool = False, rule: bool = True
 ) -> float:
     """`note` 以這些參數排版後佔的高度（英吋），含上緣線到標題的距離；有 `badge` 時標題讓出徽章的寬度。"""
-    cut = badge_reserve(t, badge, tfs)[2] if badge else 0.0
-    return (_NOTE_RULE if rule else 0.0) + card_text_height(t, w, title, body, tfs, bfs, bullet, pad_x=0, title_cut=cut)
+    cut = badge_reserve(t, it["badge"], tfs)[2] if it.get("badge") else 0.0
+    text_h = card_text_height(t, w, it["title"], it.get("body"), tfs, bfs, bullet, pad_x=0, title_cut=cut)
+    return (_NOTE_RULE if rule else 0.0) + text_h
 
 
 def note(
@@ -469,77 +472,55 @@ def note(
     x: float,
     y: float,
     w: float,
-    kind: str | None,
-    title: str,
-    body: str | Sequence[str] | None = None,
+    it: Mapping[str, Any],
     *,
     tfs: float,
     bfs: float,
     bullet: bool = False,
     rule: bool = True,
-    badge: str | None = None,
 ) -> float:
-    """一則註記：語義色的上緣細線、標題（語義字色）與說明，不畫外框、不填底；回傳佔的高度（英吋）。
+    """一則註記：語義色的上緣細線、標題與說明，不畫外框、不填底；回傳佔的高度（英吋）。
 
-    文字卡片一律畫成註記：方框只會把空白框起來，還和圖表搶視線。`rule=False` 不畫上緣線
-    （已有連線指過來的說明，如分層圖右側）。`badge` 是標題右側的判定徽章（如「未達標」）：
-    顏色跟著 `kind`，與標題第一行垂直置中；標題的折行寬度先扣掉徽章，兩者不會互壓。
+    `it` 是規格裡的一則：`title` 與選填的 `kind`、`body`、`badge`。文字卡片一律畫成註記：方框只會把空白框起來，
+    還和圖表搶視線。`rule=False` 不畫上緣線（已有連線指過來的說明，如分層圖右側）。`badge` 是標題右側的判定徽章
+    （如「未達標」）：顏色跟著 `kind`，與標題第一行垂直置中；標題的折行寬度先扣掉徽章，兩者不會互壓。
     """
-    line_color, head = note_colors(t, kind)
+    kind, badge = it.get("kind"), it.get("badge")
     if rule:
-        line(t, slide, x, y, w, color=line_color, weight=t.line_strong)
+        line(t, slide, x, y, w, color=note_color(t, kind), weight=t.line_strong)
     top = _NOTE_RULE if rule else 0.0
-    bw, bh, cut = badge_reserve(t, badge, tfs) if badge else (0.0, 0.0, 0.0)
-    th = card_text_height(t, w, title, body, tfs, bfs, bullet, pad_x=0, title_cut=cut)
-    tb = slide.shapes.add_textbox(Inches(x), Inches(y + top), Inches(w), Inches(th))
-    tf = tb.text_frame
-    tf.word_wrap = True
-    tf.margin_left = tf.margin_right = tf.margin_top = tf.margin_bottom = 0
-    items = as_lines(body)
+    th = note_height(t, w, it, tfs, bfs, bullet=bullet, rule=False)
+    tf = plain_box(slide, x, y + top, w, th).text_frame
+    items = as_lines(it.get("body"))
     p0 = tf.paragraphs[0]
     p0.space_after = Pt(_PARA_GAP if items else 0)
     p0.line_spacing = _TITLE_SPACING
+    bw, bh, cut = badge_reserve(t, badge, tfs) if badge else (0.0, 0.0, 0.0)
     if badge:
         p0._p.get_or_add_pPr().set("marR", str(int(Inches(cut))))  # 標題段右側讓出徽章，內文段不受影響
-    runs(t, p0, title, tfs, head, bold=True)
+    runs(t, p0, it["title"], tfs, t.ink, bold=True)
     for i, item in enumerate(items):
         p = tf.add_paragraph()
         p.space_after = Pt(_PARA_GAP if i < len(items) - 1 else 0)
         p.line_spacing = _BODY_SPACING
         runs(t, p, ("・" + item) if bullet else item, bfs, t.ink, bold=False)
     if badge:
-        first = line_height(tfs, t.type.line_em, _TITLE_SPACING)
-        pill(
-            t,
-            slide,
-            x + w - bw,
-            y + top + (first - bh) / 2,
-            bw,
-            bh,
-            badge,
-            kind=pill_kind(kind),
-            fs=min(t.type.label, tfs),
-        )
+        by = y + top + (line_height(tfs, t.type.line_em, _TITLE_SPACING) - bh) / 2
+        pill(t, slide, x + w - bw, by, bw, bh, badge, kind=pill_kind(kind), fs=min(t.type.label, tfs))
     return top + th
 
 
-def stack_need(
-    t: Theme,
-    w: float,
-    items: Sequence[dict[str, Any]],
-    bullet: bool,
-    tfs: float | None = None,
-    bfs: float | None = None,
-) -> float:
+def _stack_text_h(t: Theme, w: float, items: Sequence[Mapping[str, Any]], bullet: bool) -> float:
+    """論證欄各則註記的高度合計（英吋），不含則與則之間的距離。"""
+    return sum(note_height(t, w, it, t.type.panel_title, t.type.panel_body, bullet=bullet) for it in items)
+
+
+def stack_need(t: Theme, w: float, items: Sequence[Mapping[str, Any]], bullet: bool) -> float:
     """寬 w 的論證欄由上往下疊放這些註記，至少要多高（英吋）：各則的高度加上則與則之間的最小距離。
 
     `card_stack` 放不下就停在建置、各區塊靠它向引擎宣告最矮能畫多高（`Block.floor`），兩處同一個算法。
     """
-    tfs, bfs = tfs or t.type.panel_title, bfs or t.type.panel_body
-    heights = [
-        note_height(t, w, it["title"], it.get("body"), tfs, bfs, bullet=bullet, badge=it.get("badge")) for it in items
-    ]
-    return sum(heights) + _NOTE_GAP_MIN * max(0, len(items) - 1)
+    return _stack_text_h(t, w, items, bullet) + _NOTE_GAP_MIN * max(0, len(items) - 1)
 
 
 def stack_too_tall(need: float, room: float) -> SpecError:
@@ -557,42 +538,20 @@ def card_stack(
     y: float,
     w: float,
     h: float,
-    items: Sequence[dict[str, Any]],
+    items: Sequence[Mapping[str, Any]],
     bullet: bool,
-    gap: float | None = None,
 ) -> None:
-    """在 (x, y, w, h) 內由上往下疊放論證註記（右側論證欄）；item 的 kind、title、body 與規格同名。
+    """在 (x, y, w, h) 內由上往下疊放論證註記（右側論證欄），貼著圖表上緣排，讀者的視線從圖直接走到解讀。
 
-    每則註記是語義色的上緣細線、標題（語義字色）與說明，不畫外框、不撐滿高度：方框只會把空白框起來，
-    註記貼著圖表上緣排，讀者的視線從圖直接走到解讀。放不下 `gap` 的間距時，間距縮到剛好放得下，最小 `_NOTE_GAP_MIN`；連最小距離都放不下就停在建置（`stack_need`）。
+    間距是 `_NOTE_GAP`，放不下時縮到剛好放得下，最小 `_NOTE_GAP_MIN`；連最小距離都放不下就停在建置（`stack_need`）。
     """
-    tfs, bfs = t.type.panel_title, t.type.panel_body
     need = stack_need(t, w, items, bullet)
     if h < need - 1e-6:
         raise stack_too_tall(need, h)
-    heights = [
-        note_height(t, w, it["title"], it.get("body"), tfs, bfs, bullet=bullet, badge=it.get("badge")) for it in items
-    ]
-    room = h - sum(heights)
-    want = _NOTE_GAP if gap is None else gap
-    step = min(want, room / (len(items) - 1)) if len(items) > 1 else 0.0
-    cy = y
+    room = h - _stack_text_h(t, w, items, bullet)
+    step = min(_NOTE_GAP, room / (len(items) - 1)) if len(items) > 1 else 0.0
     for it in items:
-        used = note(
-            t,
-            slide,
-            x,
-            cy,
-            w,
-            it.get("kind", "gray"),
-            it["title"],
-            it.get("body"),
-            tfs=tfs,
-            bfs=bfs,
-            bullet=bullet,
-            badge=it.get("badge"),
-        )
-        cy += used + step
+        y += note(t, slide, x, y, w, it, tfs=t.type.panel_title, bfs=t.type.panel_body, bullet=bullet) + step
 
 
 # ---- 依 kind 取色 ----
@@ -619,6 +578,11 @@ def kind_line(t: Theme, kind: str | None) -> RGBColor:
 def kind_head(t: Theme, kind: str | None) -> RGBColor:
     """語義 kind 的白底小字色；其餘用墨色。"""
     return t.tones[kind].text if kind is not None and kind in t.tones else t.ink
+
+
+def best_ink(t: Theme, fill: RGBColor) -> RGBColor:
+    """寫在 `fill` 底色上的字色：墨色與白色中對比較高的那個。"""
+    return max((t.ink, t.white), key=lambda c: contrast_ratio(f"#{c}", f"#{fill}"))
 
 
 def badge_fill(t: Theme, kind: str | None) -> RGBColor:
