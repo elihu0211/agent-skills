@@ -284,11 +284,11 @@ def read_context(
     session_key = {"cursor": "conversation_id", "antigravity": "conversationId"}.get(resolved, "session_id")
     session = data.get(session_key)
     host = _host_of(data)
-    turn_end = hosts().get(host or "", {}).get("turn_end")
+    turn_end = hosts().get(host or "", {}).get("turn_end", {})
     interrupted = event == "stop" and (
         str(data.get("terminationReason")) in AGY_INTERRUPTED
         if agy
-        else turn_end is not None and data.get("reason") not in (None, turn_end)
+        else any(data.get(key) not in (None, value) for key, value in turn_end.items())
     )
 
     return HookContext(

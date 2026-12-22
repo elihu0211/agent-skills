@@ -147,6 +147,15 @@ def test_grok_preset_tools_name_their_fields_differently(monkeypatch: pytest.Mon
     assert (c.files, c.content) == ((WORK / "a.md",), "x\n")
 
 
+@pytest.mark.parametrize(("status", "interrupted"), [("completed", False), ("aborted", True), ("error", True)])
+def test_desktop_grok_stop_after_a_cancelled_turn_asks_for_nothing(monkeypatch, capsys, status: str, interrupted: bool) -> None:
+    feed(monkeypatch, {"cursor_version": "3.0", "conversation_id": "c1", "status": status, "loop_count": 0})
+    c = hr.read_context(adapter="cursor", event="stop")
+    assert c.interrupted is interrupted
+    hr.emit_fail(c, "壞")
+    assert ("followup_message" in capsys.readouterr().out) is not interrupted
+
+
 @pytest.mark.parametrize(("reason", "interrupted"), [({}, False), ({"reason": "end_turn"}, False), ({"reason": "shutdown"}, True)])
 def test_grok_stop_at_session_end_is_not_a_finished_turn(monkeypatch, capsys, reason: dict, interrupted: bool) -> None:
     feed(monkeypatch, grok(**reason))
