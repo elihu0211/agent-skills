@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import tempfile
 from collections.abc import Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
@@ -52,27 +52,18 @@ class Result:
         }
 
 
-def _lint(
-    spec: Mapping[str, Any], pptx: Path
-) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]]]:
-    cfg = spec.get("lint", {})
-    return (
-        lint.lint_wrap(pptx),
-        lint.lint_names(pptx, cfg.get("deny", ()), cfg.get("allow", ()), True),
-        lint.lint_overlap(pptx),
-    )
-
-
 def build(spec: Mapping[str, Any], out: Path, base: Path, *, run_lint: bool = True) -> Result:
     """建出 `out` 並跑檢查（`run_lint=False` 只建置）。`base` 是簡報目錄：圖片路徑與品牌都從這裡找。"""
     pages = engine.build(spec, out, base, Theme.load(base, spec["lang"]))
-    wrap, names, overlap = _lint(spec, out) if run_lint else ([], [], [])
-    return Result(out, pages, wrap, names, overlap)
+    if not run_lint:
+        return Result(out, pages)
+    cfg = spec.get("lint", {})
+    names = lint.lint_names(out, cfg.get("deny", ()), cfg.get("allow", ()))
+    return Result(out, pages, lint.lint_wrap(out), names, lint.lint_overlap(out))
 
 
 def check(spec: Mapping[str, Any], delivered: Path, base: Path, *, run_lint: bool = True) -> Result:
     """建到暫存檔跑同樣的檢查，再與交付檔 `delivered` 逐成員比對；不寫入 `delivered`。"""
     with tempfile.TemporaryDirectory(prefix="deck-check-") as tmp:
         built = build(spec, Path(tmp) / "check.pptx", base, run_lint=run_lint)
-        stale = verify.stale_reason(built.output, delivered)
-    return Result(delivered, built.pages, built.wrap, built.names, built.overlap, stale)
+        return replace(built, output=delivered, stale=verify.stale_reason(built.output, delivered))

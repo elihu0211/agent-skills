@@ -348,7 +348,7 @@ def test_float_adjacency_fingerprints_ignore_latex_noise():
 def test_mermaid_checks_theme_colors_and_sequence_rect(repo: Path, lib: Path):
     good = write(
         lib / "01-good.md",
-        "# 圖\n\n```mermaid\n---\nconfig:\n  look: neo\n---\nflowchart LR\n"
+        "# 圖\n\n```mermaid\nflowchart LR\n"
         '    subgraph S1["接入"]\n        A --> B\n    end\n'
         "    style S1 fill:transparent,stroke:#2563EB,stroke-width:1.5px\n```\n",
     )

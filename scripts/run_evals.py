@@ -7,6 +7,7 @@
 另外跑 evals/_negatives.json 的對照情境，量測誤觸發。
 
 每次都在全新的暫時 git repo 裡執行，只放進版控裡的技能檔（與消費端安裝到的內容相同）。
+情境的 `setup`（檔案、分支、遠端、未提交的變更）先建好才開始，格式見 scripts/_eval_setup.py；建不出來那次算錯誤。
 claude 以 plan 模式並禁用 Bash、Edit、Write；codex 以 read-only 沙箱；gemini 與自訂指令沿用該 CLI 的預設。
 除 claude 讀串流事件外，其餘 runner 以輸出中出現 `skills/<名稱>/SKILL.md` 判定載入，可能低估。
 
@@ -34,6 +35,7 @@ from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+from _eval_setup import SetupError, build
 from _repo import ROOT, eval_files, negatives, utf8_stdio
 
 _SKILL_PATH_RE = re.compile(r"skills[/\\]([a-z0-9-]+)[/\\]SKILL\.md")
@@ -160,25 +162,11 @@ def run_once(
     """回傳這次對話裡被呼叫的技能名稱集合；逾時回傳 {"<timeout>"}，出錯回傳 {"<error: …>"}。"""
     with tempfile.TemporaryDirectory() as tmp:
         tmp_path = Path(tmp)
-        subprocess.run(["git", "init", "-q", "-b", "main", tmp], check=True)
         _stage_skills(tmp_path)
-
-        setup = setup or {}
-        for rel, text in (setup.get("files") or {}).items():
-            (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
-            (tmp_path / rel).write_text(text, encoding="utf-8")
-        git = ["git", "-C", tmp, "-c", "user.name=eval", "-c", "user.email=eval@example.com"]
-        subprocess.run([*git, "add", "-A"], check=True)
-        subprocess.run([*git, "commit", "-q", "--allow-empty", "-m", "init"], check=True)
-        for br in setup.get("branches") or []:
-            subprocess.run([*git, "branch", br], check=True)
-        for i, br in enumerate(setup.get("worktrees") or []):
-            subprocess.run([*git, "worktree", "add", "-q", "-b", br, str(tmp_path / ".wt" / f"wt{i}")], check=True)
-        if setup.get("checkout"):
-            subprocess.run([*git, "switch", "-q", "-c", setup["checkout"]], check=True)
-        for rel, text in (setup.get("dirty") or {}).items():
-            (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
-            (tmp_path / rel).write_text(text, encoding="utf-8")
+        try:
+            build(tmp_path, setup or {})
+        except SetupError as e:
+            return {f"<error: setup {e}>"}
 
         cmd = _build_runner_cmd(runner, query, model, runner_cmd, tmp_path)
         try:

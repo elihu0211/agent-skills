@@ -63,10 +63,9 @@ def _emu(inches: float) -> int:
 
 
 def _fill(color: str | None) -> str:
-    """文字色：None 用主題的 tx1（＝品牌 foreground）。"""
-    if color is None:
-        return '<a:solidFill><a:schemeClr val="tx1"/></a:solidFill>'
-    return f'<a:solidFill><a:srgbClr val="{color}"/></a:solidFill>'
+    """純色填滿；文字色寫 None 就用主題的 tx1（＝品牌 foreground）。"""
+    clr = f'<a:srgbClr val="{color}"/>' if color else '<a:schemeClr val="tx1"/>'
+    return f"<a:solidFill>{clr}</a:solidFill>"
 
 
 def _lvl(
@@ -153,13 +152,12 @@ def _panel(ids: _Ids, name: str, x: float, y: float, w: float, h: float, color: 
     return (
         f'<p:sp><p:nvSpPr><p:cNvPr id="{ids()}" name="{name}"/><p:cNvSpPr/><p:nvPr userDrawn="1"/></p:nvSpPr>'
         f'<p:spPr>{_xfrm(x, y, w, h)}<a:prstGeom prst="rect"><a:avLst/></a:prstGeom>'
-        f'<a:solidFill><a:srgbClr val="{color}"/></a:solidFill><a:ln><a:noFill/></a:ln></p:spPr></p:sp>'
+        f"{_fill(color)}<a:ln><a:noFill/></a:ln></p:spPr></p:sp>"
     )
 
 
 def _parse(fragment: str) -> list[Any]:
-    root = etree.fromstring(f"<r {_NSDECL}>{fragment}</r>")
-    return list(root)
+    return list(etree.fromstring(f"<r {_NSDECL}>{fragment}</r>"))
 
 
 def _replace_tree(sp_tree: Any, fragment: str) -> None:
@@ -265,24 +263,18 @@ def _tx_styles(t: Theme) -> str:
 
 def _footer_phs(t: Theme, ids: _Ids, *, with_geom: bool) -> str:
     """日期、頁尾文字、頁碼三個 placeholder。母片給位置與字樣，版面與頁面繼承。"""
-    mute = _hex(t, "slate-mute")
-    lay, size = t.layout, t.type.footer
-    y, h = lay.footer_text, 0.25
-    geoms = (
-        ((lay.right - 4.4, y, 3.2, h), (lay.left, y, 8.0, h), (lay.right - 1.0, y, 1.0, h))
-        if with_geom
-        else (None, None, None)
-    )
-    anchor = "ctr" if with_geom else None
+    lay = t.layout
 
-    def ph(name: str, spec: str, i: int, algn: str, field: tuple[str, str] | None = None) -> str:
-        lst = _lvl(1, size, mute, algn=algn) if with_geom else ""
-        return _sp(t, ids, name, spec, "", geom=geoms[i], anchor=anchor, lst=lst, field=field)
+    def ph(name: str, spec: str, x: float, w: float, algn: str, field: tuple[str, str] | None = None) -> str:
+        if not with_geom:
+            return _sp(t, ids, name, spec, "", field=field)
+        geom, lst = (x, lay.footer_text, w, 0.25), _lvl(1, t.type.footer, _hex(t, "slate-mute"), algn=algn)
+        return _sp(t, ids, name, spec, "", geom=geom, anchor="ctr", lst=lst, field=field)
 
     return (
-        ph("日期", 'type="dt" sz="half" idx="10"', 0, "r", ("datetimeFigureOut", "2026/1/1"))
-        + ph("頁尾", f'type="ftr" sz="quarter" idx="{IDX_FTR}"', 1, "l")
-        + ph("頁碼", f'type="sldNum" sz="quarter" idx="{IDX_SLDNUM}"', 2, "r", ("slidenum", "‹#›"))
+        ph("日期", 'type="dt" sz="half" idx="10"', lay.right - 4.4, 3.2, "r", ("datetimeFigureOut", "2026/1/1"))
+        + ph("頁尾", f'type="ftr" sz="quarter" idx="{IDX_FTR}"', lay.left, 8.0, "l")
+        + ph("頁碼", f'type="sldNum" sz="quarter" idx="{IDX_SLDNUM}"', lay.right - 1.0, 1.0, "r", ("slidenum", "‹#›"))
     )
 
 
@@ -290,35 +282,18 @@ def _master(t: Theme, prs: PresentationType) -> None:
     master = prs.slide_master
     lay, fr = t.layout, t.frame
     ids = _Ids()
-    title = _sp(
-        t,
-        ids,
-        "標題",
-        'type="title"',
-        "按一下以編輯母片標題樣式",
-        geom=(lay.left, fr.title_y, lay.width, fr.title_h),
-        anchor="t",
-    )
-    body = _sp(
-        t,
-        ids,
-        "內文",
-        'type="body" idx="1"',
-        "按一下以編輯母片文字樣式",
-        geom=(lay.left, lay.top, lay.width, lay.bottom - lay.top),
-        anchor="t",
-    )
-    parts = [title, body, _footer_phs(t, ids, with_geom=True)]
+    title_at = (lay.left, fr.title_y, lay.width, fr.title_h)
+    body_at = (lay.left, lay.top, lay.width, lay.bottom - lay.top)
+    title = _sp(t, ids, "標題", 'type="title"', "按一下以編輯母片標題樣式", geom=title_at, anchor="t")
+    body = _sp(t, ids, "內文", 'type="body" idx="1"', "按一下以編輯母片文字樣式", geom=body_at, anchor="t")
     tree = master._element.find("p:cSld/p:spTree", NS)
-    _replace_tree(tree, "".join(parts))
+    _replace_tree(tree, title + body + _footer_phs(t, ids, with_geom=True))
     # 投影片底色取色票的 paper；語義色 background 留給 Quarto 文件（Typst 以它當紙張底色，文件要白紙）
     c_sld = master._element.find("p:cSld", NS)
     assert c_sld is not None
     for old_bg in c_sld.findall("p:bg", NS):
         c_sld.remove(old_bg)
-    bg_hex = t.brand.hex("paper")
-    fill = f'<a:solidFill><a:srgbClr val="{bg_hex}"/></a:solidFill><a:effectLst/>'
-    c_sld.insert(0, _parse(f"<p:bg><p:bgPr>{fill}</p:bgPr></p:bg>")[0])
+    c_sld.insert(0, _parse(f"<p:bg><p:bgPr>{_fill(_hex(t, 'paper'))}<a:effectLst/></p:bgPr></p:bg>")[0])
     old = master._element.find("p:txStyles", NS)
     assert old is not None
     master._element.replace(old, _parse(_tx_styles(t))[0])
@@ -331,16 +306,10 @@ def _ref_ph(
     t: Theme, ids: _Ids, y: float, size: float, w: float = 9.5, prompt: str = "章節標籤", x: float | None = None
 ) -> str:
     """章節標籤與封面眉標：主色粗體小字，內容頁在標題上方。"""
-    lst = _lvl(1, size, _hex(t, "blue-text"), bold=True)
+    ph = f'type="body" sz="quarter" idx="{IDX_REF}"'
+    geom = (t.layout.left if x is None else x, y, w, 0.25)
     return _sp(
-        t,
-        ids,
-        "章節標籤",
-        f'type="body" sz="quarter" idx="{IDX_REF}"',
-        prompt,
-        geom=(t.layout.left if x is None else x, y, w, 0.25),
-        lst=lst,
-        anchor="t",
+        t, ids, "章節標籤", ph, prompt, geom=geom, lst=_lvl(1, size, _hex(t, "blue-text"), bold=True), anchor="t"
     )
 
 
@@ -357,16 +326,8 @@ def _sub_ph(
     line: float = 0.0,
 ) -> str:
     lst = _lvl(1, size, _hex(t, "slate"), line=_pct(t, line) if line else None)
-    return _sp(
-        t,
-        ids,
-        "副標",
-        f'type="{ptype}" idx="{IDX_SUB}"',
-        prompt,
-        geom=(t.layout.left if x is None else x, y, w or t.layout.width, h),
-        lst=lst,
-        anchor="t",
-    )
+    geom = (t.layout.left if x is None else x, y, w or t.layout.width, h)
+    return _sp(t, ids, "副標", f'type="{ptype}" idx="{IDX_SUB}"', prompt, geom=geom, lst=lst, anchor="t")
 
 
 def _meta_ph(t: Theme, ids: _Ids, prompt: str, x: float | None = None, w: float | None = None) -> str:
@@ -375,11 +336,9 @@ def _meta_ph(t: Theme, ids: _Ids, prompt: str, x: float | None = None, w: float 
     lst = _lvl(1, ty.cover_author, bold=True) + _lvl(
         2, ty.cover_meta, _hex(t, "slate-mute"), before_pt=ty.cover_meta / 3
     )
-    return _sp(
-        t, ids, "底部說明", f'type="body" sz="quarter" idx="{IDX_META}"', prompt,
-        geom=(t.layout.left if x is None else x, fr.meta_y, t.layout.width if w is None else w, fr.meta_h),
-        lst=lst, anchor="t",
-    )  # fmt: skip
+    ph = f'type="body" sz="quarter" idx="{IDX_META}"'
+    geom = (t.layout.left if x is None else x, fr.meta_y, t.layout.width if w is None else w, fr.meta_h)
+    return _sp(t, ids, "底部說明", ph, prompt, geom=geom, lst=lst, anchor="t")
 
 
 def _layout_trees(t: Theme) -> dict[str, tuple[str, str, bool]]:
@@ -438,32 +397,12 @@ def _layout_trees(t: Theme) -> dict[str, tuple[str, str, bool]]:
         True,
     )  # fmt: skip
 
-    ids = _Ids()  # 區塊圖表頁
-    out["Title Only"] = (
-        "titleOnly",
-        "".join(
-            [
-                _sp(t, ids, "標題", 'type="title"', "按一下以編輯標題"),
-                _ref_ph(t, ids, fr.ref_y, ty.slide_ref),
-                _footer_phs(t, ids, with_geom=False),
-            ]
-        ),
-        True,
-    )
-
-    ids = _Ids()  # 標題與內容
-    out["Title and Content"] = (
-        "obj",
-        "".join(
-            [
-                _sp(t, ids, "標題", 'type="title"', "按一下以編輯標題"),
-                _ref_ph(t, ids, fr.ref_y, ty.slide_ref),
-                _sp(t, ids, "內容", f'idx="{IDX_BODY}"', "按一下以編輯文字"),
-                _footer_phs(t, ids, with_geom=False),
-            ]
-        ),
-        True,
-    )
+    for name, kind in (("Title Only", "titleOnly"), ("Title and Content", "obj")):
+        ids = _Ids()
+        tree = _sp(t, ids, "標題", 'type="title"', "按一下以編輯標題") + _ref_ph(t, ids, fr.ref_y, ty.slide_ref)
+        if kind == "obj":
+            tree += _sp(t, ids, "內容", f'idx="{IDX_BODY}"', "按一下以編輯文字")
+        out[name] = (kind, tree + _footer_phs(t, ids, with_geom=False), True)
 
     ids = _Ids()
     out["Blank"] = ("blank", _footer_phs(t, ids, with_geom=False), True)

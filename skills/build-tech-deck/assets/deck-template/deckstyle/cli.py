@@ -37,7 +37,7 @@ from .theme import Theme
 
 TEMPLATES_DIR = Path(__file__).with_name("templates")
 DEFAULT_TEMPLATE = "default"
-TEMPLATE_DIR = TEMPLATES_DIR / DEFAULT_TEMPLATE
+
 _ABOUT = "# 範本："  # 每個範本 deck.yml 的第一行：一句話說明它示範什麼，`deckstyle new --list` 照印
 SPEC_FILES = ("deck.yml", "deck.yaml")  # 傳目錄時依序找
 SPEC_NAME = SPEC_FILES[0]
@@ -45,6 +45,10 @@ SPEC_NAME = SPEC_FILES[0]
 
 class CliError(Exception):
     """用法或環境錯誤（檔案不存在、目標已有檔案…）；訊息直接印給使用者。"""
+
+
+_SPEC_ERRORS = (SpecError, brand.BrandError, design.DesignError)
+_ENV_ERRORS = (CliError, ExportError, PreviewError, readme.ReadmeError)
 
 
 def find_spec(path: Path) -> Path:
@@ -84,21 +88,6 @@ def _print_lint(issues: list[str], summary: list[str]) -> None:
         print(line)
     for line in summary:
         print(line, file=sys.stderr)
-
-
-def _lint_file(
-    pptx: Path, deny: Sequence[str], allow: Sequence[str], safety: float | None, notes: bool, as_json: bool
-) -> int:
-    from . import lint
-
-    wrap = lint.lint_wrap(pptx, safety)
-    names = lint.lint_names(pptx, deny, allow, notes)
-    overlap = lint.lint_overlap(pptx)
-    if as_json:
-        print(json.dumps({"wrap": wrap, "names": names, "overlap": overlap}, ensure_ascii=False, indent=2))
-    else:
-        _print_lint(lint.issue_lines(wrap, names, overlap), lint.summary_lines(wrap, names, overlap))
-    return 1 if wrap or names or overlap else 0
 
 
 def _default_out(spec: dict[str, Any], base: Path) -> Path:
@@ -150,20 +139,24 @@ def cmd_build(args: argparse.Namespace) -> int:
 
 
 def cmd_lint(args: argparse.Namespace) -> int:
+    from . import lint
+
     status = 0
+    deny, allow = ([w for w in words.split(",") if w] for words in (args.deny, args.allow))
     for f in args.pptx:
         if not f.is_file():
             raise CliError(f"找不到檔案：{f}")
         if len(args.pptx) > 1:
             print(f"== {f}", file=sys.stderr)
-        status |= _lint_file(
-            f,
-            [w for w in args.deny.split(",") if w],
-            [w for w in args.allow.split(",") if w],
-            args.safety,
-            not args.no_notes,
-            args.json,
-        )
+        wrap = lint.lint_wrap(f, args.safety)
+        names = lint.lint_names(f, deny, allow, not args.no_notes)
+        overlap = lint.lint_overlap(f)
+        if args.json:
+            print(json.dumps({"wrap": wrap, "names": names, "overlap": overlap}, ensure_ascii=False, indent=2))
+        else:
+            _print_lint(lint.issue_lines(wrap, names, overlap), lint.summary_lines(wrap, names, overlap))
+        if wrap or names or overlap:
+            status = 1
     return status
 
 
@@ -220,7 +213,7 @@ def _watched(spec_path: Path, base: Path) -> list[Path]:
 
 
 def cmd_preview(args: argparse.Namespace) -> int:
-    from . import engine
+    from . import pipeline
     from .export import export_pdf
     from .preview import contact_sheets, render_pages, watch
 
@@ -230,28 +223,17 @@ def cmd_preview(args: argparse.Namespace) -> int:
         try:
             spec, base = load_spec(spec_path)
             out = args.output or _default_out(spec, base)
-            pages = engine.build(spec, out, base, Theme.load(base, spec["lang"]))
+            result = pipeline.build(spec, out, base)
             pdf = out.with_suffix(".pdf")
             export_pdf(out, pdf)
             shots = render_pages(pdf, out.parent / "preview", args.dpi)
             sheets = contact_sheets(shots, out.parent / "preview")
-            cfg = spec.get("lint", {})
-            lint_status = _lint_file(out, cfg.get("deny", ()), cfg.get("allow", ()), None, True, False)
-            print(
-                f"✓ 預覽（{pages} 頁）：{out.parent / 'preview'}（接觸表 {', '.join(p.name for p in sheets)}）",
-                file=sys.stderr,
-            )
-            if lint_status:
+            _print_lint(result.issues(), result.summary())
+            names = ", ".join(p.name for p in sheets)
+            print(f"✓ 預覽（{result.pages} 頁）：{out.parent / 'preview'}（接觸表 {names}）", file=sys.stderr)
+            if not result.ok:
                 print("lint 有違規，見上方", file=sys.stderr)
-        except (
-            SpecError,
-            brand.BrandError,
-            design.DesignError,
-            CliError,
-            ExportError,
-            PreviewError,
-            FileNotFoundError,
-        ) as e:
+        except (*_SPEC_ERRORS, *_ENV_ERRORS, FileNotFoundError) as e:
             if not args.watch:
                 raise
             print(f"✗ {e}", file=sys.stderr)  # 監看模式：印出錯誤，改好存檔後自動重試
@@ -300,18 +282,15 @@ def cmd_inspect(args: argparse.Namespace) -> int:
 
 def _theme_summary(t: Theme) -> str:
     b, lay = t.brand, t.layout
-    lines = [
+    return "\n".join([
         f"品牌：{b.name}（{b.path}）",
         f"字型：標題 {b.headings.latin}／{b.headings.ea}、內文 {b.base.latin}／{b.base.ea}、等寬 {b.monospace}",
         "語義色：" + "  ".join(f"{k}={v}" for k, v in b.color.items()),
-    ]
-    lines.append("色票：" + "  ".join(f"{k}={v}" for k, v in b.palette.items()))
-    lines += [
+        "色票：" + "  ".join(f"{k}={v}" for k, v in b.palette.items()),
         f"版面：{lay.slide_w:g}×{lay.slide_h:g} in，內容區 x {lay.left:g}–{lay.right:g}、y {lay.top:g}–{lay.bottom:g}",
         f"轉場：{t.page.transition}；頁尾：{'顯示' if t.page.footer else '隱藏'}",
         f"lint：安全係數 {t.lint.safety:g}、孤字 <= {t.lint.orphan_chars:g} 字",
-    ]
-    return "\n".join(lines)
+    ])  # fmt: skip
 
 
 def cmd_theme(args: argparse.Namespace) -> int:
@@ -489,7 +468,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = parser().parse_args(argv)
     try:
         return args.fn(args)
-    except (SpecError, brand.BrandError, design.DesignError) as e:
+    except _SPEC_ERRORS as e:
         print(f"規格有誤：{e}", file=sys.stderr)
         if isinstance(e, SpecError):
             print("（欄位表：deckstyle schema spec；第 N 頁從封面算起）", file=sys.stderr)
@@ -497,7 +476,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     except FileNotFoundError as e:
         print(f"檔案不存在：{e}", file=sys.stderr)
         return 2
-    except (CliError, ExportError, PreviewError, readme.ReadmeError) as e:
+    except _ENV_ERRORS as e:
         print(e, file=sys.stderr)
         return 2
 

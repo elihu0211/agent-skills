@@ -4,8 +4,10 @@ from __future__ import annotations
 
 from base import Issue, family_issue, is_text, unknown_key
 from brand import FAMILIES
+from design import DESIGN
 
-from .style import GRID, MAX_LINES, SIDES, WEIGHTS
+G = DESIGN.graph
+SIDES = ("top", "bottom", "left", "right")
 
 TOP_KEYS = {"title", "subtitle", "footer", "grid", "labels", "rails", "bands", "edges"}
 BAND_KEYS = {"id", "color", "name", "title_align", "en", "note", "dashed", "rows", "groups"}
@@ -125,9 +127,9 @@ def _node(raw, where: str, grid: int, band_color: str, band_dashed: bool, issues
         return {"id": raw["id"], "at": raw["at"], "block": block, "color": color, "text": []} if ok else None
     bullets = _bullets(raw["bullets"], f"{where}.bullets", issues) if "bullets" in raw else []
     ok = ok and bullets is not None
-    text = _lines(raw.get("text"), 1 if "bullets" in raw else MAX_LINES)
+    text = _lines(raw.get("text"), 1 if "bullets" in raw else G.node.max_lines)
     if text is None:
-        rule = "條列面板的 text 只放一行標題" if "bullets" in raw else f"必填：1–{MAX_LINES} 行字串，第一行是標題"
+        rule = "條列面板的 text 只放一行標題" if "bullets" in raw else f"必填：1–{G.node.max_lines} 行字串，第一行是標題"
         issues.append(Issue("schema", f"{where}.text", rule))
         ok = False
     accent = raw.get("accent", False)
@@ -233,7 +235,7 @@ def _edge(raw, where: str, ids: set[str], issues: list[Issue]) -> dict | None:
     if ok and start[0] == end[0]:
         issues.append(Issue("schema", f"{where}.to", "起點和終點不能是同一個節點"))
         ok = False
-    choices = {"style": ("solid", "dashed"), "weight": tuple(WEIGHTS), "arrow": ("end", "both", "none")}
+    choices = {"style": ("solid", "dashed"), "weight": G.edge.weight._fields, "arrow": ("end", "both", "none")}
     for key, allowed in choices.items():
         if raw.get(key, allowed[0]) not in allowed:
             issues.append(Issue("schema", f"{where}.{key}", f"只有：{', '.join(allowed)}"))
@@ -271,10 +273,10 @@ def validate(spec: dict) -> tuple[dict, list[Issue]]:
     for key in ("subtitle", "footer"):
         if key in spec and not is_text(spec[key]):
             issues.append(Issue("schema", key, "要是非空字串"))
-    grid = spec.get("grid", GRID)
+    grid = spec.get("grid", G.grid)
     if not isinstance(grid, int) or not 6 <= grid <= 96:
         issues.append(Issue("schema", "grid", "要是 6–96 的整數"))
-        grid = GRID
+        grid = G.grid
 
     labels = spec.get("labels", "side")
     if labels not in ("side", "top"):

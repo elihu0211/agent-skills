@@ -8,7 +8,7 @@ from typing import Any
 from pptx.enum.text import PP_ALIGN
 from pptx.util import Inches, Pt
 
-from ..draw import runs
+from ..draw import plain_box, runs
 from ..measure import REFLOW, line_height, wrap_count
 from ..schema import NUM, STRS
 from ..spec import SpecError, as_lines
@@ -24,13 +24,14 @@ _REF_GAP = 7.0  # 書目之間的段距（pt）
 _REF_TITLE_GAP = 8.0  # 標題列之後的段距（pt）
 
 
-def _references_height(t: Theme, items: Sequence[str], title: str | None, size: float) -> float:
-    """參考文獻區塊的估算高度：每筆依懸掛縮排折行後的行數加總，加上段距與標題列。"""
-    w = t.layout.width
+def _height(t: Theme, kw: Mapping[str, Any], _limit: Any = None) -> float:
+    """參考文獻區塊的估算高度：每筆依懸掛縮排折行後的行數加總，加上段距與標題列；字不縮放，下限也是這個高度。"""
+    items, w = as_lines(kw["items"]), t.layout.width
+    size = kw.get("size") or t.size("references", "size")
     lh = line_height(size, t.type.line_em, _REF_SPACING)
     lines = sum(wrap_count(it, size, w - _REF_HANG, first_in=w) for it in items)
     h = lines * lh + _REF_GAP / 72.0 * max(0, len(items) - 1)
-    if title:
+    if kw.get("title"):
         h += line_height(size, t.type.line_em, _REF_SPACING) + _REF_TITLE_GAP / 72.0
     return h
 
@@ -56,13 +57,10 @@ def draw(
     entries = as_lines(items)
     if not entries:
         raise SpecError("references 沒有書目")
-    est = _references_height(t, entries, title, size)
-    tb = slide.shapes.add_textbox(Inches(t.layout.left), Inches(y), Inches(t.layout.width), Inches(max(est, 0.3)))
+    est = _height(t, {"items": entries, "title": title, "size": size})
+    tb = plain_box(slide, t.layout.left, y, t.layout.width, max(est, 0.3))
     tb.name = REFLOW
     tf = tb.text_frame
-    tf.word_wrap = True
-    tf.margin_left = tf.margin_right = 0
-    tf.margin_top = tf.margin_bottom = 0
     first = True
     if title:
         p = tf.paragraphs[0]
@@ -94,11 +92,7 @@ BLOCK = Block(
     types={"items": {**STRS, "minItems": 1}, "size": NUM},  # 每筆書目一個字串
     draw=draw,
     outline=_outline,
-    height=lambda t, kw, share: _references_height(
-        t, as_lines(kw["items"]), kw.get("title"), kw.get("size") or t.size("references", "size")
-    ),
-    floor=lambda t, kw, ctx: _references_height(
-        t, as_lines(kw["items"]), kw.get("title"), kw.get("size") or t.size("references", "size")
-    ),
+    height=_height,
+    floor=_height,
     exhibit=True,  # 出處清單本身就是附錄的證據，不算鋪陳
 )

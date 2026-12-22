@@ -1,0 +1,32 @@
+# 示範：節點圖模式。關係是節點對節點、而且跨層時，用 rows 擺節點、edges 連線，不用說明框代替。
+# 事實：角色與交易依 IHE Radiology Technical Framework Rev. 23.0（2025-08-08）第一冊 Table 3.1-1 Scheduled Workflow
+# 與第二冊 §4.2、4.4、4.5、4.7、4.8、4.16（https://www.ihe.net/resources/technical_frameworks/，2026-12-22 核對）。
+# 箭頭從發起交易的一方指向另一方；RAD-n 是交易編號。RAD-7 依標準由檢查進度管理者（PPS Manager）轉送，圖上省略。
+title: 放射檢查的系統連線
+subtitle: （IHE 排程工作流程：開單、排程、攝影、調閱）
+footer: 病人與檢查資料從工作清單帶進影像，不在機台上重打
+bands:
+  - color: blue
+    name: 臨床端
+    en: （Clinical）
+    rows:
+      - - {id: placer, at: [3, 14], text: [醫囑系統, 醫師開立檢查單]}
+        - {id: display, at: [31, 14], text: [影像工作站, 醫師閱片]}
+  - color: teal
+    name: 影像部門
+    en: （Radiology）
+    rows:
+      - - {id: filler, at: [3, 14], text: [放射資訊系統 RIS, 排程與檢查狀態]}
+        - {id: archive, at: [31, 14], strong: true, text: [影像儲傳系統 PACS, 保存與供應影像]}
+  - color: gray
+    name: 檢查室
+    en: （Modality）
+    rows:
+      - - {id: modality, at: [17, 14], text: [攝影設備, CT、MR、X 光]}
+edges:
+  - {from: placer, to: filler, label: 檢查單 RAD-2}
+  - {from: filler, to: archive, label: 排程通知 RAD-4}
+  - {from: modality.left, to: filler.bottom, label: 查工作清單 RAD-5}
+  - {from: modality.top, to: filler.bottom@0.8, label: 檢查完成 RAD-7}
+  - {from: modality.right, to: archive.bottom, weight: thick, color: green, label: 送出影像 RAD-8}
+  - {from: display, to: archive, label: 調閱影像 RAD-16}

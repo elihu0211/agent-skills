@@ -1,13 +1,5 @@
 {
-  "skill": "name-files",
   "hooks": [
-    {
-      "event": "pre_tool",
-      "args": ["--guard"],
-      "matcher": "Write|Edit",
-      "matchers": {
-        "gemini": "write_file"
-      }
-    }
+    { "event": "pre_tool", "tool": "edit", "args": ["--guard"] }
   ]
 }

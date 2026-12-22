@@ -14,23 +14,25 @@ from typing import Any
 from pptx.enum.text import MSO_ANCHOR, PP_ALIGN
 
 from ..draw import rect, seg, text_box
-from ..outline import md_table, md_titled
-from ..schema import NUM, STR
+from ..outline import md_parts, md_refs, md_table
+from ..schema import NUM
 from ..spec import SpecError
 from ..theme import Theme
-from ._base import TXT, Block, Context, side_width
+from ._base import TXT, Context
 from ._plot import (
     PAD,
+    REF_PT,
+    REFS,
     TITLE_H,
     Plot,
     axis_title,
     box_of,
+    chart_block,
     check_numbers,
     color_of,
     floor_of,
     frame,
     head_of,
-    height_of,
     line_h,
     need_height,
     nice_range,
@@ -39,15 +41,14 @@ from ._plot import (
     put_side,
     text_w,
     tick_label_w,
-    value_text,
+    ticks_h,
     x_axis,
     x_axis_title,
+    x_ticks,
     y_axis,
 )
 
-_MARK_PT = 2.0
 _BAR_GAP = 0.02  # 長條之間的細縫（英吋）
-_MAX_VALUES = 100_000
 
 
 def bins_of(values: Sequence[float], bins: int | None) -> tuple[list[float], list[int]]:
@@ -134,8 +135,7 @@ def draw(
     x0, x1 = edges_[0], edges_[-1]
     spans, rows_used = _mark_rows(t, marks, plot_x, plot_w, x0, x1, label_fs)
     top = y + TITLE_H + rows_used * lh
-    tick_h = 0.04 + line_h(t, t.size("stat", "tick")) + (TITLE_H if x_title else 0.0)
-    plot = Plot(plot_x, top, plot_w, box_h - (top - y) - tick_h)
+    plot = Plot(plot_x, top, plot_w, box_h - (top - y) - ticks_h(t, x_title))
     need_height("直方圖", plot.h, plot_min_h(t, ylo, yhi, ystep))
     axis_title(t, slide, t.layout.left, y, area_w, y_title)
     frame(
@@ -154,75 +154,25 @@ def draw(
         by = plot.py(c, ylo, yhi)
         rect(t, slide, bx0, by, bx1 - bx0, plot.bottom - by, fill=col)
     for m, cx, left, w, row in spans:
-        mk = m.get("kind") or "red"
-        seg(
-            t,
-            slide,
-            cx,
-            y + TITLE_H + (row + 1) * lh - 0.02,
-            cx,
-            plot.bottom,
-            color=color_of(t, mk),
-            weight=_MARK_PT,
-            dash=True,
-            arrow=False,
-        )
+        mk, line_top = m.get("kind") or "red", y + TITLE_H + (row + 1) * lh - 0.02
+        seg(t, slide, cx, line_top, cx, plot.bottom, color=color_of(t, mk), weight=REF_PT, dash=True, arrow=False)
         text_box(
-            t,
-            slide,
-            left,
-            y + TITLE_H + row * lh,
-            w,
-            lh,
-            m["label"],
-            size=label_fs,
-            color=head_of(t, mk),
-            bold=True,
-            align=PP_ALIGN.CENTER,
-            anchor=MSO_ANCHOR.BOTTOM,
-        )
-    # 橫軸刻度：組界太多時隔幾個印一個
-    step = nice_step((x1 - x0) / 6) if len(edges_) > 8 else None
-    if step is None:
-        tick_bottom = _edge_ticks(t, slide, plot, edges_, x0, x1, fmt)
-    else:
-        tick_bottom = x_axis(t, slide, plot, x0, x1, max(step, nice_step(edges_[1] - edges_[0])), fmt)
-    if x_title:
-        x_axis_title(t, slide, plot, tick_bottom, x_title, t.layout.left, t.layout.left + area_w)
+            t, slide, left, y + TITLE_H + row * lh, w, lh, m["label"],
+            size=label_fs, color=head_of(t, mk), bold=True, align=PP_ALIGN.CENTER, anchor=MSO_ANCHOR.BOTTOM,
+        )  # fmt: skip
+    if len(edges_) <= 8:
+        x_ticks(t, slide, plot, edges_, x0, x1, fmt)
+    else:  # 組界太多時隔幾個印一個
+        x_axis(t, slide, plot, x0, x1, max(nice_step((x1 - x0) / 6), nice_step(edges_[1] - edges_[0])), fmt)
+    x_axis_title(t, slide, plot, x_title, area_w)
     put_side(t, slide, y, box_h, area_w, side_w, side)
     return box_h
-
-
-def _edge_ticks(t: Theme, slide: Any, plot: Plot, edges: Sequence[float], x0: float, x1: float, fmt: str) -> float:
-    tick = t.size("stat", "tick")
-    th = line_h(t, tick)
-    for e in edges:
-        text = value_text(e, fmt)
-        w = text_w(t, text, tick) + 0.1
-        text_box(
-            t,
-            slide,
-            plot.px(e, x0, x1) - w / 2,
-            plot.bottom + 0.04,
-            w,
-            th,
-            text,
-            size=tick,
-            color=t.gray,
-            align=PP_ALIGN.CENTER,
-        )
-    return plot.bottom + 0.04 + th
 
 
 def _outline(kw: Mapping[str, Any]) -> str:
     edges, counts = kw["edges"], kw["counts"]
     rows = [["組", "筆數"]] + [[f"{a:g}–{b:g}", str(c)] for a, b, c in zip(edges, edges[1:], counts, strict=False)]
-    out = [md_table(rows)]
-    if kw.get("marks"):
-        out.append("標線：" + "、".join(f"{m['label']}（{m['at']}）" for m in kw["marks"]))
-    if kw.get("side"):
-        out.append(md_titled(kw["side"]))
-    return "\n\n".join(out)
+    return md_parts(md_table(rows), md_refs(kw.get("marks"), "標線"), side=kw.get("side"))
 
 
 def _floor(t: Theme, kw: Mapping[str, Any], ctx: Context) -> float:
@@ -234,32 +184,23 @@ def _floor(t: Theme, kw: Mapping[str, Any], ctx: Context) -> float:
     plot_w = area_w - (plot_x - t.layout.left)
     _, rows = _mark_rows(t, kw.get("marks"), plot_x, plot_w, edges[0], edges[-1], label_fs)
     top = TITLE_H + rows * line_h(t, label_fs)
-    bottom = 0.04 + line_h(t, t.size("stat", "tick")) + (TITLE_H if kw.get("x_title") else 0.0)
-    return floor_of(t, kw, ctx, top + plot_min_h(t, ylo, yhi, ystep) + bottom)
+    return floor_of(t, kw, ctx, top + plot_min_h(t, ylo, yhi, ystep) + ticks_h(t, kw.get("x_title")))
 
 
-BLOCK = Block(
+BLOCK = chart_block(
     name="histogram",
     fields={
         "req": ("edges", "counts"),
         "opt": ("x_title", "y_title", "fmt", "kind", "marks", "side"),
-        "lists": {"marks": {"req": ("at", "label"), "opt": ("kind",), "kinds": ("kind",)}, "side": TXT},
+        "lists": {"marks": REFS, "side": TXT},
         "kinds": ("kind",),
     },
     types={
         "edges": {"type": "array", "items": NUM, "minItems": 2},
         "counts": {"type": "array", "items": NUM, "minItems": 1},
-        "x_title": STR,
-        "y_title": STR,
-        "fmt": STR,
-        "at": NUM,
     },
     draw=draw,
     outline=_outline,
     check=_check,
-    height=height_of,
-    side=lambda t, kw: side_width(t, kw["side"]) if kw.get("side") else 0.0,
     floor=_floor,
-    data=True,
-    exhibit=True,
 )

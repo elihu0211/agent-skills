@@ -1,6 +1,6 @@
 """hook_runtime 的宿主協定：每個宿主收到的輸出與結束碼，以及輸入正規化。
 
-11 個技能的 hook 都靠這一份副本；這裡守的是各宿主文件寫明的合約（見模組 docstring 的核對日期）。
+各技能的 hook 都靠這一份副本；這裡守的是各宿主文件寫明的合約（出處與核對日期見 hook_runtime.toml 與模組 docstring）。
 """
 
 from __future__ import annotations
@@ -120,6 +120,63 @@ def test_conversation_id_only_counts_for_cursor(monkeypatch: pytest.MonkeyPatch)
     assert hr.read_context(adapter="claude", event="pre_tool").session_id is None
     feed(monkeypatch, {"session_id": "s1", "conversation_id": "conv-1"})
     assert hr.read_context(adapter="gemini", event="pre_tool").session_id == "s1"
+
+
+#: 目前磁碟機上的絕對路徑；寫死 "/w" 在 Windows 會被補上磁碟機代號
+WORK = Path("/w").absolute()
+
+
+def grok(**extra) -> dict:
+    return {"hookEventName": "post_tool_use", "workspaceRoot": str(WORK), "cwd": str(WORK), "session_id": "s1", **extra}
+
+
+def test_grok_input_wins_over_the_cursor_variables_it_sets(monkeypatch: pytest.MonkeyPatch) -> None:
+    """終端版同時設 CLAUDE_PROJECT_DIR 與 CURSOR_PROJECT_DIR，但協定是 claude：先看輸入，環境變數只是後備。"""
+    monkeypatch.setenv("CURSOR_PROJECT_DIR", str(WORK))
+    feed(monkeypatch, grok(tool_name="search_replace", tool_input={"file_path": str(WORK / "a.md")}))
+    c = hr.read_context()
+    assert (c.adapter, c.host, c.session_id, c.files) == ("claude", "grok", "s1", (WORK / "a.md",))
+    feed(monkeypatch, {"tool_input": {"file_path": str(WORK / "a.md")}})
+    c = hr.read_context()
+    assert (c.adapter, c.host) == ("cursor", None)
+
+
+def test_grok_preset_tools_name_their_fields_differently(monkeypatch: pytest.MonkeyPatch) -> None:
+    feed(monkeypatch, grok(tool_name="Write", tool_input={"path": str(WORK / "a.md"), "contents": "x\n"}))
+    c = hr.read_context(adapter="claude", event="pre_tool")
+    assert (c.files, c.content) == ((WORK / "a.md",), "x\n")
+
+
+@pytest.mark.parametrize(("status", "interrupted"), [("completed", False), ("aborted", True), ("error", True)])
+def test_desktop_grok_stop_after_a_cancelled_turn_asks_for_nothing(monkeypatch, capsys, status: str, interrupted: bool) -> None:
+    feed(monkeypatch, {"cursor_version": "3.0", "conversation_id": "c1", "status": status, "loop_count": 0})
+    c = hr.read_context(adapter="cursor", event="stop")
+    assert c.interrupted is interrupted
+    hr.emit_fail(c, "壞")
+    assert ("followup_message" in capsys.readouterr().out) is not interrupted
+
+
+@pytest.mark.parametrize(("reason", "interrupted"), [({}, False), ({"reason": "end_turn"}, False), ({"reason": "shutdown"}, True)])
+def test_grok_stop_at_session_end_is_not_a_finished_turn(monkeypatch, capsys, reason: dict, interrupted: bool) -> None:
+    feed(monkeypatch, grok(**reason))
+    c = hr.read_context(adapter="claude", event="stop")
+    assert c.interrupted is interrupted
+    assert hr.emit_fail(c, "壞") == (0 if interrupted else 2)
+
+
+@pytest.mark.parametrize(
+    ("emit", "kind"), [(hr.emit_pass, "pass"), (hr.emit_fail, "block"), (hr.emit_deny, "block"), (hr.emit_env, "warn")]
+)
+@pytest.mark.parametrize("adapter", ["claude", "cursor", "gemini", "antigravity", "plain"])
+def test_dispatcher_gets_the_same_report_from_every_adapter(monkeypatch, capsys, emit, kind: str, adapter: str) -> None:
+    monkeypatch.setenv(hr.REPORT_ENV, "1")
+    assert emit(ctx(adapter, "stop", retry=True), "第一行\n第二行") == 0
+    captured = capsys.readouterr()
+    assert hr.read_report("別的輸出\n" + captured.out) == (kind, "第一行\n第二行") and not captured.err
+
+
+def test_output_without_a_report_is_not_mistaken_for_one() -> None:
+    assert hr.read_report('{"systemMessage": "x"}\n[1]\n3\n') is None
 
 
 def test_bad_json_is_reported_not_raised(monkeypatch: pytest.MonkeyPatch) -> None:

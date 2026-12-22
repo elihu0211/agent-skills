@@ -18,8 +18,10 @@ import sys
 import tempfile
 from pathlib import Path
 
+import _eval_setup as eval_setup
 import sync
 from _repo import (
+    DISPATCHER,
     EVALS,
     MARKETPLACE_NAME,
     NEGATIVES,
@@ -54,7 +56,6 @@ README_SUMMARY_MAX = 80
 REFERENCE_TOC_LINES = 100
 EVALS_MIN = 3
 CASE_KEYS = {"id", "query", "expected_behavior", "setup", "trigger"}
-SETUP_KEYS = {"files", "dirty", "branches", "worktrees", "checkout"}
 TEXT_SUFFIXES = {".md", ".py", ".sh", ".yml", ".yaml", ".json", ".toml", ".lua", ".tex"}
 README = ROOT / "README.md"
 # 給人複製的指令：寫著 repo 名稱，但名稱以 scripts/_repo.py 的宣告為準
@@ -65,7 +66,12 @@ CATALOG_ROW = re.compile(r"^\| \[`([^`]+)`\]\(([^)]+)\) \| (.*) \|$", re.MULTILI
 LINK = re.compile(r"\]\((?!https?://|mailto:|#)([^)\s]+)\)")
 # 圍欄程式碼區塊裡的 `](…)` 是範例語法，不是連結。
 FENCE = re.compile(r"^(`{3,}|~{3,}).*?^\1[ \t]*$", re.MULTILINE | re.DOTALL)
+# 技能文件不寫各宿主的接線（只由派發器安裝）；`--adapter plain` 是 pre-commit 與命令列用法，不算
+HAND_WIRING = re.compile(r"hook\.py[^\n`]*--adapter (?!plain\b)\w+")
 HOOK_IMPORT = re.compile(r"^\s*(import _hook_runtime\b|from _hook_runtime import)", re.MULTILINE)
+
+sys.path.insert(0, str(DISPATCHER / "scripts"))
+import hook as dispatcher  # noqa: E402
 
 errors: list[str] = []
 warnings: list[str] = []
@@ -175,6 +181,8 @@ def _run_help(script: Path, cwd: Path) -> subprocess.CompletedProcess[str]:
 
 def check_scripts(skill: Path, meta: dict) -> None:
     scripts = skill / "scripts"
+    if (skill / "host-hook.json").is_file() and not (scripts / "hook.py").is_file():
+        errors.append(f"{rel(skill)}/host-hook.json: 沒有對應的 scripts/hook.py")
     if not scripts.is_dir():
         return
     where = rel(scripts)
@@ -201,6 +209,27 @@ def check_scripts(skill: Path, meta: dict) -> None:
         errors.append(f"{where}/hook.py: 單獨安裝時 --help 失敗（結束碼 {r.returncode}）：{tail}")
     elif "--adapter" not in r.stdout:
         errors.append(f"{where}/hook.py: 缺少跨宿主 --adapter 參數（用 _hook_runtime.add_host_args）")
+    elif skill.name != DISPATCHER.name:
+        check_hook_manifest(skill, r.stdout)
+
+
+def check_hook_manifest(skill: Path, hook_help: str) -> None:
+    """`host-hook.json` 由派發器自己的解析器驗，格式只有一份定義；宣告的參數要真的存在。"""
+    path = skill / "host-hook.json"
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        hooks = [h for user in (False, True) for h in dispatcher.parse_manifest(skill.name, data, user=user)]
+    except FileNotFoundError:
+        errors.append(f"{rel(path)}: 有 scripts/hook.py 就要宣告它在哪些時機執行（格式見 {rel(DISPATCHER)}/scripts/hook.py）")
+        return
+    except ValueError as e:
+        errors.append(f"{rel(path)}: {e}")
+        return
+    known = set(re.findall(r"--[a-z][a-z-]*", hook_help))
+    for flag in sorted({a.split("=")[0] for h in hooks for a in h.args if a.startswith("--")} - known):
+        errors.append(f"{rel(path)}: scripts/hook.py 沒有 {flag} 這個參數")
+    for doc in (p for p in skill_files(skill) if p.suffix == ".md" and HAND_WIRING.search(p.read_text(encoding="utf-8"))):
+        warnings.append(f"{rel(doc)}: 手寫了宿主接線；接線只由 {DISPATCHER.name} 安裝，文件只寫本技能特有的事")
 
 
 def check_evals(skill: Path) -> None:
@@ -217,9 +246,12 @@ def check_evals(skill: Path) -> None:
     for dup in sorted({i for i in ids if ids.count(i) > 1}):
         errors.append(f"{rel(path)}: 情境 id {dup!r} 重複")
     for c in cases:
-        bad = sorted(set(c) - CASE_KEYS) + sorted(set(c.get("setup") or {}) - SETUP_KEYS)
+        bad = sorted(set(c) - CASE_KEYS) + sorted(set(c.get("setup") or {}) - eval_setup.KEYS)
         if bad:
             errors.append(f"{rel(path)}: 情境 {c.get('id')!r} 有未知欄位 {', '.join(bad)}")
+        commands = (c.get("setup") or {}).get("commands", [])
+        if not isinstance(commands, list) or not all(isinstance(line, str) and line.strip() for line in commands):
+            errors.append(f"{rel(path)}: 情境 {c.get('id')!r} 的 setup.commands 須為非空字串的清單")
     triggering = [c for c in cases if c.get("trigger") is not False and c.get("query") and c.get("expected_behavior")]
     if len(triggering) < EVALS_MIN:
         errors.append(
