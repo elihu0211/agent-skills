@@ -9,8 +9,7 @@
 用法：
     python3 scripts/lint_mermaid.py docs/
     uv run scripts/lint_mermaid.py docs/architecture.md --json
-    uv run scripts/lint_mermaid.py docs/ --check-mmdc --require-frontmatter
-    uv run scripts/lint_mermaid.py docs/ --check-layout
+    uv run scripts/lint_mermaid.py docs/ --check-mmdc --check-layout
     uv run scripts/lint_mermaid.py vault/ --check-pele 1.13.0
 
 結束碼：0 無問題；1 有問題；2 用法或環境錯誤（路徑不存在、找不到 mmdc 或 Node、Pele 下載失敗）。
@@ -22,6 +21,7 @@ import argparse
 import os
 import shutil
 import sys
+from dataclasses import dataclass
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -29,6 +29,45 @@ import _doc_checker as dc
 import _hook_runtime as hr
 import _mermaid_lint as ml
 import pele
+
+
+LAYOUT_HELP = (
+    f"量畫出來的尺寸：縮到 {ml.COLUMN_PX}px 的閱讀欄後字小於 {ml.MIN_TEXT_PX:g}px 報 layout-wide，"
+    f"流程圖高過 {ml.MAX_SHOWN_HEIGHT_PX}px 報 layout-tall；由畫這份文件的引擎量（.md 給了 --check-pele 就用 Pele，其餘用 mmdc）"
+)
+
+
+@dataclass(frozen=True)
+class Doc:
+    """一份文件的圖表；`engine` 是量版面用的引擎（`mmdc`、`pele`），`None` 表示不量。"""
+
+    label: str
+    blocks: list[tuple[int, str]]
+    engine: str | None
+
+
+def check_docs(
+    docs: list[Doc], *, pele_spec: str | None = None, layout: bool = False, syntax: bool = False, timeout: float = 30.0
+) -> list[ml.Issue]:
+    """靜態規則一律檢查；`syntax`（mmdc）與 `pele_spec`（Pele）驗證畫不畫得出來，`layout` 再量畫出來的尺寸。"""
+    issues: list[ml.Issue] = []
+    for doc in docs:
+        for start_line, block in doc.blocks:
+            issues.extend(ml.lint_block(doc.label, start_line, block))
+        measure = layout and doc.engine == "mmdc"
+        if syntax or measure:
+            issues.extend(ml.check_mmdc_file(doc.label, doc.blocks, timeout=timeout, layout=measure))
+    if pele_spec:
+        notes = [(doc.label, *block) for doc in docs if doc.engine == "pele" for block in doc.blocks]
+        issues.extend(pele.check(pele_spec, notes, layout=layout))
+    return issues
+
+
+def add_check_args(parser: argparse.ArgumentParser) -> None:
+    """命令列與 hook 共用的檢查旗標。"""
+    parser.add_argument("--check-layout", action="store_true", help=LAYOUT_HELP)
+    parser.add_argument("--check-pele", metavar="版本|JS", help=pele.HELP)
+    parser.add_argument("--require-frontmatter", action="store_true", help="沒有作用；只為既有的接線指令保留")
 
 
 def collect_files(paths: list[Path]) -> list[Path]:
@@ -60,44 +99,26 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--limit", type=int, default=50, help="文字輸出最多列幾筆（預設 50，0 為全部）")
     parser.add_argument("--check-mmdc", action="store_true", help="額外呼叫 mmdc 檢查 Mermaid 語法")
-    parser.add_argument(
-        "--check-layout",
-        action="store_true",
-        help="量畫出來的尺寸（layout-wide／layout-tall）；有 --check-pele 時 .md 用 Pele 排版，其餘用 mmdc",
-    )
     parser.add_argument("--mmdc-timeout", type=float, default=30.0, help="每個圖表呼叫 mmdc 的逾時秒數（預設 30）")
-    parser.add_argument(
-        "--require-frontmatter",
-        action="store_true",
-        help="預設外觀為 neo 的圖表類型（flowchart、sequenceDiagram、erDiagram 等）須在 config: 下寫明 look: neo",
-    )
-    parser.add_argument("--check-pele", metavar="版本|JS", help=pele.HELP)
+    add_check_args(parser)
     args = parser.parse_args(argv)
 
     files = collect_files(args.paths)
-    # 給了 --check-pele 時，.md 是 Obsidian 的筆記：版面以 Pele 為準，不用 Mermaid.js 量
-    by_mmdc = {f: args.check_layout and not (args.check_pele and f.suffix.lower() == ".md") for f in files}
-    if (args.check_mmdc or any(by_mmdc.values())) and not shutil.which("mmdc"):
-        raise dc.UsageError("找不到 mmdc 指令，請先安裝 @mermaid-js/mermaid-cli 或移除 --check-mmdc／--check-layout")
     findings: list[ml.Issue | dc.Finding] = []
-    block_count = 0
-    obsidian_blocks: list[tuple[str, int, str]] = []
+    docs: list[Doc] = []
     for f in files:
+        # Quarto 用 Mermaid 畫 .qmd，不歸 Pele 管
+        engine = "pele" if args.check_pele and f.suffix.lower() == ".md" else "mmdc"
         try:
-            blocks = ml.extract_blocks(f)
+            docs.append(Doc(str(f), ml.extract_blocks(f), engine))
         except (OSError, UnicodeDecodeError) as e:
             findings.append(dc.Finding("unreadable", str(f), None, f"無法以 UTF-8 讀取：{e}"))
-            continue
-        block_count += len(blocks)
-        if f.suffix.lower() == ".md":  # Quarto 用 Mermaid 畫 .qmd，不歸 Pele 管
-            obsidian_blocks.extend((str(f), start_line, block) for start_line, block in blocks)
-        for start_line, block in blocks:
-            findings.extend(ml.lint_block(str(f), start_line, block, require_frontmatter=args.require_frontmatter))
-        if args.check_mmdc or by_mmdc[f]:
-            findings.extend(ml.check_mmdc_file(str(f), blocks, timeout=args.mmdc_timeout, layout=by_mmdc[f]))
-
-    if args.check_pele:
-        findings.extend(pele.check(args.check_pele, obsidian_blocks, layout=args.check_layout))
+    if (args.check_mmdc or (args.check_layout and any(d.engine == "mmdc" for d in docs))) and not shutil.which("mmdc"):
+        raise dc.UsageError("找不到 mmdc 指令，請先安裝 @mermaid-js/mermaid-cli 或移除 --check-mmdc／--check-layout")
+    findings.extend(
+        check_docs(docs, pele_spec=args.check_pele, layout=args.check_layout, syntax=args.check_mmdc, timeout=args.mmdc_timeout)
+    )
+    block_count = sum(len(d.blocks) for d in docs)
 
     return dc.emit_report(
         findings,

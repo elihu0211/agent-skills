@@ -10,14 +10,15 @@ trap 'rm -rf "$TMP"' EXIT
 python3 "$SCRIPT" --help >/dev/null
 python3 "$DIR/hook.py" --help >/dev/null
 
-# 2. 合規圖表（含透明 subgraph 與語意邊框、YAML frontmatter）應通過；pie 不要求 look: neo
+# 2. 合規圖表（透明 subgraph 與語意邊框、調間距的 frontmatter）與技能自己的範本應通過
 cat >"$TMP/good.md" <<'EOF'
 # Good
 
 ```mermaid
 ---
 config:
-  look: neo
+  flowchart:
+    nodeSpacing: 28
 ---
 flowchart LR
     subgraph 現場["現場層"]
@@ -28,10 +29,6 @@ flowchart LR
 ```
 
 ```mermaid
----
-config:
-  look: neo
----
 sequenceDiagram
     autonumber
     A->>B: 請求
@@ -44,7 +41,7 @@ pie title 分布
 ```
 EOF
 
-uv run "$SCRIPT" "$TMP/good.md" --require-frontmatter | grep -q "^OK："
+uv run "$SCRIPT" "$TMP/good.md" "$DIR/../references/patterns.md" | grep -q "^OK："
 
 # 3. 寫死 theme: base 與字色、未設透明底 subgraph、只有標題的 subgraph、舊版 init、時序圖 rect 皆應被攔截
 cat >"$TMP/bad.md" <<'EOF'
@@ -123,7 +120,7 @@ mkdir -p "$TMP/root/_output"
 cp "$TMP/bad.md" "$TMP/root/_output/bad.md"
 python3 "$SCRIPT" "$TMP/root" | grep -q "檢查 0 檔"
 
-# 6. Quarto {mermaid}、classDef + class 透明底、巢狀圍欄忽略、--require-frontmatter 與 hook.py
+# 6. Quarto {mermaid}、classDef + class 透明底、巢狀圍欄忽略與 hook.py；沒有作用的 --require-frontmatter 仍收
 cat >"$TMP/quarto_and_class.qmd" <<'EOF'
 # Quarto + classDef
 
@@ -136,10 +133,6 @@ flowchart LR
 ````
 
 ```{mermaid}
----
-config:
-  look: neo
----
 flowchart LR
     subgraph S1["透明類別"]
         A --> B
@@ -150,17 +143,6 @@ flowchart LR
 EOF
 
 python3 "$SCRIPT" "$TMP/quarto_and_class.qmd" --require-frontmatter >/dev/null
-
-cat >"$TMP/no_fm.md" <<'EOF'
-```mermaid
-flowchart LR
-    A --> B
-```
-EOF
-if python3 "$SCRIPT" "$TMP/no_fm.md" --require-frontmatter >/dev/null; then
-  echo "FAIL: missing frontmatter should fail under --require-frontmatter" >&2
-  exit 1
-fi
 
 printf '{"tool_input":{"file_path":"%s"}}' "$TMP/quarto_and_class.qmd" | python3 "$DIR/hook.py" --adapter claude --require-frontmatter | grep -q additionalContext
 set +e
@@ -222,7 +204,7 @@ case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) ;; *)
 printf '<svg viewBox="0 0 %s %s"></svg>' "$SVG_W" "$SVG_H" >"$4"
 EOF
   chmod +x "$TMP/mm/mmdc"
-  printf '```mermaid\n---\nconfig:\n  look: neo\n---\nflowchart TB\n    A --> B\n```\n' >"$TMP/size.md"
+  printf '```mermaid\nflowchart TB\n    A --> B\n```\n' >"$TMP/size.md"
   printf '```mermaid\nsequenceDiagram\n    A->>B: x\n```\n' >"$TMP/seq.md"
   layout() { PATH="$TMP/mm:$PATH" SVG_W="$1" SVG_H="$2" python3 "$SCRIPT" "$3" --check-layout >"$TMP/layout.out"; }
   layout 1200 1300 "$TMP/size.md" || { echo "FAIL: a readable diagram should pass" >&2; cat "$TMP/layout.out" >&2; exit 1; }
