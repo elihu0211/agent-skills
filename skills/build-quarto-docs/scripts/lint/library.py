@@ -152,33 +152,42 @@ def is_fragment(src: Path, library: Path) -> bool:
     return any(part.startswith("_") for part in src.relative_to(library).parts)
 
 
-def documents(library: Path) -> dict[Path, set[Path]]:
-    """庫裡每份會單獨編譯的文件，與印在它裡面的來源（它自己加上直接或間接 include 的檔案）。
+def include_file(target: str, doc: Path, project: Path) -> Path:
+    """主檔 `doc` 編譯時，include 的 `target` 指的檔案（不保證存在）。
 
-    include 的路徑相對寫它的那份檔案，開頭是 / 的從專案根算（Quarto 的規則）；程式碼區塊與行內程式碼裡的是示範，
-    不算。同一份 PDF 裡的錨點彼此引用得到，產物層也要到這份 PDF 去驗它的片段。
+    Quarto 一律從主檔所在目錄算，寫在片段裡的（不論第幾層）也一樣；開頭是 / 的從專案根算
+    （Quarto 1.11.9，2026-12-22 以實際編譯與它的原始碼核對）。
     """
-    found = sources(library)
+    return project / target.lstrip("/") if target.startswith("/") else doc.parent / target
+
+
+def documents(library: Path) -> dict[Path, set[Path]]:
+    """庫裡每份會單獨編譯的文件，與印在它裡面的檔案：它自己加上直接或間接 include 的 `.qmd` 與 `.md`。
+
+    路徑照 `include_file` 從主檔算，所以逐份主檔走訪：同一個片段在不同目錄的主檔裡，同一行 include 可能指到
+    不同的檔案。程式碼區塊與行內程式碼裡的是示範，不算。同一份 PDF 裡的錨點彼此引用得到，產物層也要到這份
+    PDF 去驗它的片段。
+    """
     project = project_root(library)
-    by_path = {os.path.abspath(src): src for src in found}
-    graph: dict[Path, set[Path]] = {}
-    for src in found:
-        targets = (project / t.lstrip("/") if t.startswith("/") else src.parent / t for t in includes(read_text(src)))
-        graph[src] = {hit for t in targets if (hit := by_path.get(os.path.abspath(t))) is not None}
+    by_path = {os.path.abspath(p): p for p in markdown_sources(library)}
+    targets = {p: includes(read_text(p)) for p in by_path.values()}
     out = {}
-    for doc in found:
+    for doc in sources(library):
         if is_fragment(doc, library):
             continue
         members, todo = {doc}, [doc]
         while todo:
-            for nxt in graph[todo.pop()] - members:
-                members.add(nxt)
-                todo.append(nxt)
+            for target in targets[todo.pop()]:
+                hit = by_path.get(os.path.abspath(include_file(target, doc, project)))
+                if hit is not None and hit not in members:
+                    members.add(hit)
+                    todo.append(hit)
         out[doc] = members
     return out
 
 
-def printed_in(library: Path) -> dict[Path, list[Path]]:
-    """庫裡每份來源印在哪些文件上，產物層檢查靠它找 PDF；沒人 include 的片段給空清單。"""
+def printed_in(library: Path, files: Iterable[Path] | None = None) -> dict[Path, list[Path]]:
+    """每個檔案（預設是庫裡每份 `.qmd` 來源）印在哪些文件上，產物層檢查靠它找 PDF；沒人 include 的片段給空清單。"""
     docs = documents(library)
-    return {src: sorted(d for d, members in docs.items() if src in members) for src in sources(library)}
+    wanted = sources(library) if files is None else files
+    return {src: sorted(d for d, members in docs.items() if src in members) for src in wanted}
