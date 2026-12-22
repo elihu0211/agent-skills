@@ -40,7 +40,7 @@ typography:
 - 文件或設定自己寫了某個欄位，就照它的；濾鏡只填沒寫的欄位。
 - **中文粗體**：濾鏡填中文字型時，也把 `CJKoptions` 設為 `BoldFont=* Bold`，fontspec 會把 `*` 換成各自的家族名稱。不指名時 XeTeX 自己挑粗體字重：Noto Sans CJK TC 不指名時，粗體取到 Black（2026-12-02 於 macOS、TinyTeX 的 XeLaTeX 實測，以 pdffonts 看嵌入的字型；其他系統未實測）。字型沒有「<家族> Bold」這個字重時，`doctor.py` 會點名；這時在 `_quarto.yml` 自己寫 `CJKoptions`。
 - 字型組只有一個（英數也用那套中文字型）時，英數的粗體同樣指名「<家族> Bold」（`mainfontoptions`、`sansfontoptions`）；英數另寫一套字型的，照它自己的字重選擇。
-- 中文字型的選項只有 `CJKoptions` 一個鍵（套到全部中文字型）；Quarto 的 LaTeX 範本不讀 `CJKmainfontoptions` 這類鍵，寫了也不會報錯（2026-12-22 核對 Quarto 1.11.10 的 `font-settings.latex`）。
+- 中文字型的選項只有 `CJKoptions` 一個鍵（套到全部中文字型）；Quarto 的 LaTeX 範本不讀 `CJKmainfontoptions` 這類鍵，寫了也不會報錯（2026-12-22 讀 Quarto 1.11.9 的 `font-settings.latex`；1.11.10 沒有改這個檔）。
 - 字型必須裝在編譯的那台機器上。可變字型（variable font）可能套不上粗體：Source Sans 3 的可變字型版（`SourceSans3[wght].ttf`）在 XeLaTeX 裡的粗體仍印成 Regular（2026-12-02 於 macOS、TinyTeX 的 XeLaTeX 實測），裝靜態字重就沒有這個問題。
 
 ## 色票
