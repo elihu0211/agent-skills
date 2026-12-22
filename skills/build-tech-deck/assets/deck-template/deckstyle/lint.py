@@ -16,6 +16,7 @@ from __future__ import annotations
 import re
 from collections.abc import Iterable, Iterator, Sequence
 from dataclasses import dataclass
+from itertools import combinations
 from pathlib import Path
 from typing import Any
 
@@ -30,6 +31,7 @@ from .measure import FIELDS, REFLOW, char_em
 DEFAULT_PT = 18.0  # run 沒指定字級時的預設
 _DEFAULT_MARGIN = Emu(91440)  # 文字框沒指定邊距時，PowerPoint 的預設 0.1 英吋
 _INSETS = ("lIns", "rIns")  # bodyPr 的左、右內距屬性
+_TITLES = (PP_PLACEHOLDER.TITLE, PP_PLACEHOLDER.CENTER_TITLE)
 
 
 @dataclass(frozen=True)
@@ -55,8 +57,9 @@ def _inherited(slide: Any, shape: Any) -> _Inherited:
         if p.placeholder_format.idx == ph.idx or p.placeholder_format.type == ph.type
     ]
     elems = [p._element for p in chain]
-    is_title = ph.type in (PP_PLACEHOLDER.TITLE, PP_PLACEHOLDER.CENTER_TITLE)
-    style = layout.slide_master._element.xpath(f".//p:{'titleStyle' if is_title else 'bodyStyle'}/a:lvl1pPr/a:defRPr")
+    style = layout.slide_master._element.xpath(
+        f".//p:{'titleStyle' if ph.type in _TITLES else 'bodyStyle'}/a:lvl1pPr/a:defRPr"
+    )
     defs = [d for e in elems for d in e.xpath(".//a:lstStyle/a:lvl1pPr/a:defRPr")] + style
     size = next((int(d.get("sz")) / 100 for d in defs if d.get("sz")), DEFAULT_PT)
     bold = next((d.get("b") == "1" for d in defs if d.get("b") is not None), False)
@@ -97,9 +100,7 @@ def _frame_width_pt(shape: Any, frame: Any, base: _Inherited, box_pad: float = 0
     在沒寫時回傳 OOXML 預設的 0.1 吋，會蓋掉 placeholder 從版面與母片繼承的內距。
     圓角方框（卡片與標籤）置中時不寫內距，仍至少扣 `box_pad`（英吋），字才不會貼到框線。"""
     body = frame._bodyPr
-    left, right = (
-        Emu(int(v)) if (v := body.get(a)) is not None else d for a, d in zip(_INSETS, (base.left, base.right))
-    )
+    left, right = (Emu(int(body.get(a, d))) for a, d in zip(_INSETS, (base.left, base.right)))
     if shape._element.xpath("p:spPr/a:prstGeom[@prst='roundRect']"):
         left, right = max(left, Inches(box_pad)), max(right, Inches(box_pad))
     return Emu(shape.width - left - right).pt
@@ -134,32 +135,22 @@ def _check_frame(
         if not text.strip():
             continue
         width, size = _para_width_pt(par, cfg.bold_extra, base)
+        # 不折行的單行框（標題、分類標籤）：超過框寬的 single-line 比例就會壓到版心外；不受安全係數影響
+        limit = avail_pt * safety if wraps else min(avail_pt * cfg.single_line, slide_w_pt - left_pt)
+        if width <= limit:
+            continue
+        kind = "單行過長"
         if wraps:
-            limit = avail_pt * safety
-            if width > limit:
-                lines = int(width // avail_pt) + 1
-                tail = width - (lines - 1) * avail_pt
-                kind = "孤字" if lines >= 2 and tail <= cfg.orphan_chars * size else "折行"
-                yield {
-                    "slide": no,
-                    "where": label,
-                    "type": kind,
-                    "text": text[:40],
-                    "width_pt": round(width),
-                    "limit_pt": round(limit),
-                }
-        else:
-            # 不折行的單行框（標題、分類標籤）：超過框寬的 single-line 比例就會壓到版心外；不受安全係數影響
-            limit = min(avail_pt * cfg.single_line, slide_w_pt - left_pt)
-            if width > limit:
-                yield {
-                    "slide": no,
-                    "where": label,
-                    "type": "單行過長",
-                    "text": text[:40],
-                    "width_pt": round(width),
-                    "limit_pt": round(limit),
-                }
+            extra, tail = divmod(width, avail_pt)
+            kind = "孤字" if extra >= 1 and tail <= cfg.orphan_chars * size else "折行"
+        yield {
+            "slide": no,
+            "where": label,
+            "type": kind,
+            "text": text[:40],
+            "width_pt": round(width),
+            "limit_pt": round(limit),
+        }
 
 
 def lint_wrap(path: str | Path, safety: float | None = None) -> list[dict[str, Any]]:
@@ -174,35 +165,16 @@ def lint_wrap(path: str | Path, safety: float | None = None) -> list[dict[str, A
             if shape.name == REFLOW:  # 本來就該自動折行的文字（參考文獻）
                 continue
             if shape.has_text_frame:
-                frame = shape.text_frame
-                base = _inherited(slide, shape)
-                out += _check_frame(
-                    no,
-                    shape.name,
-                    frame,
-                    _frame_width_pt(shape, frame, base, cfg.box_pad),
-                    slide_w_pt,
-                    Emu(shape.left or 0).pt,
-                    frame.word_wrap is not False,
-                    cfg,
-                    safety,
-                    base,
-                )
+                frame, base = shape.text_frame, _inherited(slide, shape)
+                width, left = _frame_width_pt(shape, frame, base, cfg.box_pad), Emu(shape.left or 0).pt
+                wraps = frame.word_wrap is not False
+                out += _check_frame(no, shape.name, frame, width, slide_w_pt, left, wraps, cfg, safety, base)
             elif shape.has_table:
                 for r, row in enumerate(shape.table.rows):
                     for c, cell in enumerate(row.cells):
                         width = Emu(shape.table.columns[c].width - cell.margin_left - cell.margin_right).pt
-                        out += _check_frame(
-                            no,
-                            f"表格[{r},{c}]",
-                            cell.text_frame,
-                            width,
-                            slide_w_pt,
-                            0,
-                            True,
-                            cfg,
-                            safety,
-                        )
+                        label = f"表格[{r},{c}]"
+                        out += _check_frame(no, label, cell.text_frame, width, slide_w_pt, 0, True, cfg, safety)
     return out
 
 
@@ -282,14 +254,10 @@ BOLD_LEAD_MAX = 1
 
 def scan_names(text: str, deny: Iterable[str] = (), allow: Iterable[str] = ()) -> list[tuple[str, str]]:
     """一段文字裡的（違規類型, 字串）。`deny` 以字界比對、區分大小寫；`allow` 放行誤報。"""
-    hits: list[tuple[str, str]] = []
-    for label, pat in _RULES:
-        hits += [(label, m.group(0)) for m in pat.finditer(text)]
-    for word in deny:
-        pat = re.compile(r"(?<![A-Za-z0-9_-])" + re.escape(word) + r"(?![A-Za-z0-9_-])")
-        hits += [("倉庫或服務代號", m.group(0)) for m in pat.finditer(text)]
+    denied = [re.compile(rf"(?<![A-Za-z0-9_-]){re.escape(word)}(?![A-Za-z0-9_-])") for word in deny]
+    rules = [*_RULES, *(("倉庫或服務代號", pat) for pat in denied)]
     allowed = set(allow)
-    return [(label, hit) for label, hit in hits if hit not in allowed]
+    return [(label, m.group(0)) for label, pat in rules for m in pat.finditer(text) if m.group(0) not in allowed]
 
 
 def _texts(prs: Any, notes: bool) -> Iterator[tuple[int, str, str]]:
@@ -323,10 +291,7 @@ def _label_titles(prs: Any) -> Iterator[tuple[int, str]]:
         for shape in _leaves(slide.shapes):
             if not shape.has_text_frame:
                 continue
-            title = shape.is_placeholder and shape.placeholder_format.type in (
-                PP_PLACEHOLDER.TITLE,
-                PP_PLACEHOLDER.CENTER_TITLE,
-            )
+            title = shape.is_placeholder and shape.placeholder_format.type in _TITLES
             if shape.is_placeholder and not title:
                 continue
             for par in shape.text_frame.paragraphs:
@@ -364,11 +329,9 @@ def lint_names(
                 continue
             seen.add((no, label, hit))
             out.append({"slide": no, "where": where, "type": label, "text": hit})
-    for no, heads in _bold_leads(prs):
-        if len(heads) > BOLD_LEAD_MAX:
-            out.append({"slide": no, "where": "投影片", "type": "粗體標頭條列", "text": "、".join(heads)})
-    for no, line in _label_titles(prs):
-        out.append({"slide": no, "where": "投影片", "type": "標籤式標題", "text": line})
+    leads = [(no, "粗體標頭條列", "、".join(heads)) for no, heads in _bold_leads(prs) if len(heads) > BOLD_LEAD_MAX]
+    titles = [(no, "標籤式標題", line) for no, line in _label_titles(prs)]
+    out += [{"slide": no, "where": "投影片", "type": kind, "text": text} for no, kind, text in leads + titles]
     return out
 
 
@@ -395,14 +358,11 @@ def _ink_box(shape: Any, base: _Inherited, cfg: design.Lint, line_em: float, *, 
     if not frame.text.strip() or None in (shape.left, shape.top, shape.width, shape.height):
         return None
     body = frame._bodyPr
-    inset = {a: int(v) if (v := body.get(a)) is not None else None for a in ("lIns", "tIns", "rIns", "bIns")}
-    left_in = (inset["lIns"] if inset["lIns"] is not None else base.left) / _EMU
-    right_in = (inset["rIns"] if inset["rIns"] is not None else base.right) / _EMU
-    top_in = (inset["tIns"] if inset["tIns"] is not None else 45720) / _EMU
-    bot_in = (inset["bIns"] if inset["bIns"] is not None else 45720) / _EMU
-    x0, y0 = shape.left / _EMU, shape.top / _EMU
-    w, h = shape.width / _EMU, shape.height / _EMU
-    avail_pt = max(1.0, (w - left_in - right_in) * 72)
+    insets = (("lIns", base.left), ("tIns", 45720), ("rIns", base.right), ("bIns", 45720))
+    left_in, top_in, right_in, bot_in = (int(body.get(a, d)) / _EMU for a, d in insets)
+    x0, y0, w, h = (v / _EMU for v in (shape.left, shape.top, shape.width, shape.height))
+    room = w - left_in - right_in
+    avail_pt = max(1.0, room * 72)
     wraps = frame.word_wrap is not False
     heights: list[float] = []
     spans: list[tuple[float, float]] = []  # 各段 (起, 止)，英吋，相對於形狀左緣
@@ -416,18 +376,13 @@ def _ink_box(shape: Any, base: _Inherited, cfg: design.Lint, line_em: float, *, 
         gap = ((par.space_before or 0) + (par.space_after or 0)) / _EMU
         stretch = par.line_spacing if spaced and isinstance(par.line_spacing, float) else 1.0
         heights.append(lines * size * line_em * stretch / 72.0 + gap)
-        shown = min(width_pt / 72.0, w - left_in - right_in) if wraps else width_pt / 72.0
+        shown = min(width_pt / 72.0, room) if wraps else width_pt / 72.0
         align = par.alignment
         if align is None and placeholder:
             spans.append((left_in, w - right_in))
             continue
-        room = w - left_in - right_in
-        if align in (PP_ALIGN.CENTER,):
-            start = left_in + (room - shown) / 2
-        elif align in (PP_ALIGN.RIGHT,):
-            start = left_in + room - shown
-        else:
-            start = left_in
+        shift = 0.5 if align == PP_ALIGN.CENTER else 1.0 if align == PP_ALIGN.RIGHT else 0.0
+        start = left_in + (room - shown) * shift
         spans.append((start, start + shown))
     if not heights:
         return None
@@ -442,12 +397,7 @@ def _ink_box(shape: Any, base: _Inherited, cfg: design.Lint, line_em: float, *, 
         top = h - bot_in - text_h
     else:
         top = top_in
-    return (
-        x0 + min(a for a, _ in spans),
-        y0 + top,
-        x0 + max(b for _, b in spans),
-        y0 + top + text_h,
-    )
+    return x0 + min(a for a, _ in spans), y0 + top, x0 + max(b for _, b in spans), y0 + top + text_h
 
 
 def lint_overlap(path: str | Path) -> list[dict[str, Any]]:
@@ -461,9 +411,13 @@ def lint_overlap(path: str | Path) -> list[dict[str, Any]]:
     """
     cfg = design.load().lint
     line_em = design.load().type.line_em
-    prs = Presentation(str(path))
     out: list[dict[str, Any]] = []
-    for no, slide in enumerate(prs.slides, start=1):
+
+    def report(kind: str, over: float, across: float, *shapes: Any) -> None:
+        where = "與".join(f"「{_clip(s.text_frame.text)}」" for s in shapes)
+        out.append({"slide": no, "where": where, "type": kind, "overlap_in": [round(over, 2), round(across, 2)]})
+
+    for no, slide in enumerate(Presentation(str(path)).slides, start=1):
         inks: list[tuple[Any, _Box]] = []
         for shape in _leaves(slide.shapes):
             if not shape.has_text_frame:
@@ -474,27 +428,12 @@ def lint_overlap(path: str | Path) -> list[dict[str, Any]]:
                 _, top, _, bottom = _ink_box(shape, base, cfg, line_em, spaced=framed) or box
                 over = max(bottom - (shape.top + shape.height) / _EMU, shape.top / _EMU - top)  # 字高出上緣或下緣多少
                 if over > (_BORDER_TOL if framed else _OVERFLOW_TOL) and not getattr(shape, "is_placeholder", False):
-                    out.append(
-                        {
-                            "slide": no,
-                            "where": f"「{_clip(shape.text_frame.text)}」",
-                            "type": "文字超出框",
-                            "overlap_in": [round(over, 2), 0.0],
-                        }
-                    )
-        for i, (a, ba) in enumerate(inks):
-            for b, bb in inks[i + 1 :]:
-                w = min(ba[2], bb[2]) - max(ba[0], bb[0])
-                h = min(ba[3], bb[3]) - max(ba[1], bb[1])
-                if w > _OVERLAP_TOL and h > _OVERLAP_TOL:
-                    out.append(
-                        {
-                            "slide": no,
-                            "where": f"「{_clip(a.text_frame.text)}」與「{_clip(b.text_frame.text)}」",
-                            "type": "文字互壓",
-                            "overlap_in": [round(w, 2), round(h, 2)],
-                        }
-                    )
+                    report("文字超出框", over, 0.0, shape)
+        for (a, ba), (b, bb) in combinations(inks, 2):
+            w = min(ba[2], bb[2]) - max(ba[0], bb[0])
+            h = min(ba[3], bb[3]) - max(ba[1], bb[1])
+            if w > _OVERLAP_TOL and h > _OVERLAP_TOL:
+                report("文字互壓", w, h, a, b)
     return out
 
 

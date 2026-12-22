@@ -7,7 +7,7 @@
 from __future__ import annotations
 
 import math
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal
@@ -15,7 +15,7 @@ from typing import Any, Literal
 from pptx.enum.text import PP_ALIGN
 
 from ..draw import SIDE_PAD, badge_reserve, card_text_height, stack_need, stack_too_tall
-from ..measure import text_em
+from ..measure import line_height, text_em, wrap_count
 from ..spec import SpecError, as_lines
 from ..theme import Theme
 
@@ -68,6 +68,13 @@ class Block:
     links: bool = False
 
 
+def check_unique(what: str, names: Sequence[Any]) -> None:
+    """名稱或代號不重複；`what` 是錯誤訊息開頭的「哪一塊的什麼」。"""
+    seen = [str(n) for n in names]
+    if dup := sorted({n for n in seen if seen.count(n) > 1}):
+        raise SpecError(f"{what}重複：{'、'.join(dup)}")
+
+
 #: 帶標題的卡片（右側論證欄、泳道圖下方的論證卡片）；`badge` 是標題右側的判定徽章（如「未達標」），顏色跟著 `kind`
 TXT = {"req": ("title",), "opt": ("kind", "body", "badge"), "kinds": ("kind",)}
 #: 圖框區塊（流程、拓撲、時序圖）方框內文字的水平對齊
@@ -116,6 +123,13 @@ def content_box_h(
         for it in items
     )
     return need + 2 * air
+
+
+def text_need(t: Theme, cols: Iterable[Sequence[str]], size: float, w: float, space: float) -> float:
+    """等寬並排的幾欄文字放得下行數最多的那一欄所需的高（英吋）：折行與段距 `space`（pt）照 `text_box` 的排法估。"""
+    lh = line_height(size, t.type.line_em, 1.15)
+    heights = (sum(wrap_count(p, size, w) for p in ps) * lh + max(0, len(ps) - 1) * space / 72.0 for ps in cols)
+    return max(heights, default=0.0)
 
 
 SIDE_MIN = 2.0  # 卡片欄最窄（英吋）：字很少時也留得出卡片的樣子
@@ -196,6 +210,11 @@ def side_width(
     """卡片欄放得下每一行（卡片標題、說明與大圖圖說）不折行的最小寬度（英吋），照 lint 的估寬與安全係數算。"""
     widths = [w for w, _ in _side_lines(t, side, it, bullet)]
     return max(SIDE_MIN, max(widths, default=0.0) / t.lint.safety + 0.05)
+
+
+def side_of(t: Theme, kw: Mapping[str, Any]) -> float:
+    """`Block.side`：`side` 欄的卡片欄寬，沒寫就沒有卡片欄。"""
+    return side_width(t, kw["side"]) if kw.get("side") else 0.0
 
 
 def side_longest(t: Theme, side: Sequence[dict[str, Any]], bullet: bool = False) -> tuple[str, float]:

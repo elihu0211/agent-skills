@@ -21,11 +21,16 @@ NUM: dict[str, Any] = {"type": "number"}
 INT: dict[str, Any] = {"type": "integer"}
 BOOL: dict[str, Any] = {"type": "boolean"}
 STRS: dict[str, Any] = {"type": "array", "items": STR}
+NUMS: dict[str, Any] = {"type": "array", "items": NUM}
 TEXT: dict[str, Any] = {"oneOf": [STR, STRS]}  # 內文：一個字串（可含換行）或字串清單
 SCALAR: dict[str, Any] = {"oneOf": [STR, INT, NUM]}
 
 # 多個區塊共用的欄位名 → 型別；區塊另有寫法的（如 kpi 的 sub）以 Block.types 覆寫
-_SHARED: dict[str, dict[str, Any]] = {"title": STR, "sub": STR, "body": TEXT, "items": TEXT}
+_SHARED: dict[str, dict[str, Any]] = {
+    **dict.fromkeys(("title", "sub", "x_title", "y_title", "fmt"), STR),
+    **dict.fromkeys(("body", "items"), TEXT),
+    **dict.fromkeys(("vmin", "vmax", "at"), NUM),
+}
 
 
 def _object(schema: Mapping[str, Any], types: Mapping[str, Any], extra: dict[str, Any] | None = None) -> dict[str, Any]:
