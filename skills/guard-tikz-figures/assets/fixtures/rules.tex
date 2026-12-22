@@ -102,6 +102,26 @@
   \draw[flow] (build.north) -- ++(0,5mm) -| (deploy.north);
 \end{tikzpicture}
 
+% === edge-through-node：相鄰兩層只隔一段短線，跨層的長線從同一個錨點出發，穿過中間那層
+% expect: edge-through-node
+\begin{tikzpicture}
+  \node[box] (domain) {Domain};
+  \node[box, above=9pt of domain] (api) {API};
+  \node[box, below=30pt of domain] (store) {Storage};
+  \draw[thick] (api) -- (domain);
+  \draw[thick] (api.south) -- (store.north);
+\end{tikzpicture}
+
+% 修法：跨層的線改從側邊出入
+% expect: none
+\begin{tikzpicture}
+  \node[box] (domain) {Domain};
+  \node[box, above=9pt of domain] (api) {API};
+  \node[box, below=30pt of domain] (store) {Storage};
+  \draw[thick] (api) -- (domain);
+  \draw[thick] (api.east) -- ++(6mm,0) |- (store.east);
+\end{tikzpicture}
+
 % === edge-through-node：回饋的弧線角度太小，掃過中間的節點
 % expect: edge-through-node
 \begin{tikzpicture}[node distance=10mm]
@@ -194,12 +214,12 @@
   \draw[->, ultra thick] (primary) -- node[lab] {WAL log} (replica);
 \end{tikzpicture}
 
-% 修法：標籤移到線的上方；仍要在線上就拉開節點
+% 修法：拉開節點，線長要放得下標籤和箭頭
 % expect: none
 \begin{tikzpicture}
   \node[box] (primary) {Primary};
-  \node[box, right=12mm of primary] (replica) {Replica};
-  \draw[->, ultra thick] (primary) -- node[lab, above=3pt] {WAL log} (replica);
+  \node[box, right=24mm of primary] (replica) {Replica};
+  \draw[->, ultra thick] (primary) -- node[lab] {WAL log} (replica);
 \end{tikzpicture}
 
 % === text-overflow：text width 小於最長的字詞，TeX 讓它凸出框外

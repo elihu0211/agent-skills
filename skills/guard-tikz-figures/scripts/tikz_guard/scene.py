@@ -190,15 +190,16 @@ def classify(raw: dict, tol) -> Scene:
     for lab in labels:
         lab.text = lab.text or "（無字）"
 
-    # 線的兩端接到哪個節點：線端加上接在那裡的箭頭，離節點外形 edge-end 以內就算接到
+    # 線的兩端接到哪個節點：線端加上接在那裡的箭頭，離節點外形 edge-end 以內就算接到。
+    # 兩個相鄰節點之間的短線也會被當成箭頭，同時碰到兩個節點；一樣近時取離線端本身近的，另一個才會照常檢查有沒有被穿過
     for e in edges:
         for pt in (e.pts[0], e.pts[-1]):
             attached = [t for t in tips if t.buffer(tol.tip_reach).contains(Point(pt))]
             e.tips += attached
             probe = unary_union([Point(pt), *attached])
-            near = [(n.poly.distance(probe), n) for n in nodes]
+            near = [(n.poly.distance(probe), n.poly.distance(Point(pt)), n) for n in nodes]
             near = [x for x in near if x[0] <= tol.edge_end]
-            e.ends.append(min(near, key=lambda x: x[0])[1] if near else None)
+            e.ends.append(min(near, key=lambda x: x[:2])[2] if near else None)
     for lab in labels:
         rect = box(*lab.rect)
         near = [(LineString(e.pts).distance(rect), e) for e in edges]
