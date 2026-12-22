@@ -322,4 +322,31 @@ python3 check_docs.py --root "$M" >/dev/null 2>"$TMP/err6"; RC8=$?
 set -e
 [ "$RC8" -eq 2 ] && grep -q "不認得 approved" "$TMP/err6"
 
+# 12. 狀態行提到別的狀態：已取代、已棄用寫在哪裡都算，其餘以最先出現的為準
+LOCKED='accepted-adr-modified docs/decisions/0001-use-sqlite.md'
+rm "$M/.agents/structure-docs.json"
+while IFS='|' read -r status expected; do
+  madr "$status" 2026-01-05 "資料組" "單機使用，不需要伺服器。"
+  git -C "$M" -c user.email=test@example.com -c user.name=Test commit -qam "status"
+  madr "$status" 2026-01-05 "資料組" "改寫過的理由。"
+  [ "$(mrules)" = "$expected" ] || { echo "狀態「$status」判錯：$(mrules)" >&2; exit 1; }
+done <<EOF
+Rejected (not accepted)|
+Proposed, to be accepted by the board|
+Accepted gap|
+Accepted, rejected option B|$LOCKED
+Accepted; the backup gap stays an accepted gap|$LOCKED
+Superseded（原 Accepted）|
+原 Accepted，已取代|
+EOF
+
+# 13. 單段超過 255 字的連結目的地是斷鏈，不是例外（Python 3.13 以前的 Path.exists() 會拋出）
+LONG="$TMP/long"
+mkdir -p "$LONG/docs"
+printf '# Docs\n\n[x](%s/a.md)\n' "$(printf 'a%.0s' {1..300})" > "$LONG/docs/README.md"
+set +e
+python3 check_docs.py --root "$LONG" --json > "$TMP/long.json"; RC9=$?
+set -e
+[ "$RC9" -eq 1 ] && grep -q '"broken-link"' "$TMP/long.json"
+
 echo "structure-docs test.sh OK"

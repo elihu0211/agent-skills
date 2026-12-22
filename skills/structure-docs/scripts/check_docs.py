@@ -50,8 +50,7 @@ _STATUS_LINE_RE = re.compile(
 _STATUS_HEADING_RE = re.compile(
     r"(?i)^ {0,3}#{1,6}[ \t]+(?:\*\*)?(?:狀態|status)(?:\*\*)?[ \t]*(?:[:：][ \t]*(.*?))?[ \t#]*$"
 )
-# 決策狀態與認得的寫法；專案用設定檔的 adr_statuses 追加。依序比對，所以長詞與終局狀態在前：
-# 「accepted gap」不能先被「accepted」吃掉，「Superseded（原 Accepted）」算已取代
+# 決策狀態與認得的寫法；專案用設定檔的 adr_statuses 追加
 ADR_STATUSES: dict[str, tuple[str, ...]] = {
     "gap": ("accepted gap", "接受的缺口"),
     "superseded": ("superseded", "已取代"),
@@ -61,7 +60,8 @@ ADR_STATUSES: dict[str, tuple[str, ...]] = {
     "rejected": ("rejected", "已否決"),
 }
 # 已採用的決策只能維持原狀，或標成 superseded／deprecated 並註明取代者
-_LOCKED_NEXT = {"accepted", "superseded", "deprecated"}
+_ENDED = {"superseded", "deprecated"}
+_LOCKED_NEXT = {"accepted", *_ENDED}
 _REPLACEMENT_REF = re.compile(r"(?i)\b(?:superseded|replaced|deprecated)\s+(?:by|in\s+favou?r\s+of)\b|取代")
 # MADR 範本的 frontmatter `date` 是「決策最後更新日」，改狀態時會一起改，不算改本文
 _FRONTMATTER_DATE = re.compile(r"^date[ \t]*:")
@@ -186,11 +186,16 @@ def _links(text: str, doc: Path, root: Path) -> list[tuple[int, str, Path]]:
 
 
 def _normalize_status(val: str, statuses: dict[str, tuple[str, ...]]) -> str:
+    """狀態行對應的代碼。一行提到幾個狀態時，被取代或棄用的優先（「原 Accepted，已取代」），其餘取最先出現的
+    （「Rejected (not accepted)」）；同一處取較長的寫法（「accepted gap」）。"""
     plain = re.sub(r"[\[\]`*（）()]", " ", val).strip().lower()
-    for code, words in statuses.items():
-        if any(word in plain for word in words):
-            return code
-    return plain.split()[0] if plain.split() else ""
+    found = [
+        (code not in _ENDED, plain.find(word), -len(word), code)
+        for code, words in statuses.items()
+        for word in words
+        if word in plain
+    ]
+    return min(found)[-1] if found else next(iter(plain.split()), "")
 
 
 def _section_status_lines(lines: list[str], statuses: dict[str, tuple[str, ...]]) -> dict[int, str]:
@@ -340,7 +345,7 @@ def check_docs(layout: Layout, base: str | None = None) -> tuple[list[dc.Finding
             findings.extend(
                 dc.Finding("broken-link", rel_index, lno, f"連結目標不存在：{dest}")
                 for lno, dest, target in index_links
-                if not target.exists()
+                if not os.path.exists(target)
             )
     else:
         findings.append(dc.Finding("missing-index", layout.index_rel, None, "找不到文件索引：每份文件必須登記於單一索引"))
@@ -356,7 +361,7 @@ def check_docs(layout: Layout, base: str | None = None) -> tuple[list[dc.Finding
             findings.append(dc.Finding("unindexed-doc", rel_doc, None, f"未登記在 {layout.index_rel}，請補上類型與連結"))
 
         for lno, dest, target in _links(text, doc, layout.root):
-            if not target.exists():
+            if not os.path.exists(target):  # 過長的名稱算不存在；Path.exists() 到 3.13 都會拋例外
                 findings.append(dc.Finding("broken-link", rel_doc, lno, f"連結目標不存在：{dest}"))
 
         if _is_adr(doc, layout.adr_root, layout.docs_root) and doc.is_relative_to(layout.root):

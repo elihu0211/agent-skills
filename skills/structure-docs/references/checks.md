@@ -29,7 +29,7 @@ python3 scripts/check_docs.py [--root 專案根] [--docs-dir docs] [--index docs
 - 位於設定的 `adr_dir`，或 `adr/`、`adrs/`、`decisions/` 目錄與其子目錄。
 - 檔名有 `adr`、`decision`、`decisions` 或「決策」。
 
-狀態可以寫成 `狀態：…` 一行、frontmatter 的 `status`，或 `## 狀態`／`## Status` 標題下的第一行。已採用的決策只允許四種變更：改狀態、加空行、加一行指向取代者（`Superseded by …`、`已由 … 取代`）、更新 frontmatter 的 `date`（MADR 用它記錄決策最後更新日）。改名或刪除的檔案不比對。
+狀態可以寫成 `狀態：…` 一行、frontmatter 的 `status`，或 `## 狀態`／`## Status` 標題下的第一行。一行提到幾個狀態時，寫了已取代或已棄用就照它，其餘取最先出現的：`Rejected (not accepted)` 是已否決。已採用的決策只允許四種變更：改狀態、加空行、加一行指向取代者（`Superseded by …`、`已由 … 取代`）、更新 frontmatter 的 `date`（MADR 用它記錄決策最後更新日）。改名或刪除的檔案不比對。
 
 **比對基準**：預設與 `HEAD` 比，只看得到還沒提交的改寫。`--base REF` 改與 `REF` 和 `HEAD` 的共同祖先比，CI 用它抓已提交的改寫。
 
