@@ -243,6 +243,12 @@ def _label_spots(segs: Sequence[Segment], w: float, h: float, g: float, prefer_l
     return out
 
 
+def _blocked_mark(pts: Sequence[Point], d: float) -> Rect:
+    """`kind: blocked` 的 ✕ 佔的框：畫在路線最長那一段的中點，`d` 是直徑。"""
+    (x0, y0), (x1, y1) = max(pairwise(pts), key=lambda s: abs(s[1][0] - s[0][0]) + abs(s[1][1] - s[0][1]))
+    return (x0 + x1 - d) / 2, (y0 + y1 - d) / 2, d, d
+
+
 def _beside(s: Segment, label: Rect) -> Segment:
     """標籤旁邊那一截線：這一截若與別條邊共線，讀者分不出標籤屬於哪一條，候選就排到後面。"""
     (x0, y0), (x1, y1) = s
@@ -325,7 +331,9 @@ def draw(
             pills[nd["id"]] = x, yy - t.diagram.pill_h / 2, pill_w(t, b_str), t.diagram.pill_h
 
     # 2. 連線
-    for ed, pts in zip(edges, routes, strict=True):
+    d = t.diagram.blocked_mark_d
+    marks = [_blocked_mark(p, d) if e.get("kind") == "blocked" else None for e, p in zip(edges, routes, strict=True)]
+    for ed, pts, mark in zip(edges, routes, marks, strict=True):
         color, dash = edge_style(t, ed.get("kind"))
         arrow = ed.get("arrow", "forward")
         segs = list(pairwise(pts))
@@ -333,10 +341,9 @@ def draw(
         for j, (a, b) in enumerate(pairwise(drawn)):
             end, start = arrow != "none" and j == len(segs) - 1, arrow == "both" and j == 0
             seg(t, slide, *a, *b, color=color, dash=dash, arrow=end, start_arrow=start)
-        if ed.get("kind") == "blocked":
-            (mx1, my1), (mx2, my2) = max(segs, key=lambda s: abs(s[1][0] - s[0][0]) + abs(s[1][1] - s[0][1]))
-            look = {"fill": t.tones["red"].line, "ink": t.white, "d": t.diagram.blocked_mark_d}
-            badge(t, slide, (mx1 + mx2) / 2, (my1 + my2) / 2, "✕", fs=t.size("flowchart", "blocked_mark"), **look)
+        if mark:
+            look = {"fill": t.tones["red"].line, "ink": t.white, "d": d}
+            badge(t, slide, mark[0] + d / 2, mark[1] + d / 2, "✕", fs=t.size("flowchart", "blocked_mark"), **look)
         if not ed.get("label"):
             continue
         lw, lh = _label_size(t, ed["label"])
@@ -344,7 +351,13 @@ def draw(
         prefer_left = segs[0][0][0] < src[0] + src[2] / 2 - 0.01
         others = [s for other in routes if other is not pts for s in pairwise(other)]
         spots = _label_spots(segs, lw, lh, t.flowchart.label_gap, prefer_left)
-        spots.sort(key=lambda spot: any(shares(_beside(segs[spot[1]], spot[0]), s) for s in others))
+        # 壓到 ✕ 的排最後而不是排除：擠到沒有別的位置時仍畫得出來，由 lint 回報互壓
+        spots.sort(
+            key=lambda spot: (
+                any(m and overlaps(spot[0], m) for m in marks),
+                any(shares(_beside(segs[spot[1]], spot[0]), s) for s in others),
+            )
+        )
         for rect, j in spots:
             lines = [segment_rect(*s) for s in [s for s in segments if s != segs[j]] + borders]
             if not any(overlaps(rect, r) for r in obstacles + lines):

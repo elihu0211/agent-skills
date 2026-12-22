@@ -5,6 +5,7 @@ from __future__ import annotations
 import pytest
 
 from deckstyle.measure import FitError, char_em, line_height, require_fit, text_em, text_width_in, wrap_count
+from deckstyle.spec import SpecError
 
 
 def test_char_widths() -> None:
@@ -25,6 +26,12 @@ def test_english_wraps_between_words() -> None:
 
 def test_explicit_line_breaks_each_start_a_line() -> None:
     assert wrap_count("甲\n乙\n丙", 12, 5.0) == 3
+
+
+@pytest.mark.parametrize("width", [0.0, -0.2])
+def test_no_width_left_stops_instead_of_wrapping_forever(width: float) -> None:
+    with pytest.raises(SpecError, match="「說明」沒有可用的寬度"):
+        wrap_count("說明", 12, width)
 
 
 def test_first_line_can_be_wider_for_a_hanging_indent() -> None:
