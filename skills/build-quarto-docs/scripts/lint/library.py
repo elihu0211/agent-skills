@@ -28,13 +28,16 @@ from lint.text import includes
 LIBRARY_FILES = ("_metadata.yml", "_metadata.yaml")
 #: 給外部腳本比對檔名用的慣用名稱；本技能的程式一律經 metadata_file() 找，兩種副檔名才不會漏一種。
 LIBRARY_MARK = LIBRARY_FILES[0]
-#: 各層的說明檔與流水帳（給人與代理看的入口），不是庫的來源：不算 `.qmd` 來源。除了 CHANGELOG，都是 Quarto 專案
-#: 不編譯的檔名（1.11.9 原始碼的 projectHiddenIgnoreGlob，2026-12-22 核對）。
-ENTRY_STEMS = frozenset({"README", "AGENTS", "AGENTS.LOCAL", "CLAUDE", "CLAUDE.LOCAL", "CHANGELOG"})
+#: 各層的說明檔與流水帳（給人與代理看的入口），不是庫的來源：不算 `.qmd` 來源。
+ENTRY_STEMS = frozenset({"README", "AGENTS", "CHANGELOG"})
+#: 其餘 Quarto 專案不編譯的 `.md`（1.11.9 原始碼的 projectHiddenIgnoreGlob，2026-12-22 核對）。只認 `.md`：
+#: 同名的 `.qmd` 照樣編譯，是庫的來源。
+ENTRY_MD = ("agents.local.md", "claude.md", "claude.local.md")
 
 
 def is_entry(path: PurePath) -> bool:
-    return path.stem.upper() in ENTRY_STEMS or path.name.lower().endswith(".llms.md")
+    name = path.name.lower()
+    return path.stem.upper() in ENTRY_STEMS or name in ENTRY_MD or name.endswith(".llms.md")
 
 
 def metadata_file(d: Path) -> Path | None:
@@ -210,8 +213,7 @@ def documents(library: Path) -> dict[Path, set[Path]]:
     return {doc: set(graph) for doc, graph in include_graphs(library).items()}
 
 
-def printed_in(library: Path, files: Iterable[Path] | None = None) -> dict[Path, list[Path]]:
-    """每個檔案（預設是庫裡每份 `.qmd` 來源）印在哪些文件上，產物層檢查靠它找 PDF；沒人 include 的片段給空清單。"""
+def printed_in(library: Path) -> dict[Path, list[Path]]:
+    """庫裡每份 `.qmd` 來源印在哪些文件上，產物層檢查靠它找 PDF；沒人 include 的片段給空清單。"""
     docs = documents(library)
-    wanted = sources(library) if files is None else files
-    return {src: sorted(d for d, members in docs.items() if src in members) for src in wanted}
+    return {src: sorted(d for d, members in docs.items() if src in members) for src in sources(library)}

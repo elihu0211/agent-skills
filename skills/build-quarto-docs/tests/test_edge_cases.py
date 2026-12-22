@@ -488,9 +488,18 @@ def test_fences_in_markdown_nobody_includes_are_examples(repo: Path, lib: Path, 
 @pytest.mark.parametrize(("name", "entry"), [
     ("README.qmd", True), ("CLAUDE.md", True), ("CLAUDE.local.md", True), ("AGENTS.local.md", True),
     ("a.llms.md", True), ("a.llms.qmd", False), ("notes.md", False),
+    ("claude.qmd", False), ("CLAUDE.local.qmd", False), ("AGENTS.local.qmd", False),
 ])
 def test_entry_files_follow_the_ones_quarto_skips(name: str, entry: bool):
     assert library.is_entry(Path(name)) is entry
+
+
+def test_a_document_named_claude_is_still_checked(repo: Path, lib: Path):
+    """Quarto 只略過 CLAUDE.md；`claude.qmd` 照樣編譯，是庫的來源。"""
+    doc = write(lib / "claude.qmd", "## 1. 一\n\n## 3. 三\n\n見 @fig-none。\n")
+    assert library.sources(lib) == [doc]
+    r = lint(repo, "section-numbering", doc)
+    assert r.returncode == 1 and "§2" in r.stderr and "fig-none" in r.stderr
 
 
 @pytest.mark.parametrize("text", [

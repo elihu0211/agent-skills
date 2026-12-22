@@ -36,7 +36,6 @@ from lint.library import (
     libraries_in,
     loops_back,
     markdown_sources,
-    printed_in,
     sources,
     target_file,
 )
@@ -107,8 +106,9 @@ def run(root: Path, _args=None) -> Result:
     library_bases = _library_bases(project)
     code = project_config(project).short_code
     files = markdown_sources(root)
-    hosts = printed_in(root, files)
     graphs = include_graphs(root)
+    # 每個檔案（含 `.md`）印在哪些文件上；沒人 include 的是空清單
+    hosts = {path: sorted(doc for doc, graph in graphs.items() if path in graph) for path in files}
 
     def checkable(kind: str, t: str) -> bool:
         if not t or t.startswith(("http://", "https://", "mailto:", "tel:", "data:", "#")) or "://" in t:

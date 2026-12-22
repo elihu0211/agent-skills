@@ -137,14 +137,14 @@ def includes(text: str, *, nested: bool = False) -> list[Include]:
     `{shortcodes=false}` 的圍欄例外；`nested` 是把 `text` 當片段讀，片段裡的這種圍欄沒有作用。
     """
     lines = text.split("\n")
-    if not nested:
+    if not nested and NO_SHORTCODES.search(text):
         for start, end, _info in fences(lines):
             if NO_SHORTCODES.search("\n".join(lines[start : end + 1])):
                 lines[start : end + 1] = [""] * (end + 1 - start)
     return [
         Include(n, next(filter(None, m.groups())), line.split(">}}", 1)[1].strip())
         for n, line in enumerate(lines, 1)
-        if (m := INCLUDE_LINE.match(line))
+        if "{{<" in line and (m := INCLUDE_LINE.match(line))
     ]
 
 
@@ -153,6 +153,10 @@ def inert_includes(text: str) -> list[tuple[int, str]]:
 
     行內程式碼、程式碼圍欄與註解裡的是示範或已停用，不算；raw LaTeX 圍欄原樣進 PDF，算正文。
     """
+    written = text.split("\n")
+    if not any("{{<" in line and ANY_INCLUDE.search(line) and not INCLUDE_LINE.match(line) for line in written):
+        return []  # 多數檔案到這裡就結束，不必遮罩全文
+
     def blank(m: re.Match[str]) -> str:
         return re.sub(r"[^\n]", " ", m.group(0))
 
@@ -163,7 +167,7 @@ def inert_includes(text: str) -> list[tuple[int, str]]:
     shown_lines = HTML_COMMENT.sub(blank, "\n".join(prose)).split("\n")
     return [
         (n, m.group(0).strip())
-        for n, (written, shown) in enumerate(zip(text.split("\n"), shown_lines, strict=True), 1)
-        if not INCLUDE_LINE.match(written)
+        for n, (line, shown) in enumerate(zip(written, shown_lines, strict=True), 1)
+        if not INCLUDE_LINE.match(line)
         for m in ANY_INCLUDE.finditer(shown)
     ]
