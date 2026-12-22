@@ -26,7 +26,7 @@ from pptx.enum.text import MSO_ANCHOR, PP_ALIGN
 from pptx.util import Emu, Inches
 
 from . import design
-from .measure import FIELDS, REFLOW, char_em
+from .measure import FIELDS, REFLOW, text_em
 
 DEFAULT_PT = 18.0  # run 沒指定字級時的預設
 _DEFAULT_MARGIN = Emu(91440)  # 文字框沒指定邊距時，PowerPoint 的預設 0.1 英吋
@@ -91,7 +91,7 @@ def _para_width_pt(par: Any, bold_extra: float, base: _Inherited) -> tuple[float
             for k, piece in enumerate(text.replace("\v", "\n").split("\n")):  # run 文字裡的換行字元也是換行
                 if k:
                     lines.append(0.0)
-                lines[-1] += sum(char_em(c) for c in piece) * size * (1 + bold_extra if bold else 1.0)
+                lines[-1] += text_em(piece) * size * (1 + bold_extra if bold else 1.0)
     return max(lines), size
 
 
