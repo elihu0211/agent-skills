@@ -15,6 +15,7 @@
 
 from __future__ import annotations
 
+import math
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from itertools import product
@@ -506,10 +507,10 @@ def _zone_title_h(t: Theme, z: Mapping[str, Any], grid: Grid) -> float:
     return card_text_height(t, w, z["title"], z.get("sub"), tfs, bfs, pad_x=t.diagram.frame_pad_x)
 
 
-def gate_h(t: Theme, gate: Mapping[str, Any], w: float, tier: Tier) -> float:
-    """處理層的高：一行層名加上下內距（箭頭停在它的上緣，沒有內距就頂到字）；省下的高度留給各列。"""
+def gate_h(t: Theme, gate: Mapping[str, Any], w: float, tier: Tier, gap: float) -> float:
+    """處理層在列距 `gap` 裡的高：一行層名加上下內距（箭頭停在它的上緣）；列距不夠時先收內距，箭頭留 `zone-pad`。"""
     text = card_text_height(t, w, gate["title"], None, tier.title, tier.body, pad_x=t.box.node_pad_x)
-    return text + 2 * t.diagram.node_pad_y
+    return max(text, min(text + 2 * t.diagram.node_pad_y, gap - 2 * t.diagram.zone_pad))
 
 
 def _plan(
@@ -521,10 +522,10 @@ def _plan(
     width = {nd["id"]: grid.node_x(nd, slots)[1] for nd in nodes}
     gaps, least = _row_gaps(t, kw, grid, slots)
     for gate in kw.get("gates") or ():
-        g, high = gate["above"] - 1, gate_h(t, gate, graph_w, tier)
-        # 上下各一截箭頭：寬裕時取一般列距，擠的時候縮到 `zone-pad`
-        gaps[g] = max(gaps[g], high + 2 * t.diagram.row_gap)
-        least[g] = max(least[g], high + 2 * t.diagram.zone_pad)
+        g = gate["above"] - 1
+        # 上下各一截箭頭：寬裕時取一般列距，擠的時候縮到 `zone-pad`、層名不留內距
+        gaps[g] = max(gaps[g], gate_h(t, gate, graph_w, tier, math.inf) + 2 * t.diagram.row_gap)
+        least[g] = max(least[g], gate_h(t, gate, graph_w, tier, 0.0) + 2 * t.diagram.zone_pad)
     single = [nd for nd in nodes if nd.get("row_span", 1) == 1]
     natural = max((node_need_h(t, nd, width[nd["id"]], tier) for nd in single), default=2 * t.box.air)
     floors = [

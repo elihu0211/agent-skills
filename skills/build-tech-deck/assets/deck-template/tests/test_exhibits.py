@@ -168,6 +168,22 @@ def test_crowded_scatter_still_places_every_label() -> None:
     assert len(_label_boxes(dots)) == 40
 
 
+def test_scatter_labels_keep_off_the_quadrant_names() -> None:
+    """右邊有另一個點、左邊是象限名稱：名稱改放上下，兩者都不壓。"""
+    dots, name = [(1.0, 0.25), (1.3, 0.25)], (0.1, 0.1, 0.6, 0.25)
+    boxes = label_boxes(Plot(0, 0, 6, 3), dots, [0.6, 0.6], h=0.2, d=0.16, gap=0.08, taken=[name])
+    circles = [(x - 0.08, y - 0.08, 0.16, 0.16) for x, y in dots]
+    assert not [1 for box in boxes for other in (name, *circles) if overlaps(box, other)]
+
+
+def test_scatter_labels_cover_a_dot_rather_than_a_quadrant_name() -> None:
+    """四邊都不空時寧可蓋到點：壓到象限名稱是兩段字疊在一起，讀不出來。"""
+    dots = [(1.0, 0.25), (1.3, 0.25), (1.0, 0.5)]
+    name = (0.1, 0.1, 0.6, 0.25)
+    box = label_boxes(Plot(0, 0, 6, 3), dots, [0.6] * 3, h=0.2, d=0.16, gap=0.08, taken=[name])[0]
+    assert not overlaps(box, name)
+
+
 def test_scatter_labels_stay_on_the_right_when_nothing_is_in_the_way() -> None:
     dots = [(1.0, 1.0), (3.0, 2.0), (2.0, 3.0)]
     assert all(box[0] > x for box, (x, _) in zip(_label_boxes(dots), dots, strict=True))

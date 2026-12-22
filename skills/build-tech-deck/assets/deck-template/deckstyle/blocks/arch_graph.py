@@ -362,8 +362,9 @@ def draw(
 
     gate_boxes: list[Rect] = []
     for gate in gates or []:
-        above, high = gate["above"], gate_h(t, gate, graph_w, layout.tier)
-        middle = gy + rows_at.top(above) - rows_at.gaps[above - 1] / 2  # 兩層之間的正中
+        above, gap = gate["above"], rows_at.gaps[gate["above"] - 1]
+        high = gate_h(t, gate, graph_w, layout.tier, gap)
+        middle = gy + rows_at.top(above) - gap / 2  # 兩層之間的正中
         gate_boxes.append((t.layout.left, middle - high / 2, graph_w, high))
         card(
             t, slide, *gate_boxes[-1], gate.get("kind", "gray"), gate["title"],

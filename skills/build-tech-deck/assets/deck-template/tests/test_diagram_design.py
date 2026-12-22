@@ -19,6 +19,7 @@ from pptx.util import Inches
 from deckstyle import design, engine, lint, measure, spec, yamlio
 from deckstyle.blocks import REGISTRY
 from deckstyle.blocks._arch_edges import Wire, _inside
+from deckstyle.blocks._arch_layout import gate_h, min_height, plan
 from deckstyle.draw import edge_label_color, edge_style
 from deckstyle.spec import SEMANTIC, SpecError
 from deckstyle.theme import Theme
@@ -427,6 +428,16 @@ def test_gate_spans_the_graph_and_merges_the_lines_it_passes_on(build_spec: Buil
     text = measure.line_height(theme.size("arch-graph", "title"), theme.type.line_em, 1.0)
     pad = theme.diagram.node_pad_y  # 箭頭停在橫條上緣，字的上下都留節點內距才不會被箭頭碰到
     assert bar.height >= Inches(text + 2 * pad)
+
+
+def test_gate_gives_up_its_padding_when_the_page_is_full(theme: Theme) -> None:
+    """擠到最矮時橫條只留一行字的高，上下的箭頭仍各有一截：不為了內距把放得下的圖擋下來。"""
+    kw = _gated()["slides"][0]["blocks"][0]
+    layout, graph_w, _ = plan(theme, kw, min_height(theme, kw))
+    gap = layout.rows.gaps[0]
+    high = gate_h(theme, kw["gates"][0], graph_w, layout.tier, gap)
+    assert high == pytest.approx(gate_h(theme, kw["gates"][0], graph_w, layout.tier, 0.0))
+    assert (gap - high) / 2 >= theme.diagram.zone_pad - 1e-9
 
 
 @pytest.mark.parametrize(

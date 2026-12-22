@@ -90,31 +90,8 @@ def _check(where: str, kw: Mapping[str, Any]) -> None:
         raise SpecError(f"{where}：quadrants 須為四個，依序是左上、右上、左下、右下")
 
 
-def label_boxes(
-    plot: Plot, dots: Sequence[Point], widths: Sequence[float], h: float, d: float, gap: float
-) -> list[Rect]:
-    """各點名稱的框：依序偏好右、左、上、下，取第一組不超出繪圖區、不壓到任何點、也不互壓的擺法。
-
-    左右兩側與點同高，點在軸上時名稱照樣跨出半行。點擠到找不到這樣的擺法時，逐一取當下空著的位置，
-    剩下的壓疊由建置後的檢查回報。
-    """
-    points = [(x - d / 2, y - d / 2, d, d) for x, y in dots]
-    choices: list[list[Rect]] = []
-    for (x, y), w in zip(dots, widths, strict=True):
-        reach = d / 2 + gap
-        right, left = (x + reach, y - h / 2, w, h), (x - reach - w, y - h / 2, w, h)
-        above, below = (x - w / 2, y - d / 2 - h, w, h), (x - w / 2, y + d / 2, w, h)
-        spots = [
-            right,
-            left,
-            *([above] if above[1] >= plot.y else []),
-            *([below] if below[1] + h <= plot.bottom else []),
-        ]
-        clear = [
-            s for s in spots if s[0] >= plot.x and s[0] + w <= plot.right and not any(overlaps(s, p) for p in points)
-        ]
-        choices.append(clear or [right if right[0] + w <= plot.right else left])
-
+def _settle(choices: Sequence[Sequence[Rect]]) -> list[Rect] | None:
+    """每個名稱各挑一個位置，兩兩不重疊；排不出來或試太多次回 `None`。"""
     placed: list[Rect] = []
     tries = iter(range(_LABEL_TRIES))
 
@@ -131,10 +108,47 @@ def label_boxes(
                 placed.pop()
         return False
 
-    if not place(0):
-        placed.clear()
-        for options in choices:
-            placed.append(next((s for s in options if not any(overlaps(s, o) for o in placed)), options[0]))
+    return placed if place(0) else None
+
+
+def label_boxes(
+    plot: Plot,
+    dots: Sequence[Point],
+    widths: Sequence[float],
+    h: float,
+    d: float,
+    gap: float,
+    taken: Sequence[Rect] = (),
+) -> list[Rect]:
+    """各點名稱的框：依序偏好右、左、上、下，取第一組不超出繪圖區、不壓到點與 `taken`（象限名稱）、也不互壓的擺法。
+
+    左右兩側與點同高，點在軸上時名稱照樣跨出半行。擠到排不出來時先容許蓋到點，再逐一取當下空著的位置，
+    剩下的壓疊由建置後的檢查回報。
+    """
+    points = [(x - d / 2, y - d / 2, d, d) for x, y in dots]
+    clear: list[list[Rect]] = []
+    free: list[list[Rect]] = []
+    for (x, y), w in zip(dots, widths, strict=True):
+        reach = d / 2 + gap
+        right, left = (x + reach, y - h / 2, w, h), (x - reach - w, y - h / 2, w, h)
+        above, below = (x - w / 2, y - d / 2 - h, w, h), (x - w / 2, y + d / 2, w, h)
+        spots = [
+            right,
+            left,
+            *([above] if above[1] >= plot.y else []),
+            *([below] if below[1] + h <= plot.bottom else []),
+        ]
+        inside = [s for s in spots if s[0] >= plot.x and s[0] + w <= plot.right]
+        free.append(
+            [s for s in inside if not any(overlaps(s, o) for o in taken)]
+            or [right if right[0] + w <= plot.right else left]
+        )
+        clear.append([s for s in free[-1] if not any(overlaps(s, p) for p in points)] or free[-1])
+    if placed := _settle(clear) or _settle(free):
+        return placed
+    placed = []
+    for options in clear:
+        placed.append(next((s for s in options if not any(overlaps(s, o) for o in placed)), options[0]))
     return placed
 
 
@@ -179,6 +193,7 @@ def draw(
         text_box(t, slide, tx, ty, w, h, format_value(v, fmt), size=tick, color=t.gray, align=align)
     title(plot.x, plot.bottom + _TICK_H, plot.w, t.plot.title_h, x_axis["title"], align=PP_ALIGN.CENTER)
 
+    names: list[Rect] = []  # 象限名稱的字佔的框：點的名稱要避開
     if split:
         sx, sy = plot.px(float(split[0]), x0, x1), plot.py(float(split[1]), y0, y1)
         for ends in ((sx, plot.y, sx, plot.bottom), (plot.x, sy, plot.right, sy)):
@@ -191,12 +206,14 @@ def draw(
         corners = ((left, top), (right, top), (left, bottom), (right, bottom))
         for name, ((qx, qw, align), qy) in zip(quadrants or (), corners, strict=False):
             text_box(t, slide, qx, qy, qw, qh, name, size=qfs, color=t.gray, bold=True, align=align)
+            w = min(text_w(t, name, qfs, bold=True), qw)
+            names.append((qx + (qw - w if align == PP_ALIGN.RIGHT else 0.0), qy, w, qh))
     else:
         line(t, slide, plot.x, plot.bottom, plot.w)  # 沒有十字時，零軸以外不加格線
 
     dots = [(plot.px(float(it["x"]), x0, x1), plot.py(float(it["y"]), y0, y1)) for it in items]
     widths = [text_w(t, str(it["label"]), label_fs, bold=True) for it in items]
-    boxes = label_boxes(plot, dots, widths, line_h(t, label_fs), t.plot.scatter_d, t.plot.scatter_gap)
+    boxes = label_boxes(plot, dots, widths, line_h(t, label_fs), t.plot.scatter_d, t.plot.scatter_gap, names)
     for it, (cx, cy) in zip(items, dots, strict=True):
         fill = color_of(t, it.get("kind") or "blue")
         badge(t, slide, cx, cy, "", d=t.plot.scatter_d, fs=label_fs, fill=fill, line_color=t.white)
