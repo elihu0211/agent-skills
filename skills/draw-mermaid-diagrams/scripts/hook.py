@@ -19,7 +19,7 @@ import _doc_checker as dc
 import _hook_runtime as hr
 import _mermaid_lint as ml
 import pele
-from lint_mermaid import LAYOUT_HELP, NO_EFFECT_HELP, Doc, check_docs
+from lint_mermaid import NO_EFFECT_HELP, Doc, add_layout_args, check_docs
 
 LIMIT = 30
 
@@ -37,7 +37,9 @@ def _engine(path: Path, rel: str, *, check_pele: str | None, mmdc: bool) -> str 
     return "mmdc" if mmdc else None
 
 
-def _check_paths(ctx: hr.HookContext, paths: list[Path], *, check_pele: str | None, check_layout: bool) -> int:
+def _check_paths(
+    ctx: hr.HookContext, paths: list[Path], *, check_pele: str | None, check_layout: bool, column_px: int | None
+) -> int:
     mmdc = check_layout and bool(shutil.which("mmdc"))
     docs: list[Doc] = []
     for path in paths:
@@ -53,7 +55,7 @@ def _check_paths(ctx: hr.HookContext, paths: list[Path], *, check_pele: str | No
     if not docs:
         return hr.emit_pass(ctx)
     try:
-        issues = check_docs(docs, pele_spec=check_pele, layout=check_layout)
+        issues = check_docs(docs, pele_spec=check_pele, layout=check_layout, column_px=column_px)
     except dc.UsageError as e:
         return hr.emit_env(ctx, str(e))
     # mmdc 跑不起來多半是環境問題，不能因此擋下每次編輯：只收它量出的版面結果
@@ -72,7 +74,7 @@ def main(argv: list[str] | None = None) -> int:
     hr.utf8_stdio()
     ap = argparse.ArgumentParser(description="跨宿主 Mermaid 圖表檢查 Hook（PostToolUse / Stop）")
     ap.add_argument("--stop", action="store_true", help="Stop 事件：檢查工作樹改過的 .md／.qmd")
-    ap.add_argument("--check-layout", action="store_true", help=f"{LAYOUT_HELP}；沒有 mmdc 就略過")
+    add_layout_args(ap, note="；沒有 mmdc 就略過")
     ap.add_argument("--check-pele", metavar="版本|JS", help=pele.HELP)
     ap.add_argument("--require-frontmatter", action="store_true", help=NO_EFFECT_HELP)
     hr.add_host_args(ap)
@@ -88,7 +90,7 @@ def main(argv: list[str] | None = None) -> int:
         if changed is None:
             return hr.emit_env(ctx, "Mermaid hook 無法執行 git status，略過收尾檢查")
     paths = changed if args.stop else list(ctx.files)
-    return _check_paths(ctx, paths, check_pele=args.check_pele, check_layout=args.check_layout)
+    return _check_paths(ctx, paths, check_pele=args.check_pele, check_layout=args.check_layout, column_px=args.column_px)
 
 
 if __name__ == "__main__":

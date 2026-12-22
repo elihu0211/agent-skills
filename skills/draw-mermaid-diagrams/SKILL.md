@@ -37,6 +37,7 @@ metadata:
 | `--check-mmdc` | 用 `mmdc`（`@mermaid-js/mermaid-cli`）渲染每個區塊，確認 Mermaid.js 畫得出來；`.qmd` 先拿掉開頭的 `%%\|` 選項列，與 Quarto 相同 |
 | `--check-pele 版本｜JS` | 用 [Pele](https://github.com/obsidianmd/pele) 解析每個 `.md` 區塊，確認 Obsidian 畫得出來，回報 `pele-syntax`。給版本號時第一次用 `npm install --ignore-scripts` 下載到使用者快取，之後離線；也可給 Pele 的 IIFE 打包檔路徑 |
 | `--check-layout` | 量畫出來的尺寸：縮到閱讀欄後字太小回報 `layout-wide`，流程圖太高回報 `layout-tall`（門檻見 `--help`）。由畫這份文件的引擎量：給了 `--check-pele` 時 `.md` 用 Pele，其餘用 `mmdc` |
+| `--column-px N` | `--check-layout` 用的閱讀欄寬。預設跟著引擎：Pele 用 Obsidian 的 700px，`mmdc` 用 800px；讀者看到的欄寬不同時才給 |
 | `--mmdc-timeout 秒數` | 每個區塊呼叫 `mmdc` 的逾時 |
 | `--limit N` | 文字輸出最多列幾筆（`0` 為全部） |
 | `--json` | 印出 `{"ok", "count", "findings": [{"rule", "file", "line", "message"}], "files_checked", "blocks_checked"}`，不受 `--limit` 截斷 |

@@ -42,7 +42,8 @@ FILL_PROP = re.compile(r"\bfill\s*:\s*([^,\s;]+)", re.IGNORECASE)
 COLOR_PROP = re.compile(r"(?<![a-z-])color\s*:\s*([^,\s;]+)", re.IGNORECASE)
 SEQ_RECT = re.compile(r"^\s*rect\s+(?:rgb|rgba)\s*\(", re.IGNORECASE)
 VIEWBOX = re.compile(r'viewBox="[-\d.]+ [-\d.]+ ([\d.]+) ([\d.]+)"')
-# 閱讀欄寬、最小可讀字級與最大高度（約兩個畫面）是經驗值：比欄寬的圖整張等比縮小（Mermaid 預設字級 16px），比欄窄的照原尺寸
+# 比欄寬的圖整張等比縮小（Mermaid 預設字級 16px），比欄窄的照原尺寸。欄寬依閱讀器而定，由呼叫端給；
+# 這裡的欄寬預設、最小可讀字級與最大高度（約兩個畫面）是經驗值
 COLUMN_PX, TEXT_PX, MIN_TEXT_PX, MAX_SHOWN_HEIGHT_PX = 800, 16, 9.0, 1400
 BANDS = "改成分層帶狀（整張 TB、層內節點用線或 ~~~ 串起並設 direction LR、跨層連線接 subgraph）或拆成兩張圖"
 
@@ -251,20 +252,20 @@ def lint_block(rel_file: str, start_line: int, block: str) -> list[Issue]:
     return issues
 
 
-def layout_issues(rel_file: str, start_line: int, block: str, svg: str) -> list[Issue]:
+def layout_issues(rel_file: str, start_line: int, block: str, svg: str, *, column_px: int = COLUMN_PX) -> list[Issue]:
     """渲染出的 SVG 在閱讀欄裡還讀不讀得了。高度只看流程圖：時序圖本來就隨訊息數變長。"""
     box = VIEWBOX.search(svg)
     if not box:
         return []
     width, height = float(box.group(1)), float(box.group(2))
-    scale = min(1.0, COLUMN_PX / width) if width else 1.0
+    scale = min(1.0, column_px / width) if width else 1.0
     lines = block.replace("\r\n", "\n").split("\n")
     first = _first_statement(lines)
     size = f"畫出來 {width:.0f}×{height:.0f}px"
     issues = []
     if TEXT_PX * scale < MIN_TEXT_PX:
         issues.append(Issue(rel_file, start_line, "layout-wide",
-                            f"{size}，縮到 {COLUMN_PX}px 的閱讀欄後字只剩 {TEXT_PX * scale:.1f}px：{BANDS}"))
+                            f"{size}，縮到 {column_px}px 的閱讀欄後字只剩 {TEXT_PX * scale:.1f}px：{BANDS}"))
     if re.match(r"(flowchart|graph)\b", first) and height * scale > MAX_SHOWN_HEIGHT_PX:
         issues.append(Issue(rel_file, start_line, "layout-tall",
                             f"{size}，在閱讀欄裡高 {height * scale:.0f}px、超過兩個畫面：{BANDS}"))
@@ -285,6 +286,7 @@ def check_mmdc_file(
     *,
     timeout: float = 30.0,
     layout: bool = False,
+    column_px: int = COLUMN_PX,
 ) -> list[Issue]:
     """一份檔案的圖交給 mmdc 一次渲染，只啟動一次瀏覽器。
 
@@ -312,12 +314,12 @@ def check_mmdc_file(
                 return [
                     issue
                     for (start_line, _), source, svg in zip(blocks, sources, svgs)
-                    for issue in layout_issues(rel_file, start_line, source, svg.read_text(encoding="utf-8"))
+                    for issue in layout_issues(rel_file, start_line, source, svg.read_text(encoding="utf-8"), column_px=column_px)
                 ]
     return [
         issue
         for start_line, block in blocks
-        for issue in check_mmdc(rel_file, start_line, block, timeout=timeout, layout=layout)
+        for issue in check_mmdc(rel_file, start_line, block, timeout=timeout, layout=layout, column_px=column_px)
     ]
 
 
@@ -328,6 +330,7 @@ def check_mmdc(
     *,
     timeout: float = 30.0,
     layout: bool = False,
+    column_px: int = COLUMN_PX,
 ) -> list[Issue]:
     block = _mmdc_source(rel_file, block)
     with tempfile.TemporaryDirectory() as tmp:
@@ -350,5 +353,5 @@ def check_mmdc(
             err = (proc.stderr or proc.stdout).strip().splitlines()[:3]
             return [Issue(rel_file, start_line, "mmdc-syntax", "mmdc 渲染失敗：" + " | ".join(err))]
         if layout and out.is_file():
-            return layout_issues(rel_file, start_line, block, out.read_text(encoding="utf-8"))
+            return layout_issues(rel_file, start_line, block, out.read_text(encoding="utf-8"), column_px=column_px)
     return []
