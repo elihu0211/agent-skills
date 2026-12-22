@@ -475,13 +475,27 @@ class _Plan:
         return sum(self.floors) + sum(self.least)
 
 
+def _badge_rise(t: Theme, nd: Node) -> float:
+    """徽章突出方框上緣的高度（英吋）：膠囊騎在框線上，圓形的圓心在框線附近；沒有徽章是 0。"""
+    text = str(nd.get("badge") or "")
+    if len(text) > 2 or (text and nd.get("fields")):
+        return t.diagram.pill_h / 2
+    if not text and not nd.get("badges"):
+        return 0.0
+    return DOT_D / 2 - (0.0 if nd.get("shape") == "decision" else 0.02)
+
+
 def _frame(t: Theme, kw: Mapping[str, Any]) -> tuple[float, float, float]:
-    """網格以外的高度：（欄標題, 上緣外擴, 下緣外擴）。欄標題下方本來就有空間，分組框的外擴不另留。"""
+    """網格以外的高度：（欄標題, 上緣外擴, 下緣外擴）。欄標題下方本來就有空間，分組框的外擴不另留；
+    第一列的徽章會往上突出、壓到欄標題的字，突出多少就多留多少。"""
     header = t.diagram.header_h if kw.get("col_headers") else 0.0
     if kw.get("bands"):
         return header, t.diagram.zone_pad, t.diagram.zone_pad
     zones, rows = kw.get("zones") or (), kw.get("rows", 3)
-    top = t.diagram.zone_pad if not header and any(z["row"] == 0 for z in zones) else 0.0
+    if header:
+        top = max((_badge_rise(t, nd) for nd in kw["nodes"] if nd["row"] == 0), default=0.0)
+    else:
+        top = t.diagram.zone_pad if any(z["row"] == 0 for z in zones) else 0.0
     bottom = t.diagram.zone_pad if any(rows_of(z).stop == rows for z in zones) else 0.0
     return header, top, bottom
 

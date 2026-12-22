@@ -13,10 +13,13 @@ from conftest import ALL_TEMPLATES, TEMPLATES, load_template_spec, one_slide
 from pptx import Presentation
 from pptx.enum.dml import MSO_LINE
 from pptx.enum.shapes import MSO_SHAPE, MSO_SHAPE_TYPE
+from pptx.enum.text import PP_ALIGN
 from pptx.util import Inches
 
 from deckstyle import design, engine, lint, measure, spec, yamlio
 from deckstyle.blocks import REGISTRY
+from deckstyle.blocks._arch_edges import Wire, _inside
+from deckstyle.blocks._base import DOT_D
 from deckstyle.draw import edge_label_color, edge_style
 from deckstyle.spec import SEMANTIC, SpecError
 from deckstyle.theme import Theme
@@ -667,6 +670,51 @@ def test_unrelated_lines_into_one_box_do_not_share_a_path(build_spec: Build) -> 
     lot = _box(out, "批號")
     ends = {round(y2, 2) for _, _, x2, y2 in _lines(out) if abs(x2 - lot.left / Inches(1)) < 0.05}
     assert len(ends) == 2
+
+
+@pytest.mark.parametrize(
+    ("row", "badge", "rise"),
+    [
+        (0, {}, lambda t: 0.0),
+        (1, {"badge": "量測"}, lambda t: 0.0),
+        (0, {"badge": "量測系統"}, lambda t: t.diagram.pill_h / 2),
+        (0, {"badge": "1"}, lambda t: DOT_D / 2 - 0.02),
+        (0, {"badges": ["1", "2"]}, lambda t: DOT_D / 2 - 0.02),
+    ],
+    ids=["沒有徽章", "徽章在第二列", "膠囊", "圓形", "幾個圓形"],
+)
+def test_first_row_badge_stays_below_the_column_header(
+    build_spec: Build, theme: Theme, row: int, badge: dict[str, Any], rise: Callable[[Theme], float]
+) -> None:
+    """第一列的徽章往上突出，圖就往下讓出同樣的高度，不壓到欄標題的字；沒有這種徽章的圖位置不變。"""
+    nodes = [{**nd, **(badge if nd["row"] == row else {})} for nd in TIERS]
+    out = build_spec(_graph(nodes, col_headers=["採計加測", "分類"]))
+    below = (_box(out, "計畫").top - _box(out, "採計加測").top) / Inches(1)
+    assert below == pytest.approx(theme.diagram.header_h + rise(theme), abs=0.001)
+
+
+@pytest.mark.parametrize(("col", "align"), [(3, PP_ALIGN.LEFT), (4, PP_ALIGN.RIGHT)], ids=["放得下", "最後一欄"])
+def test_vertical_label_moves_left_when_it_would_leave_the_graph(
+    build_spec: Build, theme: Theme, col: int, align: PP_ALIGN
+) -> None:
+    """直線的標籤寫在右側；最後一欄放不下、會超出內容區時改寫在左側，離線一樣遠。"""
+    nodes = [{"id": f"n{r}", "col": col, "row": r, "title": title} for r, title in enumerate(("放行資格", "工程複判"))]
+    edge = {"from": "n1", "to": "n0", "label": "複測合格兼屬"}
+    out = build_spec(_graph(nodes, cols=5, rows=2, edges=[edge]))
+    label, [(x, _, _, _)] = _box(out, edge["label"]), _lines(out)
+    left, right = label.left / Inches(1), (label.left + label.width) / Inches(1)
+    assert label.text_frame.paragraphs[0].alignment == align
+    assert (left - x if align == PP_ALIGN.LEFT else x - right) == pytest.approx(0.08, abs=0.005)
+
+
+def test_label_stays_put_when_the_other_side_is_taken() -> None:
+    """左側也有東西時，標籤留在原來的右側，不為了收進版心去壓別條線。"""
+    wire = Wire({}, [(5.0, 2.0), (5.0, 1.0)], (5.0, 1.5), (5.08, 1.0, 1.8, 1.0), (5.08, 1.4, 1.0, 0.2))
+    assert _inside(wire, 6.1, []) is wire
+    assert _inside(wire, 6.0, [(4.5, 1.0, 0.02, 1.0)]) is wire
+    moved = _inside(wire, 6.0, [])
+    assert moved.ink == pytest.approx((3.92, 1.4, 1.0, 0.2))
+    assert moved.box == pytest.approx((3.12, 1.0, 1.8, 1.0))
 
 
 def test_two_diagrams_on_a_page_are_kept_apart(build_spec: Build, theme: Theme) -> None:

@@ -275,6 +275,15 @@ def _routed(t: Theme, ed: Edge, points: Sequence[Point]) -> Wire:
     return Wire(ed, points, mark, box, box, PP_ALIGN.RIGHT if leftward else PP_ALIGN.LEFT)
 
 
+def _inside(wire: Wire, right: float, taken: Sequence[Rect]) -> Wire:
+    """直線右側的標籤超出圖的右緣 `right` 時改放左側；左側會壓到別的東西就留在原處。"""
+    x = wire.points[0][0]
+    if wire.box is None or wire.ink is None or abs(wire.points[1][0] - x) > 1e-6 or wire.ink[0] + wire.ink[2] <= right:
+        return wire
+    box, ink = ((2 * x - rx - rw, ry, rw, rh) for rx, ry, rw, rh in (wire.box, wire.ink))
+    return wire if any(overlaps(ink, r) for r in taken) else replace(wire, box=box, ink=ink, align=PP_ALIGN.RIGHT)
+
+
 # ---- 檢查 ----
 
 
@@ -351,11 +360,12 @@ def wires(
     zone_boxes: Sequence[Rect],
     channels: tuple[Sequence[float], Sequence[float]],
     bounds: Rect,
+    right: float,
     layered: bool,
 ) -> list[Wire]:
     """每條邊的路線與標籤，依規格的順序。直線先占位，L 型次之，其餘照已占的線與標籤繞過去。
 
-    `layered` 是分層圖：跨層的邊上下進出，收進或發自同一節點的邊在層間併成一軌。
+    `right` 是標籤不超出的右緣。`layered` 是分層圖：跨層的邊上下進出，收進或發自同一節點的邊在層間併成一軌。
     """
     for ed in edges:
         for end in ("from", "to"):
@@ -389,6 +399,11 @@ def wires(
         if i not in done:
             done[i] = _detour(t, ed, nodes, boxes, plain.get(i), done.values(), private(i), channels, bounds)
     out = [done[i] for i in range(len(edges))]
+    borders = [(x, y, 0.0, h) for zx, y, w, h in zone_boxes for x in (zx, zx + w)]
+    lines = [segment_rect(*s) for w in out for s in w.segments]
+    for i, wire in enumerate(out):
+        labels = [w.ink for w in out if w is not wire and w.ink is not None]
+        out[i] = _inside(wire, right, [*boxes.values(), *borders, *lines, *labels])
     titles = {node_id: str(nd["title"]) for node_id, nd in nodes.items()}
     for wire in out:
         _check_clear(wire, boxes, titles, zone_boxes)

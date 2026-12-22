@@ -352,6 +352,7 @@ def draw(
         zone_boxes=zone_boxes,
         channels=channels,
         bounds=(grid.x(0), gy, grid.span(0, cols), rows_at.total),
+        right=t.layout.left + graph_w,
         layered=bool(bands),
     )
     for wire in through(routed, gate_boxes, node_boxes):
