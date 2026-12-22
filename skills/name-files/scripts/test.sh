@@ -170,4 +170,24 @@ guard() {
 [ -z "$(guard new_package/__init__.py)" ]
 grep -q '"permissionDecision": "deny"' <<<"$(guard new_notes/a.md)"
 
+# 8. 工具規定的名稱可以是檔名的一段；其餘各段與可攜規則照查
+N="$TMP/names"
+mkdir -p "$N/.agents"
+touch "$N/README.rst" "$N/LICENSE.txt" "$N/Dockerfile.dev" "$N/test.Dockerfile" "$N/Pipfile.lock" "$N/Chart.yaml"
+python3 lint_names.py --root "$N" >/dev/null
+touch "$N/README.中文.md" "$N/Dockerfile.My_Env" "$N/Query.graphqls"
+names() {
+  python3 lint_names.py --json --root "$N" |
+    python3 -c 'import json,sys; print(sorted((f["rule"], f["file"]) for f in json.load(sys.stdin)["findings"]))' || true
+}
+[ "$(names)" = "[('non-ascii', 'README.中文.md'), ('not-kebab-case', 'Dockerfile.My_Env'), ('not-kebab-case', 'Query.graphqls')]" ]
+# 專案追加的語言副檔名：命名照語言慣例，可攜規則照查；少了開頭的點是用法錯誤
+echo '{"language_exts": [".graphqls"], "allow_names": ["My_Env"]}' > "$N/.agents/name-files.json"
+[ "$(names)" = "[('non-ascii', 'README.中文.md')]" ]
+echo '{"language_exts": ["graphqls"]}' > "$N/.agents/name-files.json"
+set +e
+python3 lint_names.py --root "$N" >/dev/null 2>"$TMP/err4"; RC4=$?
+set -e
+[ "$RC4" -eq 2 ] && grep -q "要以 . 開頭" "$TMP/err4"
+
 echo "name-files test.sh OK"
