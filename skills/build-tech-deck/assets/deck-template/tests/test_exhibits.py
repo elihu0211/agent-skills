@@ -125,6 +125,7 @@ def test_a_series_without_a_kind_skips_the_colors_already_taken(
     drawn = next(sh for sh in _slide(path).shapes if sh.has_chart).chart.plots[0].series
     colors = [s.format.fill.fore_color.rgb for s in drawn]
     assert len(set(colors)) == len(kinds)
+    assert len(kinds) > 3 or theme.tones["red"].line not in colors  # 紅色是警示，三個系列以內不自動用
 
 
 @pytest.mark.parametrize(("kind", "color"), [("solid_dark", "ink"), ("dark", "ink"), ("gray", "muted")])

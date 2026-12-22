@@ -54,14 +54,15 @@ _PIE_MAX = 5
 def _series_colors(t: Theme, series: Sequence[Mapping[str, Any]]) -> list[Any]:
     """各系列的顏色：`gray` 是對照用的背景資料，取輔助灰；其他語義 kind 取該色。
 
-    沒寫 kind 的依 `series_cycle` 輪替，遇到別的系列已用的顏色就往後取；整輪都用過才重複。
+    沒寫 kind 的依 `series_cycle` 輪替；輪到的顏色已有別的系列在用，就從頭找第一個沒用過的，整輪都用過才重複。
+    從頭找而不是往後找：後面是紅色，讀者會當成警示。
     """
     kinds = [it.get("kind") for it in series]
     colors = [None if not kind else t.muted if kind == "gray" else kind_line(t, kind) for kind in kinds]
     n = len(t.series_cycle)
     for k, color in enumerate(colors):
         if color is None:
-            turn = [t.series_cycle[(k + j) % n] for j in range(n)]
+            turn = (t.series_cycle[k % n], *t.series_cycle)
             colors[k] = next((c for c in turn if c not in colors), turn[0])
     return colors
 
