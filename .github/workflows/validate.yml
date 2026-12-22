@@ -76,7 +76,7 @@ jobs:
             grep -qE "^[│ ]+${name}[[:space:]]*$" <<<"$listed" || { echo "skills CLI 沒有列出 $name"; exit 1; }
           done
 
-  # 分支保護要求的檢查叫 skills：兩輪 linux 都通過才算過。
+  # main 的 ruleset（Protect main）要求的檢查叫 skills：兩輪 linux 都通過才算過。
   # 用 always()：相依的工作失敗時，這個工作若被略過，會被當成通過。
   skills:
     needs: linux
