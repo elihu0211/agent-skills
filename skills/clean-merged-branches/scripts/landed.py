@@ -94,10 +94,10 @@ def judge(repo: Path, tip: str, pr: PullRequest, default: RemoteBranch, mainline
         extra = [f for f in _changed_files(repo, fork, tip) if not _same_as_merged(repo, tip, f, pr.merge_sha, default.ref)]
         if extra:
             return NEEDS_HUMAN, f"PR 合併的內容之外，本機還有沒進 {default} 的變更：{' '.join(extra)}"
-        if fork == tip:
-            tip = pr.head_sha  # 本機落後 PR head：分支的工作都在 PR 裡，後來的 commit 又改過它，要看的是整個 PR
         base = git_must(repo, "merge-base", tip, f"{pr.merge_sha}^1").strip()
-        missing = [f for f in _changed_files(repo, base, tip) if not _landed(repo, tip, f, base, pr.merge_sha, default.ref)]
+        # 本機落後 PR head：PR 上後來的 commit（機器人補檔尾換行、別人改權限）會讓這兩項和本機不同，不算沒進主幹
+        exact = tip == pr.head_sha or fork != tip
+        missing = [f for f in _changed_files(repo, base, tip) if not _landed(repo, tip, f, base, pr.merge_sha, default.ref, exact)]
     except GitError as exc:
         return NEEDS_HUMAN, str(exc)
     if missing:
@@ -123,8 +123,8 @@ def _changed_files(repo: Path, base: str, head: str) -> list[str]:
     return [f for f in out.split("\0") if f]
 
 
-def _changed_lines(repo: Path, base: str, head: str, path: str) -> list[str]:
-    """這段 diff 對單一檔案的增刪行，不含 context；少了檔尾換行的那一行帶著 git 的標記，和有換行的不同。"""
+def _changed_lines(repo: Path, base: str, head: str, path: str, exact: bool) -> list[str]:
+    """這段 diff 對單一檔案的增刪行，不含 context；`exact` 時少了檔尾換行的那一行帶著 git 的標記，和有換行的不同。"""
     out = git_exact(
         repo, "--literal-pathspecs", "diff", "--no-renames", "--no-color", "--no-ext-diff", "--no-textconv",
         base, head, "--", path,
@@ -132,7 +132,8 @@ def _changed_lines(repo: Path, base: str, head: str, path: str) -> list[str]:
     lines = out.split("\n")
     start = next((i for i, ln in enumerate(lines) if ln.startswith("@@")), len(lines))
     body = lines[start:]
-    return [ln + (after if after.startswith("\\") else "") for ln, after in zip(body, [*body[1:], ""]) if ln[:1] in "+-" and ln]
+    marks = [after if exact and after.startswith("\\") else "" for after in [*body[1:], ""]]
+    return [ln + mark for ln, mark in zip(body, marks) if ln[:1] in "+-" and ln]
 
 
 def _tree_entry(repo: Path, rev: str, path: str) -> str:
@@ -149,15 +150,17 @@ def _same_as_merged(repo: Path, tip: str, path: str, sha: str, default_ref: str)
     return _tree_entry(repo, tip, path) in (_tree_entry(repo, default_ref, path), _tree_entry(repo, sha, path))
 
 
-def _landed(repo: Path, tip: str, path: str, base: str, sha: str, default_ref: str) -> bool:
-    """分支對這個檔案的增刪行，是否都在那次合併帶進主幹的變更裡；分支動過的 mode（含刪檔、改型別）也要在。
+def _landed(repo: Path, tip: str, path: str, base: str, sha: str, default_ref: str, exact: bool) -> bool:
+    """分支對這個檔案的增刪行，是否都在那次合併帶進主幹的變更裡；`exact` 時分支動過的 mode（含刪檔、改型別）也要在。
 
     只要求包含、不要求相等：主幹基準較舊時合併帶進來的可以更多。不包含，或根本沒有增刪行可比
     （binary、只改權限、空檔）時，只認整個項目相同：與現在的主幹相同（落差來自同步主幹時帶進來的
     別人的工作），或與合併結果相同（疊在先合併分支上的 squash）。
     """
-    ours = _changed_lines(repo, base, tip, path)
-    if ours and not (Counter(ours) - Counter(_changed_lines(repo, f"{sha}^1", sha, path))):
+    ours = _changed_lines(repo, base, tip, path, exact)
+    if ours and not (Counter(ours) - Counter(_changed_lines(repo, f"{sha}^1", sha, path, exact))):
+        if not exact:
+            return True
         mode, merged = _mode(repo, tip, path), _mode(repo, sha, path)
         if mode == merged or (merged and mode == _mode(repo, base, path)):
             return True

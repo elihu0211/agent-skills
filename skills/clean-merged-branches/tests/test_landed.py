@@ -96,12 +96,12 @@ def test_stacked_branch_after_lower_landed_and_changed(repo: Repo) -> None:
     [
         ({"note_dot_md": "標題\n內文"}, {"note_dot_md": "標題\n內文\n"}),
         ({"code_dot_txt": None}, {"code_dot_txt__a_dot_txt": "同名目錄\n"}),
-        ({"note_dot_md": "初稿\n"}, {"note_dot_md": "定稿\n"}),
+        ({"note_dot_md": "內文\n"}, {"docs__a_dot_txt": None, "docs__b_dot_txt": "base\n主幹\n"}),
     ],
-    ids=["補檔尾換行", "檔案換成目錄", "改寫"],
+    ids=["補檔尾換行", "檔案換成目錄", "改別的檔名"],
 )
 def test_local_branch_behind_the_pr(repo: Repo, local: dict, later: dict) -> None:
-    """PR 上後來又有 commit（機器人修格式、別人推的），本機沒拉：本機的工作都在 PR 裡，看整個 PR 有沒有進去。"""
+    """PR 上後來又有 commit（機器人修格式、別人推的），本機沒拉：只看本機自己的工作有沒有進去。"""
     repo.branch("feat/x")
     repo.commit("本機的工作", **local)
     repo.branch("full", "feat/x")
@@ -172,6 +172,16 @@ def test_line_endings_that_did_not_land(repo: Repo, branch: str, merged: str) ->
     repo.branch("feat/x")
     repo.commit("分支", code_dot_txt=branch)
     got, note = verdict(repo, "feat/x", repo.advance("字相同，換行不同", code_dot_txt=merged))
+    assert got == NEEDS_HUMAN and "code.txt" in note
+
+
+def test_local_work_dropped_by_a_later_commit_on_the_pr(repo: Repo) -> None:
+    """別人在 PR 上解衝突時選了主幹版，本機沒拉：PR 合併了，本機那幾行卻沒進主幹。"""
+    repo.branch("feat/x")
+    repo.commit("本機的工作", code_dot_txt="l1\nl2 本機\n", other_dot_txt="一起推的\n")
+    repo.branch("full", "feat/x")
+    head = repo.commit("解衝突時丟掉", code_dot_txt="l1\nl2\n")
+    got, note = verdict(repo, "feat/x", repo.squash("full"), head)
     assert got == NEEDS_HUMAN and "code.txt" in note
 
 
