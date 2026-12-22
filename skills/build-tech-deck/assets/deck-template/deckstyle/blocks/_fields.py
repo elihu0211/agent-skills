@@ -11,12 +11,12 @@ from collections.abc import Mapping
 from typing import Any
 
 from pptx.enum.text import MSO_ANCHOR, PP_ALIGN
-from pptx.util import Inches, Pt
 
 from ..draw import card, rect, runs, seg
 from ..measure import FIELDS, require_fit, text_width_in
 from ..spec import SpecError
 from ..theme import Theme
+from ..units import Inches, Pt
 
 #: 欄位的欄序；規格沒有任何一列寫到的欄不占寬
 COLUMNS = ("key", "name", "type", "note")

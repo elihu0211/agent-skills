@@ -18,6 +18,7 @@ from ..measure import line_height
 from ..schema import STR, TEXT
 from ..spec import SpecError, as_lines
 from ..theme import Theme
+from ..units import adjustment
 from ._base import Block, Context
 
 MAX_TERMS = 5  # 符號說明最多幾項：再多每格窄到放不下一句白話
@@ -78,7 +79,7 @@ def draw(
     t_size, e_size, p_size, s_size, m_size = _sizes(t)
     x, w = t.layout.left, t.layout.width
     panel = outline(t, slide, MSO_SHAPE.ROUNDED_RECTANGLE, x, y, w, box_h, kind)
-    panel.adjustments[0] = min(0.5, t.radius_pt / 72.0 / box_h)  # 圓角同卡片：半徑取 geometry.radius-pt
+    panel.adjustments[0] = adjustment(min(0.5, t.radius_pt / 72.0 / box_h))  # 圓角同卡片：半徑取 geometry.radius-pt
     inner_x, inner_w = x + t.formula.pad_x, w - 2 * t.formula.pad_x
 
     cy = y + pad
