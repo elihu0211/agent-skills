@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -16,13 +17,27 @@ import _eval_setup as es  # noqa: E402
 FILES = [p for p in sorted((ROOT / "evals").glob("*.json")) if not p.name.startswith("_")]
 SETUPS = {f"{p.stem}:{c['id']}": c["setup"] for p in FILES for c in json.loads(p.read_text(encoding="utf-8"))["cases"] if "setup" in c}
 needs_bash = pytest.mark.skipif(sys.platform == "win32", reason="Windows 的 bash 可能是 WSL，路徑對不上")
+needs_posix_names = pytest.mark.skipif(sys.platform == "win32", reason="情境刻意用了 Windows 建不出來的檔名")
+# https://learn.microsoft.com/en-us/windows/win32/fileio/naming-a-file
+NOT_ON_WINDOWS = re.compile(r'[<>:"|?*\\\x00-\x1f]|(?:^|/)(?:con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])(?:[./]|$)|[ .](?:/|$)', re.I)
 
 
 def git(repo: Path, *args: str) -> str:
     return subprocess.run(["git", "-C", str(repo), *args], capture_output=True, encoding="utf-8", check=True).stdout.strip()
 
 
-@pytest.mark.parametrize("name", [pytest.param(n, marks=needs_bash if "commands" in s else ()) for n, s in SETUPS.items()])
+def marks(setup: dict) -> list:
+    names = [*setup.get("files", {}), *setup.get("dirty", {})]
+    return [needs_bash] * ("commands" in setup) + [needs_posix_names] * any(map(NOT_ON_WINDOWS.search, names))
+
+
+def test_names_windows_rejects() -> None:
+    bad = ["notes/aux.md", "notes/10:30 會議.md", "NUL", "a /b.md", "docs./x"]
+    good = ["docs/auxiliary.md", ".github/ci.yml", "a b.md", "會議.md", "x/console.py"]
+    assert [n for n in bad + good if NOT_ON_WINDOWS.search(n)] == bad
+
+
+@pytest.mark.parametrize("name", [pytest.param(n, marks=marks(s)) for n, s in SETUPS.items()])
 def test_every_setup_builds(tmp_path: Path, name: str) -> None:
     es.build(tmp_path, SETUPS[name])
 
