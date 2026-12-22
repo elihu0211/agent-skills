@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import functools
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -28,9 +29,18 @@ def locate(name: str) -> str | None:
     return _machine.find_tool([name], homes.get(_machine.system(), []))
 
 
-def run_tool(cmd: list[str], *, timeout: int = 120) -> str:
+def pandoc_command() -> list[str] | None:
+    """解析 Markdown 用的 pandoc：Quarto 內附的那一份（render 用的就是它），沒有 Quarto 才用 PATH 上的。"""
+    if quarto := locate("quarto"):
+        return [quarto, "pandoc"]
+    return [exe] if (exe := shutil.which("pandoc")) else None
+
+
+def run_tool(cmd: list[str], *, stdin: str | None = None, timeout: int = 120) -> str:
     """執行外部工具（如 pdftotext）並以 UTF-8 解讀輸出；Windows 的預設編碼不是 UTF-8。"""
-    done = subprocess.run(cmd, capture_output=True, encoding="utf-8", errors="replace", timeout=timeout, check=False)
+    done = subprocess.run(
+        cmd, input=stdin, capture_output=True, encoding="utf-8", errors="replace", timeout=timeout, check=False
+    )
     if done.returncode != 0:
         raise Blocked(f"{Path(cmd[0]).name} 失敗：{(done.stderr or done.stdout).strip()[:200]}")
     return done.stdout

@@ -39,6 +39,12 @@ def test_default_latex_engine_matches_quarto(quarto_share):
     assert re.search(r"`latex`: `(\w+)`", engine["description"]["long"]).group(1) == quarto_facts.DEFAULT_LATEX_ENGINE
 
 
+def test_the_latex_template_keeps_spaces_between_cjk_characters(quarto_share):
+    """cjk-line-break 的前提：Quarto 的 LaTeX 範本以 `space` 選項載入 xeCJK，行末換行才印得出空白。"""
+    options = (quarto_share / "formats" / "pdf" / "pandoc" / "passoptions.latex").read_text(encoding="utf-8")
+    assert "\\PassOptionsToPackage{space}{xeCJK}" in options
+
+
 def _codepoints(sty: str, name: str) -> set[int]:
     """xeCJK.sty 裡一張字元清單的碼位；清單可以引用別張清單（\\exp_not:V）。"""
     body = re.search(rf"\\clist_const:N[ne] \\c__xeCJK_{name}_chars_clist\s*\{{(.*?)\}}", sty, re.S).group(1)

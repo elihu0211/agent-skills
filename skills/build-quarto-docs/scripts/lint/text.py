@@ -27,6 +27,39 @@ def is_raw_latex(info: str) -> bool:
     return info.replace(" ", "").startswith("{=")
 
 
+def raw_latex_only(text: str) -> str:
+    """只留 raw LaTeX 圍欄的內容，其餘（含圍欄行）換成空行，行號照舊。"""
+    lines = text.split("\n")
+    out = [""] * len(lines)
+    for start, end, info in fences(lines):
+        if is_raw_latex(info):
+            body_end = end if lines[end].lstrip().startswith(("```", "~~~")) else end + 1
+            out[start + 1 : body_end] = lines[start + 1 : body_end]
+    return "\n".join(out)
+
+
+def close_brace(s: str, i: int, pair: str = "{}") -> int:
+    """s[i] 是開括號；回傳配對的閉括號位置，找不到為 -1。反斜線轉義的（\\{、\\}）不算。"""
+    depth, j = 0, i
+    while j < len(s):
+        if s[j] == "\\":
+            j += 2
+            continue
+        if s[j] == pair[0]:
+            depth += 1
+        elif s[j] == pair[1]:
+            depth -= 1
+            if depth == 0:
+                return j
+        j += 1
+    return -1
+
+
+def blank(text: str, pattern: re.Pattern[str]) -> str:
+    """把符合 `pattern` 的地方換成等長空白（換行保留）：位置與行號照舊。"""
+    return pattern.sub(lambda m: re.sub(r"[^\n]", " ", m.group(0)), text)
+
+
 #: 行內程式碼（同一行裡成對的反引號）
 INLINE_CODE = re.compile(r"`[^`\n]*`")
 
@@ -53,6 +86,19 @@ NUMBERED_SECTION = re.compile(r"^## (\d+)\.", re.MULTILINE)
 def display_width(s: str) -> int:
     """顯示寬：CJK 全形算 2、其餘算 1。"""
     return sum(2 if ord(c) > CJK_START else 1 for c in s)
+
+
+def squeeze(s: str) -> str:
+    """比對標題用：空白不計。"""
+    return re.sub(r"\s+", "", s)
+
+
+def title_keys(title: str, code: str) -> set[str]:
+    """指得到這個 `title` 的寫法：標題本身，或去掉開頭短代號（如 03-01-，樣式 `code`）的標題；空白不計。"""
+    keys = {squeeze(title)}
+    if m := re.match(rf"(?:{code})-", title, re.IGNORECASE):
+        keys.add(squeeze(title[m.end() :]))
+    return keys
 
 
 def line_of(text: str, pos: int) -> int:
@@ -157,14 +203,11 @@ def inert_includes(text: str) -> list[tuple[int, str]]:
     if not any("{{<" in line and ANY_INCLUDE.search(line) and not INCLUDE_LINE.match(line) for line in written):
         return []  # 多數檔案到這裡就結束，不必遮罩全文
 
-    def blank(m: re.Match[str]) -> str:
-        return re.sub(r"[^\n]", " ", m.group(0))
-
     kept = blank_fences(text, is_raw_latex)
-    lines, prose = kept.split("\n"), CODE_SPAN.sub(blank, kept).split("\n")
+    lines, prose = kept.split("\n"), blank(kept, CODE_SPAN).split("\n")
     for start, end, _info in fences(lines):
         prose[start + 1 : end] = [strip_latex_comments(line) for line in lines[start + 1 : end]]
-    shown_lines = HTML_COMMENT.sub(blank, "\n".join(prose)).split("\n")
+    shown_lines = blank("\n".join(prose), HTML_COMMENT).split("\n")
     return [
         (n, m.group(0).strip())
         for n, (line, shown) in enumerate(zip(written, shown_lines, strict=True), 1)
