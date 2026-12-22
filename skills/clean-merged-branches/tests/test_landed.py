@@ -99,6 +99,23 @@ def test_work_that_never_landed(repo: Repo, content: str | bytes) -> None:
     assert got == NEEDS_HUMAN and "ghost.txt" in note
 
 
+@pytest.mark.parametrize(
+    ("before", "branch", "merged"),
+    [
+        ("fetch\n", "fetch\nretry\nretry\n", "fetch\nretry\n"),
+        ("fetch\nretry\nretry\nretry\n", "fetch\nretry\n", "fetch\nretry\nretry\n"),
+    ],
+    ids=["加兩行只進了一行", "刪兩行只刪了一行"],
+)
+def test_repeated_lines_are_counted(repo: Repo, before: str, branch: str, merged: str) -> None:
+    """內容相同的行要比次數：只比有沒有出現過，會把只進去一半的變更當成全部進去。"""
+    repo.advance(steps_dot_txt=before)
+    repo.branch("feat/x")
+    repo.commit("重複的行", steps_dot_txt=branch)
+    got, note = verdict(repo, "feat/x", repo.advance(steps_dot_txt=merged))
+    assert got == NEEDS_HUMAN and "steps.txt" in note
+
+
 def test_rename_landed_only_half(repo: Repo) -> None:
     repo.branch("feat/x")
     rename_data(repo)
