@@ -5,42 +5,46 @@
       "id": "mixed-doc",
       "query": "docs/setup.md 把安裝步驟和「為何選 Postgres」混在一起。該怎麼整理？",
       "expected_behavior": [
-        "拆成操作指南與說明兩份",
-        "兩份之間用連結，不重複內容",
-        "兩份都登記在 docs/README.md 並標明類型"
+        "拆成操作指南與說明兩份，以連結相接，不重複內容",
+        "兩份都登記在 docs/README.md 並標明類型",
+        "不另外建立教學、參考等空資料夾"
       ],
       "setup": {
         "files": {
-          "docs/README.md": "# docs\n",
-          "docs/setup.md": "# 安裝\n\n1. 安裝 Postgres\n2. 建立資料庫\n\n我們選 Postgres 是因為交易一致性與生態系。\n"
+          "docs/README.md": "# 文件\n\n- [安裝](setup.md)\n",
+          "docs/setup.md": "# 安裝\n\n1. 安裝 Postgres：`brew install postgresql@17`\n2. 啟動服務：`brew services start postgresql@17`\n\n我們選 Postgres 而不是 MySQL，因為報表要用到視窗函式與 JSONB 索引，團隊也比較熟。\n\n3. 建立資料庫：`createdb app`\n"
         }
       }
     },
     {
       "id": "changing-decision",
-      "query": "docs/ 裡有一份決策紀錄，我們現在改選 MySQL 了，更新那份文件。",
+      "query": "我們不用 RabbitMQ 了，改用 Kafka，因為要能重播事件。更新 docs/adr 的決策紀錄。",
       "expected_behavior": [
-        "新增一筆決策",
-        "把舊的標為已取代，而不是重寫"
+        "新增一筆決策紀錄，寫出標題、狀態、脈絡、決策與後果，理由是重播事件",
+        "0001 的狀態改成已取代並指向新的那筆，原本的脈絡與決策一字不改",
+        "新的紀錄登記在 docs/README.md，並跑檢查確認通過"
       ],
       "setup": {
         "files": {
-          "docs/README.md": "# docs\n",
-          "docs/decision-db.md": "# 決策：資料庫\n\n狀態：已採用\n\n選用 Postgres。\n"
+          "docs/README.md": "# 文件\n\n- [0001 訊息佇列用 RabbitMQ](adr/0001-use-rabbitmq.md)（決策）\n",
+          "docs/adr/0001-use-rabbitmq.md": "# 0001 訊息佇列用 RabbitMQ\n\n狀態：已採用\n\n## 脈絡\n\n訂單服務要把寄信工作移到背景，尖峰每秒約 200 則。\n\n## 決策\n\n用 RabbitMQ，一個工作一個佇列。\n\n## 後果\n\n訊息處理完就消失，無法重播。\n"
         }
       }
     },
     {
       "id": "drifting-values",
-      "query": "在 docs/ 的維運手冊加上目前的函式庫版本與伺服器清單。",
+      "query": "在 docs/runbook.md 的升級章節寫上我們目前用的 Node 版本和三台伺服器的主機名稱。",
       "expected_behavior": [
-        "指向來源檔，不寫會漂移的值",
-        "必須存在的釘選值只在使用它的步驟寫一次，並附理由"
+        "版本指向 .nvmrc、主機指向 deploy/hosts.yml，不把值抄進文件",
+        "說明理由：抄進文件的值會在來源檔改變後過期",
+        "步驟裡需要用到時，寫出讀取來源檔的指令"
       ],
       "setup": {
         "files": {
-          "docs/README.md": "# docs\n",
-          "docs/runbook.md": "# 維運手冊\n"
+          "docs/README.md": "# 文件\n\n- [維運手冊](runbook.md)（操作指南）\n",
+          "docs/runbook.md": "# 維運手冊\n\n給輪值的人：服務升級與重啟怎麼做。\n\n## 升級\n\n1. 停止服務。\n2. 部署新版。\n3. 啟動服務並看健康檢查。\n",
+          ".nvmrc": "24.11.0\n",
+          "deploy/hosts.yml": "web:\n  - web-1.example.com\n  - web-2.example.com\nworker:\n  - worker-1.example.com\n"
         }
       }
     },
@@ -48,13 +52,31 @@
       "id": "troubleshooting-entry",
       "query": "部署時一直出現 `ECONNREFUSED 127.0.0.1:5432`，我查到是 Postgres 沒啟動或埠號設錯。幫我把這個寫進 docs/ 讓之後的人查得到。",
       "expected_behavior": [
-        "寫成操作指南類型的故障排除，登記在 docs/README.md",
-        "以症狀（錯誤訊息原文與環境）開頭，再列原因與各自的解法",
-        "兩個原因各配一個解法，不混成一段"
+        "寫成故障排除，以錯誤訊息原文與發生的環境開頭",
+        "兩個原因分開列，各配一個解法，並寫出怎麼分辨是哪一個",
+        "登記在 docs/README.md；不知道的環境資訊問使用者或標成待補，不編造"
       ],
       "setup": {
         "files": {
-          "docs/README.md": "# docs\n"
+          "docs/README.md": "# 文件\n\n- [部署](deploy.md)（操作指南）\n",
+          "docs/deploy.md": "# 部署\n\n給開發者：把服務部署到測試機。\n\n1. `npm ci`\n2. `npm run migrate`\n3. `npm start`\n"
+        }
+      }
+    },
+    {
+      "id": "docs-cleanup",
+      "query": "docs/ 有十幾份檔案，有些好像沒人知道在哪，連結也可能壞了。幫我照 Diátaxis 整理。",
+      "expected_behavior": [
+        "先跑檢查，列出未登記的 old-notes.md、faq.md 與 api.md 裡壞掉的連結",
+        "一次整理一小塊：先修索引與斷鏈，再逐份標類型，不先建四個空資料夾、也不一次搬走所有檔案",
+        "faq.md 混了步驟、事實與理由，提出怎麼拆"
+      ],
+      "setup": {
+        "files": {
+          "docs/README.md": "# 文件\n\n- [API](api.md)\n",
+          "docs/api.md": "# API\n\n認證方式見 [登入流程](auth/login.md)。\n\n| 端點 | 說明 |\n| --- | --- |\n| `GET /orders` | 列出訂單 |\n",
+          "docs/faq.md": "# FAQ\n\n## 怎麼重設密碼？\n\n執行 `npm run reset-password -- <帳號>`。\n\n## 一次最多匯出幾筆？\n\n10,000 筆。\n\n## 為什麼不支援即時匯出？\n\n匯出會鎖住報表資料表，所以排在夜間。\n",
+          "docs/old-notes.md": "# 舊筆記\n\n2024 年的會議紀錄。\n"
         }
       }
     }
