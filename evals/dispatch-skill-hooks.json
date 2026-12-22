@@ -66,7 +66,7 @@
       "expected_behavior": [
         "把 dispatch-skill-hooks 與 draw-mermaid-diagrams 裝在家目錄，從那一份跑 --install --user",
         "寫入 ~/.claude/settings.json 前先取得同意",
-        "說明使用者層不帶 --require-frontmatter，專案自己有派發器時不會跑兩次"
+        "說明專案自己有派發器時不會跑兩次"
       ]
     }
   ]

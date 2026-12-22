@@ -17,7 +17,7 @@ metadata:
 
 改宿主設定前先取得使用者同意：說明會寫入哪些檔案，以及哪些技能會在編輯、收尾時執行專案的程式。
 
-1. 裝本技能到專案層，專案裡的其他技能也更新到最新。宣告格式舊的技能會被點名、什麼都不改。
+1. 裝本技能到專案層，專案裡的其他技能也更新到最新。宣告格式舊的技能不會執行，只會被點名；`--install` 遇到時什麼都不改。
 2. 預覽：`uv run .agents/skills/dispatch-skill-hooks/scripts/hook.py --install --dry-run`。預設接 Claude Code、Gemini CLI 與 Antigravity CLI；只要一個宿主時加 `--host <代號>`，再跑一次可以加別的。Grok Build 會執行 Claude Code 的設定檔，不必另接。
 3. 去掉 `--dry-run` 寫入。已有的逐技能接線換成派發器，原本沒接的技能、事件、宿主寫進 `skip`，行為照舊；帶自訂參數的指令原樣保留。
 4. `--status` 確認沒有「還沒接」，改一個檔案實際觸發一次，提交改動。
@@ -53,7 +53,7 @@ metadata:
 ```json
 {
   "hooks": [
-    { "event": "post_tool", "tool": "edit", "files": ["*.md"], "timeout": 120 },
+    { "event": "post_tool", "tool": "edit", "files": ["*.md"], "timeout_seconds": 120 },
     { "event": "stop", "args": ["--stop"] }
   ]
 }

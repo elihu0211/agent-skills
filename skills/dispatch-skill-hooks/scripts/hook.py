@@ -17,12 +17,14 @@
 
 技能的宣告（host-hook.json）與宿主無關：
 
-    {"hooks": [{"event": "post_tool", "tool": "edit", "files": ["*.yml"], "args": ["--strict"], "timeout": 300}]}
+    {"hooks": [{"event": "post_tool", "tool": "edit", "files": ["*.yml"], "args": ["--strict"], "timeout_seconds": 300}]}
 
 - event：pre_tool、post_tool、stop、session_start、session_end，一個事件一筆
 - tool：edit（編輯檔案）或 shell（執行指令）；工具事件必填，其他事件不寫
 - files：檔名樣式，都不符合就不啟動；只給 edit 用，省略就是全部檔案
-- args：交給 hook.py 的參數；timeout：秒
+- args：交給 hook.py 的參數
+- timeout_seconds：這個掛鉤的時限，省略時是上限 600
+- retired_args：以前的預設參數；接線帶著它們不算使用者自訂，照常遷移
 - user_args：裝在使用者層（所有專案）時改用的參數；沒寫就不在使用者層執行
 - 最上層 opt_in: true：預設不執行，專案列進 enable 才啟用
 
@@ -69,6 +71,7 @@ class Hook:
     args: tuple[str, ...] = ()
     timeout: int = TIMEOUT
     opt_in: bool = False
+    retired_args: tuple[str, ...] = ()
 
     def applies(self, ctx: hr.HookContext) -> bool:
         if self.tool and ctx.tool_name and not any(ctx.tool_name in h["tools"][self.tool] for h in hr.hosts().values()):
@@ -100,8 +103,8 @@ def parse_manifest(skill: str, data: object, *, user: bool = False) -> list[Hook
     for spec in data["hooks"]:
         if not isinstance(spec, dict) or spec.get("event") not in EVENTS:
             raise ValueError(f"event 須為 {'、'.join(EVENTS)} 之一")
-        event, tool, limit = spec["event"], spec.get("tool"), spec.get("timeout", TIMEOUT)
-        if unknown := spec.keys() - {"event", "tool", "files", "args", "timeout", "user_args"}:
+        event, tool, limit = spec["event"], spec.get("tool"), spec.get("timeout_seconds", TIMEOUT)
+        if unknown := spec.keys() - {"event", "tool", "files", "args", "timeout_seconds", "user_args", "retired_args"}:
             raise ValueError(f"{event} 有不認得的鍵 {', '.join(sorted(unknown))}")
         if event in seen:
             raise ValueError(f"{event} 重複")
@@ -110,13 +113,13 @@ def parse_manifest(skill: str, data: object, *, user: bool = False) -> list[Hook
         if "files" in spec and tool != "edit":
             raise ValueError(f"{event} 不能寫 files：只有 tool 是 edit 時有檔案")
         if type(limit) is not int or not 0 < limit <= TIMEOUT:
-            raise ValueError(f"{event} 的 timeout 須為 1 到 {TIMEOUT} 的整數（秒）")
+            raise ValueError(f"{event} 的 timeout_seconds 須為 1 到 {TIMEOUT} 的整數")
         seen.add(event)
-        args, user_args = strings(spec, "args"), strings(spec, "user_args")
+        args, user_args, retired = (strings(spec, key) for key in ("args", "user_args", "retired_args"))
         if user and "user_args" not in spec:
             continue
         opt_in = data.get("opt_in", False)
-        found.append(Hook(skill, event, tool, strings(spec, "files"), user_args if user else args, limit, opt_in))
+        found.append(Hook(skill, event, tool, strings(spec, "files"), user_args if user else args, limit, opt_in, retired))
     return found
 
 
@@ -142,18 +145,28 @@ class Switches:
 
     skip: list[str] = field(default_factory=list)
     enable: list[str] = field(default_factory=list)
+    unknown: dict = field(default_factory=dict)  # 不認得的鍵不影響分派，改寫時原樣留著
 
     @classmethod
     def load(cls) -> Switches:
         if not CONFIG.is_file():
             return cls()
         data = json.loads(CONFIG.read_text(encoding="utf-8"))
-        if not isinstance(data, dict) or data.keys() - {"skip", "enable"}:
-            raise ValueError("最上層須是物件，只有 skip 與 enable 兩個鍵")
-        for key, value in data.items():
+        if not isinstance(data, dict):
+            raise ValueError("最上層須是物件")
+        lists = {key: data.pop(key) for key in ("skip", "enable") if key in data}
+        for key, value in lists.items():
             if not isinstance(value, list) or not all(isinstance(v, str) for v in value):
                 raise ValueError(f"{key} 須為字串清單")
-        return cls(**data)
+        return cls(**lists, unknown=data)
+
+    def dump(self) -> str:
+        lists = {key: value for key, value in (("skip", self.skip), ("enable", self.enable)) if value}
+        return json.dumps({**self.unknown, **lists}, ensure_ascii=False, indent=2) + "\n"
+
+    def remind(self) -> None:
+        if self.unknown:
+            print(f"{CONFIG.name} 有不認得的鍵，沒有作用：{', '.join(self.unknown)}（可用 skip、enable）", file=sys.stderr)
 
     def on(self, hook: Hook, *hosts: str) -> bool:
         if hook.opt_in and hook.skill not in self.enable:
@@ -274,8 +287,8 @@ def prune(data: dict, host: dict) -> None:
             del data[name]
 
 
-def customised(command: str, declared_args: tuple[str, ...]) -> bool:
-    """指令帶了現行宣告沒有的參數，代表使用者改過，這條原樣保留。"""
+def customised(command: str, hook: Hook) -> bool:
+    """指令帶了宣告沒有、以前也不是預設的參數，代表使用者改過，這條原樣保留。"""
     try:
         tokens = shlex.split(command)
     except ValueError:
@@ -284,7 +297,7 @@ def customised(command: str, declared_args: tuple[str, ...]) -> bool:
     if "--adapter" in rest:
         at = rest.index("--adapter")
         del rest[at : at + 2]
-    return any(t not in declared_args for t in rest)
+    return any(t not in (*hook.args, *hook.retired_args) for t in rest)
 
 
 def add_dispatcher(data: dict, name: str, event: str, tools: list[str]) -> None:
@@ -309,7 +322,7 @@ def add_dispatcher(data: dict, name: str, event: str, tools: list[str]) -> None:
 
 
 def absent(hooks: list[Hook], runs: set[tuple[str, str, str]], hosts: set[str]) -> list[str]:
-    """遷移時原本沒接的（技能, 事件, 宿主），寫成最短的 skip 條目，行為才照舊。"""
+    """`runs` 以外的（技能, 事件, 宿主），寫成最短的 skip 條目。"""
     result: list[str] = []
     for skill in sorted({h.skill for h in hooks}):
         entries: list[str] = []
@@ -374,7 +387,7 @@ def install(args: argparse.Namespace) -> int:
                 present.add(name)
                 doomed.append((container, handler))  # 重寫，讓事件與 matcher 跟上目前的技能
             elif hook := by_key.get((skill, event)):
-                if customised(command, hook.args):
+                if customised(command, hook):
                     kept.append((skill, event, name, command))
                 else:
                     direct.add((skill, event, name))
@@ -385,20 +398,27 @@ def install(args: argparse.Namespace) -> int:
             prune(data, hosts[name])
 
     switches = Switches.load()
-    unchanged = json.dumps(vars(switches))
+    switches.remind()
+    unchanged = switches.dump()
     migrating = {name for *_, name in direct} | {name for _, _, name, _ in kept}
     if migrating:
-        runs = direct | {(s, e, n) for n in hosts for s, e, r in direct if r in hosts[n].get("reads", [])}
+        # 遷移前就會執行的：逐技能接線、已接派發器的宿主上啟用的，以及讀這些設定檔的宿主；其餘寫進 skip，行為才照舊
+        runs = direct | {(h.skill, h.event, n) for h in hooks for n in present if switches.on(h, n)}
+        runs |= {(s, e, n) for n in hosts for s, e, r in runs if r in hosts[n].get("reads", [])}
         opted = {s for s, e, _ in direct if by_key[s, e].opt_in}
         switches.enable += sorted(opted - set(switches.enable))
-        candidates = [h for h in hooks if not h.opt_in or h.skill in opted]
-        switches.skip += [s for s in absent(candidates, runs, migrating) if s not in switches.skip]
+        candidates = [h for h in hooks if not h.opt_in or h.skill in {s for s, *_ in runs}]
+        runs |= {(h.skill, h.event, n) for h in candidates for n in hosts if not switches.on(h, n)}  # 已經停用，不必再寫
+        switches.skip += absent(candidates, runs, migrating | present)
     # 讀別的宿主設定檔的那幾個不主動新建：接了 claude 就會執行
     targets = migrating | present | ({args.host} if args.host else set())
     targets = targets or {name for name, host in hosts.items() if not host.get("reads")}
 
     for name in (n for n in hosts if n in targets):
         data = files.setdefault(own_file(ROOT, hosts[name]), (name, {}))[1]
+        if hosts[name]["section"] == "{skill}" and not data.get(NAME, {}).get("enabled", True):
+            print(f"{name} 的 {NAME} 設了 enabled: false，沒有改")
+            continue
         for event in hosts[name]["events"]:
             if enabled := [h for h in hooks if h.event == event and switches.on(h, name)]:
                 add_dispatcher(data, name, event, [t for t in TOOLS if any(h.tool == t for h in enabled)])
@@ -411,9 +431,8 @@ def install(args: argparse.Namespace) -> int:
             changes += [(path, None)] if path in before else []
         elif path in before or data:
             changes.append((path, json.dumps(data, ensure_ascii=False, indent=2) + "\n"))
-    if json.dumps(vars(switches)) != unchanged:
-        content = {key: value for key, value in vars(switches).items() if value}
-        changes.append((CONFIG, json.dumps(content, ensure_ascii=False, indent=2) + "\n"))
+    if switches.dump() != unchanged:
+        changes.append((CONFIG, switches.dump()))
 
     for path, text in changes:
         print(f"{'刪除' if text is None else '寫入'} {path.relative_to(ROOT).as_posix()}")
@@ -436,6 +455,7 @@ def install(args: argparse.Namespace) -> int:
 def status() -> int:
     hooks, broken = declared()
     switches = Switches.load()
+    switches.remind()
     for hook in hooks:
         off = [name for name in hr.hosts() if not switches.on(hook, name)]
         state = "啟用" if not off else "停用" if len(off) == len(hr.hosts()) else f"停用於 {', '.join(off)}"

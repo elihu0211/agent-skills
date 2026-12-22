@@ -2,7 +2,7 @@
 
 ## 編輯與收尾時
 
-接線交給 `dispatch-skill-hooks` 技能：裝進專案後，取得使用者同意再執行它的 `scripts/hook.py --install`，每個宿主的設定檔、事件名與輸出格式都由它處理。本技能要在哪些時機檢查，宣告在 [`../host-hook.json`](../host-hook.json)。要在所有專案都檢查時，把兩個技能裝在家目錄，改用 `--install --user`：那一層不帶 `--require-frontmatter`，不把單一專案的規範套到所有 repo。
+接線交給 `dispatch-skill-hooks` 技能：裝進專案後，取得使用者同意再執行它的 `scripts/hook.py --install`，每個宿主的設定檔、事件名與輸出格式都由它處理。本技能要在哪些時機檢查，宣告在 [`../host-hook.json`](../host-hook.json)。要在所有專案都檢查時，把兩個技能裝在家目錄，改用 `--install --user`。
 
 掛鉤沒有觸發時先看接在哪一層：專案的接線只套用在開在該專案的工作階段，從別的 repo 改到這裡的文件不會檢查；使用者層的編輯後檢查只看被編輯的那個檔案、不限專案，收尾檢查只看工作階段所在 repo 的 `git status`。用 shell 重導向寫出的檔案不經過編輯工具，只有收尾時看得到。
 

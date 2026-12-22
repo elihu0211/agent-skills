@@ -1,6 +1,6 @@
 {
   "hooks": [
-    { "event": "post_tool", "tool": "edit", "files": ["*.yml", "*.yaml"], "timeout": 300 },
-    { "event": "stop", "args": ["--stop"], "timeout": 300 }
+    { "event": "post_tool", "tool": "edit", "files": ["*.yml", "*.yaml"], "timeout_seconds": 300 },
+    { "event": "stop", "args": ["--stop"], "timeout_seconds": 300 }
   ]
 }
