@@ -70,12 +70,13 @@ metadata:
 
 ## 接上 hook
 
-每個 repo 一次，使用者同意後才裝。先說明兩件事：
+每個 repo 一次，使用者同意後才裝。接線由 `dispatch-skill-hooks` 技能負責，先和本技能一起裝進專案。
 
-- 會寫入或併入 `.claude/settings.json`、`.grok/hooks/build-tech-deck.json`、`.gemini/settings.json` 與 `.pre-commit-config.yaml`，其他設定保留。
-- 之後改規格、收尾與提交時會自動建置；規格宣告了 `facts` 時，建置會執行專案的那個函式。
+1. 預覽：`uv run .agents/skills/dispatch-skill-hooks/scripts/hook.py --install --dry-run`，列出會寫入的設定檔。
+2. 徵求同意：說明會改哪些檔案，之後改規格與收尾時會自動建置；規格宣告了 `facts` 時，建置會執行專案的那個函式。
+3. 同意後去掉 `--dry-run` 執行，改一份規格確認有觸發。沒有同意就不安裝，也不手改這些檔案。
 
-同意後在專案根執行 `uv run .agents/skills/build-tech-deck/scripts/hook.py --install`。結束碼 2 依 stderr 處理後再跑一次。沒有同意就不安裝，也不手改這些檔案。寫入的內容與其他宿主見 [integration.md](references/integration.md)。
+提交前與 CI 的檢查見 [integration.md](references/integration.md)。
 
 ## 參考
 
@@ -84,4 +85,4 @@ metadata:
 - [patterns.md](references/patterns.md)：字數上限、每種區塊的欄位與行為。
 - [declarations.md](references/declarations.md)：品牌、作者、`deck.yml`、設計參數、匯出 PDF、根目錄說明。
 - [engine.md](references/engine.md)：引擎分層、PPTX 範本、從程式建置、新增區塊。改引擎後跑 `bash scripts/test.sh`。
-- [integration.md](references/integration.md)：hook 與 CI 接線。
+- [integration.md](references/integration.md)：hook 檢查什麼、pre-commit、CI、過期的交付檔。
