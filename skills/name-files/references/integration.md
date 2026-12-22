@@ -19,7 +19,7 @@
 }
 ```
 
-`allow_names` 追加工具規定名稱、`ignore_dirs` 追加略過的目錄名稱（任何深度）、`ignore_globs` 以相對專案根的路徑或檔名比對、`max_path_length` 取代預設的路徑長度上限。只接受這四個鍵；JSON 格式錯誤、鍵名打錯或型別不對時，`lint_names.py` 以結束碼 `2` 停下，hook 改成提醒、不擋。
+`allow_names` 追加工具規定名稱、`ignore_dirs` 追加略過的目錄名稱（任何深度）、`ignore_globs` 以相對專案根的路徑或檔名比對、`max_path_length` 取代預設的路徑長度上限。只接受上列鍵；JSON 格式錯誤、鍵名打錯或型別不對時，`lint_names.py` 以結束碼 `2` 停下，hook 改成提醒、不擋。
 
 ## pre-commit 與 CI
 
