@@ -10,9 +10,11 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 
-from base import HEAD_Y, LABEL_GAP, LABEL_W, MARGIN, width
+from base import CANVAS, PANEL, width
+from design import DESIGN
 
 from .geometry import (
+    GROUP_PAD,
     Box,
     arrow_tips,
     auto_sides,
@@ -33,13 +35,10 @@ from .geometry import (
     seg_len,
     segments,
     shape,
+    weight_of,
 )
 from .guard import (
-    ARROW_RUN,
-    FRAME_GAP,
-    LABEL_LINE_GAP,
-    LABEL_NODE_GAP,
-    PANEL_AIR,
+    T,
     arrow_too_short,
     clear_of_frame,
     edge_hits_box,
@@ -51,40 +50,10 @@ from .guard import (
     pill_on_line,
     stacked,
 )
-from .style import (
-    BAND_GAP,
-    BAND_MIN_H,
-    BAND_PAD,
-    DEPTH,
-    GROUP_PAD,
-    GROUP_TITLE_H,
-    OPEN_INSET,
-    RAIL_GAP,
-    RAIL_W,
-    ROW_GAP,
-    TEXT_INSET,
-    TITLE_STYLE,
-    WEIGHTS,
-)
 
-# 平行的線至少相隔、走線離層框邊線至少、每個交叉的代價、走線貼著節點的代價
-LANE, FRAME_AIR, CROSS_COST, HUG_COST = 28, 20, 40, 10
-# L 形線的接點：離別條線的端點至少這麼遠；每像素線長的代價；接點從邊的正中移到盡頭的代價。
-# 偏離正中按邊長折算：長邊上轉角靠近目標、線短一大截，值得移；短邊省不了幾像素，就從正中接。
-# 橫段短於 STUB_RUN 時，落在節點列的代價按長度折算：只是進框前的一小截，不會夾在節點之間
-PORT_AIR, LENGTH_COST, CENTER_COST, STUB_RUN = 60, 0.04, 8, 200
-# ㄩ字回路外側到層框、層內標題到下方節點、群組外框到層框或鄰列的空氣
-LOOP_AIR, HEADER_AIR, GROUP_AIR = 20, 28, 16
-# 沒有連線經過的層間距；放不下時每次至少加大多少；最多重排幾輪
-EMPTY_GAP, GROW_MIN, PASSES = 24, 12, 16
-# 沒有箭頭的那一端，轉折至少離它這麼遠
-BARE_END = 14
-# 找標籤位置的步距；中段與回路深度先粗找、再在最佳值附近細找
-LABEL_STEP, COARSE, LOOP_MAX = 4, 6, 200
-# 自動放標籤時比守門多留的空氣；標籤離自己這條線的轉角至少多遠
-COMFORT, CORNER_AIR = 6, 6
-# 標籤偏好：兩側各留多少就算寬裕；離預設位置每像素扣多少
-ROOM_CAP, DRIFT = 30, 0.02
+# R 是走線的偏好與代價，P 是放標籤的偏好
+G = DESIGN.graph
+R, P = G.route, G.place
 # 斷行：不放在行首的標點、不放在行尾的標點
 NO_START = set("）」』、，。：；／・)]},.:;!?")
 NO_END = set("（「『([{")
@@ -123,11 +92,12 @@ def wrap_title(s: str, size: int, room: float) -> list[str]:
 def columns(m: dict, w: int) -> tuple[float, float, float, float]:
     """層框左右緣、內容區起點與每欄寬。"""
     sides = {rail["side"] for rail in m["rails"]}
-    x0 = MARGIN + (RAIL_W + RAIL_GAP if "left" in sides else 0)
-    x1 = w - MARGIN - (RAIL_W + RAIL_GAP if "right" in sides else 0)
+    rail = G.rail.width + G.rail.gap
+    x0 = CANVAS.margin + (rail if "left" in sides else 0)
+    x1 = w - CANVAS.margin - (rail if "right" in sides else 0)
     open_style = m["labels"] == "top"
-    cx0 = x0 + (OPEN_INSET if open_style else LABEL_W + LABEL_GAP)
-    unit = (x1 - (OPEN_INSET if open_style else LABEL_GAP) - cx0) / m["grid"]
+    cx0 = x0 + (G.header.inset if open_style else PANEL.width + PANEL.gap)
+    unit = (x1 - (G.header.inset if open_style else PANEL.gap) - cx0) / m["grid"]
     return x0, x1, cx0, unit
 
 
@@ -135,7 +105,7 @@ def _wrapped(node: dict, room: float) -> dict:
     """標題放不下就斷成兩行，accent 與 divider 的行號跟著往後移；旁註各行同字級、條列面板與大型箭頭沒有標題行，不斷。"""
     if node["block"] or node["bullets"] or node["callout"]:
         return {**node, "title_lines": 1}
-    lines = wrap_title(node["text"][0], TITLE_STYLE[0], room)
+    lines = wrap_title(node["text"][0], G.node.title.size, room)
     if len(lines) == 1:
         return {**node, "title_lines": 1}
     accent = ([1, 2] if 1 in node["accent"] else []) + [k + 1 for k in node["accent"] if k > 1]
@@ -152,14 +122,15 @@ def prepare(m: dict, w: int) -> dict:
         for row in band["rows"]:
             out = []
             for node in row:
-                inset = TEXT_INSET + 14 if node.get("align") == "left" else 20
+                inset = G.node.left_inset + G.node.left_tail if node.get("align") == "left" else DESIGN.box.inset
                 out.append(_wrapped(node, node["at"][1] * unit - inset))
             rows.append(out)
         bands.append({**band, "rows": rows})
-    rails = []
+    rails, card = [], G.rail.card
+    rail_room = G.rail.width - 2 * card.inset - card.text_inset
     for rail in m["rails"]:
         if rail["title_lines"] is None:
-            lines = wrap_title(rail["text"][0], TITLE_STYLE[0], RAIL_W - 54)
+            lines = wrap_title(rail["text"][0], G.node.title.size, rail_room)
             rail = {**rail, "text": lines + rail["text"][1:], "title_lines": len(lines)}
         rails.append(rail)
     return {**m, "width": w, "bands": bands, "rails": rails}
@@ -182,7 +153,7 @@ class Layout:
 
     @property
     def area(self) -> Box:
-        return Box(0, HEAD_Y, self.w, self.bottom + 14 - HEAD_Y)
+        return Box(0, CANVAS.top, self.w, self.bottom + G.band.area_tail - CANVAS.top)
 
     @property
     def band_frames(self) -> list[Box]:
@@ -190,7 +161,7 @@ class Layout:
 
     @property
     def panel_right(self) -> float:
-        return -1e9 if self.open_style else self.x0 + LABEL_W
+        return -1e9 if self.open_style else self.x0 + PANEL.width
 
     def region(self, y: float):
         return next((r for r in self.regions if r[1] <= y <= r[2]), None)
@@ -224,9 +195,9 @@ def _slot(slots: list[dict], key: tuple) -> float:
 
 
 def _grow(slots: list[dict], key: tuple, value: float) -> bool:
-    """把空間加大到 value；不縮小，上限 400。"""
+    """把空間加大到 value；不縮小，也不超過 space_max。"""
     kind, i, *rest = key
-    value = min(400, math.ceil(value))
+    value = min(G.band.space_max, math.ceil(value))
     if value <= _slot(slots, key) + 0.5:
         return False
     if kind == "gap":
@@ -247,16 +218,16 @@ def initial_slots(m: dict) -> list[dict]:
     for i, band in enumerate(m["bands"]):
         crossed = any(lo <= i < hi for lo, hi in spans)
         slots.append({
-            "pad": [BAND_PAD, BAND_PAD],
-            "row": [ROW_GAP] * max(0, len(band["rows"]) - 1),
-            "gap": BAND_GAP if crossed else EMPTY_GAP,
+            "pad": [G.band.pad, G.band.pad],
+            "row": [G.band.row_gap] * max(0, len(band["rows"]) - 1),
+            "gap": G.band.gap if crossed else G.band.gap_empty,
         })
     for i, band in enumerate(m["bands"]):
         row_of = {node["id"]: r for r, row in enumerate(band["rows"]) for node in row}
         for group in band["groups"]:
             rows = sorted(row_of[n] for n in group["wraps"])
-            _grow(slots, _above(i, rows[0]), GROUP_TITLE_H + GROUP_AIR)
-            _grow(slots, _below(i, rows[-1], len(band["rows"])), GROUP_PAD + GROUP_AIR)
+            _grow(slots, _above(i, rows[0]), G.group.title_h + G.group.air)
+            _grow(slots, _below(i, rows[-1], len(band["rows"])), GROUP_PAD + G.group.air)
     return slots
 
 
@@ -269,7 +240,7 @@ def arrange(m: dict, slots: list[dict]) -> Layout:
     nodes: dict[str, dict] = {}
     members: dict[str, tuple] = {}
     groups, frames, regions = [], [], []
-    y = HEAD_Y
+    y = CANVAS.top
     count = len(m["bands"])
     for i, band in enumerate(m["bands"], 1):
         slot = slots[i - 1]
@@ -277,10 +248,10 @@ def arrange(m: dict, slots: list[dict]) -> Layout:
         content = sum(heights) + sum(slot["row"][: max(0, len(heights) - 1)])
         top, bottom = slot["pad"]
         if open_style:
-            label_height = header_lines(band)[-1][3] + 24 if band["name"] else 0
+            label_height = header_lines(band)[-1][3] + G.header.tail if band["name"] else 0
         else:
-            label_height = sum(line[4] for line in label_lines(band)) + 24
-        height = max(0 if open_style else BAND_MIN_H, content + top + bottom, label_height)
+            label_height = sum(line[4] for line in label_lines(band)) + G.label.air
+        height = max(0 if open_style else G.band.min_h, content + top + bottom, label_height)
         if open_style and band["name"]:
             boxes[f"header:{i}"] = header_box(band, x0, x1, y)
         ry = y + top + (height - content - top - bottom) / 2
@@ -311,8 +282,8 @@ def arrange(m: dict, slots: list[dict]) -> Layout:
     ports = {band["id"]: Box(x0, top, x1 - x0, height) for top, height, band, _ in frames if band["id"]}
     for rail in m["rails"]:
         first, last = frames[rail["bands"][0] - 1], frames[rail["bands"][1] - 1]
-        rx = MARGIN if rail["side"] == "left" else w - MARGIN - RAIL_W
-        boxes[rail["id"]] = Box(rx, first[0], RAIL_W, last[0] + last[1] - first[0])
+        rx = CANVAS.margin if rail["side"] == "left" else w - CANVAS.margin - G.rail.width
+        boxes[rail["id"]] = Box(rx, first[0], G.rail.width, last[0] + last[1] - first[0])
     return Layout(w, x0, x1, open_style, boxes, ports, nodes, members, groups, frames, regions, y)
 
 
@@ -332,7 +303,7 @@ class _RouteContext:
         self.ends = (edge["from"][0], edge["to"][0])
         self.boxes = []
         for name, box in lay.boxes.items():
-            if not box.hits(reach, 16):
+            if not box.hits(reach, R.hug_near + 2):
                 continue
             # 連到群組成員的線本來就要穿過群組外框
             if name not in self.ends and set(self.ends) & set(lay.members.get(name, ())):
@@ -344,13 +315,12 @@ class _RouteContext:
                 continue
             # strict：接點還沒定，不能先當成和別條線共用一點
             same = not strict and same_port(edge, paths[i], m["edges"][j], other)
-            segs = [s for s in segments(other) if _seg_box(*s).hits(reach, LANE)]
+            segs = [s for s in segments(other) if _seg_box(*s).hits(reach, R.lane)]
             if segs:
                 self.others.append((same, segs))
-        self.frames = [f for f in lay.band_frames if f.hits(reach, FRAME_AIR)]
+        self.frames = [f for f in lay.band_frames if f.hits(reach, R.frame_air)]
         self.panel_right = lay.panel_right
-        _, head, _ = WEIGHTS[edge["weight"]]
-        self.edge, self.head = edge, head
+        self.edge = edge
 
 
 def _route_cost(ctx: _RouteContext, points) -> tuple[int, float]:
@@ -362,8 +332,8 @@ def _route_cost(ctx: _RouteContext, points) -> tuple[int, float]:
         for is_end, box in ctx.boxes:
             if edge_hits_box(p, q, box, is_end):
                 hard += 1
-            elif not is_end and box.crossed_by(p, q, 14):
-                soft += HUG_COST
+            elif not is_end and box.crossed_by(p, q, R.hug_near):
+                soft += R.hug_cost
         if in_panel(p, q, ctx.panel_right):
             hard += 1
         flat = horizontal(p, q)
@@ -374,7 +344,7 @@ def _route_cost(ctx: _RouteContext, points) -> tuple[int, float]:
                 d = min(abs(p[0] - f.x), abs(p[0] - f.x - f.w))
             else:
                 continue
-            soft += max(0.0, FRAME_AIR - d) * 4
+            soft += max(0.0, R.frame_air - d) * R.frame_cost
         for same, others in ctx.others:
             for r, s in others:
                 if same:
@@ -388,46 +358,46 @@ def _route_cost(ctx: _RouteContext, points) -> tuple[int, float]:
                     overlap = min(max(p[axis], q[axis]), max(r[axis], s[axis])) - max(
                         min(p[axis], q[axis]), min(r[axis], s[axis]))
                     d = abs(p[other] - r[other])
-                    if overlap > 0 and d < LANE:
-                        soft += (LANE - d) * 3
+                    if overlap > 0 and d < R.lane:
+                        soft += (R.lane - d) * R.lane_cost
                 else:
                     h, v = ((p, q), (r, s)) if flat else ((r, s), (p, q))
                     if (min(h[0][0], h[1][0]) + 1 < v[0][0] < max(h[0][0], h[1][0]) - 1
                             and min(v[0][1], v[1][1]) + 1 < h[0][1] < max(v[0][1], v[1][1]) - 1):
-                        soft += CROSS_COST
+                        soft += R.cross_cost
     if arrow_too_short(ctx.edge, points):
         hard += 1
     return hard, soft
 
 
 def _search(evaluate, low: float, high: float) -> float:
-    """在 [low, high] 先每 COARSE 像素粗找，再在最佳值附近逐像素細找；evaluate 回傳可比較的代價。"""
-    count = max(1, int((high - low) // COARSE))
+    """在 [low, high] 先每 coarse 像素粗找，再在最佳值附近逐像素細找；evaluate 回傳可比較的代價。"""
+    count = max(1, int((high - low) // R.coarse))
     coarse = [low + (high - low) * k / count for k in range(count + 1)]
     best = min(coarse, key=evaluate)
-    fine = [v for v in range(math.floor(best - COARSE), math.ceil(best + COARSE) + 1) if low <= v <= high]
+    fine = [v for v in range(math.floor(best - R.coarse), math.ceil(best + R.coarse) + 1) if low <= v <= high]
     return min([best, *fine], key=evaluate)
 
 
 def _lane_cost(lay: Layout, value: float, flat: bool, a: float, b: float) -> float:
     """三段折線的中段偏好：橫的中段放在層間距、列距或留白的正中，不穿過節點列；直的中段放在兩端中間。"""
     if not flat:
-        return abs(value - (a + b) / 2) * 0.05
+        return abs(value - (a + b) / 2) * R.upright_cost
     region = lay.region(value)
     if region is None:
         return 0.0
     key, y0, y1 = region
-    penalty = 24 if key is None else 6 if key[0] == "pad" else 0
-    return penalty + abs(value - (y0 + y1) / 2) * 0.15
+    penalty = R.row_cost if key is None else R.pad_cost if key[0] == "pad" else 0
+    return penalty + abs(value - (y0 + y1) / 2) * R.mid_cost
 
 
 def best_route(i: int, the_plan, m: dict, lay: Layout, paths: list) -> list:
     """三段折線的中段與ㄩ字回路的深度：在可行範圍裡找守門擋不到、交叉最少、間距最勻的走法。"""
     edge = m["edges"][i]
     kind, start, end, info = the_plan
-    _, head, _ = WEIGHTS[edge["weight"]]
-    tip = head + ARROW_RUN if edge["arrow"] != "none" else BARE_END
-    tail = head + ARROW_RUN if edge["arrow"] == "both" else BARE_END
+    arrow_run = weight_of(edge).head + T.arrow_run
+    tip = arrow_run if edge["arrow"] != "none" else R.bare_end
+    tail = arrow_run if edge["arrow"] == "both" else R.bare_end
     if kind == "z":
         axis = 1 if info else 0
         a, b = start[axis], end[axis]
@@ -437,18 +407,18 @@ def best_route(i: int, the_plan, m: dict, lay: Layout, paths: list) -> list:
             return paths[i]
         middle = (a + b) / 2
         # 有標籤的橫向中段離層框要留得下半個標籤，標籤才能放在中段上
-        air = pill_size(edge)[1] / 2 + FRAME_GAP + COMFORT + 2 if edge["label"] and info else FRAME_AIR
+        air = pill_size(edge)[1] / 2 + T.frame_gap + P.comfort + 2 if edge["label"] and info else R.frame_air
 
         def extra(v):
             near = min((abs(v - y) for f in ctx.frames for y in (f.y, f.y + f.h)), default=air)
-            return _lane_cost(lay, v, info, a, b) + abs(v - middle) * DRIFT + max(0.0, air - near) * 4
+            return _lane_cost(lay, v, info, a, b) + abs(v - middle) * P.drift + max(0.0, air - near) * R.frame_cost
     else:
         pill_h = pill_size(edge)[1] if edge["label"] else 0
-        low, high = max(tip, tail, pill_h / 2 + 6), LOOP_MAX
-        prefer = max(DEPTH, pill_h / 2 + 24)
+        low, high = max(tip, tail, pill_h / 2 + R.loop_label_min), R.loop_max
+        prefer = max(G.edge.loop_depth, pill_h / 2 + R.loop_label_air)
 
         def extra(v):
-            return abs(v - prefer) * 0.6
+            return abs(v - prefer) * R.loop_cost
     shapes = [shape(kind, start, end, info, v) for v in (low, high)]
     xs, ys = _span([p[0] for s in shapes for p in s]), _span([p[1] for s in shapes for p in s])
     ctx = _RouteContext(i, m, lay, paths, Box(xs[0], ys[0], xs[1] - xs[0], ys[1] - ys[0]))
@@ -486,7 +456,7 @@ def best_corner(i: int, the_plan, m: dict, lay: Layout, paths: list) -> list:
     ranges = []
     for box, side, _ in free:
         lo, size = (box.x, box.w) if side in ("top", "bottom") else (box.y, box.h)
-        ranges.append((lo + 18, lo + size - 18))
+        ranges.append((lo + G.edge.port_inset, lo + size - G.edge.port_inset))
     corners = [shape("corner", *ends(v), info, None) for v in ((r[0] for r in ranges), (r[1] for r in ranges))]
     xs, ys = _span([p[0] for s in corners for p in s]), _span([p[1] for s in corners for p in s])
     ctx = _RouteContext(i, m, lay, paths, Box(xs[0], ys[0], xs[1] - xs[0], ys[1] - ys[0]), strict=True)
@@ -503,11 +473,11 @@ def best_corner(i: int, the_plan, m: dict, lay: Layout, paths: list) -> list:
             for _, _, k in free:
                 for q in taken:
                     d = seg_len(points[-1 if k else 0], q)
-                    soft += max(0.0, PORT_AIR - d) * 3
+                    soft += max(0.0, R.port_air - d) * R.port_cost
             flat = (points[0], points[1]) if info is False else (points[1], points[2])
-            soft += _lane_cost(lay, flat[0][1], True, 0, 0) * min(1.0, seg_len(*flat) / STUB_RUN)
-            soft += sum(seg_len(*s) for s in segments(points)) * LENGTH_COST
-            soft += sum(abs(v - d) / max(1.0, (hi - lo) / 2) for v, d, (lo, hi) in zip(values, defaults, ranges)) * CENTER_COST
+            soft += _lane_cost(lay, flat[0][1], True, 0, 0) * min(1.0, seg_len(*flat) / R.stub_run)
+            soft += sum(seg_len(*s) for s in segments(points)) * R.length_cost
+            soft += sum(abs(v - d) / max(1.0, (hi - lo) / 2) for v, d, (lo, hi) in zip(values, defaults, ranges)) * R.center_cost
             cache[values] = (hard, soft)
         return cache[values]
 
@@ -525,7 +495,7 @@ def route_all(m: dict, lay: Layout) -> tuple[list, list]:
     plans = [plan(e, boxes) for e in edges]
     paths = [route(e, boxes) for e in edges]
     free = [i for i, the_plan in enumerate(plans) if the_plan[0] != "straight"]
-    for _ in range(3):
+    for _ in range(R.sweeps):
         moved = False
         for i in free:
             search = best_corner if plans[i][0] == "corner" else best_route
@@ -547,13 +517,13 @@ def _pill_ok(pill: Box, boxes, heads, segs, frames, pills, corners, panel_right:
         and not any(pill_hits_head(pill, h, slack) for h in heads)
         and not any(pill_on_line(pill, p, q, slack) for p, q in segs)
         and not any(pill_hits_pill(pill, o, slack) for o in pills)
-        and not any(pill.hits(c, CORNER_AIR) for c in corners)
+        and not any(pill.hits(c, P.corner_air) for c in corners)
     )
 
 
 def _label_runs(i: int, m: dict, lay: Layout, paths: list, heads: list, placed: list, slack: float,
                 corners: bool) -> list:
-    """沿著線每 LABEL_STEP 像素試放標籤（中心落在線上），回傳連續可放的區段：(沿線起點, 段起點, 段終點, [s0, s1])。"""
+    """沿著線逐步試放標籤（中心落在線上），回傳連續可放的區段：(沿線起點, 段起點, 段終點, [s0, s1])。"""
     edge, points = m["edges"][i], paths[i]
     w, h = pill_size(edge)
     area, panel_right = lay.area, lay.panel_right
@@ -570,14 +540,14 @@ def _label_runs(i: int, m: dict, lay: Layout, paths: list, heads: list, placed: 
             continue
         ux, uy = direction(p, q)
         zone = Box(min(p[0], q[0]) - w / 2, min(p[1], q[1]) - h / 2, abs(q[0] - p[0]) + w, abs(q[1] - p[1]) + h)
-        reach = 6 + slack
+        reach = T.label_label + 2 + slack
         near_boxes = [b for b in lay.boxes.values() if b.hits(zone, reach)]
         near_heads = [b for b in heads if b.hits(zone, reach)]
         near_segs = [s for segs in others for s in segs if _seg_box(*s).hits(zone, reach)]
-        near_frames = [f for f in lay.band_frames if f.hits(zone, FRAME_GAP + reach)]
+        near_frames = [f for f in lay.band_frames if f.hits(zone, T.frame_gap + reach)]
         near_pills = [b for b in placed if b.hits(zone, reach + 4)]
-        near_bends = [b for b in bends if b.hits(zone, CORNER_AIR + 1)]
-        steps = [k * LABEL_STEP for k in range(int(size // LABEL_STEP) + 1)]
+        near_bends = [b for b in bends if b.hits(zone, P.corner_air + 1)]
+        steps = [k * P.step for k in range(int(size // P.step) + 1)]
         if size - steps[-1] > 0.5:
             steps.append(size)
         current = None
@@ -604,7 +574,7 @@ def _pick(edge: dict, points, runs: list) -> Box:
         offset, _, _, (s0, s1) = run
         a0, a1 = offset + s0, offset + s1
         drift = 0 if a0 <= spot <= a1 else min(abs(spot - a0), abs(spot - a1))
-        return min((s1 - s0) / 2, ROOM_CAP) - DRIFT * drift
+        return min((s1 - s0) / 2, P.room_cap) - P.drift * drift
 
     _, p, q, (s0, s1) = max(runs, key=score)
     ux, uy = direction(p, q)
@@ -613,9 +583,9 @@ def _pick(edge: dict, points, runs: list) -> Box:
     return Box(p[0] + ux * s - w / 2, p[1] + uy * s - h / 2, w, h)
 
 
-# 自動找標籤位置的三個層級：先要寬裕（守門間距再加 COMFORT，不蓋自己的轉角，也不放在和別條線共用的段上），
+# 自動找標籤位置的三個層級：先要寬裕（守門間距再加 comfort，不蓋自己的轉角，也不放在和別條線共用的段上），
 # 再退到守門的最低間距，最後才放寬轉角與共用段；沒在第一級放下的標籤會讓所在的空間加大
-TIERS = ((COMFORT, True), (0, True), (0, False))
+TIERS = ((P.comfort, True), (0, True), (0, False))
 
 
 def place_labels(m: dict, lay: Layout, paths: list) -> tuple[list, list[int]]:
@@ -659,7 +629,7 @@ def _label_room(i: int, m: dict, lay: Layout, paths: list) -> tuple | None:
     左右不碰層名面板、節點與別條直線的那些，挑要加最少的（同樣多時挑層間距）。回傳 (空間鍵, 現高, 需高, 標籤高)。"""
     edge, points = m["edges"][i], paths[i]
     w, h = pill_size(edge)
-    _, head, _ = WEIGHTS[edge["weight"]]
+    head = weight_of(edge).head
     uprights_and_lanes = [
         (r, s) for j, other in enumerate(paths) if j != i for r, s in segments(other)
     ]
@@ -676,7 +646,7 @@ def _label_room(i: int, m: dict, lay: Layout, paths: list) -> tuple | None:
                 continue
             key, y0, y1 = region
             lo, hi = sorted((p[0], q[0]))
-            if max(lo, lay.panel_right + PANEL_AIR + w / 2) > min(hi, lay.w - w / 2):
+            if max(lo, lay.panel_right + T.panel_air + w / 2) > min(hi, lay.w - w / 2):
                 continue
             hosts = [(key, y0, y1, 0)]
         else:
@@ -688,19 +658,19 @@ def _label_room(i: int, m: dict, lay: Layout, paths: list) -> tuple | None:
                 # 上下緣是節點或層框；只看左右會不會碰到東西
                 mid = (y0 + y1) / 2
                 slab = Box(p[0] - w / 2, min(y0 + 4, mid), w, max(1, y1 - y0 - 8))
-                if (slab.x < lay.panel_right + PANEL_AIR or slab.x + slab.w > lay.w
-                        or any(b.hits(slab, LABEL_NODE_GAP) for b in lay.boxes.values())
-                        or any(slab.crossed_by(r, s, LABEL_LINE_GAP) and min(r[1], s[1]) <= y0 and max(r[1], s[1]) >= y1
+                if (slab.x < lay.panel_right + T.panel_air or slab.x + slab.w > lay.w
+                        or any(b.hits(slab, T.label_node) for b in lay.boxes.values())
+                        or any(slab.crossed_by(r, s, T.label_line) and min(r[1], s[1]) <= y0 and max(r[1], s[1]) >= y1
                                for r, s in uprights)):
                     continue
                 arrows = sum(1 for _, tip in arrow_tips(edge, points) if abs(tip[0] - p[0]) < 1 and min(
                     abs(tip[1] - y0), abs(tip[1] - y1)) < 1)
                 hosts.append((key, y0, y1, head * arrows))
         for key, y0, y1, extra in hosts:
-            need = h + 2 * (FRAME_GAP + COMFORT) + 4 + extra
+            need = h + 2 * (T.frame_gap + P.comfort) + 4 + extra
             have = y1 - y0
             lanes = sum(1 for r, s in uprights_and_lanes if horizontal(r, s) and y0 < r[1] < y1)
-            options.append((max(need - have, GROW_MIN), key[0] != "gap", key, have, need, need + h * (1 + lanes)))
+            options.append((max(need - have, R.grow_min), key[0] != "gap", key, have, need, need + h * (1 + lanes)))
     if not options:
         return None
     _, _, key, have, need, cap = min(options)
@@ -720,8 +690,8 @@ def _demands(m: dict, lay: Layout, plans: list, paths: list, failed: list[int]) 
             ids = {node["id"] for node in row}
             # 群組外框比成員高出一截標題列，也要讓在層名下方
             boxes = [lay.boxes[n] for n in ids] + [lay.boxes[g["id"]] for g in band["groups"] if ids & set(g["wraps"])]
-            if any(b.x < header.x + header.w + 8 and header.x < b.x + b.w + 8 for b in boxes):
-                deficit = header.y + header.h + HEADER_AIR - min(b.y for b in boxes)
+            if any(b.x < header.x + header.w + G.header.side_air and header.x < b.x + b.w + G.header.side_air for b in boxes):
+                deficit = header.y + header.h + G.header.below_air - min(b.y for b in boxes)
                 if deficit > 0.5:
                     want(_above(i, r), deficit)
                 break
@@ -735,7 +705,7 @@ def _demands(m: dict, lay: Layout, plans: list, paths: list, failed: list[int]) 
             continue
         key, y0, y1 = region
         far = points[1][1]
-        air = pill_size(edge)[1] / 2 + FRAME_GAP + 8 if edge["label"] else LOOP_AIR
+        air = pill_size(edge)[1] / 2 + T.frame_gap + R.loop_label_room if edge["label"] else R.loop_air
         deficit = (far + air - y1) if sign == 1 else (y0 - (far - air))
         if deficit > 0.5:
             want(key, deficit)
@@ -747,14 +717,14 @@ def _demands(m: dict, lay: Layout, plans: list, paths: list, failed: list[int]) 
             if have < need:
                 want(key, need - have)
             elif have < cap:
-                want(key, GROW_MIN)
+                want(key, R.grow_min)
     return wants
 
 
 def settle(m: dict) -> tuple[Layout, list, list, list[int]]:
     """擺節點 → 走線 → 放標籤；有東西放不下就加大它所在的空間再重排，直到放得下或空間都已到上限。"""
     slots = initial_slots(m)
-    for _ in range(PASSES):
+    for _ in range(R.passes):
         lay = arrange(m, slots)
         plans, paths = route_all(m, lay)
         pills, failed = place_labels(m, lay, paths)

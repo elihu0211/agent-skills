@@ -30,7 +30,7 @@ def git(project, *args):
 def test_edit_and_stop_cycle(tmp_path, fake_chrome):
     git(tmp_path, "init", "-q")
     spec = tmp_path / "d.yml"
-    shutil.copy(EXAMPLES / "three-tier-web.yml", spec)
+    shutil.copy(EXAMPLES / "lakehouse-bands.yml", spec)
     done = hook(tmp_path, "--stop", chrome=fake_chrome)
     assert done.returncode == 2 and "PNG" in done.stderr
     done = hook(tmp_path, payload=spec, chrome=fake_chrome)
@@ -56,7 +56,7 @@ def test_environment_error_warns_without_blocking(tmp_path):
     """截圖失敗是這台機器的問題，不是規格的錯：警告、不擋編輯。"""
     git(tmp_path, "init", "-q")
     spec = tmp_path / "d.yml"
-    shutil.copy(EXAMPLES / "three-tier-web.yml", spec)
+    shutil.copy(EXAMPLES / "lakehouse-bands.yml", spec)
     done = hook(tmp_path, "--render-on-edit", payload=spec, chrome=shutil.which("true"))
     assert done.returncode == 0 and "systemMessage" in done.stdout and "截圖失敗" in done.stdout
 
@@ -66,7 +66,7 @@ def test_stop_reports_a_png_deleted_on_its_own(tmp_path, fake_chrome, suffix):
     """只刪（沒碰規格）已提交的 PNG，收尾也要報；沒有同名規格的圖檔不管。"""
     git(tmp_path, "init", "-q")
     spec = tmp_path / f"d{suffix}"
-    shutil.copy(EXAMPLES / "three-tier-web.yml", spec)
+    shutil.copy(EXAMPLES / "lakehouse-bands.yml", spec)
     assert hook(tmp_path, "--render-on-edit", payload=spec, chrome=fake_chrome).returncode == 0
     (tmp_path / "photo.png").write_bytes(tiny_png())
     git(tmp_path, "add", "-A")

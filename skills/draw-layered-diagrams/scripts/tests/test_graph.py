@@ -6,9 +6,10 @@ from __future__ import annotations
 import xml.etree.ElementTree as ET
 
 import pytest
-from conftest import EXAMPLES, run_draw, write_spec
-from graph import guard, layout, spec, style
-from graph.geometry import Box, pill_box, pill_size, plan, route, shape
+from conftest import run_draw, write_spec
+from design import DESIGN
+from graph import guard, layout, spec
+from graph.geometry import GROUP_PAD, Box, pill_box, pill_size, plan, route, shape
 
 
 def graph_spec(nodes, edges=(), **band):
@@ -164,7 +165,7 @@ def test_guard_catches_what_the_engine_would_avoid():
 
 def test_group_padding_fits_the_longest_arrow():
     """群組框內距要容得下最長的箭頭：從外面接到成員時，箭頭和框線之間還看得到線身。"""
-    assert style.GROUP_PAD >= max(head for _, head, _ in style.WEIGHTS.values()) + 8
+    assert max(weight.head for weight in DESIGN.graph.edge.weight) + DESIGN.graph.guard.arrow_run < GROUP_PAD
 
 
 AUTO = """\
@@ -216,10 +217,15 @@ def test_auto_layout_regression(capsys, tmp_path):
 
 def test_crossings_get_hop_arcs(capsys, tmp_path):
     """交叉的線畫跳線弧；從同一點分岔的線不算交叉。"""
-    svg = tmp_path / "graph.svg"
-    run_draw(capsys, EXAMPLES / "order-fulfilment-graph.yml", "--check", "--svg", svg)
-    assert "A9,9 0 0" in svg.read_text(encoding="utf-8")
-    ET.parse(svg)
+    nodes = [[node("a", 1, 10), node("b", 18, 10)], [node("c", 18, 10), node("d", 35, 10)]]
+    crossing = [{"from": "a.bottom", "to": "d.top"}, {"from": "b", "to": "c"}]
+    fork = [{"from": "a.bottom", "to": "d.top"}, {"from": "a.bottom", "to": "c.top"}]
+    hop = DESIGN.graph.edge.hop
+    for edges, hops in ((crossing, True), (fork, False)):
+        svg = tmp_path / "graph.svg"
+        assert run_draw(capsys, write_spec(tmp_path / "x.yml", graph_spec(nodes, edges)), "--check", "--svg", svg)[0] == 0
+        assert (f"A{hop},{hop} 0 0" in svg.read_text(encoding="utf-8")) is hops
+        ET.parse(svg)
 
 
 def test_overflow_reports_room_at_the_widest_canvas(capsys, tmp_path):

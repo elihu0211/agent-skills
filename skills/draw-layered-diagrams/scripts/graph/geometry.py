@@ -6,29 +6,17 @@ from dataclasses import dataclass
 from itertools import pairwise
 
 from base import width
+from design import DESIGN
 
-from .style import (
-    CALLOUT_LINE_H,
-    CALLOUT_PAD,
-    DEPTH,
-    DIVIDER_H,
-    EN_SIZE,
-    EXTRA_LINE_H,
-    GROUP_PAD,
-    GROUP_TITLE_H,
-    HOP,
-    NAME_SIZE,
-    NODE_LINE_Y,
-    NOTE_SIZE,
-    OPEN_INSET,
-    PANEL_HEAD_H,
-    PANEL_ITEM_H,
-    PANEL_TAIL,
-    PILL_LINE_H,
-    PILL_PAD,
-    PILL_SIZE,
-    WEIGHTS,
-)
+G = DESIGN.graph
+# 群組框內距由最長的箭頭推得：從外面接到成員的箭頭要整支落在框線內，和框線之間還看得到一小段線身
+GROUP_PAD = max(weight.head for weight in G.edge.weight) + G.group.run
+
+
+def weight_of(edge: dict):
+    """連線的線寬、箭頭長與箭頭半寬。"""
+    return getattr(G.edge.weight, edge["weight"])
+
 
 # ---------- 幾何 ----------
 
@@ -93,7 +81,7 @@ def plan(edge: dict, boxes: dict[str, Box]) -> tuple[str, tuple, tuple, object]:
         axis = 0 if vertical_a else 1
         lo_a, len_a = (a.x, a.w) if vertical_a else (a.y, a.h)
         lo_b, len_b = (b.x, b.w) if vertical_a else (b.y, b.h)
-        inset = 18
+        inset = G.edge.port_inset
         target = None
         if a_t is None and b_t is None:
             low, high = max(lo_a, lo_b) + inset, min(lo_a + len_a, lo_b + len_b) - inset
@@ -135,14 +123,14 @@ def shape(kind: str, start, end, info, value: float | None) -> list[tuple[float,
 
 
 def route(edge: dict, boxes: dict[str, Box]) -> list[tuple[float, float]]:
-    """引擎找走法的起點：相對的兩邊走一或三段（中段在兩端正中），相鄰的兩邊轉一次彎，同一邊繞成 DEPTH 深的ㄩ字形。"""
+    """引擎找走法的起點：相對的兩邊走一或三段（中段在兩端正中），相鄰的兩邊轉一次彎，同一邊繞成ㄩ字形。"""
     kind, start, end, info = plan(edge, boxes)
     value = None
     if kind == "z":
         axis = 1 if info else 0
         value = (start[axis] + end[axis]) / 2
     elif kind == "loop":
-        value = DEPTH
+        value = G.edge.loop_depth
     return shape(kind, start, end, info, value)
 
 
@@ -159,7 +147,8 @@ def horizontal(p, q) -> bool:
 
 
 def pill_size(edge: dict) -> tuple[float, float]:
-    return max(width(s, PILL_SIZE, True) for s in edge["label"]) + PILL_PAD, len(edge["label"]) * PILL_LINE_H + 10
+    style, lines = G.pill, edge["label"]
+    return max(width(s, style.size, True) for s in lines) + style.pad, len(lines) * style.line_h + style.pad_v
 
 
 def at_length(points, along: float) -> tuple[float, float]:
@@ -200,7 +189,7 @@ def same_port(a: dict, pa, b: dict, pb) -> bool:
 def overlap_length(p, q, r, s) -> float:
     """兩條平行線段幾乎重疊時的重疊長度。"""
     for axis, other in ((0, 1), (1, 0)):
-        if abs(p[other] - q[other]) < 0.5 and abs(r[other] - s[other]) < 0.5 and abs(p[other] - r[other]) < 6:
+        if abs(p[other] - q[other]) < 0.5 and abs(r[other] - s[other]) < 0.5 and abs(p[other] - r[other]) < G.guard.overlap_near:
             return min(max(p[axis], q[axis]), max(r[axis], s[axis])) - max(min(p[axis], q[axis]), min(r[axis], s[axis]))
     return 0.0
 
@@ -213,7 +202,7 @@ def arrow_tips(edge: dict, points) -> list:
 
 def head_box(edge: dict, tail, tip) -> Box:
     """箭頭三角形的外框。"""
-    _, size, half = WEIGHTS[edge["weight"]]
+    _, size, half = weight_of(edge)
     ux, uy = direction(tail, tip)
     bx, by = tip[0] - ux * size, tip[1] - uy * size
     xs, ys = (tip[0], bx - uy * half, bx + uy * half), (tip[1], by + ux * half, by - ux * half)
@@ -223,6 +212,7 @@ def head_box(edge: dict, tail, tip) -> Box:
 def crossings(edges: list, paths: list) -> list[list[tuple[float, float]]]:
     """每條線的橫段上，要畫跳線弧的點。"""
     hops: list[list[tuple[float, float]]] = [[] for _ in paths]
+    room = G.edge.hop + G.edge.hop_air
     for i, pa in enumerate(paths):
         for p, q in segments(pa):
             if not horizontal(p, q):
@@ -234,7 +224,7 @@ def crossings(edges: list, paths: list) -> list[list[tuple[float, float]]]:
                     if horizontal(r, s):
                         continue
                     x, y = r[0], p[1]
-                    if min(p[0], q[0]) + HOP + 2 < x < max(p[0], q[0]) - HOP - 2 and min(r[1], s[1]) < y < max(r[1], s[1]):
+                    if min(p[0], q[0]) + room < x < max(p[0], q[0]) - room and min(r[1], s[1]) < y < max(r[1], s[1]):
                         hops[i].append((x, y))
     return hops
 
@@ -248,53 +238,57 @@ def node_height(node: dict) -> int:
     if node["block"]:
         return 0  # 箭頭跟著同列其他節點的高度
     if node["bullets"]:
-        return PANEL_HEAD_H + PANEL_ITEM_H * len(node["bullets"]) + PANEL_TAIL
+        return G.bullets.head_h + G.bullets.item_h * len(node["bullets"]) + G.bullets.tail
     count = len(node["text"])
-    extra = DIVIDER_H if node["divider"] else 0
+    extra = G.node.divider.room if node["divider"] else 0
     if node["callout"]:
-        return count * CALLOUT_LINE_H + CALLOUT_PAD + extra
-    return {1: 68, 2: 88}.get(count, 110 + (count - 3) * EXTRA_LINE_H) + extra
+        return count * G.callout.line_h + G.callout.pad + extra
+    known = max(G.node.height)
+    return G.node.height[min(count, known)] + max(0, count - known) * G.node.line_h + extra
 
 
 def line_ys(node: dict) -> list[float]:
-    """各行相對於內容頂端的基線；分隔線以下的行往下讓出 DIVIDER_H。"""
+    """各行相對於內容頂端的基線；分隔線以下的行往下讓出分隔線的空間。"""
     count = len(node["text"])
     if node["callout"]:
-        ys = [CALLOUT_PAD / 2 + k * CALLOUT_LINE_H + 19 for k in range(count)]
+        ys = [G.callout.pad / 2 + k * G.callout.line_h + G.callout.baseline for k in range(count)]
     else:
-        ys = list(NODE_LINE_Y.get(count) or NODE_LINE_Y[3] + tuple(
-            NODE_LINE_Y[3][-1] + EXTRA_LINE_H * n for n in range(1, count - 2)
-        ))
-    return [y + DIVIDER_H if node["divider"] and k >= node["divider"] else y for k, y in enumerate(ys)]
+        known = max(G.node.baseline)
+        base = G.node.baseline[min(count, known)]
+        ys = [*base, *(base[-1] + G.node.line_h * n for n in range(1, count - known + 1))]
+    return [y + G.node.divider.room if node["divider"] and k >= node["divider"] else y for k, y in enumerate(ys)]
 
 
 def group_box(group: dict, boxes: dict[str, Box]) -> Box:
     inner = [boxes[name] for name in group["wraps"]]
     left, right = min(b.x for b in inner), max(b.x + b.w for b in inner)
     top, bottom = min(b.y for b in inner), max(b.y + b.h for b in inner)
-    return Box(left - GROUP_PAD, top - GROUP_TITLE_H, right - left + 2 * GROUP_PAD, bottom - top + GROUP_TITLE_H + GROUP_PAD)
+    title_h = G.group.title_h
+    return Box(left - GROUP_PAD, top - title_h, right - left + 2 * GROUP_PAD, bottom - top + title_h + GROUP_PAD)
 
 
 def label_lines(band: dict) -> list[tuple[str, int, bool, int, int]]:
     """層名面板的各行：文字、字級、是否用層色（否則是說明灰）、字重、行高。只看結構、不看品牌，排版也用它算高度。"""
-    lines = [(s, NAME_SIZE, True, 800, 38) for s in band["name"]]
-    for k, s in enumerate(band["en"]):
-        lines.append((s, EN_SIZE, True, 700, 34 if k == len(band["en"]) - 1 else 27))
+    name, en, note = G.label.name, G.label.en, G.label.note
+    lines = [(s, name.size, True, name.weight, name.line_h) for s in band["name"]]
+    for k, s in enumerate(band["en"], 1):
+        lines.append((s, en.size, True, en.weight, en.last_line_h if k == len(band["en"]) else en.line_h))
     if band["note"]:
-        lines.append((band["note"], NOTE_SIZE, False, 600, 30))
+        lines.append((band["note"], note.size, False, note.weight, note.line_h))
     return lines
 
 
 def header_lines(band: dict) -> list[tuple[str, int, int, float]]:
     """層內標題版型的各行：文字、字級、字重、相對層頂的基線。"""
-    lines = [(s, NAME_SIZE - 2, 800, 40 + 34 * k) for k, s in enumerate(band["name"])]
-    start = 40 + 34 * len(band["name"]) + 2
-    return lines + [(s, EN_SIZE - 1, 700, start + 28 * k) for k, s in enumerate(band["en"])]
+    name, en = G.header.name, G.header.en
+    lines = [(s, name.size, name.weight, name.baseline + name.line_h * k) for k, s in enumerate(band["name"])]
+    start = name.baseline + name.line_h * len(lines) + en.before
+    return lines + [(s, en.size, en.weight, start + en.line_h * k) for k, s in enumerate(band["en"])]
 
 
 def header_box(band: dict, x0: float, x1: float, y: float) -> Box:
     lines = header_lines(band)
     w = max(width(s, size, True) for s, size, _, _ in lines)
-    left = (x0 + x1 - w) / 2 if band["title_align"] == "center" else x0 + OPEN_INSET + 4
-    return Box(left, y + 12, w, lines[-1][3] - 4)
+    left = (x0 + x1 - w) / 2 if band["title_align"] == "center" else x0 + G.header.inset + G.header.text_indent
+    return Box(left, y + G.header.box_top, w, lines[-1][3] - G.header.box_cut)
 

@@ -12,14 +12,14 @@ metadata:
 
 # 畫分層架構圖
 
-一張分層圖寫成一份 YAML 規格，由 `scripts/draw.py` 畫成固定風格的 PNG：版面與字級在引擎裡，顏色與字型讀專案的 `_brand.yml`，任何主題畫出來都像同一系列，也和同專案的文件、簡報同色同字。規格是圖的唯一來源，PNG 隨時由它重建。
+一張分層圖寫成一份 YAML 規格，由 `scripts/draw.py` 畫成固定風格的 PNG：尺寸與字級取自 [assets/design.yml](assets/design.yml)，顏色與字型讀專案的 `_brand.yml`，任何主題畫出來都像同一系列，也和同專案的文件、簡報同色同字。規格是圖的唯一來源，PNG 隨時由它重建。
 
 ## 先讀
 
 - 消費端 repo 的 `AGENTS.md`：它的圖檔位置、命名與提交規則優先於本技能。
 - 寫規格前讀 [references/spec.md](references/spec.md)：鍵、方塊上限、字數參考與色族用途。
 - 專案第一次畫圖、換品牌，或 `brand` 擋下時讀 [references/brand.md](references/brand.md)：找哪一份 `_brand.yml`、要有哪些色票、色族怎麼換算、字型與 `--doctor`。
-- 照範例起手：[兩欄對照、虛線層與說明框](assets/examples/osi-bms-iiot.yml)、[單欄與方向箭頭](assets/examples/three-tier-web.yml)、[節點圖：跨層連線、群組、旁註與回饋線](assets/examples/order-fulfilment-graph.yml)、[節點圖：跨層側欄、條列面板與大型箭頭](assets/examples/edge-cloud-loop-graph.yml)。
+- 照最接近的範例起手，每份只示範一種畫法：[單欄層帶與方向箭頭](assets/examples/lakehouse-bands.yml)、[多欄對照](assets/examples/http2-http3-columns.yml)、[節點圖：跨層連線](assets/examples/radiology-graph.yml)、[節點圖：回饋連線](assets/examples/autoscaling-feedback-graph.yml)。
 
 ## 步驟
 
@@ -31,8 +31,8 @@ metadata:
 
 ## 規則
 
-- **溢字就改寫字句**：引擎已先放寬畫布、斷開長標題，`overflow` 仍擋下時縮短用詞，或把內容挪到下一行（標題 → 重點 → 補充）；字級、間距與方塊高度是風格本身，保持引擎預設。
-- **版面交給引擎**：規格只寫結構（層、列、`at`、誰連到誰、接哪一邊，必要時用 `@` 定線從哪一段出發）；畫布寬、留白、間距、走線中段、回路深度、L 形線的接點與標籤位置由引擎算，規格沒有這些鍵，舊規格寫了會以 `schema` 擋下，照訊息刪掉即可。`layout` 擋下時照 [references/spec.md](references/spec.md)〈版面守門〉的順序改結構（移動節點、換接點）。
+- **溢字就改寫字句**：引擎已先放寬畫布、斷開長標題，`overflow` 仍擋下時縮短用詞，或把內容挪到下一行（標題 → 重點 → 補充）；字級、間距與方塊高度是整個系列共用的風格，專案不另改 `design.yml`。
+- **版面交給引擎**：規格只寫結構（層、列、`at`、誰連到誰、接哪一邊，必要時用 `@` 定線從哪一段出發）；畫布寬、留白、間距、走線中段、回路深度、L 形線的接點與標籤位置由引擎算，規格沒有這些鍵，寫了會以 `schema` 擋下，照訊息刪掉即可。`layout` 擋下時照 [references/spec.md](references/spec.md)〈版面守門〉的順序改結構（移動節點、換接點）。
 - **色彩表達語意**：相鄰層不同色，同一個意思在系列圖裡用同一色；`dashed` 只給標準之外、延伸或願景的層；說明框只寫一句層與層之間流動的東西。規格只寫色族名稱，色碼與字型在專案的 `_brand.yml`；`brand` 擋下時照訊息在品牌補色票，不在規格或引擎裡寫色碼。
 - **一張圖一句結論**：`footer` 寫讀者看完要帶走的那句話，引擎自動加 ★。
 - **交付格式只有 PNG**：文件、簡報引擎與 LaTeX 都讀得了，無損壓縮讓文字與細線保持銳利；`--svg` 只供除錯，不進版控。

@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 from base import (
-    LABEL_W,
-    WIDTH_STEP,
+    CANVAS,
+    PANEL,
     Canvas,
     Issue,
     canvas_widths,
@@ -14,6 +14,7 @@ from base import (
     wrap_svg,
 )
 from brand import Theme
+from design import DESIGN
 
 from .geometry import crossings, label_lines, plan
 from .guard import lint
@@ -27,8 +28,8 @@ from .paint import (
     draw_rail,
 )
 
-WIDTH = 2200  # 節點圖的畫布寬從這裡起試（層帶模式從 2000）
-WIDER_TRIES = 3  # 文字放得下、版面卻不乾淨時，再試寬幾級
+G = DESIGN.graph
+
 
 def paint_bands(c: Canvas, m: dict, lay: Layout) -> None:
     """層框與層名；溢字檢查也在這裡。"""
@@ -42,7 +43,7 @@ def paint_bands(c: Canvas, m: dict, lay: Layout) -> None:
         ink = c.theme.tone(band["color"]).text
         for s, size, tinted, weight, line_h in lines:
             color = ink if tinted else c.theme.mute
-            c.text(lay.x0 + LABEL_W / 2, ly + line_h * 0.72, s, size, color, weight, f"bands[{i}].label", LABEL_W - 16)
+            c.text(lay.x0 + PANEL.width / 2, ly + line_h * DESIGN.text.baseline, s, size, color, weight, f"bands[{i}].label", PANEL.width - G.label.inset)
             ly += line_h
 
 
@@ -112,13 +113,13 @@ def draw(m: dict, w: int, theme: Theme) -> tuple[str, list[Issue], tuple[int, in
 
 
 def render(m: dict, theme: Theme) -> tuple[str, list[Issue], tuple[int, int]]:
-    """取放得下所有文字的最小寬；版面仍不乾淨時再試寬 WIDER_TRIES 級（溢字與規格問題放寬也不會消失，直接回報）。"""
+    """取放得下所有文字的最小寬；版面仍不乾淨時再試寬幾級（溢字與規格問題放寬也不會消失，直接回報）。"""
     # 放到最寬還溢出時照最寬畫：回報的可用空間是引擎能給的上限
-    fit = next((w for w in canvas_widths(WIDTH) if not overflows(m, w, theme)), canvas_widths(WIDTH)[-1])
+    fit = next((w for w in canvas_widths(G.width) if not overflows(m, w, theme)), canvas_widths(G.width)[-1])
     first = draw(m, fit, theme)
     if not first[1] or any(i.rule != "layout" for i in first[1]):
         return first
-    for w in canvas_widths(fit + WIDTH_STEP)[:WIDER_TRIES]:
+    for w in canvas_widths(fit + CANVAS.width_step)[:G.wider_tries]:
         wider = draw(m, w, theme)
         if not wider[1]:
             return wider

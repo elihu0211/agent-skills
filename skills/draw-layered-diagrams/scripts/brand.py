@@ -17,6 +17,7 @@ from typing import NamedTuple
 import _brand_common as bc
 import specs
 import yaml
+from design import DESIGN
 
 FALLBACK = Path(__file__).resolve().parent.parent / "assets" / "_brand.yml"
 # 規格裡的色族名稱 → 品牌色票候選（依序取第一個有的）：品牌沒有 purple 就用 indigo，沒有 yellow、orange 就都用 amber，
@@ -37,11 +38,7 @@ REQUIRED = MappingProxyType({
     "slate": "副標字色、gray 色族",
     "white": "畫布與方塊底色、混色基準",
 })
-PANEL, BORDER, LINE = 0.14, 0.36, 0.50
-FILL = 0.5
-TEXT_CONTRAST, TEXT_STEP = 4.5, 0.05
-EDGE_SHARE = 0.5
-MUTE_SHARE = 0.72  # 沒有 slate-mute 時：slate 72%＋white 28%
+MIX = DESIGN.color
 
 
 class BrandError(ValueError):
@@ -82,15 +79,15 @@ class Theme:
 
 def derive(palette: Mapping[str, str], entry: str) -> Tone:
     base, white, ink = palette[entry], palette["white"], palette["ink"]
-    panel = palette.get(f"{entry}-lite") or bc.mix_srgb(base, white, PANEL)
+    panel = palette.get(f"{entry}-lite") or bc.mix_srgb(base, white, MIX.panel)
     start = palette.get(f"{entry}-text") or base
-    text = bc.derive_text_color(start, panel, ink, min_contrast=TEXT_CONTRAST, step=TEXT_STEP)
+    text = bc.derive_text_color(start, panel, ink, min_contrast=MIX.text_contrast, step=MIX.text_step)
     return Tone(
-        bc.mix_srgb(panel, white, FILL),
+        bc.mix_srgb(panel, white, MIX.fill),
         panel,
-        bc.mix_srgb(base, white, BORDER),
+        bc.mix_srgb(base, white, MIX.border),
         text,
-        bc.mix_srgb(base, white, LINE),
+        bc.mix_srgb(base, white, MIX.line),
     )
 
 
@@ -113,7 +110,7 @@ def parse(data, path: Path, fallback: bool = False) -> Theme:
         except ValueError:
             raise BrandError(f"color.palette.{key} 要是 #RRGGBB 色碼：{value!r}") from None
     if "slate-mute" not in palette and "slate" in palette and "white" in palette:
-        palette["slate-mute"] = bc.mix_srgb(palette["slate"], palette["white"], MUTE_SHARE)
+        palette["slate-mute"] = bc.mix_srgb(palette["slate"], palette["white"], MIX.mute)
     if missing := [name for name in REQUIRED if name not in palette]:
         uses = "；".join(f"{name}（{REQUIRED[name]}）" for name in missing)
         raise BrandError(f"color.palette 缺分層圖要用的色票：{uses}")
@@ -141,7 +138,7 @@ def parse(data, path: Path, fallback: bool = False) -> Theme:
         subtle=palette["slate"],
         mute=palette["slate-mute"],
         white=palette["white"],
-        edge=bc.mix_srgb(palette["ink"], palette["slate"], EDGE_SHARE),
+        edge=bc.mix_srgb(palette["ink"], palette["slate"], MIX.edge),
         tones=MappingProxyType(tones),
         swatches=MappingProxyType(swatches),
         absent=MappingProxyType(absent),
