@@ -133,7 +133,7 @@ legend:            # 寫的順序就是圖例的順序
 ```yaml
 cover-figure:
   layers:                                      # 由上而下，至少兩層
-    - {tag: L4, note: 雲端, title: 跨廠派工與主檔, sub: 全廠僅一份}
+    - {tag: L4, note: 雲端, title: 工單與主檔, sub: 全廠僅一份}
     - {title: 工業安全隔離區, style: boundary}
     - tag: L3 / L2
       note: 廠內邊緣
@@ -144,7 +144,7 @@ cover-figure:
 ```
 
 - `tag` 寫層級代號，`note`、`sub` 與 `caption`（右下的圖說）補標題沒說的事，不寫標題的英文翻譯與圖號。有 `note` 或 `sub` 的層分兩排，只有 `tag` 與 `title` 的層壓成一列。
-- `style: focus` 是焦點層，墨色反白，可帶 `items` 子方塊；並排放不下就改成直排。
+- `style: focus` 是焦點層，墨色反白，可帶 `items` 子方塊；並排放不下就改成直排（標題兩格並排最多九個中文字，三格五個）。
 - `style: boundary` 是虛線框的邊界，標題置中。
 - 相鄰兩層預設畫雙向箭頭。`link: both｜down｜up｜none` 寫在 `cover-figure` 是整張圖的預設，寫在某一層只改它與下一層之間。
 
@@ -160,7 +160,7 @@ cover-figure:
     - {left: 完工時間, right: 工時結算, link: both}
 ```
 
-- 每列 `left`、`right` 必填，`left-sub`、`right-sub` 是第二行小字。
+- 每列 `left`、`right` 必填，一格最多七個中文字；`left-sub`、`right-sub` 是第二行小字。
 - 箭頭預設向右；`link: right｜left｜both｜none` 寫在 `cover-figure` 或單列。
 
 圖只用墨色與中性灰，不用語義色。放不下時引擎先縮間距，仍放不下就停：減少層數、子方塊或列數。左側只剩六成寬，標題與副標更容易超過一行，縮短或用明確換行斷句。

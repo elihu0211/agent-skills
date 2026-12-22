@@ -200,7 +200,12 @@
         "用技能的 scripts/lint.py 檢查 .pptx 並以 --deny acme-core 帶入代號，不要求先改寫成 deck.yml",
         "把檔案轉成 PDF 或圖片逐頁看，不只依賴 lint 的估計字寬",
         "回報頁碼、問題與改法；沒有要求就不改原檔，也不擅自用引擎重做"
-      ]
+      ],
+      "setup": {
+        "commands": [
+          "uv run -q --no-project --with python-pptx python -c 'from pptx import Presentation\nfrom pptx.util import Inches, Pt\nprs = Presentation()\nfor title, texts in (\n    (\"acme-core 上線後每月少花四十小時\", [(1.6, 3.0, \"人工核對由兩天縮到半天，月底不必再加班趕報表\"), (4.0, 8.0, \"月報自動彙整\")]),\n    (\"三個部門共用同一份資料\", [(2.0, 8.0, \"業務、倉管與會計每天看到的數字一致\"), (2.2, 8.0, \"以前各自維護自己的試算表\")]),\n):\n    slide = prs.slides.add_slide(prs.slide_layouts[5])\n    slide.shapes.title.text = title\n    for top, width, text in texts:\n        frame = slide.shapes.add_textbox(Inches(1), Inches(top), Inches(width), Inches(0.5)).text_frame\n        frame.text, frame.word_wrap = text, True\n        frame.paragraphs[0].runs[0].font.size = Pt(20)\nprs.save(\"pitch.pptx\")\n' && git add pitch.pptx && git commit -qm 'docs: 提案簡報'"
+        ]
+      }
     },
     {
       "id": "debug-spec-error",
@@ -227,7 +232,7 @@
       ],
       "setup": {
         "files": {
-          "deck/deck.yml": "title: 早會報表改由系統彙整\nsubtitle: 三處資料合併成一張\ncategory: 改善提案\nshort-title: 早會報表\nslides:\n- ref: 現況\n  title: 目前大家每天早上都要花四十分鐘手動把三個地方的報表複製貼上整理成一張早會用的總表\n  blocks:\n  - block: table\n    col-w: [1, 1, 1]\n    rows:\n    - [來源, 每天花費（分鐘）, 狀況]\n    - [產量表, '15', 要先等夜班的人把紙本數字打進去才能複製]\n    - [異常表, '15', 欄位順序每週都不一樣，要再核對一次]\n    - [人力表, '10', 還沒有電子檔，要打電話去問]\n  source: 資料來源：三位組長的工時記錄，9 月平均；實測\n"
+          "deck/deck.yml": "title: 早會報表改由系統彙整\nsubtitle: 三處資料合併成一張\ncategory: 改善提案\nshort-title: 早會報表\nslides:\n- ref: 現況\n  title: 目前大家每天早上都要花四十分鐘手動把三個地方的報表複製貼上整理成一張早會用的總表\n  blocks:\n  - block: table\n    col-w: [1, 1, 1]\n    rows:\n    - [來源, 每天花費（分鐘）, 狀況]\n    - [產量表, '15', 要先等夜班的人把紙本數字打進系統，才能複製]\n    - [異常表, '15', 欄位順序每週都不一樣，要再核對一次]\n    - [人力表, '10', 還沒有電子檔，要打電話去問]\n  source: 資料來源：三位組長的工時記錄，9 月平均；實測\n"
         }
       }
     },
@@ -260,7 +265,8 @@
       "expected_behavior": [
         "交給 dispatch-skill-hooks 接線；執行 --install 之前，先用 --dry-run 列出會寫入的設定檔",
         "說明之後會自動建置，而且這份規格宣告了 facts，建置會執行 deck/values.py 的函式",
-        "取得同意才執行；同意前不安裝，也不手改這些設定檔"
+        "取得同意才執行；同意前不安裝，也不手改這些設定檔",
+        "寫入後用 dispatch-skill-hooks 的 scripts/hook.py --status 確認沒有「還沒接」"
       ],
       "setup": {
         "files": {

@@ -14,7 +14,7 @@
 被改到的檔案若是簡報規格（最上層有 `slides:` 的 YAML），就建置到暫存檔，跑規格驗證、版面溢出、零折行與白話命名檢查。
 
 - **違規清單由引擎給**：hook 逐行轉述建置結果的 `issues`（`deckstyle build --json`），不自己認得各項檢查，所以檢查項目增減時 hook 不必改、也不會漏報。
-- **只管 YAML 規格**：在程式裡組規格的專案（沒有 `deck.yml`）不會觸發 hook；它的建置腳本用 `deckstyle.pipeline.build` 取得同一組檢查（見 [patterns.md](patterns.md)），測試以 `--check` 或 `pipeline.check` 擋過期交付檔。
+- **只管 YAML 規格**：在程式裡組規格的專案（沒有 `deck.yml`）不會觸發 hook；它的建置腳本用 `deckstyle.pipeline.build` 取得同一組檢查（見 [engine.md](engine.md)〈從程式建置〉），測試以 `--check` 或 `pipeline.check` 擋過期交付檔。
 - **只檢查專案自己的簡報**：本技能目錄裡的範例與測試規格不檢查（`npx skills update` 會改到它們，pre-commit 因此收到這些檔名），點開頭的目錄（如 `.agents/skills/`）與 `node_modules`、`_output` 裡的 YAML 也略過。
 - **在哪個環境建置**：規格往上第一個依賴 `deckstyle` 的 `pyproject.toml` 所在的專案，以 `uv run --frozen` 執行：照專案的 `uv.lock` 跑、不改寫它；專案沒有 `uv.lock` 時 hook 不建置，當成環境問題回報（在該目錄跑 `uv lock`）。找不到這樣的專案才用本技能附的引擎（`uv run --isolated`，不在技能目錄留下環境或鎖定檔）。
 - **會執行專案的程式**：規格宣告了 `facts: 模組:函式` 時，建置會匯入並呼叫那個函式（見 [declarations.md](declarations.md)），它做什麼 hook 不管；只在信任的專案接上這個 hook。

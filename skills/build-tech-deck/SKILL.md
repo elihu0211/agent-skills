@@ -34,10 +34,9 @@ metadata:
 
 1. **接上引擎**（每個專案一次）
    - 還沒有 `pyproject.toml` 先 `uv init --bare`；`dependencies` 加 `"deckstyle"`，並寫 `[tool.uv.sources]`：`deckstyle = { path = "<到引擎的相對路徑>", editable = true }`，再 `uv sync`。引擎是本技能的 [`assets/deck-template/`](assets/deck-template)（專案層安裝時在 `.agents/skills/build-tech-deck/assets/deck-template`）。以路徑引用，技能更新引擎就跟著更新；只有要改版面參數 `design.yml` 才複製一份。
-   - 把引擎目錄的 `_brand.yml`（品牌）與 `_quarto.yml`（作者）複製到專案根，改成專案自己的（[declarations.md](references/declarations.md)）。
+   - 把引擎目錄的 `_brand.yml`（品牌）與 `_quarto.yml`（作者）複製到專案根，改成專案自己的（[declarations.md](references/declarations.md)）；`_quarto.yml` 加上 `project: {output-dir: _output}`，產物才集中在專案根的 `_output/`。
    - `uv run deckstyle doctor` 確認品牌字型已安裝、能匯出 PDF；換一台機器也先跑。PPTX 不內嵌字型，缺字型就先裝好。
-   - `uv run deckstyle readme --write` 把統一的產生說明寫進根 `README.md`，並讓版控忽略 `_output/`；收尾用 `--check` 核對。
-2. **建立簡報目錄**：`uv run deckstyle new deck/` 複製提案範本；流程說明用 `--template flowchart`，系統架構用 `--template architecture`。範本裡的內容全部換掉，用不到的頁刪掉。`--template gallery` 是每種區塊的寫法圖鑑，查寫法用，不拿來交付。
+2. **建立簡報目錄**：`uv run deckstyle new deck/` 複製提案範本；流程說明用 `--template flowchart`，系統架構用 `--template architecture`。範本裡的內容全部換掉，用不到的頁刪掉。`--template gallery` 是每種區塊的寫法圖鑑，查寫法用，不拿來交付。建好後跑 `uv run deckstyle readme --write`，把統一的產生說明寫進根 `README.md`，並讓版控忽略 `_output/`；增刪簡報目錄後都要再跑一次，收尾用 `--check` 核對。
 3. **寫故事線**：先只寫封面標題、副標與每頁的 `ref`、`title`，跑 `uv run deckstyle outline --titles deck/`。只讀這份清單就講得完整個論證，才往下填（[storyline.md](references/storyline.md)）。
 4. **填主圖**：每頁依要證明的結論選一張圖、表或圖解（[storyline.md](references/storyline.md)〈依分析問題選展圖〉），欄位與字數上限查 [patterns.md](references/patterns.md)，用色與圖表寫法查 [style.md](references/style.md)。缺的數字問使用者，不編造。
 5. **建置**：`uv run deckstyle build deck/`（`--pdf` 另匯出 PDF）。規格寫錯會指出頁碼與區塊；排版後檢查折行、文字互壓、代碼名稱與生成式套路。有違規就改文字，重跑到通過。既有的 `.pptx`（不限本引擎建的）用 `uv run <技能路徑>/scripts/lint.py x.pptx --deny 倉庫名,服務代號`。
@@ -74,7 +73,7 @@ metadata:
 
 1. 預覽：`uv run .agents/skills/dispatch-skill-hooks/scripts/hook.py --install --dry-run`，列出會寫入的設定檔。
 2. 徵求同意：說明會改哪些檔案，之後改規格與收尾時會自動建置；規格宣告了 `facts` 時，建置會執行專案的那個函式。
-3. 同意後去掉 `--dry-run` 執行，改一份規格確認有觸發。沒有同意就不安裝，也不手改這些檔案。
+3. 同意後去掉 `--dry-run` 執行，用 `--status` 確認沒有「還沒接」，再改一份規格確認有觸發。沒有同意就不安裝，也不手改這些檔案。
 
 提交前與 CI 的檢查見 [integration.md](references/integration.md)。
 
