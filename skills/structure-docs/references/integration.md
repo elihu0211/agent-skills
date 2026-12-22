@@ -1,6 +1,6 @@
 # 接上文件結構檢查
 
-`scripts/hook.py` 與 `scripts/check_docs.py` 只檢查機械性不變量（不做主觀的 Diátaxis 文體分類），三項規則見 [`../SKILL.md`](../SKILL.md)。
+`scripts/hook.py` 與 `scripts/check_docs.py` 只檢查機械性不變量（不做主觀的 Diátaxis 文體分類），規則見 [checks.md](checks.md#規則)。
 
 ## Agent 收尾時
 
@@ -10,18 +10,7 @@ hook 預設是 `--stop`：只在工作樹改過（含刪除）文件目錄或索
 
 ## 專案設定
 
-可在 `.agents/structure-docs.json` 自訂目錄與忽略清單（只接受下列鍵；JSON 格式錯誤、鍵名打錯或型別不對時，`check_docs.py` 以結束碼 `2` 停下，hook 改成提醒、不擋）：
-
-```json
-{
-  "docs_dir": "docs",
-  "index_file": "docs/README.md",
-  "adr_dir": "docs/adr",
-  "ignore_files": ["CHANGELOG.md"]
-}
-```
-
-`ignore_files` 列不必登記在索引的文件（相對文件目錄或專案根）；`adr_dir` 底下的文件一律視為 ADR。
+寫在 `.agents/structure-docs.json`，可用的鍵與範例見 [checks.md](checks.md#設定)。設定檔寫錯時，`check_docs.py` 以結束碼 `2` 停下，hook 改成提醒、不擋。
 
 ## CI
 
