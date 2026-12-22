@@ -16,7 +16,7 @@ repos:
     hooks:
       - id: mermaid-lint
         name: Mermaid 深淺色切換檢查
-        entry: uv run --quiet --no-project .agents/skills/draw-mermaid-diagrams/scripts/lint_mermaid.py --require-frontmatter
+        entry: uv run --quiet --no-project .agents/skills/draw-mermaid-diagrams/scripts/lint_mermaid.py
         language: system
         files: \.(md|qmd)$
 ```

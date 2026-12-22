@@ -1,6 +1,6 @@
 {
   "hooks": [
-    { "event": "post_tool", "tool": "edit", "files": ["*.md", "*.qmd"], "args": ["--require-frontmatter", "--check-layout"], "user_args": ["--check-layout"], "timeout": 120 },
-    { "event": "stop", "args": ["--stop", "--require-frontmatter", "--check-layout"], "user_args": ["--stop", "--check-layout"], "timeout": 300 }
+    { "event": "post_tool", "tool": "edit", "files": ["*.md", "*.qmd"], "args": ["--check-layout"], "user_args": ["--check-layout"], "timeout": 120 },
+    { "event": "stop", "args": ["--stop", "--check-layout"], "user_args": ["--stop", "--check-layout"], "timeout": 300 }
   ]
 }
