@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import unicodedata
+from math import fsum
 from typing import TYPE_CHECKING
 
 from .spec import SpecError
@@ -28,8 +29,8 @@ def char_em(ch: str) -> float:
 
 
 def text_em(text: str) -> float:
-    """一行文字的寬（em）。"""
-    return sum(char_em(c) for c in text)
+    """一行文字的寬（em）。用 `fsum`：3.11 的 `sum` 會累積浮點誤差，剛好放得下的字會被多折一行。"""
+    return fsum(char_em(c) for c in text)
 
 
 def _tokens(line: str) -> list[str]:
