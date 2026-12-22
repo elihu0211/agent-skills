@@ -29,7 +29,7 @@ def draw(
     n = len(tiers)
     gap = t.diagram.tier_gap
     th = min(t.diagram.tier_max_h, (height - gap * (n - 1)) / n)
-    rx = t.layout.left + left_w + 0.55 + 0.14  # 說明不加框：文字從原本框內距的位置起排
+    rx = t.layout.left + left_w + t.gaps.layers
     rw = t.layout.right - rx
     for i, tier in enumerate(tiers):
         ty = y + i * (th + gap)
@@ -49,8 +49,8 @@ def draw(
             tfs=t.size("layers", "name"),
             bfs=t.size("layers", "sub"),
             valign=MSO_ANCHOR.MIDDLE,
-            pad_x=0.12,
-            pad_y=0.04,
+            pad_x=t.diagram.frame_pad_x,
+            pad_y=t.box.node_pad_y,
         )
         seg(
             t,

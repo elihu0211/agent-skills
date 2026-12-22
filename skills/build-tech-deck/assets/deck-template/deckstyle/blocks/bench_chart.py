@@ -16,9 +16,8 @@ from ..schema import NUM, STR, STRS
 from ..spec import SpecError
 from ..theme import Theme
 from ._base import TXT, Block, Context, side_col, side_floor, side_width
-from .chart import _value_text, bar_label_need, plot
-
-_GROUP_GAP = 0.18  # 組與組之間（英吋）
+from ._plot import label_text
+from .chart import bar_label_need, plot
 
 
 def _check(where: str, kw: Mapping[str, Any]) -> None:
@@ -49,7 +48,7 @@ def draw(
     side_w = side_col(t, thesis, ctx.side_min, bullet=True)
     area_w = t.layout.width - side_w - t.layout.side_gap
     shared = replace(ctx, label_min=max(ctx.label_min, _label_need(t, groups)))
-    for (gy, gh), g in zip(split(y, height, len(groups), _GROUP_GAP), groups, strict=True):
+    for (gy, gh), g in zip(split(y, height, len(groups), t.gaps.bench), groups, strict=True):
         plot(
             t,
             slide,
@@ -73,14 +72,14 @@ def draw(
 
 def _label_need(t: Theme, groups: Sequence[Mapping[str, Any]]) -> float:
     """各組類別標籤欄取最寬者：長條起點上下對齊。"""
-    return max(bar_label_need(g["categories"], t.size("chart", "text")) for g in groups)
+    return max(bar_label_need(t, g["categories"]) for g in groups)
 
 
 def _outline(kw: Mapping[str, Any]) -> str:
     out = []
     for g in kw["groups"]:
         fmt = g.get("fmt", "General")
-        rows = [[c, _value_text(float(v), fmt)] for c, v in zip(g["categories"], g["values"], strict=True)]
+        rows = [[c, label_text(float(v), fmt)] for c, v in zip(g["categories"], g["values"], strict=True)]
         out.append(md_table([[g["title"], "數值"], *rows]))
     out.append(md_titled(kw["thesis"]))
     return "\n\n".join(out)

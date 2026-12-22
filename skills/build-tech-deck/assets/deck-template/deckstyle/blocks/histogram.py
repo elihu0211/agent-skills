@@ -18,10 +18,8 @@ from ..outline import md_table, md_titled
 from ..schema import NUM, STR
 from ..spec import SpecError
 from ..theme import Theme
-from ._base import TXT, Block, Context, side_width
+from ._base import TXT, Block, Context, side_need
 from ._plot import (
-    PAD,
-    TITLE_H,
     Plot,
     axis_title,
     box_of,
@@ -37,17 +35,18 @@ from ._plot import (
     nice_step,
     plot_min_h,
     put_side,
+    refs_outline,
     text_w,
     tick_label_w,
+    tick_mark,
     value_text,
     x_axis,
+    x_axis_h,
     x_axis_title,
     y_axis,
 )
 
-_MARK_PT = 2.0
-_BAR_GAP = 0.02  # 長條之間的細縫（英吋）
-_MAX_VALUES = 100_000
+_Y_FMT = "#,##0"  # 縱軸是筆數
 
 
 def bins_of(values: Sequence[float], bins: int | None) -> tuple[list[float], list[int]]:
@@ -128,14 +127,14 @@ def draw(
     label_fs = t.size("stat", "label")
     lh = line_h(t, label_fs)
     ylo, yhi, ystep = nice_range(0.0, max(counts_) * 1.08)
-    ylab_w = tick_label_w(t, [ylo, yhi], "#,##0")
-    plot_x = t.layout.left + ylab_w + PAD
-    plot_w = area_w - ylab_w - PAD
+    ylab_w = tick_label_w(t, [ylo, yhi], _Y_FMT)
+    plot_x = t.layout.left + ylab_w + t.plot.pad
+    plot_w = area_w - ylab_w - t.plot.pad
     x0, x1 = edges_[0], edges_[-1]
     spans, rows_used = _mark_rows(t, marks, plot_x, plot_w, x0, x1, label_fs)
-    top = y + TITLE_H + rows_used * lh
-    tick_h = 0.04 + line_h(t, t.size("stat", "tick")) + (TITLE_H if x_title else 0.0)
-    plot = Plot(plot_x, top, plot_w, box_h - (top - y) - tick_h)
+    marks_y = y + t.plot.title_h
+    top = marks_y + rows_used * lh
+    plot = Plot(plot_x, top, plot_w, box_h - (top - y) - x_axis_h(t, x_title))
     need_height("直方圖", plot.h, plot_min_h(t, ylo, yhi, ystep))
     axis_title(t, slide, t.layout.left, y, area_w, y_title)
     frame(
@@ -145,12 +144,12 @@ def draw(
         f"直方圖（{x0:g}–{x1:g}，{len(counts_)} 組）："
         + "；".join(f"{a:g}–{b:g}：{c}" for a, b, c in zip(edges_, edges_[1:], counts_, strict=False)),
     )
-    y_axis(t, slide, plot, ylo, yhi, ystep, "#,##0", ylab_w)
+    y_axis(t, slide, plot, ylo, yhi, ystep, _Y_FMT, ylab_w)
     col = color_of(t, kind)
     for a, b, c in zip(edges_, edges_[1:], counts_, strict=False):
         if c <= 0:
             continue
-        bx0, bx1 = plot.px(a, x0, x1) + _BAR_GAP / 2, plot.px(b, x0, x1) - _BAR_GAP / 2
+        bx0, bx1 = plot.px(a, x0, x1) + t.plot.bar_gap / 2, plot.px(b, x0, x1) - t.plot.bar_gap / 2
         by = plot.py(c, ylo, yhi)
         rect(t, slide, bx0, by, bx1 - bx0, plot.bottom - by, fill=col)
     for m, cx, left, w, row in spans:
@@ -159,11 +158,11 @@ def draw(
             t,
             slide,
             cx,
-            y + TITLE_H + (row + 1) * lh - 0.02,
+            marks_y + (row + 1) * lh - 0.02,
             cx,
             plot.bottom,
             color=color_of(t, mk),
-            weight=_MARK_PT,
+            weight=t.plot.ref_pt,
             dash=True,
             arrow=False,
         )
@@ -171,7 +170,7 @@ def draw(
             t,
             slide,
             left,
-            y + TITLE_H + row * lh,
+            marks_y + row * lh,
             w,
             lh,
             m["label"],
@@ -182,36 +181,17 @@ def draw(
             anchor=MSO_ANCHOR.BOTTOM,
         )
     # 橫軸刻度：組界太多時隔幾個印一個
-    step = nice_step((x1 - x0) / 6) if len(edges_) > 8 else None
-    if step is None:
-        tick_bottom = _edge_ticks(t, slide, plot, edges_, x0, x1, fmt)
+    if len(edges_) > 8:
+        step = max(nice_step((x1 - x0) / 6), nice_step(edges_[1] - edges_[0]))
+        tick_bottom = x_axis(t, slide, plot, x0, x1, step, fmt)
     else:
-        tick_bottom = x_axis(t, slide, plot, x0, x1, max(step, nice_step(edges_[1] - edges_[0])), fmt)
+        for e in edges_:
+            tick_mark(t, slide, plot, plot.px(e, x0, x1), value_text(e, fmt))
+        tick_bottom = plot.bottom + x_axis_h(t)
     if x_title:
         x_axis_title(t, slide, plot, tick_bottom, x_title, t.layout.left, t.layout.left + area_w)
     put_side(t, slide, y, box_h, area_w, side_w, side)
     return box_h
-
-
-def _edge_ticks(t: Theme, slide: Any, plot: Plot, edges: Sequence[float], x0: float, x1: float, fmt: str) -> float:
-    tick = t.size("stat", "tick")
-    th = line_h(t, tick)
-    for e in edges:
-        text = value_text(e, fmt)
-        w = text_w(t, text, tick) + 0.1
-        text_box(
-            t,
-            slide,
-            plot.px(e, x0, x1) - w / 2,
-            plot.bottom + 0.04,
-            w,
-            th,
-            text,
-            size=tick,
-            color=t.gray,
-            align=PP_ALIGN.CENTER,
-        )
-    return plot.bottom + 0.04 + th
 
 
 def _outline(kw: Mapping[str, Any]) -> str:
@@ -219,7 +199,7 @@ def _outline(kw: Mapping[str, Any]) -> str:
     rows = [["組", "筆數"]] + [[f"{a:g}–{b:g}", str(c)] for a, b, c in zip(edges, edges[1:], counts, strict=False)]
     out = [md_table(rows)]
     if kw.get("marks"):
-        out.append("標線：" + "、".join(f"{m['label']}（{m['at']}）" for m in kw["marks"]))
+        out.append(refs_outline(kw["marks"], "標線"))
     if kw.get("side"):
         out.append(md_titled(kw["side"]))
     return "\n\n".join(out)
@@ -230,12 +210,11 @@ def _floor(t: Theme, kw: Mapping[str, Any], ctx: Context) -> float:
     _, area_w, _ = box_of(t, 0.0, ctx, kw.get("side"))
     edges = [float(e) for e in kw["edges"]]
     ylo, yhi, ystep = nice_range(0.0, max(float(c) for c in kw["counts"]) * 1.08)
-    plot_x = t.layout.left + tick_label_w(t, [ylo, yhi], "#,##0") + PAD
+    plot_x = t.layout.left + tick_label_w(t, [ylo, yhi], _Y_FMT) + t.plot.pad
     plot_w = area_w - (plot_x - t.layout.left)
     _, rows = _mark_rows(t, kw.get("marks"), plot_x, plot_w, edges[0], edges[-1], label_fs)
-    top = TITLE_H + rows * line_h(t, label_fs)
-    bottom = 0.04 + line_h(t, t.size("stat", "tick")) + (TITLE_H if kw.get("x_title") else 0.0)
-    return floor_of(t, kw, ctx, top + plot_min_h(t, ylo, yhi, ystep) + bottom)
+    top = t.plot.title_h + rows * line_h(t, label_fs)
+    return floor_of(t, kw, ctx, top + plot_min_h(t, ylo, yhi, ystep) + x_axis_h(t, kw.get("x_title")))
 
 
 BLOCK = Block(
@@ -258,7 +237,7 @@ BLOCK = Block(
     outline=_outline,
     check=_check,
     height=height_of,
-    side=lambda t, kw: side_width(t, kw["side"]) if kw.get("side") else 0.0,
+    side=side_need,
     floor=_floor,
     data=True,
     exhibit=True,

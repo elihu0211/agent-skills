@@ -11,8 +11,6 @@ from ..schema import BOOL
 from ..theme import Theme
 from ._base import TXT, Block, Context
 
-_GAP = 0.32  # 並列註記之間（英吋）：沒有外框，靠留白分開
-
 
 def _cards_fonts(t: Theme, n: int, small: bool) -> tuple[float, float]:
     """標題與內文字級：3 欄以內用第一階、4 欄以上第二階；`small` 是高度不夠時的小一號。"""
@@ -24,7 +22,7 @@ def cards_box_h(t: Theme, items: Sequence[dict[str, Any]], bullet: bool = True, 
     """`cards` 的高度：字最多的那則註記，最高到 `card-max-h`；`small` 用第二階字級（配到的高度不夠時的最矮高度）。"""
     n = len(items)
     tfs, bfs = _cards_fonts(t, n, small=small)
-    cw = split(t.layout.left, t.layout.width, n, _GAP)[0][1]
+    cw = split(t.layout.left, t.layout.width, n, t.gaps.cards)[0][1]
     need = max(
         note_height(t, cw, it["title"], it.get("body"), tfs, bfs, bullet=bullet, badge=it.get("badge")) for it in items
     )
@@ -46,7 +44,7 @@ def draw(
     small = height < need - 1e-6
     tfs, bfs = _cards_fonts(t, n, small)
     used = 0.0
-    for (x, cw), it in zip(split(t.layout.left, t.layout.width, n, _GAP), items, strict=True):
+    for (x, cw), it in zip(split(t.layout.left, t.layout.width, n, t.gaps.cards), items, strict=True):
         h = note(
             t,
             slide,

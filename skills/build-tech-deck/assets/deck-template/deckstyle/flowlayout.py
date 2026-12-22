@@ -20,6 +20,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from itertools import pairwise
 
+from .design import Flowchart
 from .ortho import EPS, TOL, Point, Rect, crosses, overlaps, shares, simplify, strikes
 from .spec import SpecError
 
@@ -27,22 +28,6 @@ DIRECTIONS = ("TB", "BT", "LR", "RL")
 
 _SWEEPS = 12  # 重心法來回掃的次數
 _PLACE_ITERS = 24  # 座標回歸的輪數
-
-
-@dataclass(frozen=True)
-class Spacing:
-    """排版間距（英吋）。node 與 virtual 是層內方框之間、虛擬節點旁的間隙；rank 是層與層之間的基本間隙。"""
-
-    node: float = 0.34
-    virtual: float = 0.14
-    rank: float = 0.42
-    track: float = 0.09  # 同一通道裡並行橫段的間距
-    lane: float = 0.18  # 回頭道與圖、回頭道彼此的間距
-    stub: float = 0.16  # 從菱形側頂點或回頭邊出口先直走的長度
-    inset: float = 0.03  # 連線端點離節點邊框的距離
-    label_gap: float = 0.06  # 標籤離連線與出口的距離
-    group_pad: float = 0.12
-    group_title: float = 0.28
 
 
 @dataclass(frozen=True)
@@ -259,7 +244,12 @@ class _Plan:
     """一次排版的中間狀態：抽象座標（u, v）上的節點、層、通道與路線。"""
 
     def __init__(
-        self, nodes: Sequence[Node], edges: Sequence[Edge], groups: Sequence[Sequence[str]], direction: str, sp: Spacing
+        self,
+        nodes: Sequence[Node],
+        edges: Sequence[Edge],
+        groups: Sequence[Sequence[str]],
+        direction: str,
+        sp: Flowchart,
     ):
         self.sp = sp
         self.direction = direction
@@ -471,13 +461,12 @@ def layout(
     *,
     direction: str = "TB",
     groups: Sequence[Sequence[str]] = (),
-    spacing: Spacing | None = None,
+    spacing: Flowchart,
 ) -> Layout:
     """排版一張流程圖。節點與邊依規格順序傳入；回傳以左上角為原點的節點框、連線折線與分組框。"""
-    sp = spacing or Spacing()
     if direction not in DIRECTIONS:
         raise SpecError(f"direction 只能是 {'、'.join(DIRECTIONS)}：{direction}")
-    plan = _Plan(nodes, edges, groups, direction, sp)
+    plan = _Plan(nodes, edges, groups, direction, spacing)
     return _Router(plan).run()
 
 

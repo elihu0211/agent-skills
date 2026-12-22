@@ -17,7 +17,6 @@ from ..draw import badge, badge_fill, edge_label_color, edge_style, pill, pill_k
 from ..measure import text_width_in
 from ..ortho import EPS, Point, Rect, longest_middle, overlaps
 from ..theme import Theme
-from ._base import DOT_D, EDGE_INSET
 
 #: 圓點最多放的字數：圓徑只容得下一、兩個字；三字以上畫成膠囊
 DOT_CHARS = 2
@@ -65,7 +64,7 @@ def draw_dot(t: Theme, slide: Any, cx: float, cy: float, text: str, kind: str | 
     dark = kind == "solid_dark"
     fill = badge_fill(t, kind)
     dot = badge(
-        t, slide, cx, cy, text, d=DOT_D, fs=t.type.label, fill=fill,
+        t, slide, cx, cy, text, d=t.box.badge_d, fs=t.type.label, fill=fill,
         ink=t.ink if dark else t.white, line_color=t.ink if dark else fill,
     )  # fmt: skip
     if ring:
@@ -97,13 +96,13 @@ def draw_pill(t: Theme, slide: Any, box: Rect, node: Mapping[str, Any]) -> None:
     pill(t, slide, *box, badge_text(node), kind=kind, fs=t.type.label)
 
 
-def stop_at_pill(points: Sequence[Point], start: Rect | None, end: Rect | None) -> list[Point]:
+def stop_at_pill(points: Sequence[Point], start: Rect | None, end: Rect | None, gap: float) -> list[Point]:
     """直向的線從上緣進出帶膠囊的節點時，端點退到膠囊上方：箭頭不刺進徽章，線也不壓在字上。
-    `start`、`end` 是起點與終點那個節點的膠囊。"""
+    `start`、`end` 是起點與終點那個節點的膠囊，`gap` 是端點與膠囊之間的距離。"""
     out = list(points)
     for i, inner, box in ((0, 1, start), (-1, -2, end)):
         (x, y), (nx, ny) = out[i], out[inner]
-        near = (x - EDGE_INSET, y - EDGE_INSET, 2 * EDGE_INSET, 2 * EDGE_INSET)  # 線旁也要留白，擦邊也算碰到
+        near = (x - gap, y - gap, 2 * gap, 2 * gap)  # 線旁也要留白，擦邊也算碰到
         if box is not None and abs(x - nx) < EPS and ny < box[1] and overlaps(near, box):
-            out[i] = (x, box[1] - EDGE_INSET)
+            out[i] = (x, box[1] - gap)
     return out

@@ -6,14 +6,17 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 from ..draw import kind_line, line, split, text_box
-from ..measure import line_height, wrap_count
 from ..schema import STRS
 from ..spec import as_lines
 from ..theme import Theme
-from ._base import Block, Context
+from ._base import Block, Context, lists_h
 
-_BODY_TOP = 0.72  # 欄標題占的高度：條列從這裡起
-_GAP = 0.35  # 欄與欄的距離
+_BODY_TOP = 0.72  # 上緣線與欄標題占的高度（英吋）：條列從這裡起
+
+
+def _space(n: int) -> float:
+    """條列的段距（pt）：三欄以上每欄較窄、字較小，段距跟著收。"""
+    return 8 if n >= 3 else 12
 
 
 def _need(t: Theme, kw: Mapping[str, Any]) -> float:
@@ -21,18 +24,8 @@ def _need(t: Theme, kw: Mapping[str, Any]) -> float:
     cols = kw["cols"]
     n = len(cols)
     size = t.size("columns", "body", n >= 3)
-    space = (8 if n >= 3 else 12) / 72.0
-    width = (t.layout.width - _GAP * (n - 1)) / n
-    lh = line_height(size, t.type.line_em, 1.15)
-    text = max(
-        (
-            sum(wrap_count("・" + it, size, width) for it in as_lines(c.get("items"))) * lh
-            + max(0, len(as_lines(c.get("items"))) - 1) * space
-            for c in cols
-        ),
-        default=0.0,
-    )
-    return _BODY_TOP + text
+    width = (t.layout.width - t.gaps.columns * (n - 1)) / n
+    return _BODY_TOP + lists_h(t, [c.get("items") for c in cols], size, width, _space(n), "・")
 
 
 def draw(
@@ -47,8 +40,8 @@ def draw(
     """多欄對比框：頂部細線、大號綠/黑標題、短條列。"""
     n = len(cols)
     h = min(height, t.limits.columns_max_h)
-    for (x, cw), col in zip(split(t.layout.left, t.layout.width, n, _GAP), cols, strict=True):
-        line(t, slide, x, y, cw, color=kind_line(t, col.get("kind")), weight=2.0)
+    for (x, cw), col in zip(split(t.layout.left, t.layout.width, n, t.gaps.columns), cols, strict=True):
+        line(t, slide, x, y, cw, color=kind_line(t, col.get("kind")), weight=t.design.geometry.accent_pt)
         text_box(
             t,
             slide,
@@ -72,7 +65,7 @@ def draw(
             size=t.size("columns", "body", n >= 3),
             color=t.ink,
             bullet=True,
-            space=8 if n >= 3 else 12,
+            space=_space(n),
         )
     return h
 

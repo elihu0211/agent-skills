@@ -17,17 +17,15 @@ from ..outline import md_table
 from ..schema import INT, STR
 from ..spec import SpecError
 from ..theme import Theme
-from ._base import Block, Context
-from ._plot import GAP_X, line_h, need_height, text_w
+from ._base import Block, Context, check_unique
+from ._plot import line_h, need_height, row_text, text_w
 
-_MIN_ROW_H = 0.30
-_MAX_ROW_H = 0.52
-_BAR_FRAC = 0.70
-_BAR_MAX = 0.30
 _STRIP_GAP = 0.06  # 段落條與第一列之間
 _LEGEND_GAP = 0.12  # 最後一列與圖例之間
-_SWATCH = 0.18
-_LEGEND_ITEM_GAP = 0.28
+_SWATCH = 0.18  # 圖例色塊
+_SWATCH_GAP = 0.06  # 色塊與說明
+_LEGEND_ITEM_GAP = 0.28  # 兩項圖例之間
+_CAPTION_GAP = 0.10  # 條與右側說明
 
 
 def _check(where: str, kw: Mapping[str, Any]) -> None:
@@ -41,9 +39,7 @@ def _check(where: str, kw: Mapping[str, Any]) -> None:
             raise SpecError(f"{where}：第 {i} 段的 start 不能是空字串，不需要就整個拿掉")
         if not _pos_int(s["days"]):
             raise SpecError(f"{where}：第 {i} 段的 days 須為正整數：{s['days']!r}")
-    labels = [str(f["label"]) for f in folds]
-    if dup := sorted({x for x in labels if labels.count(x) > 1}):
-        raise SpecError(f"{where}：模擬考名稱重複：{'、'.join(dup)}")
+    check_unique(where, "模擬考", [f["label"] for f in folds])
     for f in folds:
         name = f"{where}的「{f['label']}」"
         learn = f["learn"]
@@ -99,7 +95,7 @@ def _heights(t: Theme, kw: Mapping[str, Any]) -> tuple[float, float, float]:
     strip = line_h(t, t.size("stat", "label")) + line_h(t, t.size("stat", "tick")) + 0.04
     legend = line_h(t, t.size("stat", "tick")) if kw.get("legend", True) else 0.0
     tail = (_LEGEND_GAP + legend) if legend else 0.0
-    return strip, legend, strip + _STRIP_GAP + _MIN_ROW_H * len(kw["folds"]) + tail
+    return strip, legend, strip + _STRIP_GAP + t.plot.fold_row_min_h * len(kw["folds"]) + tail
 
 
 def _floor(t: Theme, kw: Mapping[str, Any], _ctx: Context) -> float:
@@ -108,7 +104,7 @@ def _floor(t: Theme, kw: Mapping[str, Any], _ctx: Context) -> float:
 
 def _height(t: Theme, kw: Mapping[str, Any], share: float) -> float:
     strip, legend, _least = _heights(t, kw)
-    most = strip + _STRIP_GAP + _MAX_ROW_H * len(kw["folds"]) + ((_LEGEND_GAP + legend) if legend else 0.0)
+    most = strip + _STRIP_GAP + t.plot.fold_row_max_h * len(kw["folds"]) + ((_LEGEND_GAP + legend) if legend else 0.0)
     return min(share, most)
 
 
@@ -131,7 +127,7 @@ def draw(
     need_height("滾動起點評估", height, least)
     box_h = _height(t, {"folds": folds, "legend": legend}, height)
     name_w = max(text_w(t, str(f["label"]), label_fs, bold=True) for f in folds)
-    x0, w = lay.left + name_w + GAP_X, lay.width - name_w - GAP_X
+    x0, w = lay.left + name_w + t.plot.gap_x, lay.width - name_w - t.plot.gap_x
     total = sum(s["days"] for s in segments)
     bounds = [0]
     for s in segments:
@@ -164,10 +160,11 @@ def draw(
     rows_top = y + strip_h + _STRIP_GAP
     n = len(folds)
     tail = (_LEGEND_GAP + legend_h) if legend else 0.0
-    row_h = min((box_h - strip_h - _STRIP_GAP - tail) / n, _MAX_ROW_H)
-    bar_h = min(row_h * _BAR_FRAC, _BAR_MAX)
+    row_h = min((box_h - strip_h - _STRIP_GAP - tail) / n, t.plot.fold_row_max_h)
+    bar_h = min(row_h * t.plot.fold_bar_frac, t.plot.fold_bar_max_h)
     cap_x = [  # 每列說明的左緣：條（含不出題段）右端再空一點；沒寫說明的列為 None
-        px(bounds[f["learn"]] + f["exam"] + f.get("rest", 0)) + 0.10 if f.get("caption") else None for f in folds
+        px(bounds[f["learn"]] + f["exam"] + f.get("rest", 0)) + _CAPTION_GAP if f.get("caption") else None
+        for f in folds
     ]
     for b in bounds[1:-1]:  # 段界的細虛線，讓每列的條對得上上面的段；說明占住的那一列只畫到說明左緣
         for i in range(n):
@@ -190,10 +187,7 @@ def draw(
     for i, f in enumerate(folds):
         cy = rows_top + (i + 0.5) * row_h
         top = cy - bar_h / 2
-        text_box(
-            t, slide, lay.left, cy - line_h(t, label_fs) / 2, name_w, line_h(t, label_fs), str(f["label"]),
-            size=label_fs, color=t.ink, bold=True, anchor=MSO_ANCHOR.MIDDLE,
-        )  # fmt: skip
+        row_text(t, slide, lay.left, cy, name_w, str(f["label"]), label_fs)
         k, gap = f["learn"], f.get("gap", 0)
         learn_end = bounds[k] - gap
         _bar(t, slide, px(0), px(learn_end), top, bar_h, t.muted, _learn_text(k), t.white, label_fs)
@@ -221,10 +215,7 @@ def draw(
                 raise SpecError(
                     f"「{f['label']}」的 caption 寬 {text_w(t, cap, tick_fs):.2f} 吋，條右側只剩 {room:.2f} 吋；縮短說明"
                 )
-            text_box(
-                t, slide, cap_left, cy - line_h(t, tick_fs) / 2, room, line_h(t, tick_fs), cap,
-                size=tick_fs, color=t.gray, anchor=MSO_ANCHOR.MIDDLE, space=0,
-            )  # fmt: skip
+            row_text(t, slide, cap_left, cy, room, cap, tick_fs, color=t.gray, bold=False)
     if legend:
         _draw_legend(t, slide, x0, x0 + w, rows_top + row_h * n + _LEGEND_GAP, folds, unit, tick_fs)
     return box_h
@@ -250,7 +241,7 @@ def _draw_legend(
     h = line_h(t, size)
     for kind, text in _legend(folds, unit):
         w = text_w(t, text, size)
-        if x + _SWATCH + 0.06 + w > right + 1e-6:
+        if x + _SWATCH + _SWATCH_GAP + w > right + 1e-6:
             raise SpecError("圖例放不下一行；縮短隔離、不出題的說明或拿掉 legend")
         sw_y = y + (h - _SWATCH) / 2
         fill = {"learn": t.muted, "exam": green.line, "rest": green.tint}.get(kind)
@@ -267,10 +258,8 @@ def _draw_legend(
         )
         if kind == "gap":
             hatch(t, slide, x, sw_y, _SWATCH, _SWATCH, 0.08)
-        text_box(
-            t, slide, x + _SWATCH + 0.06, y, w, h, text, size=size, color=t.gray, anchor=MSO_ANCHOR.MIDDLE, space=0
-        )
-        x += _SWATCH + 0.06 + w + _LEGEND_ITEM_GAP
+        row_text(t, slide, x + _SWATCH + _SWATCH_GAP, y + h / 2, w, text, size, color=t.gray, bold=False)
+        x += _SWATCH + _SWATCH_GAP + w + _LEGEND_ITEM_GAP
 
 
 def _outline(kw: Mapping[str, Any]) -> str:

@@ -18,9 +18,7 @@ from ..spec import SpecError
 from ..theme import Theme
 from ._base import TXT, Block, Context
 
-_GAP = 0.28  # 面板之間（英吋）
-_PAD = 0.18  # 外框到內容
-_HEAD_GAP = 0.12  # 標題到第一則註記
+_HEAD_GAP = 0.12  # 標題到第一則註記（英吋）
 _AIR = 0.40  # 內容高度之外最多再多給的高度：註記之間鬆一點，不拉成大方塊
 
 
@@ -31,12 +29,12 @@ def _head_h(t: Theme) -> float:
 def _widths(t: Theme, panels: Sequence[Mapping[str, Any]]) -> list[tuple[float, float]]:
     """各面板的（x, 寬）：依 `weight` 比例分配內容寬扣掉面板間距。"""
     weights = [float(p.get("weight", 1)) for p in panels]
-    total = t.layout.width - _GAP * (len(panels) - 1)
+    total = t.layout.width - t.gaps.panels * (len(panels) - 1)
     out, x = [], t.layout.left
     for wt in weights:
         w = total * wt / sum(weights)
         out.append((x, w))
-        x += w + _GAP
+        x += w + t.gaps.panels
     return out
 
 
@@ -51,7 +49,7 @@ def _body_h(t: Theme, kw: Mapping[str, Any]) -> float:
     """最高的那個面板需要的總高：標題列、與第一則的距離、註記疊起來的高度與下緣內距。"""
     bullet = kw.get("bullet", False)
     return max(
-        _head_h(t) + _HEAD_GAP + stack_need(t, w - 2 * _PAD, p["items"], bullet) + _PAD
+        _head_h(t) + _HEAD_GAP + stack_need(t, w - 2 * t.box.panel_pad, p["items"], bullet) + t.box.panel_pad
         for (_x, w), p in zip(_widths(t, kw["panels"]), kw["panels"], strict=True)
     )
 
@@ -76,15 +74,24 @@ def draw(
     for (x, w), p in zip(_widths(t, panels), panels, strict=True):
         kind = p.get("kind", "gray")
         size = t.size("panel", "title")
-        require_fit(p["title"], size * (1 + t.lint.bold_extra), (w - 2 * _PAD) * t.lint.safety, "面板標題")
+        require_fit(p["title"], size * (1 + t.lint.bold_extra), (w - 2 * t.box.panel_pad) * t.lint.safety, "面板標題")
         rect(t, slide, x, y, w, h, fill=t.white, line_color=t.rule, weight=t.line_hair)
-        line(t, slide, x, y, w, color=kind_line(t, kind), weight=2.0)
+        line(t, slide, x, y, w, color=kind_line(t, kind), weight=t.design.geometry.accent_pt)
         text_box(
-            t, slide, x + _PAD, y + 0.08, w - 2 * _PAD, head - 0.08, p["title"],
+            t, slide, x + t.box.panel_pad, y + 0.08, w - 2 * t.box.panel_pad, head - 0.08, p["title"],
             size=t.size("panel", "title"), color=t.ink, bold=True,
         )  # fmt: skip
         top = y + head + _HEAD_GAP
-        card_stack(t, slide, x + _PAD, top, w - 2 * _PAD, y + h - _PAD - top, p["items"], bullet)
+        card_stack(
+            t,
+            slide,
+            x + t.box.panel_pad,
+            top,
+            w - 2 * t.box.panel_pad,
+            y + h - t.box.panel_pad - top,
+            p["items"],
+            bullet,
+        )
     return h
 
 

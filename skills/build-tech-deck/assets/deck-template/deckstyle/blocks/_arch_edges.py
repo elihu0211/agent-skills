@@ -17,7 +17,7 @@ from typing import Any
 
 from pptx.enum.text import MSO_ANCHOR, PP_ALIGN
 
-from ..measure import line_height, one_line_w
+from ..measure import one_line_w, text_line_h
 from ..ortho import (
     EPS,
     TOL,
@@ -35,8 +35,7 @@ from ..ortho import (
 from ..ortho import shares as on_one_line
 from ..spec import SpecError
 from ..theme import Theme
-from ._arch_layout import STUB, horizontal_zone_pads, plumb
-from ._base import EDGE_INSET
+from ._arch_layout import horizontal_zone_pads, plumb
 from ._diagram import draw_label, draw_route
 
 Edge = Mapping[str, Any]
@@ -55,17 +54,17 @@ _PORT_COST = 0.2  # 不從中點進出折算的長度（英吋），另加偏離
 _LABEL_COST = 4.0  # 自己的標籤會壓到東西折算的長度（英吋）
 _NEAR = 0.05  # 兩條平行線近到這個距離以內就當作重疊（英吋）
 
-_ROUTE_LABEL_GAP = 0.06  # 繞線標籤與出口的距離（英吋）
-_ROUTE_LABEL_H = 0.22
+_ROUTE_LABEL_H = 0.22  # 連線標籤的字框高（英吋）
 
 
-def _port(box: Rect, side: str, at: float = 0.5) -> Point:
-    """節點某一邊上的進出點，往外推 `EDGE_INSET`：`at` 是由上而下、由左而右占邊長的比例；菱形的中點正好是頂點。"""
+def _port(t: Theme, box: Rect, side: str, at: float = 0.5) -> Point:
+    """節點某一邊上的進出點，往外推 `diagram.edge-inset`：`at` 是由上而下、由左而右占邊長的比例；菱形的中點正好是頂點。"""
     x, y, w, h = box
     dx, dy = _DIRECTION[side]
+    gap = t.diagram.edge_inset
     px = x + w * at if dy else x + w / 2 + dx * w / 2
     py = y + h * at if dx else y + h / 2 + dy * h / 2
-    return px + dx * EDGE_INSET, py + dy * EDGE_INSET
+    return px + dx * gap, py + dy * gap
 
 
 # ---- 繞線 ----
@@ -93,7 +92,7 @@ def _route(
 ) -> list[Point] | None:
     """正交繞線：從 a 的出口到 b 的入口，只走水平與垂直線，不碰任何節點（含兩端自己）與別人的標籤。
 
-    候選路線是出口與入口各直走 `STUB` 後，以一個轉角（先橫後直、先直後橫）或兩個轉角接上；兩個轉角的中段
+    候選路線是出口與入口各直走 `diagram.stub` 後，以一個轉角（先橫後直、先直後橫）或兩個轉角接上；兩個轉角的中段
     走欄距或列距的中線（`channels`）。取長度、轉角、交叉與重疊加總成本最小的一條；全部被擋回傳 None。
     `fixed` 是起點、終點是不是菱形這類只能從中點進出的形狀。
     """
@@ -132,9 +131,9 @@ def _route(
             (pdx, pdy), (qdx, qdy) = _DIRECTION[side_a], _DIRECTION[side_b]
             for at_a in ports(a, side_a, fixed[0]):
                 for at_b in ports(b, side_b, fixed[1]):
-                    p, q = _port(a, side_a, at_a), _port(b, side_b, at_b)
-                    p1 = (p[0] + pdx * STUB, p[1] + pdy * STUB)
-                    q1 = (q[0] + qdx * STUB, q[1] + qdy * STUB)
+                    p, q = _port(t, a, side_a, at_a), _port(t, b, side_b, at_b)
+                    p1 = (p[0] + pdx * t.diagram.stub, p[1] + pdy * t.diagram.stub)
+                    q1 = (q[0] + qdx * t.diagram.stub, q[1] + qdy * t.diagram.stub)
                     middles: list[list[Point]] = [[(q1[0], p1[1])], [(p1[0], q1[1])]]
                     middles += [[(x, p1[1]), (x, q1[1])] for x in channels[0]]
                     middles += [[(p1[0], y), (q1[0], y)] for y in channels[1]]
@@ -171,7 +170,7 @@ class Wire:
 def _ink(t: Theme, label: str, box: Rect, *, centered: bool, middle: bool) -> Rect:
     """邊標籤實際佔的字框：標籤框比字寬、可以伸到節點上方，重不重疊要看字。"""
     width = one_line_w(t, label, t.type.label, True) * t.lint.safety  # 字本身的寬，不含安全係數多留的空白
-    height = line_height(t.type.label, t.type.line_em, 1.15)
+    height = text_line_h(t, t.type.label)
     x, y, w, h = box
     return (x + (w - width) / 2 if centered else x, y + (h - height) / 2 if middle else y, width, height)
 
@@ -208,18 +207,26 @@ def _direct(
     if level is not None or abs((ay + ah / 2) - (by + bh / 2)) < 0.25:  # 水平連線
         y = (ay + ah / 2 + by + bh / 2) / 2 if level is None else level
         lp, rp = horizontal_zone_pads(t, nodes[ed["from"]], nodes[ed["to"]], zones)
-        x1, x2 = (ax + aw + EDGE_INSET, bx - EDGE_INSET) if bx > ax else (ax - EDGE_INSET, bx + bw + EDGE_INSET)
+        x1, x2 = (
+            (ax + aw + t.diagram.edge_inset, bx - t.diagram.edge_inset)
+            if bx > ax
+            else (ax - t.diagram.edge_inset, bx + bw + t.diagram.edge_inset)
+        )
         gap_left, gap_right = (ax + aw if bx > ax else bx + bw) + lp, max(ax, bx) - rp
         box = (gap_left - 0.22, y - (0.34 if blocked else 0.28), (gap_right - gap_left) + 0.44, 0.22)
         wire = Wire(ed, [(x1, y), (x2, y)], ((gap_left + gap_right) / 2, y), box, align=PP_ALIGN.CENTER)
     elif (x := plumb(a, b)) is not None:  # 垂直連線
-        y1, y2 = (ay + ah + EDGE_INSET, by - EDGE_INSET) if by > ay else (ay - EDGE_INSET, by + bh + EDGE_INSET)
+        y1, y2 = (
+            (ay + ah + t.diagram.edge_inset, by - t.diagram.edge_inset)
+            if by > ay
+            else (ay - t.diagram.edge_inset, by + bh + t.diagram.edge_inset)
+        )
         box = (x + (0.16 if blocked else 0.08), min(y1, y2), 1.80, abs(y2 - y1))
         wire = Wire(ed, [(x, y1), (x, y2)], (x, (y1 + y2) / 2), box, anchor=MSO_ANCHOR.MIDDLE)
     else:
         y, mid = ay + ah / 2, bx + bw / 2
         x1 = (ax + aw + 0.02) if mid > ax + aw / 2 else (ax - 0.02)
-        y2 = (by - EDGE_INSET) if by > ay else (by + bh + EDGE_INSET)
+        y2 = (by - t.diagram.edge_inset) if by > ay else (by + bh + t.diagram.edge_inset)
         box = (min(x1, mid), y - 0.25, abs(mid - x1), 0.22)
         wire = Wire(ed, [(x1, y), (mid, y), (mid, y2)], (mid, (y + y2) / 2), box, align=PP_ALIGN.CENTER)
     if not label:
@@ -233,10 +240,10 @@ def _route_label_rect(t: Theme, label: str, first: Segment) -> Rect:
     w = one_line_w(t, label, t.type.label, True) + 0.02
     (x1, y1), (x2, y2) = first
     if abs(y1 - y2) < EPS:
-        x = x1 + _ROUTE_LABEL_GAP if x2 > x1 else x1 - _ROUTE_LABEL_GAP - w
+        x = x1 + t.diagram.route_label_gap if x2 > x1 else x1 - t.diagram.route_label_gap - w
         return x, y1 - _ROUTE_LABEL_H - 0.03, w, _ROUTE_LABEL_H
-    y = y1 + _ROUTE_LABEL_GAP if y2 > y1 else y1 - _ROUTE_LABEL_GAP - _ROUTE_LABEL_H
-    return x1 + _ROUTE_LABEL_GAP, y, w, _ROUTE_LABEL_H
+    y = y1 + t.diagram.route_label_gap if y2 > y1 else y1 - t.diagram.route_label_gap - _ROUTE_LABEL_H
+    return x1 + t.diagram.route_label_gap, y, w, _ROUTE_LABEL_H
 
 
 def _routed(t: Theme, ed: Edge, points: Sequence[Point]) -> Wire:

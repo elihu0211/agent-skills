@@ -23,14 +23,14 @@ from pptx.enum.text import MSO_ANCHOR, PP_ALIGN
 
 from ..design import EDGE_KINDS
 from ..draw import card, card_text_height, outline, text_box
-from ..flowlayout import DIRECTIONS, Edge, Layout, Node, Spacing, layout
-from ..measure import line_height, one_line_w
+from ..flowlayout import DIRECTIONS, Edge, Layout, Node, layout
+from ..measure import one_line_w, text_line_h
 from ..ortho import EPS, Point, Rect, Segment, overlaps, strikes
 from ..outline import md_table
 from ..schema import INT, STR, STRS
 from ..spec import SpecError, as_lines
 from ..theme import Theme
-from ._base import DOT_D, Block, Context
+from ._base import Block, Context
 from ._diagram import badge_text, draw_dot, draw_label, draw_pill, draw_route, pill_box, stop_at_pill
 
 #: 節點符號 → PowerPoint 圖案（process 用品牌的圓角卡片）
@@ -61,12 +61,7 @@ _INSET: dict[str, tuple[float, float, float]] = {
     "preparation": (0.2, 0.0, 0.0),
     "connector": (0.15, 0.15, 0.15),
 }
-_PAD_X = 0.10  # 內框左右再留的空白（英吋）
-_AIR = 0.12  # 方框類符號文字上下的空白（英吋）
-_MIN_W = 1.25  # 一般節點最窄（英吋）：字少的節點也留得出符號的樣子
-_CONNECTOR_D = 0.46  # 接點的直徑
 _SLACK = 0.02  # 估寬剛好等於可用寬時，浮點誤差會讓零折行檢查判成超出
-_SPACING = Spacing()
 
 
 @dataclass(frozen=True)
@@ -92,54 +87,56 @@ def _text_h(t: Theme, tx: _Text, w: float) -> float:
     return card_text_height(t, w, tx.title, tx.body or None, tx.tfs, tx.bfs, pad_x=0.0)
 
 
-def _inner(shape: str, x: float, y: float, w: float, h: float) -> Rect:
+def _inner(t: Theme, shape: str, x: float, y: float, w: float, h: float) -> Rect:
     """符號裡放字的內框（投影片座標）。"""
     if shape == "database":
         ss = min(w, h)
         top, bottom = ss / 4, ss / 8
-        return (x + _PAD_X, y + top, w - 2 * _PAD_X, h - top - bottom)
+        return (x + t.box.node_pad_x, y + top, w - 2 * t.box.node_pad_x, h - top - bottom)
     fx, ft, fb = _INSET[shape]
-    pad = 0.0 if shape in ("decision", "connector") else _PAD_X
+    pad = 0.0 if shape in ("decision", "connector") else t.box.node_pad_x
     return (x + w * fx + pad, y + h * ft, w * (1 - 2 * fx) - 2 * pad, h * (1 - ft - fb))
 
 
 def _need_w(t: Theme, shape: str, tx: _Text) -> float:
     """放得下最長一行的符號寬。"""
     fx = _INSET[shape][0]
-    pad = 0.0 if shape in ("decision", "connector") else _PAD_X
+    pad = 0.0 if shape in ("decision", "connector") else t.box.node_pad_x
     return (_text_w(t, tx) + 2 * pad + _SLACK) / (1 - 2 * fx)
 
 
 def _need_h(t: Theme, shape: str, tx: _Text, w: float) -> float:
     """寬為 w 時放得下文字的符號高。"""
-    _, _, iw, _ = _inner(shape, 0, 0, w, 1.0)
+    _, _, iw, _ = _inner(t, shape, 0, 0, w, 1.0)
     th = _text_h(t, tx, iw)
     if shape == "decision":
         return (th + 2 * t.diagram.diamond_air) / (1 - 2 * _INSET["decision"][1])
     if shape == "database":
         # 圓柱上弧占 min(寬, 高)／4、下弧占／8：比寬矮時字的內框是高的 5/8，比寬高時是高減 3·寬／8
-        tall = (th + 2 * _AIR) / (1 - 3 / 8)
-        return tall if tall <= w else th + 2 * _AIR + 3 * w / 8
+        tall = (th + 2 * t.flowchart.air) / (1 - 3 / 8)
+        return tall if tall <= w else th + 2 * t.flowchart.air + 3 * w / 8
     _, ft, fb = _INSET[shape]
-    return (th + 2 * _AIR) / (1 - ft - fb)
+    return (th + 2 * t.flowchart.air) / (1 - ft - fb)
 
 
 def _label_size(t: Theme, label: str) -> tuple[float, float]:
     w = one_line_w(t, label, t.type.label, True) + 0.04
-    return w, line_height(t.type.label, t.type.line_em, 1.15)
+    return w, text_line_h(t, t.type.label)
 
 
 def _sizes(t: Theme, nodes: Sequence[Mapping[str, Any]]) -> dict[str, tuple[float, float]]:
-    """節點大小：寬依各自最長一行（至少 `_MIN_W`），一般方框類同高；判斷、文件、資料庫依自己的字取高。"""
+    """節點大小：寬依各自最長一行（至少 `flowchart.min-w`），一般方框類同高；判斷、文件、資料庫依自己的字取高。"""
     sizes: dict[str, tuple[float, float]] = {}
     texts = {nd["id"]: _text(t, nd) for nd in nodes}
     widths: dict[str, float] = {}
     for nd in nodes:
         shape = nd.get("shape", "process")
         if shape == "connector":
-            widths[nd["id"]] = _CONNECTOR_D
+            widths[nd["id"]] = t.flowchart.connector_d
         else:
-            widths[nd["id"]] = max(_MIN_W * (1.25 if shape == "decision" else 1.0), _need_w(t, shape, texts[nd["id"]]))
+            widths[nd["id"]] = max(
+                t.flowchart.min_w * (1.25 if shape == "decision" else 1.0), _need_w(t, shape, texts[nd["id"]])
+            )
     common = ("process", "terminal", "io", "subprocess", "manual", "preparation")
     box_h = max(
         (
@@ -153,7 +150,7 @@ def _sizes(t: Theme, nodes: Sequence[Mapping[str, Any]]) -> dict[str, tuple[floa
         shape = nd.get("shape", "process")
         w = widths[nd["id"]]
         if shape == "connector":
-            sizes[nd["id"]] = (_CONNECTOR_D, _CONNECTOR_D)
+            sizes[nd["id"]] = (t.flowchart.connector_d, t.flowchart.connector_d)
         elif shape in common:
             sizes[nd["id"]] = (w, box_h)
         else:
@@ -173,7 +170,7 @@ def _plan(t: Theme, kw: Mapping[str, Any]) -> Layout:
         src = next(nd for nd in nodes if nd["id"] == ed["from"])
         if src.get("shape") == "decision" and i in labels:
             lw, lh = labels[i]
-            room[ed["from"]] = max(room.get(ed["from"], 0.0), (lw if vertical else lh) + 2 * _SPACING.label_gap)
+            room[ed["from"]] = max(room.get(ed["from"], 0.0), (lw if vertical else lh) + 2 * t.flowchart.label_gap)
     lay_nodes = [
         Node(
             nd["id"],
@@ -186,7 +183,7 @@ def _plan(t: Theme, kw: Mapping[str, Any]) -> Layout:
     ]
     lay_edges = [Edge(ed["from"], ed["to"], labels.get(i)) for i, ed in enumerate(edges)]
     groups = [g["members"] for g in kw.get("groups") or []]
-    return layout(lay_nodes, lay_edges, direction=direction, groups=groups, spacing=_SPACING)
+    return layout(lay_nodes, lay_edges, direction=direction, groups=groups, spacing=t.flowchart)
 
 
 def _height(t: Theme, kw: Mapping[str, Any], share: float) -> float:
@@ -217,10 +214,9 @@ def _floor(t: Theme, kw: Mapping[str, Any], ctx: Context) -> float:
     return lay.height
 
 
-def _label_spots(segs: Sequence[Segment], w: float, h: float, prefer_left: bool) -> list[tuple[Rect, int]]:
+def _label_spots(segs: Sequence[Segment], w: float, h: float, g: float, prefer_left: bool) -> list[tuple[Rect, int]]:
     """標籤的候選位置與它貼著的線段：先第一段（出口旁），再沿路線往後；每段試起點、終點、中間，直段寫在線的兩側，
-    橫段寫在線的上下。"""
-    g = _SPACING.label_gap
+    橫段寫在線的上下；`g` 是標籤與線、與出口的距離。"""
     out: list[tuple[Rect, int]] = []
     for j, ((x0, y0), (x1, y1)) in enumerate(segs):
         if abs(x1 - x0) < EPS:  # 直段
@@ -333,7 +329,7 @@ def draw(
     placed_labels: list[Rect] = []
     for ed, pts in zip(edges, routes, strict=True):
         segs = list(pairwise(pts))
-        ends = stop_at_pill(pts, pills.get(ed["from"]), pills.get(ed["to"]))
+        ends = stop_at_pill(pts, pills.get(ed["from"]), pills.get(ed["to"]), t.diagram.edge_inset)
         draw_route(t, slide, ends, ed.get("kind"), ed.get("arrow", "forward"))
         if not ed.get("label"):
             continue
@@ -341,7 +337,7 @@ def draw(
         src = boxes[ed["from"]]
         prefer_left = segs[0][0][0] < src[0] + src[2] / 2 - 0.01
         spot = None
-        for cand, j in _label_spots(segs, lw, lh, prefer_left):
+        for cand, j in _label_spots(segs, lw, lh, t.flowchart.label_gap, prefer_left):
             if any(overlaps(cand, r) for r in obstacles + placed_labels):
                 continue
             if strikes([s for s in segments if s != segs[j]] + borders, cand):
@@ -361,7 +357,7 @@ def draw(
         shape = nd.get("shape", "process")
         kind = nd.get("kind", "white")
         tx = _text(t, nd)
-        ix, iy, iw, ih = _inner(shape, x, yy, w, h)
+        ix, iy, iw, ih = _inner(t, shape, x, yy, w, h)
         if shape == "process":
             card(
                 t,
@@ -376,7 +372,7 @@ def draw(
                 tfs=tx.tfs,
                 bfs=tx.bfs,
                 valign=MSO_ANCHOR.MIDDLE,
-                pad_x=_PAD_X,
+                pad_x=t.box.node_pad_x,
                 pad_y=0.0,
                 align=PP_ALIGN.CENTER,
             )
@@ -403,7 +399,7 @@ def draw(
         if nd["id"] in pills:
             draw_pill(t, slide, pills[nd["id"]], {**nd, "kind": kind})
         elif text := badge_text(nd):
-            draw_dot(t, slide, x + DOT_D / 2, yy, text, kind)
+            draw_dot(t, slide, x + t.box.badge_d / 2, yy, text, kind)
     return lay.height
 
 

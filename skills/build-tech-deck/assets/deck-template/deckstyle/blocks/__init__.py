@@ -2,8 +2,7 @@
 它的欄位表、繪圖函式、大綱文字，以及需要時的額外驗證、高度估算、卡片欄寬與標籤欄寬（見 `_base.Block`）。
 
 `REGISTRY` 依序收齊所有區塊；驗證（`spec`）、JSON Schema（`schema`）、大綱（`outline`）與版面配置（`engine`）都從它讀，
-新增區塊只要加一個模組、登記進 `REGISTRY`，再在預設範本（`templates/default/deck.yml`）加一頁示範。`BLOCKS`、`planned_height`、
-`side_need`、`bar_label_need` 是給既有呼叫端的同名入口。
+新增區塊只要加一個模組、登記進 `REGISTRY`，再在內建範本（`templates/`）加一頁示範。
 """
 
 from __future__ import annotations
@@ -42,10 +41,9 @@ from . import (
     table,
     timeline_diagram,
 )
-from ._base import Block, Context, Draw
-from .chart import bar_label_need
+from ._base import Block, Context
 
-__all__ = ["BLOCKS", "REGISTRY", "Block", "Context", "bar_label_need", "floor_height", "planned_height", "side_need"]
+__all__ = ["REGISTRY", "Block", "Context", "floor_height", "planned_height"]
 
 #: 區塊名稱（內部 snake_case）→ 宣告；順序就是錯誤訊息與 JSON Schema 列出的順序
 REGISTRY: dict[str, Block] = {
@@ -81,8 +79,6 @@ REGISTRY: dict[str, Block] = {
         note,
     )
 }
-#: 區塊名稱 → 繪圖函式
-BLOCKS: dict[str, Draw] = {name: b.draw for name, b in REGISTRY.items()}
 
 
 def planned_height(t: Theme, kind: str, kw: Mapping[str, Any], share: float) -> float:
@@ -95,9 +91,3 @@ def floor_height(t: Theme, kind: str, kw: Mapping[str, Any], ctx: Context) -> fl
     """區塊最矮能畫到多高（英吋）而不壓疊、不截字（Deck 據以分配高度）；沒有下限的區塊回 0。"""
     floor = REGISTRY[kind].floor
     return floor(t, kw, ctx) if floor else 0.0
-
-
-def side_need(t: Theme, kind: str, kw: Mapping[str, Any]) -> float:
-    """區塊自己的右側卡片欄需要多寬（英吋）；沒有卡片欄、或卡片欄另有算法（大圖、架構圖）的區塊回 0。"""
-    need = REGISTRY[kind].side
-    return need(t, kw) if need else 0.0

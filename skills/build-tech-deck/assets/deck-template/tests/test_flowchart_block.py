@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
+from functools import partial
 from itertools import pairwise
 from pathlib import Path
 from typing import Any
@@ -13,12 +14,16 @@ from pptx import Presentation
 from pptx.enum.shapes import MSO_SHAPE, MSO_SHAPE_TYPE
 from pptx.util import Emu, Inches
 
+from deckstyle import design, flowlayout
 from deckstyle.blocks import REGISTRY
-from deckstyle.flowlayout import Edge, Layout, Node, Rect, layout
+from deckstyle.flowlayout import Edge, Layout, Node, Rect
 from deckstyle.spec import SpecError
 
 Build = Callable[..., Path]
 TOL = 1e-6
+
+
+layout = partial(flowlayout.layout, spacing=design.load().flowchart)
 
 
 def _n(nid: str, *, w: float = 1.2, h: float = 0.5, decision: bool = False) -> Node:

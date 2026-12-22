@@ -89,6 +89,11 @@ def text_width_in(text: str, size: float) -> float:
     return text_em(text) * size / 72.0
 
 
+def text_line_h(t: Theme, size: float) -> float:
+    """內文一行的高（英吋）：行距倍數取 `design.yml` 的 `type.line-spacing`，與 `draw.text_box` 的預設相同。"""
+    return line_height(size, t.type.line_em, t.type.line_spacing)
+
+
 def one_line_w(t: Theme, text: str, size: float, bold: bool = False) -> float:
     """一行字不折行需要的框寬（英吋）：照零折行檢查的估寬、粗體加寬與安全係數（`design.yml` 的 `lint`）算。"""
     return text_width_in(text, size * (1 + t.lint.bold_extra) if bold else size) / t.lint.safety

@@ -24,10 +24,10 @@ from ..outline import md_table, md_titled
 from ..schema import INT, STR
 from ..spec import SpecError, as_lines
 from ..theme import Theme
-from ._base import DOT_D, EDGE_INSET, TXT, Block, Context, pad_top_below_badge
+from ._base import TXT, Block, Context, pad_top_below_badge
 from ._diagram import draw_dot
 
-_THESIS_GAP = 0.32  # 論證註記之間（英吋）
+_TAIL = 0.08  # 角色欄的字離分隔線、最後一格離泳道右緣（英吋）
 
 
 def draw(
@@ -50,7 +50,7 @@ def draw(
             )
     if steps and steps[0].get("edge_label"):
         raise SpecError(f"步驟 1「{steps[0]['title']}」不寫 edge-label：標籤寫在進來的箭頭上，第一步沒有箭頭進來")
-    thesis_cols = split(t.layout.left, t.layout.width, len(thesis), _THESIS_GAP) if thesis else []
+    thesis_cols = split(t.layout.left, t.layout.width, len(thesis), t.gaps.cards) if thesis else []
     thesis_h = max(
         (
             note_height(t, w, tc["title"], tc.get("body"), t.type.panel_title, t.type.panel_body, badge=tc.get("badge"))
@@ -58,10 +58,11 @@ def draw(
         ),
         default=0.0,
     )
-    thesis_gap = 0.26 if thesis else 0.0
+    thesis_gap = t.gaps.thesis if thesis else 0.0
     lane_area_h = height - thesis_h - thesis_gap
     lh = lane_area_h / nl
-    lab_w = t.diagram.lane_label_w
+    d = t.diagram
+    lab_w = d.lane_label_w
 
     # 1. 繪製泳道背景列與左側角色標題
     for i, ln_info in enumerate(lanes):
@@ -84,9 +85,9 @@ def draw(
         text_box(
             t,
             slide,
-            t.layout.left + 0.12,
+            t.layout.left + d.frame_pad_x,
             ly + 0.06,
-            lab_w - 0.20,
+            lab_w - d.frame_pad_x - _TAIL,
             lh - 0.12,
             [f"**{name}**", sub] if sub else [f"**{name}**"],
             size=t.size("swimlane", "lane"),
@@ -97,11 +98,11 @@ def draw(
 
     # 2. 計算每個步驟方塊的幾何座標
     ns = len(steps)
-    gx = t.layout.left + lab_w + 0.12
-    gw = t.layout.width - lab_w - 0.20
+    gx = t.layout.left + lab_w + d.frame_pad_x
+    gw = t.layout.width - lab_w - d.frame_pad_x - _TAIL
     pitch = gw / ns
-    bw = min(t.diagram.step_max_w, pitch - 0.16)
-    bh = min(t.diagram.step_max_h, lh - 0.14)
+    bw = min(d.step_max_w, pitch - d.step_gap_x)
+    bh = min(d.step_max_h, lh - d.step_gap_y)
 
     coords = []
     for k, st in enumerate(steps):
@@ -118,10 +119,10 @@ def draw(
         bx_mid = bx + bw / 2
         edge_color, is_dash = edge_style(t, steps[k + 1].get("edge"))
         if alane == blane:
-            seg(t, slide, ax + bw + 0.02, ay_mid, bx - EDGE_INSET, ay_mid, color=edge_color, dash=is_dash)
+            seg(t, slide, ax + bw + 0.02, ay_mid, bx - d.edge_inset, ay_mid, color=edge_color, dash=is_dash)
         else:
             seg(t, slide, ax + bw, ay_mid, bx_mid, ay_mid, color=edge_color, dash=is_dash, arrow=False)
-            y_end = by - EDGE_INSET if blane > alane else by + bh + EDGE_INSET
+            y_end = by - d.edge_inset if blane > alane else by + bh + d.edge_inset
             seg(t, slide, bx_mid, ay_mid, bx_mid, y_end, color=edge_color, dash=is_dash)
         label = steps[k + 1].get("edge_label")
         if label:
@@ -146,9 +147,9 @@ def draw(
             f"步驟「{st['title']}」",
             bw,
             bh,
-            DOT_D / 2,
-            0.08,
-            0.04,
+            t.box.badge_d / 2,
+            d.step_pad_x,
+            t.box.node_pad_y,
             title=st["title"],
             body=st.get("sub"),
             tfs=t.size("swimlane", "title"),
@@ -168,8 +169,8 @@ def draw(
             bfs=t.size("swimlane", "body"),
             bullet=False,
             valign=MSO_ANCHOR.MIDDLE,
-            pad_x=0.08,
-            pad_y=0.04,
+            pad_x=d.step_pad_x,
+            pad_y=t.box.node_pad_y,
             pad_top=pad_top,
         )
         draw_dot(t, slide, sx, sy, str(k + 1), kind)

@@ -22,7 +22,25 @@ from . import brand as brand_mod
 from . import design as design_mod
 from .brand import Brand, Typeface
 from .config import DEFAULT_LANG
-from .design import Design, Diagram, Frame, Layout, Limits, Lint, Page, Type
+from .design import (
+    Box,
+    ChartStyle,
+    CoverFigure,
+    Design,
+    Diagram,
+    Flowchart,
+    FormulaStyle,
+    Frame,
+    Gaps,
+    Layout,
+    Limits,
+    Lint,
+    Page,
+    PlotStyle,
+    ShotStyle,
+    TableStyle,
+    Type,
+)
 from .spec import SEMANTIC
 
 # 語義 kind 與色票色族不同名的：kind 的 `red` 取色族 `rose`（品牌語義色 `danger` 預設也指向它）
@@ -100,6 +118,42 @@ class Theme:
     @property
     def diagram(self) -> Diagram:
         return self.design.diagram
+
+    @property
+    def gaps(self) -> Gaps:
+        return self.design.gaps
+
+    @property
+    def box(self) -> Box:
+        return self.design.box
+
+    @property
+    def table(self) -> TableStyle:
+        return self.design.table
+
+    @property
+    def formula(self) -> FormulaStyle:
+        return self.design.formula
+
+    @property
+    def shots(self) -> ShotStyle:
+        return self.design.shots
+
+    @property
+    def flowchart(self) -> Flowchart:
+        return self.design.flowchart
+
+    @property
+    def cover(self) -> CoverFigure:
+        return self.design.cover
+
+    @property
+    def plot(self) -> PlotStyle:
+        return self.design.plot
+
+    @property
+    def chart(self) -> ChartStyle:
+        return self.design.chart
 
     def edge_tone(self, tone: str) -> RGBColor:
         """連線的顏色角色（`design.yml` 的 `edges`）→ 品牌色。"""

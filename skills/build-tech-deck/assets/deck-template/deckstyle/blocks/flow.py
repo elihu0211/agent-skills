@@ -13,10 +13,6 @@ from ..schema import BOOL, STR, STRS
 from ..theme import Theme
 from ._base import (
     ALIGN,
-    BADGE_GAP,
-    BOX_AIR,
-    BOX_AIR_MIN,
-    DOT_D,
     NODE_ALIGNS,
     Block,
     Context,
@@ -28,33 +24,38 @@ from ._diagram import draw_dot
 
 def _flow_layout(t: Theme, n: int, edge_labels: Sequence[str] | None) -> tuple[float, float, float]:
     """flow 的方框間距與標題、內文字級：間距依步驟數與有無邊標籤，字級 4 步以內第一階、5 步第二階、6 步以上第三階。"""
-    gap = (0.68 if n <= 4 else 0.42) if edge_labels else 0.28
+    g = t.gaps
+    gap = (g.flow_label if n <= 4 else g.flow_label_tight) if edge_labels else g.flow
     tier = 0 if n <= 4 else (1 if n == 5 else 2)
     return gap, t.size("flow", "title", tier), t.size("flow", "body", tier)
 
 
-_BADGE_DROP = 0.04 + DOT_D / 2  # 序號徽章伸進方框的深度
-_BADGE_PAD_Y = 0.08  # 文字離方框下緣至少留的空白（有徽章時）
+_BADGE_AT = 0.04  # 序號徽章的圓心離方框左緣與上緣（英吋）
+
+
+def _badge_drop(t: Theme) -> float:
+    """序號徽章伸進方框的深度。"""
+    return _BADGE_AT + t.box.badge_d / 2
 
 
 def _floor(t: Theme, kw: Mapping[str, Any], ctx: Context) -> float:
     """方框最矮：字高加上下最小留白；有序號徽章時，上緣另要讓出徽章（`pad_top_below_badge` 放得下的最矮高度）。"""
     items, labels = kw["items"], kw.get("edge_labels")
     text = flow_box_h(t, items, labels, air=0.0)
-    box = text + 2 * BOX_AIR_MIN
+    box = text + 2 * t.box.air_min
     if kw.get("numbered"):
-        box = max(box, text + _BADGE_DROP + BADGE_GAP + _BADGE_PAD_Y)
+        box = max(box, text + _badge_drop(t) + t.box.badge_clear + t.box.pad_y)
     return box + (t.limits.caption_h if kw.get("caption") else 0.0)
 
 
 def flow_box_h(
-    t: Theme, items: Sequence[dict[str, Any]], edge_labels: Sequence[str] | None = None, air: float = BOX_AIR
+    t: Theme, items: Sequence[dict[str, Any]], edge_labels: Sequence[str] | None = None, air: float | None = None
 ) -> float:
-    """`flow` 方框的高度：依內容，最高到 `flow-max-h`；`air` 是文字上下各留的空白，擠的時候用 `BOX_AIR_MIN`。"""
-    n = len(items)
+    """`flow` 方框的高度：依內容，最高到 `flow-max-h`；`air` 是文字上下各留的空白，預設 `box.air`。"""
+    n, air = len(items), t.box.air if air is None else air
     gap, tfs, bfs = _flow_layout(t, n, edge_labels)
     cw = split(t.layout.left, t.layout.width, n, gap)[0][1]
-    return min(t.limits.flow_max_h, content_box_h(t, items, cw, tfs, bfs, air=air, pad_x=0.10))
+    return min(t.limits.flow_max_h, content_box_h(t, items, cw, tfs, bfs, air=air, pad_x=t.box.node_pad_x))
 
 
 def draw(
@@ -97,9 +98,9 @@ def draw(
                 f"步驟「{it['title']}」",
                 cw,
                 box_h,
-                _BADGE_DROP,
-                0.10,
-                _BADGE_PAD_Y,
+                _badge_drop(t),
+                t.box.node_pad_x,
+                t.box.pad_y,
                 title=it["title"],
                 body=it.get("body"),
                 tfs=tfs,
@@ -119,13 +120,13 @@ def draw(
             bfs=bfs,
             bullet=False,
             valign=MSO_ANCHOR.MIDDLE,
-            pad_x=0.10,
+            pad_x=t.box.node_pad_x,
             pad_top=pad_top,
             align=ALIGN[align],
         )
         if numbered:
             dark = it.get("kind") == "solid_dark"  # 步驟的序號一律墨色，不跟語義色走
-            draw_dot(t, slide, x + 0.04, by + 0.04, str(i + 1), "solid_dark" if dark else "dark")
+            draw_dot(t, slide, x + _BADGE_AT, by + _BADGE_AT, str(i + 1), "solid_dark" if dark else "dark")
         if i < n - 1:
             ay = by + box_h / 2
             seg(t, slide, x + cw + 0.04, ay, x + cw + gap - 0.04, ay)

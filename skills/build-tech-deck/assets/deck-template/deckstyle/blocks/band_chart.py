@@ -11,22 +11,19 @@ import math
 from collections.abc import Mapping, Sequence
 from typing import Any, cast
 
-from pptx.enum.text import MSO_ANCHOR, PP_ALIGN
 from pptx.util import Inches
 
-from ..draw import badge, rect, seg, text_box
+from ..draw import badge, rect, seg
 from ..outline import md_table, md_titled
 from ..schema import NUM, STR
 from ..spec import SEMANTIC, SpecError
 from ..theme import Theme
-from ._base import TXT, Block, Context, side_width
+from ._base import TXT, Block, Context, check_unique, side_need
 from ._plot import (
-    GAP_X,
-    PAD,
     REFS,
-    TITLE_H,
     Plot,
     axis_title,
+    below_tick,
     box_of,
     callout_clear,
     callout_size,
@@ -45,25 +42,25 @@ from ._plot import (
     place_callout,
     plot_min_h,
     put_side,
+    refs_outline,
     refs_reserve,
     resolve_axis,
+    row_text,
     text_w,
     tick_label_w,
     tint_of,
     value_text,
+    x_axis_h,
     x_axis_title,
     y_axis,
+    y_head_h,
 )
 
-_LINE_PT = 2.5
-_DASH_PT = 1.5
-_GAP_ARROW_PT = 1.75
-_DOT_D = 0.11
-_SWATCH = 0.10
+_GAP_ARROW_PT = 1.75  # 兩線差距的雙向箭頭：比折線細，不和資料搶
+_SWATCH = 0.10  # 帶名前的色塊
 _SWATCH_GAP = 0.05
 _MAX_DOTS = 16  # 點數在這之內才畫資料點
 _MIN_POINTS = 3
-_MAX_PLOT_RATIO = 0.58  # 繪圖區最大高寬比，避免窄圖把時間序列拉成尖刺正方形
 
 
 def _resolve_point(where: str, x: Sequence[Any], point: Any) -> int:
@@ -85,9 +82,7 @@ def _check(where: str, kw: Mapping[str, Any]) -> None:
     n = len(x)
     if n < _MIN_POINTS:
         raise SpecError(f"{where}：x 至少 {_MIN_POINTS} 個點（{n} 個）")
-    names = [str(s["name"]) for s in series]
-    if dup := sorted({v for v in names if names.count(v) > 1}):
-        raise SpecError(f"{where}：折線名稱重複：{'、'.join(dup)}")
+    check_unique(where, "折線", [s["name"] for s in series])
     for s in series:
         if len(s["values"]) != n:
             raise SpecError(f"{where}：「{s['name']}」有 {len(s['values'])} 個值，x 有 {n} 個；兩者要一樣長")
@@ -204,7 +199,14 @@ def _place_callouts(
     for ann, (gx, y1, y2) in zip(annotations, targets, strict=True):
         bw, bh = callout_size(t, _lines(ann))
         pos = place_callout(
-            plot, bw, bh, (gx, (y1 + y2) / 2), segments=segments, band_spans=band_spans, occupied=occupied
+            plot,
+            bw,
+            bh,
+            (gx, (y1 + y2) / 2),
+            gap=t.plot.callout_gap,
+            segments=segments,
+            band_spans=band_spans,
+            occupied=occupied,
         )
         if pos is None:
             return None, False
@@ -285,19 +287,17 @@ def draw(
         text_w(t, n, label_fs, bold=True) + (_SWATCH + _SWATCH_GAP if (band is not None and s is band) else 0.0)
         for n, _, s in tags
     )
-    top = y + (TITLE_H if y_title else 0.0) + (0.1 if refs else 0.0)
-    tick_lh = line_h(t, tick)
-    x_h = 0.04 + tick_lh + (TITLE_H if x_title else 0.0)
-    raw_plot_h = box_h - (top - y) - x_h
+    top = y + y_head_h(t, y_title, refs)
+    raw_plot_h = box_h - (top - y) - x_axis_h(t, x_title)
 
     def layout(lo: float, hi: float, step: float) -> tuple[Plot, float, float]:
         ylab_w = tick_label_w(t, [lo, hi], fmt)
         min_h = plot_min_h(t, lo, hi, step)
         need_height("折線帶圖", raw_plot_h, min_h)
-        plot_w = area_w - ylab_w - PAD - name_w - GAP_X - refs_reserve(t, refs)
-        plot_h = min(raw_plot_h, max(min_h, plot_w * _MAX_PLOT_RATIO))
+        plot_w = area_w - ylab_w - t.plot.pad - name_w - t.plot.gap_x - refs_reserve(t, refs)
+        plot_h = min(raw_plot_h, max(min_h, plot_w * t.plot.line_max_ratio))
         y_off = (raw_plot_h - plot_h) / 2
-        return Plot(t.layout.left + ylab_w + PAD, top + y_off, plot_w, plot_h), ylab_w, y_off
+        return Plot(t.layout.left + ylab_w + t.plot.pad, top + y_off, plot_w, plot_h), ylab_w, y_off
 
     axes = _axes(kw)
     lo, hi, step = axes[0]
@@ -351,7 +351,7 @@ def draw(
         kind = s.get("kind") or "blue"
         col = color_of(t, kind)
         is_dash = bool(s.get("dash"))
-        weight = _DASH_PT if is_dash else _LINE_PT
+        weight = t.plot.line_dash_pt if is_dash else t.plot.line_pt
         prev: tuple[float, float] | None = None
         for k, v in enumerate(s["values"]):
             if v is None:
@@ -370,7 +370,7 @@ def draw(
                         xs[k],
                         plot.py(float(v), lo, hi),
                         "",
-                        d=_DOT_D,
+                        d=t.plot.line_dot_d,
                         fs=label_fs,
                         fill=col,
                         line_color=t.white,
@@ -387,7 +387,7 @@ def draw(
         last = max(k for k, v in enumerate(vals) if v is not None)
         ends.append((plot.py(float(cast(float, vals[last])), lo, hi), xs[last], name, kind, is_band))
     ys = _spread([e[0] - lh / 2 for e in ends], lh, plot.y - lh / 2, plot.bottom - lh / 2)
-    label_x = plot.right + refs_reserve(t, refs) + GAP_X / 2
+    label_x = plot.right + refs_reserve(t, refs) + t.plot.gap_x / 2
     for ty, (y_end, x_end, name, kind, is_band) in zip(ys, ends, strict=True):
         label_cy = ty + lh / 2
         if not is_band and abs(label_cy - y_end) > 0.06:
@@ -404,43 +404,11 @@ def draw(
             )
         if is_band:
             rect(
-                t,
-                slide,
-                label_x,
-                ty + (lh - _SWATCH) / 2,
-                _SWATCH,
-                _SWATCH,
-                fill=tint_of(t, kind),
-                line_color=color_of(t, kind),
-                weight=t.line_hair,
-            )
-            text_box(
-                t,
-                slide,
-                label_x + _SWATCH + _SWATCH_GAP,
-                ty,
-                name_w - (_SWATCH + _SWATCH_GAP),
-                lh,
-                name,
-                size=label_fs,
-                color=head_of(t, kind),
-                bold=True,
-                anchor=MSO_ANCHOR.MIDDLE,
-            )
-        else:
-            text_box(
-                t,
-                slide,
-                label_x,
-                ty,
-                name_w,
-                lh,
-                name,
-                size=label_fs,
-                color=head_of(t, kind),
-                bold=True,
-                anchor=MSO_ANCHOR.MIDDLE,
-            )
+                t, slide, label_x, label_cy - _SWATCH / 2, _SWATCH, _SWATCH,
+                fill=tint_of(t, kind), line_color=color_of(t, kind), weight=t.line_hair,
+            )  # fmt: skip
+        indent = _SWATCH + _SWATCH_GAP if is_band else 0.0
+        row_text(t, slide, label_x + indent, label_cy, name_w - indent, name, label_fs, color=head_of(t, kind))
     # 橫軸類別：太密時隔幾個印一個，第一個與最後一個一定印，並檢查左右兩緣標籤不與鄰居互撞
     slot = plot.w / n
     widest = max(text_w(t, str(v), tick) for v in x) + 0.08
@@ -459,20 +427,9 @@ def draw(
     if len(tick_boxes) >= 2 and tick_boxes[-2][0] + tick_boxes[-2][1] + 0.06 > tick_boxes[-1][0]:
         tick_boxes.pop(-2)
     for left, w, lbl in tick_boxes:
-        text_box(
-            t,
-            slide,
-            left,
-            plot.bottom + 0.04,
-            w,
-            tick_lh,
-            lbl,
-            size=tick,
-            color=t.gray,
-            align=PP_ALIGN.CENTER,
-        )
+        below_tick(t, slide, plot, left, w, lbl)
     if x_title:
-        x_axis_title(t, slide, plot, plot.bottom + 0.04 + tick_lh, x_title, t.layout.left, t.layout.left + area_w)
+        x_axis_title(t, slide, plot, plot.bottom + x_axis_h(t), x_title, t.layout.left, t.layout.left + area_w)
     if annotations and boxes:
         targets = _targets(plot, lo, hi, x, series, annotations)
         for ann, (gx, y1, y2) in zip(annotations, targets, strict=True):
@@ -480,7 +437,7 @@ def draw(
             if abs(y1 - y2) > 1e-6:
                 seg(t, slide, gx, y1, gx, y2, color=acol, weight=_GAP_ARROW_PT, arrow=True, start_arrow=True)
             else:
-                badge(t, slide, gx, y1, "", d=0.10, fs=label_fs, fill=acol, line_color=t.white)
+                badge(t, slide, gx, y1, "", d=t.plot.line_dot_d, fs=label_fs, fill=acol, line_color=t.white)
         # 引線與框畫在全部的點之後，後一個標註的點不會蓋在前一個框上
         for ann, (gx, y1, y2), (bx, by, bw, bh) in zip(annotations, targets, boxes, strict=True):
             draw_callout(t, slide, bx, by, bw, bh, (gx, (y1 + y2) / 2), _lines(ann), ann.get("kind") or "red")
@@ -500,7 +457,7 @@ def _outline(kw: Mapping[str, Any]) -> str:
         rows.append(row)
     out = [md_table(rows)]
     if kw.get("refs"):
-        out.append("參考線：" + "、".join(f"{r['label']}（{r['at']}）" for r in kw["refs"]))
+        out.append(refs_outline(kw["refs"]))
     if kw.get("annotations"):
         out.append(
             "標註："
@@ -520,10 +477,8 @@ _VALUES = {"type": "array", "items": {"type": ["number", "null"]}}
 
 
 def _floor(t: Theme, kw: Mapping[str, Any], ctx: Context) -> float:
-    top = (TITLE_H if kw.get("y_title") else 0.0) + (0.1 if kw.get("refs") else 0.0)
-    x_h = 0.04 + line_h(t, t.size("stat", "tick")) + (TITLE_H if kw.get("x_title") else 0.0)
-    lo, hi, step = _range(kw)
-    return floor_of(t, kw, ctx, top + x_h + plot_min_h(t, lo, hi, step))
+    head = y_head_h(t, kw.get("y_title"), kw.get("refs"))
+    return floor_of(t, kw, ctx, head + x_axis_h(t, kw.get("x_title")) + plot_min_h(t, *_range(kw)))
 
 
 BLOCK = Block(
@@ -563,7 +518,7 @@ BLOCK = Block(
     outline=_outline,
     check=_check,
     height=height_of,
-    side=lambda t, kw: side_width(t, kw["side"]) if kw.get("side") else 0.0,
+    side=side_need,
     floor=_floor,
     data=True,
     exhibit=True,

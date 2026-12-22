@@ -2,7 +2,7 @@
 
 - 契約：區塊宣告的下限，畫在那麼矮的高度裡一定放得下（`test_every_declared_floor_is_enough_to_draw`），
   高度隨配到的份額單調不減（`test_planned_height_never_shrinks_as_the_share_grows`）。
-- 配高：各區塊取同一個水位，高度是 `max(下限, 水位下畫得出的高度)`；解唯一、單調，沒有下限時就是從前的分配。
+- 配高：各區塊取同一個水位，高度是 `max(下限, 水位下畫得出的高度)`；解唯一、單調；沒有下限時，撐滿配額的區塊均分。
 - 放不下：單一區塊比整頁還高，由區塊自己說出改法；下限加起來放不下，由引擎點名占高度的區塊並停下。
 """
 
@@ -20,7 +20,7 @@ from pptx.util import Emu
 
 from deckstyle import design, engine, lint
 from deckstyle.blocks import REGISTRY, Context, floor_height, planned_height
-from deckstyle.draw import _NOTE_GAP_MIN, stack_need
+from deckstyle.draw import stack_need
 from deckstyle.spec import SpecError, slides_of
 from deckstyle.theme import Theme
 
@@ -52,28 +52,6 @@ def _alloc(
     return engine._shares(theme, main, avail, GAP, engine._floors(theme, main, ctx) if floors is None else floors)
 
 
-def _legacy_shares(theme: Theme, main: list[tuple[str, dict[str, Any]]], avail: float) -> list[float]:
-    """下限功能之前的分配演算法（逐步結算）：沒有下限時，水位解必須與它相同。"""
-    fixed = {
-        i: planned_height(theme, k, kw, avail) for i, (k, kw) in enumerate(main) if REGISTRY[k].placement == "fixed"
-    }
-    rem = max(0.5, avail - sum(fixed.values()) - GAP * max(0, len(main) - 1))
-    out = dict(fixed)
-    pending = [i for i in range(len(main)) if i not in fixed]
-    while pending:
-        each = rem / len(pending)
-        small = {i: v for i in pending if (v := planned_height(theme, *main[i], each)) < each - 1e-6}
-        if not small:
-            break
-        for i, v in small.items():
-            out[i] = v
-            rem -= v
-            pending.remove(i)
-    for i in pending:
-        out[i] = rem / len(pending)
-    return [out[i] for i in range(len(main))]
-
-
 def _side_boxes(path: Path, theme: Theme) -> list[Any]:
     """右側卡片欄的文字框，由上而下。"""
     slide = list(Presentation(str(path)).slides)[1]
@@ -88,7 +66,7 @@ def _side_boxes(path: Path, theme: Theme) -> list[Any]:
 def test_stack_need_is_the_notes_plus_the_minimum_gaps(theme: Theme) -> None:
     one = stack_need(theme, 3.0, SIDE3[:1], False)
     three = stack_need(theme, 3.0, SIDE3, False)
-    assert three == pytest.approx(3 * one + 2 * _NOTE_GAP_MIN)
+    assert three == pytest.approx(3 * one + 2 * theme.gaps.notes_min)
     assert stack_need(theme, 3.0, [], False) == 0.0
 
 
@@ -152,23 +130,18 @@ FLOOR_FREE = [
 
 @pytest.mark.parametrize("main", FLOOR_FREE)
 @pytest.mark.parametrize("avail", [3.0, 4.4, 5.15, 8.0])
-def test_without_floors_the_water_level_is_the_previous_allocation(
+def test_without_floors_every_block_sits_at_one_water_level(
     main: list[tuple[str, dict[str, Any]]], avail: float, theme: Theme
 ) -> None:
-    """沒有下限時，水位解和從前逐步結算的分配相同：依內容取高度的區塊拿自己要的，其餘均分。
-
-    從前的分配有個洞：表格在份額下壓不到內容所需的高度時（`planned_height` 比份額高），它仍把份額當成配額，
-    畫出來比配到的高，整頁超出。水位解把這個高度算進去，剩下的才給別人，所以這種頁面兩者不同，改驗新的分配自洽。
-    """
-    new = _alloc(theme, main, avail, floors=[0.0] * len(main))
-    legacy = _legacy_shares(theme, main, avail)
-    if all(planned_height(theme, *m, s) <= s + 1e-6 for m, s in zip(main, legacy, strict=True)):
-        assert new == pytest.approx(legacy, abs=1e-6)
-    else:
-        assert all(planned_height(theme, *m, s) <= s + 1e-6 for m, s in zip(main, new, strict=True))
-        smallest = sum(planned_height(theme, *m, 0.0) for m in main) + GAP * (len(main) - 1)
-        if smallest <= avail:  # 連最矮都放不下的頁面沒有解，交給下限與溢出檢查
-            assert sum(new) + GAP * (len(main) - 1) <= avail + 1e-6
+    """沒有下限時只有一個水位：撐滿配額的圖表拿到的高度就是水位，其餘區塊各取這個水位下畫得出的高度，合計不超過可用高度。"""
+    shares = _alloc(theme, main, avail, floors=[0.0] * len(main))
+    level = max(h for (kind, _), h in zip(main, shares, strict=True) if kind == "chart")
+    for (kind, kw), h in zip(main, shares, strict=True):
+        if REGISTRY[kind].placement != "fixed":
+            assert h == pytest.approx(planned_height(theme, kind, kw, level), abs=1e-6), kind
+    smallest = sum(planned_height(theme, *m, 0.0) for m in main) + GAP * (len(main) - 1)
+    if smallest <= avail:  # 連最矮都放不下的頁面沒有解，交給下限與溢出檢查
+        assert sum(shares) + GAP * (len(main) - 1) <= avail + 1e-6
 
 
 PAGES = [
@@ -335,7 +308,7 @@ def test_declared_floors_are_tight(kind: str, kw: dict[str, Any], theme: Theme, 
     if floor <= 0.0:
         return
     if kind == "flow" and not kw.get("numbered"):
-        return  # 沒有序號徽章時，flow 的下限是留白政策（BOX_AIR_MIN）而非字放不下：再矮一點字仍畫得下
+        return  # 沒有序號徽章時，flow 的下限是留白政策（`box.air-min`）而非字放不下：再矮一點字仍畫得下
     if kind in ("chart", "scatter"):
         return  # 圖的下限是「讀得清楚」的政策（limits.chart-min-*），不是再矮就畫不下：再矮仍畫得出來，只是壓扁
     squeezed = max(0.1, floor - 0.25)

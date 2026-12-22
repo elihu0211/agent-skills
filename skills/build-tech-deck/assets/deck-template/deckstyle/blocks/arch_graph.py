@@ -37,13 +37,8 @@ from ..theme import Theme
 from . import _fields
 from ._arch_edges import SIDES, draw_wire, through, wires
 from ._arch_layout import (
-    BAND_PAD_X,
     DIAMOND_TEXT_W,
-    DOT_INSET,
-    NODE_PAD_Y,
-    PAD_X,
     SILHOUETTES,
-    ZONE_PAD_X,
     Tier,
     badge_drop,
     band_label_w,
@@ -59,7 +54,6 @@ from ._arch_layout import (
 )
 from ._base import (
     ALIGN,
-    DOT_D,
     NODE_ALIGNS,
     TXT,
     Block,
@@ -69,8 +63,6 @@ from ._base import (
     side_floor,
 )
 from ._diagram import DOT_CHARS, badge_text, draw_dot, draw_pill, pill_box, stop_at_pill
-
-_BADGE_ROW_GAP = 0.04  # 同一張卡片上並排的圓形徽章之間的間距
 
 
 def _zone_line(t: Theme, zone: Mapping[str, Any]) -> RGBColor | None:
@@ -112,7 +104,7 @@ def _draw_band(t: Theme, slide: Any, band: Mapping[str, Any], x: float, y: float
     card(
         t,
         slide,
-        x + BAND_PAD_X,
+        x + t.diagram.frame_pad_x,
         y,
         band_label_w(t, [band]),
         h,
@@ -139,12 +131,14 @@ def _draw_node(t: Theme, slide: Any, nd: Mapping[str, Any], box: Rect, tier: Tie
         _draw_silhouette(t, slide, nd, box, text)
         return
     if nd.get("fields"):
-        _fields.draw(t, slide, nd, box, PAD_X)
+        _fields.draw(t, slide, nd, box, t.box.node_pad_x)
         _draw_badges(t, slide, nd, box)
         return
     pad_top = None
     if drop := badge_drop(t, nd):
-        pad_top = pad_top_below_badge(t, f"節點「{nd['title']}」", nw, nh, drop, PAD_X, NODE_PAD_Y, **text)
+        pad_top = pad_top_below_badge(
+            t, f"節點「{nd['title']}」", nw, nh, drop, t.box.node_pad_x, t.diagram.node_pad_y, **text
+        )
     card(
         t,
         slide,
@@ -154,8 +148,8 @@ def _draw_node(t: Theme, slide: Any, nd: Mapping[str, Any], box: Rect, tier: Tie
         nh,
         nd.get("kind", "gray"),
         valign=MSO_ANCHOR.MIDDLE,
-        pad_x=PAD_X,
-        pad_y=NODE_PAD_Y,
+        pad_x=t.box.node_pad_x,
+        pad_y=t.diagram.node_pad_y,
         pad_top=pad_top,
         align=ALIGN[align],
         **text,
@@ -180,11 +174,11 @@ def _draw_badges(t: Theme, slide: Any, nd: Mapping[str, Any], box: Rect) -> None
     dots = several or ([(badge_text(nd), None)] if badge_text(nd) else [])
     x, y, _, _ = box
     if nd.get("shape") == "decision":
-        x += DOT_D / 2  # 菱形左上角是空的：整個圓放在外框裡
+        x += t.box.badge_d / 2  # 菱形左上角是空的：整個圓放在外框裡
     else:
-        x, y = x + DOT_INSET, y + DOT_INSET
+        x, y = x + t.diagram.badge_inset, y + t.diagram.badge_inset
     for i, (text, kind) in enumerate(dots):
-        cx = x + i * (DOT_D + _BADGE_ROW_GAP)
+        cx = x + i * (t.box.badge_d + t.diagram.badge_row_gap)
         draw_dot(t, slide, cx, y, text, kind or nd.get("kind", "dark"), ring=bool(several))
 
 
@@ -338,7 +332,7 @@ def draw(
             tfs=t.size("arch-graph", "zone_title"),
             bfs=t.size("arch-graph", "zone_body"),
             valign=MSO_ANCHOR.TOP,
-            pad_x=ZONE_PAD_X,
+            pad_x=t.diagram.frame_pad_x,
             pad_y=0.08,
             dash=z.get("dash", False),
             line_color=_zone_line(t, z),
@@ -369,7 +363,7 @@ def draw(
             bfs=layout.tier.body,
             valign=MSO_ANCHOR.MIDDLE,
             align=PP_ALIGN.CENTER,
-            pad_x=PAD_X,
+            pad_x=t.box.node_pad_x,
             pad_y=0.0,
         )
 
@@ -390,7 +384,7 @@ def draw(
     )
     pills = {nid: _pill_of(t, nd, node_boxes[nid]) for nid, nd in nodes_by_id.items()}
     for wire in through(routed, gate_boxes, node_boxes):
-        ends = stop_at_pill(wire.points, pills[wire.edge["from"]], pills[wire.edge["to"]])
+        ends = stop_at_pill(wire.points, pills[wire.edge["from"]], pills[wire.edge["to"]], t.diagram.edge_inset)
         draw_wire(t, slide, replace(wire, points=ends))
 
     # 4. 右側結構化論證面板（side_thesis）

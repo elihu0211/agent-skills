@@ -10,18 +10,16 @@ import statistics
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from pptx.enum.text import MSO_ANCHOR, PP_ALIGN
+from pptx.enum.text import PP_ALIGN
 
 from ..draw import badge, rect, seg, text_box
 from ..outline import md_table, md_titled
 from ..schema import NUM, STR
 from ..spec import SpecError
 from ..theme import Theme
-from ._base import TXT, Block, Context, side_width
+from ._base import TXT, Block, Context, check_unique, side_need
 from ._plot import (
-    PAD,
     REFS,
-    TITLE_H,
     Plot,
     axis_title,
     box_of,
@@ -36,18 +34,20 @@ from ._plot import (
     line_h,
     need_height,
     put_side,
+    refs_outline,
     refs_reserve,
     resolve_axis,
+    row_text,
     text_w,
     tick_label_w,
     tint_of,
     value_text,
     y_axis,
+    y_head_h,
 )
 
 _STATS = ("low", "q1", "median", "q3", "high")
-_OUT_D = 0.09
-_MAX_BOX_W = 0.9
+#: 原始數值至少幾筆：再少，四分位數只是在點與點之間內插
 _MIN_VALUES = 5
 
 
@@ -75,9 +75,7 @@ def _stats(g: Mapping[str, Any]) -> dict[str, Any]:
 
 def _check(where: str, kw: Mapping[str, Any]) -> None:
     groups = kw["groups"]
-    labels = [str(g["label"]) for g in groups]
-    if dup := sorted({x for x in labels if labels.count(x) > 1}):
-        raise SpecError(f"{where}：組的名稱重複：{'、'.join(dup)}")
+    check_unique(where, "組的", [g["label"] for g in groups])
     for g in groups:
         name = f"{where} 的「{g['label']}」"
         given = [k for k in _STATS if g.get(k) is not None]
@@ -133,11 +131,8 @@ def draw(
     label_fs, value_fs = t.size("stat", "label"), t.size("stat", "value")
     stats = [_stats(g) for g in groups]
     ylab_w = tick_label_w(t, [lo, hi], fmt)
-    top = y + (TITLE_H if y_title else 0.0) + (0.1 if refs else 0.0)
-    cat_h = line_h(t, label_fs) + 0.06
-    plot = Plot(
-        t.layout.left + ylab_w + PAD, top, area_w - ylab_w - PAD - refs_reserve(t, refs), box_h - (top - y) - cat_h
-    )
+    left, head = ylab_w + t.plot.pad, y_head_h(t, y_title, refs)
+    plot = Plot(t.layout.left + left, y + head, area_w - left - refs_reserve(t, refs), box_h - head - _names_h(t))
     need_height("箱形圖", plot.h, t.limits.chart_min_plot_h)
     if y_title:
         axis_title(t, slide, t.layout.left, y, area_w, y_title)
@@ -154,7 +149,7 @@ def draw(
     )
     y_axis(t, slide, plot, lo, hi, step, fmt, ylab_w)
     slot = plot.w / len(groups)
-    bw = min(_MAX_BOX_W, slot * 0.46)
+    bw = min(t.plot.box_max_w, slot * t.plot.box_frac)
     for k, (g, s) in enumerate(zip(groups, stats, strict=True)):
         kind = g.get("kind") or "blue"
         col, cx = color_of(t, kind), plot.x + (k + 0.5) * slot
@@ -188,30 +183,17 @@ def draw(
             arrow=False,
         )
         for v in s["outliers"]:
-            badge(t, slide, cx, y_of(v), "", d=_OUT_D, fs=label_fs, fill=col, line_color=t.white)
+            badge(t, slide, cx, y_of(v), "", d=t.plot.outlier_d, fs=label_fs, fill=col, line_color=t.white)
         mt = value_text(s["median"], fmt)
-        if (
-            text_w(t, mt, value_fs, bold=True) + 0.1 <= slot * 0.54
-        ):  # 組距太窄放不下中位數的數字就不印，數字仍在替代文字裡
-            text_box(
-                t,
-                slide,
-                cx + bw / 2 + 0.06,
-                y_of(s["median"]) - line_h(t, value_fs) / 2,
-                text_w(t, mt, value_fs, bold=True),
-                line_h(t, value_fs),
-                mt,
-                size=value_fs,
-                color=t.ink,
-                bold=True,
-                anchor=MSO_ANCHOR.MIDDLE,
-            )
+        mw = text_w(t, mt, value_fs, bold=True)
+        if mw + 0.1 <= slot - bw:  # 組距太窄放不下中位數的數字就不印，數字仍在替代文字裡
+            row_text(t, slide, cx + bw / 2 + 0.06, y_of(s["median"]), mw, mt, value_fs)
         w = text_w(t, str(g["label"]), label_fs, bold=True)
         text_box(
             t,
             slide,
             cx - max(w, 0.2) / 2,
-            plot.bottom + 0.04,
+            plot.bottom + t.plot.tick_gap,
             max(w, 0.2),
             line_h(t, label_fs),
             str(g["label"]),
@@ -232,15 +214,20 @@ def _outline(kw: Mapping[str, Any]) -> str:
         rows.append([g["label"], *(f"{s[k]:g}" for k in _STATS), str(len(s["outliers"]))])
     out = [md_table(rows)]
     if kw.get("refs"):
-        out.append("參考線：" + "、".join(f"{r['label']}（{r['at']}）" for r in kw["refs"]))
+        out.append(refs_outline(kw["refs"]))
     if kw.get("side"):
         out.append(md_titled(kw["side"]))
     return "\n\n".join(out)
 
 
+def _names_h(t: Theme) -> float:
+    """繪圖區下方組名列的高（英吋）。"""
+    return line_h(t, t.size("stat", "label")) + 0.06
+
+
 def _floor(t: Theme, kw: Mapping[str, Any], ctx: Context) -> float:
-    top = (TITLE_H if kw.get("y_title") else 0.0) + (0.1 if kw.get("refs") else 0.0)
-    return floor_of(t, kw, ctx, top + line_h(t, t.size("stat", "label")) + 0.06 + t.limits.chart_min_plot_h)
+    head = y_head_h(t, kw.get("y_title"), kw.get("refs"))
+    return floor_of(t, kw, ctx, head + _names_h(t) + t.limits.chart_min_plot_h)
 
 
 BLOCK = Block(
@@ -268,7 +255,7 @@ BLOCK = Block(
     outline=_outline,
     check=_check,
     height=height_of,
-    side=lambda t, kw: side_width(t, kw["side"]) if kw.get("side") else 0.0,
+    side=side_need,
     floor=_floor,
     data=True,
     exhibit=True,

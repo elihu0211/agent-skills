@@ -243,7 +243,11 @@ def test_table_headers_are_not_label_titles(build_spec: Build) -> None:
 
 # ---- 字級表：整份簡報只用幾階，相差零點幾 pt 的字級不再出現 ----
 
-_MULTIPLIERS = {"title_line", "title_tracking", "subtitle_line", "line_em"}
+#: `type` 裡不是字級的值：行高與行距的倍數、字距、段距
+_MULTIPLIERS = {
+    *("title_line", "title_tracking", "subtitle_line", "line_em", "para_gap"),
+    *("line_spacing", "title_spacing", "en_spacing", "body_spacing"),
+}
 
 
 def _walk(shapes: Any) -> Iterator[Any]:

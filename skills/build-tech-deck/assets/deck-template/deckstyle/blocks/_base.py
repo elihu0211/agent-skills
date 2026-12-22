@@ -1,8 +1,8 @@
 """區塊的登記格式（`Block`）、Deck 帶給區塊的同頁值（`Context`），與幾個區塊共用的尺寸與排版輔助。
 
 一個區塊在自己的模組裡宣告一次 `BLOCK = Block(...)`：欄位表（驗證與 JSON Schema 都讀它）、繪圖函式、大綱文字，
-需要時再加欄位表以外的驗證、排版前的高度估算、右側卡片欄寬與類別標籤欄寬。區塊內的局部尺寸（卡片內距、圖內間距）
-留在各模組，跨區塊共用的版面、字級與高度上限在設計參數（`design.yml`）。"""
+需要時再加欄位表以外的驗證、排版前的高度估算、右側卡片欄寬與類別標籤欄寬。版面、字級、間距、內距與高度上限在
+設計參數（`design.yml`），模組裡只留對齊用的微調、演算法的成本與容差。"""
 
 from __future__ import annotations
 
@@ -14,8 +14,8 @@ from typing import Any, Literal
 
 from pptx.enum.text import PP_ALIGN
 
-from ..draw import SIDE_PAD, badge_reserve, card_text_height, stack_need, stack_too_tall
-from ..measure import text_em
+from ..draw import badge_reserve, card_text_height, stack_need, stack_too_tall
+from ..measure import text_em, text_line_h, wrap_count
 from ..spec import SpecError, as_lines
 from ..theme import Theme
 
@@ -76,14 +76,12 @@ NODE_ALIGNS = ("left", "center")
 
 ALIGN = {"left": PP_ALIGN.LEFT, "center": PP_ALIGN.CENTER, "right": PP_ALIGN.RIGHT}
 
-BADGE_GAP = 0.02  # 徽章與卡片文字之間至少留的空白（英吋）
 
-DOT_D = 0.25  # 圓形序號徽章直徑
-
-BOX_AIR = 0.36  # 英吋：流程與卡片方框裡文字上下各留的空白；方框依字數取高度，字少不撐到上限
-BOX_AIR_MIN = 0.08  # 英吋：頁面擠的時候方框壓到的最矮留白（字貼著框但不溢出）；下限用它算，要最大程度放得下內容
-
-EDGE_INSET = 0.03  # 直向連線兩端離節點邊緣的距離
+def check_unique(where: str, what: str, names: Sequence[Any]) -> None:
+    """同一張圖裡的名稱（列、組、折線、點）不可重複：讀者分不出是哪一個，標註也指不到。"""
+    seen = [str(n) for n in names]
+    if dup := sorted({n for n in seen if seen.count(n) > 1}):
+        raise SpecError(f"{where}：{what}名稱重複：{'、'.join(dup)}")
 
 
 def pad_top_below_badge(
@@ -95,7 +93,7 @@ def pad_top_below_badge(
     推了仍放不下就停在建置時，讓作者少放一行或加高，不把標題交給徽章蓋住。`text` 是 `card_text_height` 的文字參數。
     """
     need = card_text_height(t, w, pad_x=pad_x, **text)
-    clear = drop + BADGE_GAP
+    clear = drop + t.box.badge_clear
     if need + clear + pad_y > h:
         raise SpecError(
             f"{what}放不下徽章：文字約 {need:.2f} 吋，徽章占掉卡片上緣 {clear:.2f} 吋，只剩 {h - clear - pad_y:.2f} 吋。"
@@ -106,9 +104,9 @@ def pad_top_below_badge(
 
 
 def content_box_h(
-    t: Theme, items: Sequence[dict[str, Any]], w: float, tfs: float, bfs: float, air: float = BOX_AIR, **text: Any
+    t: Theme, items: Sequence[dict[str, Any]], w: float, tfs: float, bfs: float, air: float, **text: Any
 ) -> float:
-    """一排等寬方框依字最多的那格取高度：文字高加上下各 `air` 的留白（預設 `BOX_AIR`，擠的時候用 `BOX_AIR_MIN`）。
+    """一排等寬方框依字最多的那格取高度：文字高加上下各 `air` 的留白（平常取 `box.air`，擠的時候取 `box.air-min`）。
     `text` 是 `card_text_height` 的其餘參數。"""
     bullet = text.pop("bullet", False)
     need = max(
@@ -118,7 +116,14 @@ def content_box_h(
     return need + 2 * air
 
 
-SIDE_MIN = 2.0  # 卡片欄最窄（英吋）：字很少時也留得出卡片的樣子
+def lists_h(t: Theme, cells: Sequence[Any], size: float, width: float, space: float, bullet: str = "") -> float:
+    """並排幾欄條列裡最高那一欄的文字高（英吋）：折行照 `width` 估，`space` 是段距（pt），`bullet` 是每條前面的符號。"""
+    lh = text_line_h(t, size)
+    columns = [as_lines(c) for c in cells]
+    return max(
+        (sum(wrap_count(bullet + s, size, width) for s in c) * lh + max(0, len(c) - 1) * space / 72 for c in columns),
+        default=0.0,
+    )
 
 
 def side_col(
@@ -176,11 +181,14 @@ def _side_lines(
         mark = "・" if bullet else ""
         cut = badge_reserve(t, item["badge"], t.type.panel_title)[2] if item.get("badge") else 0.0  # 標題右側讓給徽章
         title = str(item.get("title", ""))
-        out.append((text_em(title) * t.type.panel_title * bold / 72 + 2 * SIDE_PAD + cut, title))
+        out.append((text_em(title) * t.type.panel_title * bold / 72 + 2 * t.box.side_pad + cut, title))
         for line in as_lines(item.get("body")):
             em = text_em(mark + line.replace("**", "")) * t.type.panel_body
             out.append(
-                (em * ((1 + t.lint.bold_extra) if "**" in line else 1) / 72 + 2 * SIDE_PAD, line.replace("**", ""))
+                (
+                    em * ((1 + t.lint.bold_extra) if "**" in line else 1) / 72 + 2 * t.box.side_pad,
+                    line.replace("**", ""),
+                )
             )
     if it is not None:
         cap = t.size("shots", "caption")
@@ -195,7 +203,12 @@ def side_width(
 ) -> float:
     """卡片欄放得下每一行（卡片標題、說明與大圖圖說）不折行的最小寬度（英吋），照 lint 的估寬與安全係數算。"""
     widths = [w for w, _ in _side_lines(t, side, it, bullet)]
-    return max(SIDE_MIN, max(widths, default=0.0) / t.lint.safety + 0.05)
+    return max(t.box.side_min, max(widths, default=0.0) / t.lint.safety + 0.05)
+
+
+def side_need(t: Theme, kw: Mapping[str, Any]) -> float:
+    """帶 `side` 欄位的區塊要多寬的卡片欄（`Block.side`）；沒寫 `side` 回 0。"""
+    return side_width(t, kw["side"]) if kw.get("side") else 0.0
 
 
 def side_longest(t: Theme, side: Sequence[dict[str, Any]], bullet: bool = False) -> tuple[str, float]:

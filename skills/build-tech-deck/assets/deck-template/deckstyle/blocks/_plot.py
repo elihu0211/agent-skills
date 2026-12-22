@@ -1,8 +1,9 @@
 """統計圖共用的繪圖區：座標換算、好讀的刻度、軸與格線、右側卡片欄，以及規格裡常見的數值檢查。
 
-統計圖區塊（區間圖、直方圖、箱形圖、折線帶圖、目標達成圖、熱圖、診斷散佈圖）和 `scatter` 一樣用形狀畫：每個形狀的位置
-都由規格裡的數值換算，不手擺，所以刻度、參考線與資料點永遠對得上。這裡只放「換算與畫軸」，各區塊自己決定畫什麼。
-字級讀 `design.yml` 的 `blocks.stat`（`axis`、`tick`、`label`、`value`）。
+統計圖區塊（區間圖、直方圖、箱形圖、折線帶圖、目標達成圖、熱圖、診斷散佈圖）與 `scatter` 用形狀畫：每個形狀的位置
+都由規格裡的數值換算，不手擺，所以刻度、參考線與資料點永遠對得上。這裡只放「換算與畫軸」，各區塊自己決定畫什麼；
+原生圖表（`chart`）也用這裡的卡片欄版面、數字寫法與參考線。字級讀 `design.yml` 的 `blocks.stat`（`axis`、`tick`、
+`label`、`value`），留白、粗細與列高讀 `plot`。
 """
 
 from __future__ import annotations
@@ -15,18 +16,17 @@ from typing import Any
 
 from pptx.enum.text import MSO_ANCHOR, PP_ALIGN
 
-from ..draw import alt_text, badge_reserve, card_stack, line, rect, seg, text_box
-from ..measure import text_em
+from ..draw import alt_text, badge_reserve, card_stack, kind_line, line, pill, pill_kind, rect, seg, text_box
+from ..measure import one_line_w
+from ..schema import NUM, STR
 from ..spec import SpecError
 from ..theme import Theme
 from ._base import Context, side_col, side_floor
-from .chart import _draw_column_refs, _value_text
 
-PAD = 0.10  # 軸標籤與繪圖區之間
-TITLE_H = 0.30  # 軸名稱列
-TICK_H = 0.26  # 橫軸刻度列
-GAP_X = 0.14  # 標籤欄與繪圖區之間
-_TICK_GAP = 0.0  # 相鄰橫軸刻度字框之間至少留的空隙；字框已含左右各 0.05 的內距，框相接時字距仍有 0.1
+_INTERVALS = 5  # 數值軸大約分成幾段：間距取不小於「範圍除以它」的好讀數字
+_TICK_PAD = 0.1  # 刻度字框比字寬多的留白（左右合計）：相鄰兩框相接時，字與字之間仍有這麼遠
+_REFS_HEAD = 0.1  # 有水平參考線時，繪圖區上緣多留的高：線端的徽章比線高
+_REF_REACH = 0.08  # 水平參考線伸出繪圖區右緣多少，再接徽章
 
 
 @dataclass(frozen=True)
@@ -60,7 +60,7 @@ def line_h(t: Theme, size: float) -> float:
 
 def text_w(t: Theme, text: str, size: float, bold: bool = False) -> float:
     """一段字畫出來所需的框寬（英吋）：與零折行檢查同一個估法，框寬照此給就不會折行。"""
-    return text_em(text) * size / 72 * ((1 + t.lint.bold_extra) if bold else 1) / t.lint.safety + 0.04
+    return one_line_w(t, text, size, bold) + 0.04
 
 
 def color_of(t: Theme, kind: str | None) -> Any:
@@ -92,11 +92,11 @@ def nice_step(raw: float) -> float:
     return next(m * mag for m in (1, 2, 5, 10) if m * mag >= raw - 1e-12)
 
 
-def nice_range(lo: float, hi: float, n: int = 5) -> tuple[float, float, float]:
+def nice_range(lo: float, hi: float) -> tuple[float, float, float]:
     """把資料範圍外擴成好讀的刻度範圍，回 `(軸下限, 軸上限, 刻度間距)`。"""
     if hi <= lo:
         hi = lo + 1.0
-    step = nice_step((hi - lo) / n)
+    step = nice_step((hi - lo) / _INTERVALS)
     return math.floor(lo / step + 1e-9) * step, math.ceil(hi / step - 1e-9) * step, step
 
 
@@ -107,24 +107,19 @@ def ticks_of(lo: float, hi: float, step: float) -> list[float]:
     return [round(k * step, 10) for k in range(first, last + 1)]
 
 
-def resolve_axis(
-    values: Sequence[float], vmin: float | None, vmax: float | None, *, zero: bool = False, n: int = 5
-) -> tuple[float, float, float]:
-    """數值軸的 `(下限, 上限, 刻度間距)`：規格寫了 `vmin`、`vmax` 就照寫的（再取好讀的間距），沒寫就由資料外擴。
-    `zero=True` 時範圍一定含 0（長條、目標達成圖）。"""
+def resolve_axis(values: Sequence[float], vmin: float | None, vmax: float | None) -> tuple[float, float, float]:
+    """數值軸的 `(下限, 上限, 刻度間距)`：規格寫了 `vmin`、`vmax` 就照寫的（再取好讀的間距），沒寫就由資料外擴。"""
     lo, hi = min(values), max(values)
-    if zero:
-        lo, hi = min(lo, 0.0), max(hi, 0.0)
     if hi == lo:
         hi = lo + 1.0
-    lo2, hi2, _step = nice_range(lo, hi + (hi - lo) * 0.04, n)
+    lo2, hi2, _step = nice_range(lo, hi + (hi - lo) * 0.04)
     if vmin is not None:
         lo2 = float(vmin)
     if vmax is not None:
         hi2 = float(vmax)
     if not lo2 < hi2:
         raise SpecError(f"數值軸的範圍 {lo2:g}–{hi2:g} 不成立：vmin 須小於 vmax")
-    return lo2, hi2, nice_step((hi2 - lo2) / n)
+    return lo2, hi2, nice_step((hi2 - lo2) / _INTERVALS)
 
 
 def check_axis_args(where: str, kw: Mapping[str, Any]) -> None:
@@ -142,8 +137,26 @@ def check_numbers(where: str, name: str, values: Sequence[Any], *, allow_none: b
             raise SpecError(f"{where}：{name} 只能是數字（拿到 {v!r}）；位置由數值算出，不手擺")
 
 
+#: 散佈圖的軸：名稱（含單位）與選填的範圍
+AXIS = {
+    "type": "object",
+    "properties": {"title": STR, "range": {"type": "array", "items": NUM, "minItems": 2, "maxItems": 2}},
+    "required": ["title"],
+    "additionalProperties": False,
+}
+
+
+def check_axis(where: str, kw: Mapping[str, Any], key: str) -> None:
+    """`x_axis`、`y_axis` 的寫法（同 `AXIS`）；範圍須由小到大。"""
+    axis, name = kw[key], key.replace("_", "-")
+    if not isinstance(axis, Mapping) or not isinstance(axis.get("title"), str) or set(axis) - {"title", "range"}:
+        raise SpecError(f"{where}：{name} 須寫成 {{title: 軸名（含單位）, range: [下限, 上限]（選填）}}")
+    if "range" in axis and not (len(axis["range"]) == 2 and axis["range"][0] < axis["range"][1]):
+        raise SpecError(f"{where}：{name}.range 須為 [下限, 上限] 且下限小於上限：{axis['range']!r}")
+
+
 def check_refs(where: str, refs: Sequence[Mapping[str, Any]] | None, lo: float, hi: float) -> None:
-    """水平參考線必須落在軸的範圍內。"""
+    """參考線必須落在軸的範圍內。"""
     for r in refs or ():
         if not lo <= float(r["at"]) <= hi:
             raise SpecError(
@@ -159,22 +172,23 @@ def refs_reserve(t: Theme, refs: Sequence[Mapping[str, Any]] | None) -> float:
     if not refs:
         return 0.0
     size = t.size("chart", "text")
-    return max(badge_reserve(t, r["label"], size)[0] for r in refs) + 0.16
+    return max(badge_reserve(t, r["label"], size)[0] for r in refs) + 2 * _REF_REACH
 
 
 def draw_refs(t: Theme, slide: Any, plot: Plot, refs: Sequence[Mapping[str, Any]] | None, lo: float, hi: float) -> None:
-    if refs:
-        _draw_column_refs(
-            t,
-            slide,
-            [dict(r) for r in refs],
-            plot_x=plot.x,
-            plot_w=plot.w,
-            plot_top=plot.y,
-            plot_bottom=plot.bottom,
-            lo=lo,
-            hi=hi,
-        )
+    """水平參考線：依數值換算高度，畫橫跨繪圖區的虛線，線的右端接一枚同色判定徽章寫標籤。"""
+    size = t.size("chart", "text")
+    for r in refs or ():
+        y, x = plot.py(float(r["at"]), lo, hi), plot.right + _REF_REACH
+        kind = r.get("kind", "red")
+        bw, bh, _ = badge_reserve(t, r["label"], size)
+        seg(t, slide, plot.x, y, x, y, color=kind_line(t, kind), weight=t.plot.ref_pt, dash=True, arrow=False)
+        pill(t, slide, x, y - bh / 2, bw, bh, r["label"], kind=pill_kind(kind), fs=min(t.type.label, size))
+
+
+def refs_outline(refs: Sequence[Mapping[str, Any]], what: str = "參考線") -> str:
+    """大綱裡的參考線（或標線）：名稱與數值。"""
+    return f"{what}：" + "、".join(f"{r['label']}（{r['at']}）" for r in refs)
 
 
 # ---- 版面：圖與右側卡片欄 ----
@@ -209,7 +223,58 @@ def height_of(t: Theme, _kw: Mapping[str, Any], share: float) -> float:
     return min(share, t.limits.chart_max_h)
 
 
+# ---- 單行字 ----
+
+
+def row_text(
+    t: Theme,
+    slide: Any,
+    x: float,
+    cy: float,
+    w: float,
+    text: str,
+    size: float,
+    *,
+    color: Any = None,
+    bold: bool = True,
+    align: PP_ALIGN = PP_ALIGN.LEFT,
+) -> None:
+    """一行字，垂直置中在 `cy`：列名、數字與線尾名稱都這樣對齊它們旁邊的圖形。"""
+    h = line_h(t, size)
+    text_box(
+        t, slide, x, cy - h / 2, w, h, text, size=size, color=color, bold=bold, align=align, anchor=MSO_ANCHOR.MIDDLE
+    )
+
+
+def tick_w(t: Theme, text: str) -> float:
+    """橫軸一個刻度字框的寬（英吋）。"""
+    return text_w(t, text, t.size("stat", "tick")) + _TICK_PAD
+
+
+def below_tick(t: Theme, slide: Any, plot: Plot, left: float, w: float, text: str) -> None:
+    """繪圖區下緣的刻度字，置中在 `(left, w)`。"""
+    tick = t.size("stat", "tick")
+    y = plot.bottom + t.plot.tick_gap
+    text_box(t, slide, left, y, w, line_h(t, tick), text, size=tick, color=t.gray, align=PP_ALIGN.CENTER)
+
+
+def tick_mark(t: Theme, slide: Any, plot: Plot, cx: float, text: str) -> None:
+    """橫軸的一個刻度字，置中在 `cx`。"""
+    w = tick_w(t, text)
+    below_tick(t, slide, plot, cx - w / 2, w, text)
+
+
 # ---- 軸與格線 ----
+
+
+def x_axis_h(t: Theme, title: Any = None) -> float:
+    """繪圖區下方要留的高（英吋）：刻度列，有軸名時再加軸名列。"""
+    return t.plot.tick_gap + line_h(t, t.size("stat", "tick")) + (t.plot.title_h if title else 0.0)
+
+
+def y_head_h(t: Theme, title: Any, refs: Any) -> float:
+    """繪圖區上方要留的高（英吋）：縱軸名稱列與水平參考線的徽章。"""
+    return (t.plot.title_h if title else 0.0) + (_REFS_HEAD if refs else 0.0)
 
 
 def y_axis(
@@ -221,20 +286,17 @@ def y_axis(
     step: float,
     fmt: str,
     label_w: float,
-    *,
-    grid: bool = True,
 ) -> None:
     """縱向數值軸：每個刻度一條淡格線，刻度值靠右對齊貼在繪圖區左側。"""
     tick = t.size("stat", "tick")
     th = line_h(t, tick)
     for v in ticks_of(lo, hi, step):
         yy = plot.py(v, lo, hi)
-        if grid:
-            line(t, slide, plot.x, yy, plot.w)
+        line(t, slide, plot.x, yy, plot.w)
         text_box(
             t,
             slide,
-            plot.x - PAD - label_w,
+            plot.x - t.plot.pad - label_w,
             yy - th / 2,
             label_w,
             th,
@@ -252,57 +314,57 @@ def fit_step(t: Theme, plot: Plot, lo: float, hi: float, step: float, fmt: str) 
     刻度字的寬由數值與格式決定、繪圖區的寬要等版面算完才知道（列名與數字欄先占掉），所以間距在畫的當下依實際寬度選，
     而不是畫完再靠 lint 抓。剩兩個刻度時不再往上換（兩端的字距由繪圖區寬決定，不是刻度太密）。
     """
-    tick = t.size("stat", "tick")
 
     def collides(s: float) -> bool:
         spans = []
         for v in ticks_of(lo, hi, s):
-            half = (text_w(t, value_text(v, fmt), tick) + 0.1) / 2  # 與 `x_axis` 畫的字框同寬
+            half = tick_w(t, value_text(v, fmt)) / 2
             spans.append((plot.px(v, lo, hi) - half, plot.px(v, lo, hi) + half))
-        return any(nxt[0] < cur[1] + _TICK_GAP for cur, nxt in itertools.pairwise(spans))
+        return any(nxt[0] < cur[1] for cur, nxt in itertools.pairwise(spans))
 
     while len(ticks_of(lo, hi, step)) > 2 and collides(step):
         step = nice_step(step * 1.01)
     return step
 
 
-def x_axis(
-    t: Theme, slide: Any, plot: Plot, lo: float, hi: float, step: float, fmt: str, *, grid: bool = False
-) -> float:
+def x_axis(t: Theme, slide: Any, plot: Plot, lo: float, hi: float, step: float, fmt: str) -> float:
     """橫向數值軸：刻度值置中在每個刻度下方，回傳刻度列的底（軸名稱接在它下面）。
 
     繪圖區窄到相鄰刻度字會互壓時，自動改用較大的刻度間距（`fit_step`），刻度變少但每個都讀得到。
     """
-    tick = t.size("stat", "tick")
-    th = line_h(t, tick)
     for v in ticks_of(lo, hi, fit_step(t, plot, lo, hi, step, fmt)):
-        xx = plot.px(v, lo, hi)
-        if grid:
-            line(t, slide, xx, plot.y, 0.0, vertical=True, h=plot.h)
-        w = text_w(t, value_text(v, fmt), tick) + 0.1
-        text_box(
-            t,
-            slide,
-            xx - w / 2,
-            plot.bottom + 0.04,
-            w,
-            th,
-            value_text(v, fmt),
-            size=tick,
-            color=t.gray,
-            align=PP_ALIGN.CENTER,
-        )
-    return plot.bottom + 0.04 + th
+        tick_mark(t, slide, plot, plot.px(v, lo, hi), value_text(v, fmt))
+    return plot.bottom + x_axis_h(t)
 
 
-def axis_title(t: Theme, slide: Any, x: float, y: float, w: float, text: str, align: PP_ALIGN = PP_ALIGN.LEFT) -> None:
-    size = t.size("stat", "axis")
-    text_box(t, slide, x, y, w, TITLE_H - 0.04, text, size=size, color=t.ink, bold=True, align=align)
+def axis_title(
+    t: Theme,
+    slide: Any,
+    x: float,
+    y: float,
+    w: float,
+    text: str,
+    align: PP_ALIGN = PP_ALIGN.LEFT,
+    size: float | None = None,
+) -> None:
+    """軸名列；`size` 省略時取統計圖的軸名字級。"""
+    size = size or t.size("stat", "axis")
+    text_box(t, slide, x, y, w, t.plot.title_h - 0.04, text, size=size, color=t.ink, bold=True, align=align)
+
+
+def label_text(v: float, fmt: str) -> str:
+    """PowerPoint 照數字格式 `fmt` 大約會印成的字：看小數位、百分比與千分位。"""
+    if fmt == "General":
+        return f"{v:g}"
+    head = fmt.split(";")[0]
+    decimals = len(head.split(".")[1].rstrip("%").replace("#", "0")) if "." in head else 0
+    pct = "%" in fmt
+    return f"{v * 100 if pct else v:{',' if ',' in head else ''}.{decimals}f}" + ("%" if pct else "")
 
 
 def value_text(v: float, fmt: str) -> str:
     """統計圖上的數字：負號用「−」（與全簡報一致），格式以 `+` 開頭時正數帶 `+`；位數與千分位照 `fmt`。"""
-    text = _value_text(v, fmt)
+    text = label_text(v, fmt)
     if not text.strip("-+0.,%"):
         return text.lstrip("-+")  # 四捨五入成 0 的不帶正負號
     if text.startswith("-"):
@@ -330,11 +392,11 @@ def frame(t: Theme, slide: Any, plot: Plot, alt: str) -> Any:
     return box
 
 
-def plot_min_h(t: Theme, lo: float, hi: float, step: float, floor: float | None = None) -> float:
+def plot_min_h(t: Theme, lo: float, hi: float, step: float) -> float:
     """繪圖區的最矮高度：不低於 `limits.chart-min-plot-h`（再矮就看不清楚），縱軸每個刻度要有一行字的位置，
     刻度多時再往上加，否則相鄰刻度字互壓。"""
     gaps = len(ticks_of(lo, hi, step)) - 1
-    return max(t.limits.chart_min_plot_h if floor is None else floor, gaps * line_h(t, t.size("stat", "tick")))
+    return max(t.limits.chart_min_plot_h, gaps * line_h(t, t.size("stat", "tick")))
 
 
 def need_height(where: str, plot_h: float, minimum: float = 0.6) -> None:
@@ -355,11 +417,8 @@ def alt_summary(rows: Sequence[str], limit: int = 12) -> str:
 
 # ---- 無碰撞標註配置與繪製 ----
 
-_CALLOUT_PAD_X = 0.07
-_CALLOUT_PAD_Y = 0.04
 _CALLOUT_MARGIN = 0.06  # 標註框與繪圖區邊緣
 _CALLOUT_LINE_PAD = 0.05  # 標註框與資料線
-_CALLOUT_LEADER = 0.14  # 標註框與它指的點至少隔這麼遠，點與箭頭才看得到
 
 
 def _seg_hits_box(x1: float, y1: float, x2: float, y2: float, box: tuple[float, float, float, float]) -> bool:
@@ -428,7 +487,7 @@ def callout_size(t: Theme, lines: Sequence[str]) -> tuple[float, float]:
     fs = t.size("stat", "tick")
     inner_w = max(text_w(t, ln, fs, bold=True) for ln in lines)
     line_step = fs / 72.0 * t.type.line_em
-    return inner_w + 2 * _CALLOUT_PAD_X, len(lines) * line_step + 2 * _CALLOUT_PAD_Y + 0.02
+    return inner_w + 2 * t.plot.callout_pad_x, len(lines) * line_step + 2 * t.plot.callout_pad_y + 0.02
 
 
 def place_callout(
@@ -437,13 +496,14 @@ def place_callout(
     box_h: float,
     target: tuple[float, float],
     *,
+    gap: float,
     segments: Sequence[tuple[float, float, float, float]],
     band_spans: Sequence[tuple[float, float, float]] = (),
     occupied: Sequence[tuple[float, float, float, float]] = (),
 ) -> tuple[float, float] | None:
     """在繪圖區內找不遮擋資料線、色帶與既有標註的標註框位置 `(bx, by)`。
 
-    框一定留在繪圖區內、不蓋住它指的點：框比繪圖區大就停下，每個位置都蓋到點則回 `None`。
+    框一定留在繪圖區內、離它指的點至少 `gap`：框比繪圖區大就停下，每個位置都蓋到點則回 `None`。
     """
     margin = _CALLOUT_MARGIN
     if box_w > plot.w - 2 * margin or box_h > plot.h - 2 * margin:
@@ -481,7 +541,6 @@ def place_callout(
         s for s in segments if math.hypot(s[0] - tx, s[1] - ty) > 0.06 and math.hypot(s[2] - tx, s[3] - ty) > 0.06
     ]
     occ_pad, line_pad = 0.06, _CALLOUT_LINE_PAD
-    gap = _CALLOUT_LEADER
     cands = [
         (bx, by) for bx, by in cands if not (bx - gap < tx < bx + box_w + gap and by - gap < ty < by + box_h + gap)
     ]
@@ -550,10 +609,10 @@ def draw_callout(
     text_box(
         t,
         slide,
-        bx + _CALLOUT_PAD_X,
-        by + _CALLOUT_PAD_Y,
-        bw - 2 * _CALLOUT_PAD_X,
-        bh - 2 * _CALLOUT_PAD_Y,
+        bx + t.plot.callout_pad_x,
+        by + t.plot.callout_pad_y,
+        bw - 2 * t.plot.callout_pad_x,
+        bh - 2 * t.plot.callout_pad_y,
         list(lines),
         size=t.size("stat", "tick"),
         color=text_col,

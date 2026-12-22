@@ -12,7 +12,7 @@ from pptx.enum.text import MSO_ANCHOR, PP_ALIGN
 from pptx.util import Inches
 
 from ..draw import alt_text, card_stack, rect, split, stack_need, text_box
-from ..measure import line_height
+from ..measure import text_line_h
 from ..outline import md_titled
 from ..schema import BOOL, NUM, STR
 from ..spec import SpecError
@@ -112,9 +112,9 @@ def draw(
     side_w = side_col(t, side, ctx.side_min)  # 卡片欄取文字所需與同頁最寬者，截圖拿走其餘
     gap_side = t.layout.side_gap if has_side else 0.0
     area_w = t.layout.width - (side_w + gap_side if has_side else 0.0)
-    cap = cap_h if cap_h is not None else (0.78 if len(items) >= 3 else 0.56)
+    cap = cap_h or (t.shots.caption_h_dense if len(items) >= 3 else t.shots.caption_h)
     used = 0.0
-    for (ix, cw), it in zip(split(t.layout.left, area_w, len(items), 0.24), items, strict=True):
+    for (ix, cw), it in zip(split(t.layout.left, area_w, len(items), t.gaps.shots), items, strict=True):
         path = _asset(ctx.assets, it["image"])
         full, aspect = _shot_aspect(path, it)
         iw = cw
@@ -124,7 +124,15 @@ def draw(
             iw = ih / aspect
         _shot_picture(t, slide, path, it, (ix, y, iw, ih), aspect, full)
         text_box(
-            t, slide, ix, y + ih + 0.08, iw, cap - 0.08, _shot_label(it), size=t.size("shots", "caption"), color=t.gray
+            t,
+            slide,
+            ix,
+            y + ih + t.shots.caption_gap,
+            iw,
+            cap - t.shots.caption_gap,
+            _shot_label(it),
+            size=t.size("shots", "caption"),
+            color=t.gray,
         )
         used = max(used, ih + cap)
     if has_side:
@@ -142,14 +150,14 @@ def _figure_cap_h(t: Theme, it: dict[str, Any], cap_h: float | None) -> float:
     if cap_h is not None:
         return cap_h
     n = len(_figure_caption_lines(it))
-    return n * line_height(t.size("shots", "caption"), t.type.line_em, 1.15) + (n - 1) * 4.0 / 72.0
+    return n * text_line_h(t, t.size("shots", "caption")) + (n - 1) * 4.0 / 72.0
 
 
 def figure_caption_h(t: Theme, cap_h: float | None = None) -> float:
-    """沒有側欄的大圖，圖說占的高度：與圖隔 0.08 吋，再加一行圖說。`cap_h` 有寫就用它。"""
+    """沒有側欄的大圖，圖說占的高度：與圖的距離加一行圖說。`cap_h` 有寫就用它。"""
     if cap_h is not None:
         return cap_h
-    return 0.08 + line_height(t.size("shots", "caption"), t.type.line_em, 1.15)
+    return t.shots.caption_gap + text_line_h(t, t.size("shots", "caption"))
 
 
 def figure_slot(
@@ -175,7 +183,7 @@ def _figure_cap_gap(t: Theme) -> float:
 
     圖說沒有上緣線，只隔一個卡片間距會被讀成最後一張卡片的內文；多留一行才看得出它是圖的說明。
     """
-    return t.layout.stack_gap + line_height(t.size("shots", "caption"), t.type.line_em, 1.15)
+    return t.layout.stack_gap + text_line_h(t, t.size("shots", "caption"))
 
 
 def _floor(t: Theme, kw: Mapping[str, Any], ctx: Context) -> float:
@@ -227,9 +235,9 @@ def _figure(
             t,
             slide,
             lay.left,
-            y + ih + 0.08,
+            y + ih + t.shots.caption_gap,
             iw,
-            cap - 0.08,
+            cap - t.shots.caption_gap,
             _shot_label(it),
             size=t.size("shots", "caption"),
             color=t.gray,
@@ -271,9 +279,9 @@ def _figure(
         t,
         slide,
         ix,
-        y + ih + 0.08,
+        y + ih + t.shots.caption_gap,
         iw,
-        cap - 0.08,
+        cap - t.shots.caption_gap,
         _shot_label(it),
         size=t.size("shots", "caption"),
         color=t.gray,

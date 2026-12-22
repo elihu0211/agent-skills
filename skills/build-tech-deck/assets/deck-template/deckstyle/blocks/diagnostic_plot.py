@@ -13,16 +13,16 @@ from pptx.enum.text import MSO_ANCHOR, PP_ALIGN
 
 from ..draw import badge, seg, text_box
 from ..outline import md_table, md_titled
-from ..schema import NUM, STR
+from ..schema import STR
 from ..spec import SEMANTIC, SpecError
 from ..theme import Theme
-from ._base import TXT, Block, Context, side_width
+from ._base import TXT, Block, Context, side_need
 from ._plot import (
-    PAD,
-    TITLE_H,
+    AXIS,
     Plot,
     axis_title,
     box_of,
+    check_axis,
     check_numbers,
     color_of,
     floor_of,
@@ -36,15 +36,14 @@ from ._plot import (
     resolve_axis,
     text_w,
     tick_label_w,
+    x_axis_h,
     x_axis_title,
 )
 from ._plot import x_axis as draw_x_axis
 from ._plot import y_axis as draw_y_axis
 
-_DOT = 0.10
 _MAX_POINTS = 600
 _MIN_POINTS = 3
-_REF_PT = 2.0
 _REF_DEFAULT = {"parity": "完美預測 y = x", "residual": "零誤差"}
 
 
@@ -82,15 +81,7 @@ def _check(where: str, kw: Mapping[str, Any]) -> None:
         if len(p) == 3 and p[2] not in (*SEMANTIC, "gray"):
             raise SpecError(f"{where}：點的 kind 須是 gray 或語義色（{'、'.join(SEMANTIC)}）：{p[2]!r}")
     for key in ("x_axis", "y_axis"):
-        axis = kw[key]
-        if not isinstance(axis, Mapping) or not isinstance(axis.get("title"), str) or set(axis) - {"title", "range"}:
-            raise SpecError(
-                f"{where}：{key.replace('_', '-')} 須寫成 {{title: 軸名（含單位）, range: [下限, 上限]（選填）}}"
-            )
-        if "range" in axis and not (len(axis["range"]) == 2 and axis["range"][0] < axis["range"][1]):
-            raise SpecError(
-                f"{where}：{key.replace('_', '-')}.range 須為 [下限, 上限] 且下限小於上限：{axis['range']!r}"
-            )
+        check_axis(where, kw, key)
     (x0, x1, _), (y0, y1, _) = _axes(kw)
     for p in points:
         if not (x0 <= p[0] <= x1 and y0 <= p[1] <= y1):
@@ -119,9 +110,8 @@ def draw(
     box_h, area_w, side_w = box_of(t, height, ctx, side)
     label_fs = t.size("stat", "label")
     ylab_w = tick_label_w(t, [y0, y1], fmt)
-    top = y + TITLE_H
-    x_h = 0.04 + line_h(t, t.size("stat", "tick")) + TITLE_H
-    plot = Plot(t.layout.left + ylab_w + PAD, top, area_w - ylab_w - PAD, box_h - TITLE_H - x_h)
+    left, head = ylab_w + t.plot.pad, t.plot.title_h
+    plot = Plot(t.layout.left + left, y + head, area_w - left, box_h - head - x_axis_h(t, True))
     need_height("診斷散佈圖", plot.h, _plot_min(t, kw))
     name = "預測對實際" if type == "parity" else "殘差對預測"
     frame(
@@ -140,7 +130,7 @@ def draw(
         p0, p1 = (plot.px(a, x0, x1), plot.py(a, y0, y1)), (plot.px(b, x0, x1), plot.py(b, y0, y1))
     else:
         p0, p1 = (plot.x, plot.py(0.0, y0, y1)), (plot.right, plot.py(0.0, y0, y1))
-    seg(t, slide, *p0, *p1, color=t.ink, weight=_REF_PT, dash=True, arrow=False)
+    seg(t, slide, *p0, *p1, color=t.ink, weight=t.plot.ref_pt, dash=True, arrow=False)
     for p in points:
         k = p[2] if len(p) == 3 else kind
         badge(
@@ -149,7 +139,7 @@ def draw(
             plot.px(float(p[0]), x0, x1),
             plot.py(float(p[1]), y0, y1),
             "",
-            d=_DOT,
+            d=t.plot.point_d,
             fs=label_fs,
             fill=color_of(t, k),
             line_color=t.white,
@@ -194,16 +184,8 @@ def _outline(kw: Mapping[str, Any]) -> str:
     return "\n\n".join(out)
 
 
-_AXIS = {
-    "type": "object",
-    "properties": {"title": STR, "range": {"type": "array", "items": NUM, "minItems": 2, "maxItems": 2}},
-    "required": ["title"],
-    "additionalProperties": False,
-}
-
-
 def _floor(t: Theme, kw: Mapping[str, Any], ctx: Context) -> float:
-    return floor_of(t, kw, ctx, TITLE_H + 0.04 + line_h(t, t.size("stat", "tick")) + TITLE_H + _plot_min(t, kw))
+    return floor_of(t, kw, ctx, t.plot.title_h + x_axis_h(t, True) + _plot_min(t, kw))
 
 
 BLOCK = Block(
@@ -215,8 +197,8 @@ BLOCK = Block(
         "enums": {"type": ("parity", "residual"), "kind": ("gray", *SEMANTIC)},
     },
     types={
-        "x_axis": _AXIS,
-        "y_axis": _AXIS,
+        "x_axis": AXIS,
+        "y_axis": AXIS,
         "points": {
             "type": "array",
             "items": {"type": "array", "minItems": 2, "maxItems": 3, "items": {"type": ["number", "string"]}},
@@ -229,7 +211,7 @@ BLOCK = Block(
     outline=_outline,
     check=_check,
     height=height_of,
-    side=lambda t, kw: side_width(t, kw["side"]) if kw.get("side") else 0.0,
+    side=side_need,
     floor=_floor,
     data=True,
     exhibit=True,

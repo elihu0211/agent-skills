@@ -23,16 +23,28 @@ from pptx.oxml.ns import qn
 from pptx.oxml.xmlchemy import OxmlElement
 from pptx.util import Inches, Pt
 
-from .. import design
 from .._brand_common import contrast_ratio
 from ..chartdata import StableChartData, stable
-from ..draw import alt_text, badge_reserve, card_stack, kind_head, kind_line, pill, pill_kind, seg, text_box
-from ..measure import line_height, text_em, wrap_count
+from ..draw import alt_text, badge_reserve, kind_head, kind_line, seg, text_box
+from ..measure import line_height, one_line_w, text_width_in, wrap_count
 from ..outline import md_table, md_titled
 from ..schema import BOOL, NUM, STR, STRS
 from ..spec import SpecError
 from ..theme import Theme
-from ._base import TXT, Block, Context, side_col, side_floor, side_width
+from ._base import TXT, Block, Context, side_need
+from ._plot import (
+    REFS,
+    Plot,
+    box_of,
+    check_axis_args,
+    check_refs,
+    draw_refs,
+    floor_of,
+    height_of,
+    label_text,
+    put_side,
+    refs_outline,
+)
 
 _CHART_TYPES = {
     "column": XL_CHART_TYPE.COLUMN_CLUSTERED,
@@ -52,6 +64,9 @@ _ZERO_BASED = ("column", "bar", "waterfall")
 
 #: 圓餅圖最多幾類：再多就比不出扇形大小（英國政府 Analysis Function 的上限）
 _PIE_MAX = 5
+
+#: 橫條圖同一個類別裡每多一個系列，至少再多這麼高（英吋）
+_SERIES_ROW_H = 0.24
 
 #: 印資料標籤時不畫數值軸與格線的圖表種類：每根長條的值已直接標在旁邊
 _LABELED_BARS = ("column", "bar", "waterfall")
@@ -96,7 +111,7 @@ def waterfall_steps(
 
 def _signed(v: float, fmt: str) -> str:
     """增減的資料標籤：正數帶「+」，負數用減號「−」。"""
-    return ("+" if v >= 0 else "−") + _value_text(abs(v), fmt)
+    return ("+" if v >= 0 else "−") + label_text(abs(v), fmt)
 
 
 def draw(
@@ -143,8 +158,7 @@ def draw(
             raise SpecError(f"系列「{it['name']}」有 {len(it['values'])} 個值，但有 {len(categories)} 個類別")
     if type in ("pie", "waterfall") and len(series) != 1:
         raise SpecError(f"{_CHART_NAMES[type]}只收一個系列，拿到 {len(series)} 個")
-    if vmin is not None and vmax is not None and vmin >= vmax:
-        raise SpecError(f"vmin（{vmin}）須小於 vmax（{vmax}）")
+    check_axis_args(_CHART_NAMES[type], {"vmin": vmin, "vmax": vmax})
     if vmin is not None and vmin > 0 and type in _ZERO_BASED:
         raise SpecError(
             f"{_CHART_NAMES[type]}的長度就是數值，軸要從 0 起算（vmin 拿到 {vmin}）；"
@@ -160,10 +174,8 @@ def draw(
         raise SpecError(f"highlight 有不在 categories 的類別：{'、'.join(unknown)}")
     if (type == "waterfall") != bool(totals):
         raise SpecError("totals 只用在瀑布圖，而瀑布圖一定要寫 totals（起點、終點與小計的類別）")
-    check_refs(type, refs, vmin, vmax, labels)
-    box_h = min(height, t.limits.chart_max_h)
-    side_w = side_col(t, side, ctx.side_min)  # 卡片欄取文字所需與同頁最寬者，圖表拿走其餘
-    area_w = t.layout.width - ((side_w + t.layout.side_gap) if side else 0.0)
+    _check_refs(type, refs, vmin, vmax, labels)
+    box_h, area_w, side_w = box_of(t, height, ctx, side)
     plot(
         t,
         slide,
@@ -185,8 +197,7 @@ def draw(
         totals=totals,
         refs=refs,
     )
-    if side:
-        card_stack(t, slide, t.layout.left + area_w + t.layout.side_gap, y, side_w, box_h, side, bullet=False)
+    put_side(t, slide, y, box_h, area_w, side_w, side)
     return box_h
 
 
@@ -217,7 +228,7 @@ def plot(
     top = y
     if title:
         text_box(t, slide, x, y, area_w, 0.28, title, size=t.size("chart", "title"), color=t.ink, bold=True)
-        top += 0.34
+        top += t.chart.title_h
     data = StableChartData()
     data.categories = list(categories)
     if steps:
@@ -272,9 +283,9 @@ def plot(
                 "wrap", "none"
             )  # 類別標籤欄已算好寬度，不讓 PowerPoint 折行
     if type in ("column", "bar", "waterfall"):
-        plot.gap_width = 60
+        plot.gap_width = round(t.chart.bar_gap)
         if len(series) > 1:
-            plot.overlap = -5
+            plot.overlap = -round(t.chart.series_overlap)
     if steps:
         _draw_waterfall(t, plot, steps, series[0], set(highlight or ()), categories, fmt, labels)
     pairs = [] if steps else list(zip(series, plot.series, strict=True))  # 瀑布圖的兩個系列上面已畫好
@@ -282,10 +293,10 @@ def plot(
         color = _series_color(t, it, k)
         if type == "line":
             s.format.line.color.rgb = color
-            s.format.line.width = Pt(2.25)
+            s.format.line.width = Pt(t.chart.line_pt)
             s.smooth = False
             s.marker.style = XL_MARKER_STYLE.CIRCLE
-            s.marker.size = 7
+            s.marker.size = round(t.chart.marker)
             s.marker.format.fill.solid()
             s.marker.format.fill.fore_color.rgb = color
             s.marker.format.line.color.rgb = color
@@ -312,58 +323,34 @@ def plot(
                 "line": XL_LABEL_POSITION.ABOVE,
                 "pie": XL_LABEL_POSITION.OUTSIDE_END,
             }.get(type, XL_LABEL_POSITION.OUTSIDE_END)
+    frame = Plot(x, top, area_w, box_h - (top - y))
+    lo = vmin if vmin is not None else 0.0
+    c, text_fs, value_fs = t.chart, t.size("chart", "text"), t.size("chart", "value")
     if type == "bar":
-        label_w = max(bar_label_need(categories, t.size("chart", "text")), ctx.label_min)
-        value_w = max((text_em(_value_text(float(v), fmt)) for it in series for v in it["values"]), default=0.0)
-        value_w = value_w * t.size("chart", "value") / 72 + _CHART_PAD if labels else _CHART_PAD
-        frame_h = box_h - (top - y)
-        bottom = _CHART_LEGEND_H if ch.has_legend else _CHART_PAD
-        pad_top = _CHART_PAD if labels else _CHART_AXIS_H
-        if refs:
-            pad_top = max(pad_top, _REF_LABEL_H)  # 參考線的標籤印在繪圖區上緣之上
-        _plot_layout(gf, area_w, frame_h, label_w, pad_top, value_w, bottom)
-        if refs:
-            _draw_refs(
-                t,
-                slide,
-                refs,
-                plot_x=x + label_w,
-                plot_w=area_w - label_w - value_w,
-                plot_bottom=top + frame_h - bottom,
-                frame=(x, top, area_w),
-                lo=vmin if vmin is not None else 0.0,
-                hi=vmax,
+        label_w = max(bar_label_need(t, categories), ctx.label_min)
+        value_w = c.pad
+        if labels:
+            value_w += max(
+                (text_width_in(label_text(float(v), fmt), value_fs) for it in series for v in it["values"]), default=0.0
             )
-    elif type == "column" and refs:
-        frame_h = box_h - (top - y)
-        tag_w = max(badge_reserve(t, r["label"], t.size("chart", "text"))[0] for r in refs) + _CHART_PAD
-        left, plot_w = _CHART_PAD, area_w - _CHART_PAD - tag_w
-        cat_size = t.size("chart", "text")
-        cat_lines = max(wrap_count(c, cat_size, plot_w / len(categories) - 0.12) for c in categories)
-        bottom = cat_lines * line_height(cat_size, t.type.line_em, 1.0) + 2 * _CHART_PAD
-        if ch.has_legend:
-            bottom += _CHART_LEGEND_H
-        pad_top = t.size("chart", "value") / 72 * 1.8 + _CHART_PAD  # 最高長條的資料標籤要放得下
-        _plot_layout(gf, area_w, frame_h, left, pad_top, tag_w, bottom)
-        _draw_column_refs(
-            t,
-            slide,
-            refs,
-            plot_x=x + left,
-            plot_w=plot_w,
-            plot_top=top + pad_top,
-            plot_bottom=top + frame_h - bottom,
-            lo=vmin if vmin is not None else 0.0,
-            hi=vmax,
+        inner = _pin_plot(
+            gf, frame, label_w, _bar_top(t, refs, labels), value_w, c.legend_h if ch.has_legend else c.pad
         )
+        if refs and vmax is not None:
+            _draw_bar_refs(t, slide, refs, inner, frame, lo, vmax)
+    elif type == "column" and refs and vmax is not None:
+        tag_w = max(badge_reserve(t, r["label"], text_fs)[0] for r in refs) + c.pad
+        slot = (area_w - c.pad - tag_w) / len(categories)
+        cat_lines = max(wrap_count(cat, text_fs, slot - 0.12) for cat in categories)
+        bottom = (
+            cat_lines * line_height(text_fs, t.type.line_em, 1.0) + 2 * c.pad + (c.legend_h if ch.has_legend else 0.0)
+        )
+        pad_top = value_fs / 72 * 1.8 + c.pad  # 最高長條的資料標籤要放得下
+        draw_refs(t, slide, _pin_plot(gf, frame, c.pad, pad_top, tag_w, bottom), refs, lo, vmax)
 
 
-_REF_LABEL_H = 0.34  # 參考線標籤列高（英吋）：標籤放在繪圖區上緣之上
-_REF_LINE_PT = 2.0  # 參考線粗細（pt）：比長條的資料標籤醒目，但不蓋過長條
-
-
-def check_refs(
-    type: str, refs: Sequence[dict[str, Any]] | None, vmin: float | None, vmax: float | None, labels: bool = True
+def _check_refs(
+    type: str, refs: Sequence[dict[str, Any]] | None, vmin: float | None, vmax: float | None, labels: bool
 ) -> None:
     """`refs` 的規則：只用在橫條圖與直條圖、數值軸要由 `vmax` 釘死、每條線落在軸的範圍內。不合就停在建置並說出改法。"""
     if not refs:
@@ -376,104 +363,32 @@ def check_refs(
         raise SpecError("直條圖的 refs 要印資料標籤（labels 不可關）：關掉後數值軸標籤會佔位，繪圖區位置就對不準")
     if vmax is None:
         raise SpecError("refs 要寫 vmax：參考線的位置由數值軸範圍換算，軸不釘死就和長條對不上")
-    lo = vmin if vmin is not None else 0.0
-    for r in refs:
-        if not lo <= float(r["at"]) <= vmax:
-            raise SpecError(f"參考線「{r['label']}」的 at {r['at']} 不在軸的範圍 {lo:g}–{vmax:g} 內；調 vmax 或改 at")
+    check_refs(_CHART_NAMES[type], refs, vmin if vmin is not None else 0.0, vmax)
 
 
-def _draw_refs(
-    t: Theme,
-    slide: Any,
-    refs: Sequence[dict[str, Any]],
-    *,
-    plot_x: float,
-    plot_w: float,
-    plot_bottom: float,
-    frame: tuple[float, float, float],
-    lo: float,
-    hi: float | None,
+def _bar_top(t: Theme, refs: Any, labels: bool) -> float:
+    """橫條圖繪圖區上方要留的高（英吋）：不印資料標籤時是數值軸標籤列，有參考線時是它的標籤列。"""
+    top = t.chart.pad if labels else t.chart.axis_h
+    return max(top, t.chart.ref_label_h) if refs else top
+
+
+def _draw_bar_refs(
+    t: Theme, slide: Any, refs: Sequence[dict[str, Any]], plot: Plot, frame: Plot, lo: float, hi: float
 ) -> None:
-    """在繪圖區內依數值換算的橫向位置畫貫穿長條的垂直虛線，標籤（同色粗體）置中在線頂；
-    標籤靠近圖框邊緣時往內縮，不出框。`frame` 是圖框的（左, 上, 寬）。"""
-    assert hi is not None
-    fx, ftop, fw = frame
-    size = t.size("chart", "text")
+    """橫條圖的參考線：依數值換算橫向位置，畫貫穿長條的垂直虛線，標籤（同色粗體）置中在線頂；
+    標籤靠近圖框邊緣時往內縮，不出框。"""
+    size, label_h = t.size("chart", "text"), t.chart.ref_label_h
     for r in refs:
-        lx = plot_x + (float(r["at"]) - lo) / (hi - lo) * plot_w
-        kind = r.get("kind", "red")
+        x, kind = plot.px(float(r["at"]), lo, hi), r.get("kind", "red")
         seg(
-            t,
-            slide,
-            lx,
-            ftop + _REF_LABEL_H - 0.04,
-            lx,
-            plot_bottom,
-            color=kind_line(t, kind),
-            weight=_REF_LINE_PT,
-            dash=True,
-            arrow=False,
-        )
-        lw = text_em(r["label"]) * size * (1 + t.lint.bold_extra) / 72 / t.lint.safety + 0.05  # 與零折行檢查同一個估寬
-        bx = min(max(lx - lw / 2, fx), fx + fw - lw)
+            t, slide, x, frame.y + label_h - 0.04, x, plot.bottom,
+            color=kind_line(t, kind), weight=t.plot.ref_pt, dash=True, arrow=False,
+        )  # fmt: skip
+        w = one_line_w(t, r["label"], size, bold=True) + 0.05
         text_box(
-            t,
-            slide,
-            bx,
-            ftop,
-            lw,
-            _REF_LABEL_H - 0.06,
-            r["label"],
-            size=size,
-            color=kind_head(t, kind),
-            bold=True,
-            align=PP_ALIGN.CENTER,
-            anchor=MSO_ANCHOR.BOTTOM,
-        )
-
-
-def _draw_column_refs(
-    t: Theme,
-    slide: Any,
-    refs: Sequence[dict[str, Any]],
-    *,
-    plot_x: float,
-    plot_w: float,
-    plot_top: float,
-    plot_bottom: float,
-    lo: float,
-    hi: float | None,
-) -> None:
-    """直條圖的參考線：依數值換算高度，畫橫跨繪圖區的水平虛線，線的右端接一枚同色判定徽章寫標籤。"""
-    assert hi is not None
-    size = t.size("chart", "text")
-    for r in refs:
-        ly = plot_bottom - (float(r["at"]) - lo) / (hi - lo) * (plot_bottom - plot_top)
-        kind = r.get("kind", "red")
-        bw, bh, _ = badge_reserve(t, r["label"], size)
-        seg(
-            t,
-            slide,
-            plot_x,
-            ly,
-            plot_x + plot_w + 0.08,
-            ly,
-            color=kind_line(t, kind),
-            weight=_REF_LINE_PT,
-            dash=True,
-            arrow=False,
-        )
-        pill(
-            t,
-            slide,
-            plot_x + plot_w + 0.08,
-            ly - bh / 2,
-            bw,
-            bh,
-            r["label"],
-            kind=pill_kind(kind),
-            fs=min(t.type.label, size),
-        )
+            t, slide, min(max(x - w / 2, frame.x), frame.right - w), frame.y, w, label_h - 0.06, r["label"],
+            size=size, color=kind_head(t, kind), bold=True, align=PP_ALIGN.CENTER, anchor=MSO_ANCHOR.BOTTOM,
+        )  # fmt: skip
 
 
 def _draw_waterfall(
@@ -502,45 +417,21 @@ def _draw_waterfall(
         signed = h if role != "down" else -h
         dl = pt.data_label
         dl.position = XL_LABEL_POSITION.INSIDE_END
-        dl.text_frame.text = _value_text(h, fmt) if role == "total" else _signed(signed, fmt)
+        dl.text_frame.text = label_text(h, fmt) if role == "total" else _signed(signed, fmt)
         run = dl.text_frame.paragraphs[0].runs[0]  # 逐點的文字是 rich text：字級與顏色要寫在 run 上才生效
         run.font.size = Pt(t.size("chart", "value"))
         run.font.bold = True
         run.font.color.rgb = max((t.ink, t.white), key=lambda c: contrast_ratio(f"#{c}", f"#{fill}"))  # 壓在長條上
 
 
-_CHART_PAD = 0.12  # 標籤與繪圖區之間、繪圖區與圖框邊緣的留白（英吋）
-
-_CHART_AXIS_H = 0.3  # 橫條圖上緣的數值軸標籤列高（英吋）
-
-_LABEL_PAD = 0.22  # 橫條圖類別標籤與長條之間（英吋）：PowerPoint 的字寬略大於估寬，加上它的標籤偏移
-
-_CHART_LEGEND_H = 0.4  # 圖例列高（英吋）
+def bar_label_need(t: Theme, categories: Sequence[str]) -> float:
+    """橫條圖左側類別標籤欄的寬度（英吋）：最長一個標籤不折行，照 lint 的估寬（略寬於實際字形）。"""
+    size = t.size("chart", "text")
+    return max((text_width_in(str(c), size) for c in categories), default=0.0) + t.chart.label_pad
 
 
-def bar_label_need(categories: Sequence[str], size: float | None = None) -> float:
-    """橫條圖左側類別標籤欄的寬度（英吋）：最長一個標籤不折行，照 lint 的估寬（略寬於實際字形）。
-
-    `size` 是類別標籤的字級（pt），省略時取套件 `design.yml` 的 `blocks.chart.text`。
-    """
-    size = design.load().size("chart", "text") if size is None else size
-    return max((text_em(str(c)) for c in categories), default=0.0) * size / 72 + _LABEL_PAD
-
-
-def _value_text(v: float, fmt: str) -> str:
-    """資料標籤大約會印成的字（估寬用）：看數字格式的小數位、百分比與千分位。"""
-    pct = "%" in fmt
-    head = fmt.split(";")[0]
-    decimals = len(head.split(".")[1].rstrip("%").replace("#", "0")) if "." in head else 0
-    value = v * 100 if pct else v
-    text = f"{value:,.{decimals}f}" if "," in head else f"{value:.{decimals}f}"
-    if fmt == "General":
-        text = f"{v:g}"
-    return text + ("%" if pct else "")
-
-
-def _plot_layout(gf: Any, frame_w: float, frame_h: float, left: float, top: float, right: float, bottom: float) -> None:
-    """把繪圖區（座標軸標籤之內）釘在圖框裡的固定位置；四邊留白以英吋給，換成圖框的比例寫進 manualLayout。"""
+def _pin_plot(gf: Any, frame: Plot, left: float, top: float, right: float, bottom: float) -> Plot:
+    """把繪圖區（座標軸標籤之內）釘在圖框裡的固定位置並回傳它；四邊留白以英吋給，換成圖框的比例寫進 manualLayout。"""
     area = gf.chart._chartSpace.chart.plotArea
     layout = area.find(qn("c:layout"))
     if layout is None:
@@ -550,20 +441,19 @@ def _plot_layout(gf: Any, frame_w: float, frame_h: float, left: float, top: floa
         layout.remove(child)
     manual = OxmlElement("c:manualLayout")
     layout.append(manual)
-    w = max(0.05, 1 - (left + right) / frame_w)
-    h = max(0.05, 1 - (top + bottom) / frame_h)
     for tag, val in (
         ("c:layoutTarget", "inner"),
         ("c:xMode", "edge"),
         ("c:yMode", "edge"),
-        ("c:x", f"{left / frame_w:.4f}"),
-        ("c:y", f"{top / frame_h:.4f}"),
-        ("c:w", f"{w:.4f}"),
-        ("c:h", f"{h:.4f}"),
+        ("c:x", f"{left / frame.w:.4f}"),
+        ("c:y", f"{top / frame.h:.4f}"),
+        ("c:w", f"{max(0.05, 1 - (left + right) / frame.w):.4f}"),
+        ("c:h", f"{max(0.05, 1 - (top + bottom) / frame.h):.4f}"),
     ):
         el = OxmlElement(tag)
         el.set("val", val)
         manual.append(el)
+    return Plot(frame.x + left, frame.y + top, frame.w - left - right, frame.h - top - bottom)
 
 
 #: 圖表種類
@@ -576,7 +466,7 @@ def _outline(kw: Mapping[str, Any]) -> str:
     ]
     out = ([f"**{kw['title']}**"] if kw.get("title") else []) + [md_table(rows)]
     if kw.get("refs"):
-        out.append("\n".join(f"- 參考線「{r['label']}」：{r['at']:g}" for r in kw["refs"]))
+        out.append(refs_outline(kw["refs"]))
     if kw.get("side"):
         out.append(md_titled(kw["side"]))
     return "\n\n".join(out)
@@ -588,13 +478,13 @@ def _own_floor(t: Theme, kw: Mapping[str, Any]) -> tuple[float, str]:
     kind, cats, series = kw.get("type", "column"), kw["categories"], kw["series"]
     legend = kw.get("legend")
     legend = (len(series) > 1 or kind == "pie") if legend is None else legend
-    bottom = _CHART_LEGEND_H if legend and kind != "waterfall" else _CHART_PAD
-    head = 0.34 if kw.get("title") else 0.0
+    bottom = t.chart.legend_h if legend and kind != "waterfall" else t.chart.pad
+    head = t.chart.title_h if kw.get("title") else 0.0
     if kind == "bar":
-        top = _REF_LABEL_H if kw.get("refs") else (_CHART_PAD if kw.get("labels", True) else _CHART_AXIS_H)
-        band = t.limits.chart_min_row_h + (len(series) - 1) * 0.24
+        top = _bar_top(t, kw.get("refs"), kw.get("labels", True))
+        band = t.limits.chart_min_row_h + (len(series) - 1) * _SERIES_ROW_H
         return head + top + band * len(cats) + bottom, f"{len(cats)} 個類別，每個類別至少 {band:.2f} 吋"
-    axis = t.size("chart", "text") / 72 * t.type.line_em + 0.04 + _CHART_PAD  # 繪圖區下方的類別標籤列
+    axis = t.size("chart", "text") / 72 * t.type.line_em + 0.04 + t.chart.pad  # 繪圖區下方的類別標籤列
     return head + t.limits.chart_min_plot_h + axis + bottom, f"繪圖區至少 {t.limits.chart_min_plot_h:.2f} 吋"
 
 
@@ -607,7 +497,7 @@ def _floor(t: Theme, kw: Mapping[str, Any], ctx: Context) -> float:
             f"{kind}要讀得清楚至少 {own:.2f} 吋（{how}），整頁只有 {ctx.avail:.2f} 吋："
             "減少類別（合併成「其他」）、改成直條圖或拆成兩頁"
         )
-    return max(side_floor(t, kw.get("side"), side_col(t, kw.get("side"), ctx.side_min), avail=ctx.avail), own)
+    return floor_of(t, kw, ctx, own)
 
 
 BLOCK = Block(
@@ -619,7 +509,7 @@ BLOCK = Block(
         "lists": {
             "series": {"req": ("name", "values"), "opt": ("kind",), "kinds": ("kind",)},
             "side": TXT,
-            "refs": {"req": ("at", "label"), "opt": ("kind",), "kinds": ("kind",)},
+            "refs": REFS,
         },
     },
     types={
@@ -631,10 +521,10 @@ BLOCK = Block(
     },
     draw=draw,
     outline=_outline,
-    height=lambda t, kw, share: min(share, t.limits.chart_max_h),
+    height=height_of,
     data=True,
-    side=lambda t, kw: side_width(t, kw["side"]) if kw.get("side") else 0.0,
+    side=side_need,
     floor=_floor,
-    label=lambda t, kw: bar_label_need(kw["categories"], t.size("chart", "text")) if kw.get("type") == "bar" else 0.0,
+    label=lambda t, kw: bar_label_need(t, kw["categories"]) if kw.get("type") == "bar" else 0.0,
     exhibit=True,
 )
