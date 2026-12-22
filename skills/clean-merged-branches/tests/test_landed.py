@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import subprocess
+import unicodedata
+
 import pytest
 from _git_forge import RemoteBranch
 from conftest import Repo
@@ -21,6 +24,13 @@ def two_parent(repo: Repo, base: str, second: str) -> str:
     """把 main 現在的內容改成雙親 merge commit 的形狀。"""
     sha = repo.git("commit-tree", "HEAD^{tree}", "-p", base, "-p", second, "-m", "Merge")
     repo.git("reset", "-q", "--hard", sha)
+    repo.git("update-ref", DEFAULT.ref, sha)
+    return sha
+
+
+def squash_tree(repo: Repo, head: str) -> str:
+    """不經工作目錄，把 head 的內容做成主幹上的 squash commit。"""
+    sha = repo.git("commit-tree", f"{head}^{{tree}}", "-p", DEFAULT.ref, "-m", "squash")
     repo.git("update-ref", DEFAULT.ref, sha)
     return sha
 
@@ -81,6 +91,25 @@ def test_stacked_branch_after_lower_landed_and_changed(repo: Repo) -> None:
     assert got == NEEDS_HUMAN and "lost.txt" in note
 
 
+@pytest.mark.parametrize(
+    ("local", "later"),
+    [
+        ({"note_dot_md": "標題\n內文"}, {"note_dot_md": "標題\n內文\n"}),
+        ({"code_dot_txt": None}, {"code_dot_txt__a_dot_txt": "同名目錄\n"}),
+        ({"note_dot_md": "內文\n"}, {"docs__a_dot_txt": None, "docs__b_dot_txt": "base\n主幹\n"}),
+    ],
+    ids=["補檔尾換行", "檔案換成目錄", "改別的檔名"],
+)
+def test_local_branch_behind_the_pr(repo: Repo, local: dict, later: dict) -> None:
+    """PR 上後來又有 commit（機器人修格式、別人推的），本機沒拉：只看本機自己的工作有沒有進去。"""
+    repo.branch("feat/x")
+    repo.commit("本機的工作", **local)
+    repo.branch("full", "feat/x")
+    head = repo.commit("PR 上後來的 commit", **later)
+    assert verdict(repo, "feat/x", repo.advance("沒帶進去", other_dot_txt="別的\n"), head)[0] == NEEDS_HUMAN
+    assert verdict(repo, "feat/x", repo.squash("full"), head)[0] == SAFE
+
+
 def test_binary_that_landed(repo: Repo) -> None:
     repo.branch("feat/x")
     repo.commit("logo", logo_dot_bin=b"\0\1logo")
@@ -114,6 +143,46 @@ def test_repeated_lines_are_counted(repo: Repo, before: str, branch: str, merged
     repo.commit("重複的行", steps_dot_txt=branch)
     got, note = verdict(repo, "feat/x", repo.advance(steps_dot_txt=merged))
     assert got == NEEDS_HUMAN and "steps.txt" in note
+
+
+def test_mode_change_that_did_not_land(repo: Repo) -> None:
+    """同一個檔案既改內容又改權限：內容進了主幹，不代表權限也進了。"""
+    repo.branch("feat/x")
+    (repo.path / "code.txt").chmod(0o755)
+    repo.commit("改內容與權限", code_dot_txt="l1\nl2\nl3\n")
+    got, note = verdict(repo, "feat/x", repo.advance("只帶內容", code_dot_txt="l1\nl2\nl3\n"))
+    assert got == NEEDS_HUMAN and "code.txt" in note
+    assert verdict(repo, "feat/x", repo.squash("feat/x"))[0] == SAFE
+
+
+@pytest.mark.parametrize(("branch", "merged"), [(None, ""), ("", None)], ids=["刪檔只清空", "清空卻刪檔"])
+def test_deletion_is_not_the_same_as_emptying(repo: Repo, branch: str | None, merged: str | None) -> None:
+    repo.branch("feat/x")
+    repo.commit("分支", code_dot_txt=branch)
+    got, note = verdict(repo, "feat/x", repo.advance("合併結果", code_dot_txt=merged))
+    assert got == NEEDS_HUMAN and "code.txt" in note
+
+
+@pytest.mark.parametrize(
+    ("branch", "merged"),
+    [("l1\nl3", "l1\nl3\n"), ("l1\nl2\nl3\r\n", "l1\nl2\nl3\n"), ("l1\nl2\na\rb\n", "l1\nl2\na\rc\n")],
+    ids=["檔尾換行", "CRLF", "CR 之後的字"],
+)
+def test_line_endings_that_did_not_land(repo: Repo, branch: str, merged: str) -> None:
+    repo.branch("feat/x")
+    repo.commit("分支", code_dot_txt=branch)
+    got, note = verdict(repo, "feat/x", repo.advance("字相同，換行不同", code_dot_txt=merged))
+    assert got == NEEDS_HUMAN and "code.txt" in note
+
+
+def test_local_work_dropped_by_a_later_commit_on_the_pr(repo: Repo) -> None:
+    """別人在 PR 上解衝突時選了主幹版，本機沒拉：PR 合併了，本機那幾行卻沒進主幹。"""
+    repo.branch("feat/x")
+    repo.commit("本機的工作", code_dot_txt="l1\nl2 本機\n", other_dot_txt="一起推的\n")
+    repo.branch("full", "feat/x")
+    head = repo.commit("解衝突時丟掉", code_dot_txt="l1\nl2\n")
+    got, note = verdict(repo, "feat/x", repo.squash("full"), head)
+    assert got == NEEDS_HUMAN and "code.txt" in note
 
 
 def test_rename_landed_only_half(repo: Repo) -> None:
@@ -163,6 +232,29 @@ def merged(repo: Repo) -> tuple[Repo, str, str]:
 def test_local_work_after_merge(merged: tuple[Repo, str, str], files: dict) -> None:
     repo, merge, head = merged
     repo.commit("只在本機", **files)
+    assert verdict(repo, "feat/x", merge, head)[0] == NEEDS_HUMAN
+
+
+@pytest.mark.parametrize("name", [unicodedata.normalize("NFD", "café.txt"), "Icon\r"], ids=["NFD", "CR"])
+def test_local_work_in_a_file_with_an_unusual_name(repo: Repo, name: str) -> None:
+    """路徑在傳給 git 或讀回來的途中被改寫，就到處都「查無此檔」，看起來像原封不動。"""
+
+    def commit(text: str) -> str:
+        blob = repo.path.parent / "blob"
+        blob.write_text(text, encoding="utf-8")
+        sha = repo.git("hash-object", "-w", str(blob))
+        # 不經工作目錄與 git 的路徑參數，檔名才會原樣進 index
+        subprocess.run(["git", "update-index", "-z", "--index-info"], cwd=repo.path, input=f"100644 {sha}\t{name}\0".encode(), check=True)
+        repo.git("commit", "-qm", "改檔")
+        return repo.sha()
+
+    repo.branch("feat/x")
+    head = commit("v1\n")
+    merge = squash_tree(repo, head)
+    assert verdict(repo, "feat/x", merge, head)[0] == SAFE
+    repo.git("symbolic-ref", "HEAD", "refs/heads/feat/x")
+    repo.git("read-tree", "HEAD")
+    commit("v1\n只在本機\n")
     assert verdict(repo, "feat/x", merge, head)[0] == NEEDS_HUMAN
 
 

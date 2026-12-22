@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import subprocess
 from pathlib import Path
 
@@ -28,11 +29,26 @@ def git_out(repo: Path, *args: str) -> str:
 
 
 def git_must(repo: Path, *args: str) -> str:
-    r = git(repo, *args)
+    return _checked(git(repo, *args), args)
+
+
+def _checked(r: subprocess.CompletedProcess[str], args: tuple[str, ...]) -> str:
     if r.returncode != 0:
         command = next((a for a in args if not a.startswith("-")), "")
         raise GitError(f"git {command} 失敗：{_git_forge.first_error(r)}")
     return r.stdout
+
+
+def git_exact(repo: Path, *args: str) -> str:
+    """同 `git_must`，但逐位元組比對內容與檔名用：輸出的 CR 不轉成 LF，macOS 上的 git 也不改寫路徑參數的 Unicode 正規化。
+
+    這兩種轉換都會讓路徑對不上任何項目，「查無此檔」等於「查無此檔」，沒進主幹的工作就判成相同。
+    """
+    cmd = ["git", "-c", "core.precomposeunicode=false", *args]
+    env = {**os.environ, "GIT_TERMINAL_PROMPT": "0", "LC_ALL": "C"}
+    r = subprocess.run(cmd, cwd=repo, stdin=subprocess.DEVNULL, capture_output=True, env=env)
+    out, err = r.stdout.decode("utf-8", "surrogateescape"), r.stderr.decode("utf-8", "replace")
+    return _checked(subprocess.CompletedProcess(cmd, r.returncode, out, err), args)
 
 
 def git_common_dir(path: Path) -> Path | None:
