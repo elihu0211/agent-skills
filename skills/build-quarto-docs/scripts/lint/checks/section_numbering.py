@@ -146,7 +146,7 @@ def run(root: Path, _args=None) -> Result:
                 by_short[short] = by_path.get(path.resolve()) or _sections(blank_fences(read_text(path), is_raw_latex))
 
     own = {path: anchors(text) for path, text in texts.items()}
-    printed = [(doc, members, set().union(*(own[m] for m in members))) for doc, members in documents(root).items()]
+    printed = [(doc, members, set().union(*(own[m] for m in members if m in own))) for doc, members in documents(root).items()]
     # 一份來源可能印在幾份 PDF 裡（沒人 include 的片段則只看它自己）：在每一份裡都要找得到錨點
     pools_of = {path: [(doc, pool) for doc, members, pool in printed if path in members] or [(path, own[path])] for path in texts}
 

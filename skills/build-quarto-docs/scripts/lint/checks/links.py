@@ -3,8 +3,12 @@
 Quarto/pandoc 不驗相對連結，斷鏈不會讓 render 失敗，只會安靜產出一份連結全壞
 的 PDF；一次檔案改名就能留下整批死連結。
 
-Markdown 連結、include 與 \\href 的相對路徑照讀者會怎麼解：只認文件所在目錄（開頭是 / 的從專案根算，
-同 Quarto），任何副檔名都驗目標存在——圖、資料、程式檔斷鏈一樣是死連結。
+Markdown 連結與 \\href 的相對路徑照讀者會怎麼解：只認文件所在目錄（開頭是 / 的從專案根算，同 Quarto），
+任何副檔名都驗目標存在——圖、資料、程式檔斷鏈一樣是死連結。
+
+include 的相對路徑照 Quarto 編譯時怎麼解：從主檔所在目錄算，寫在片段裡的也一樣，所以片段裡的 include 在
+同一個庫裡每一份印出它的文件都要找得到。庫裡沒有文件 include 的片段不知道會從哪裡算，就照它自己被編譯的
+情形，從它自己的目錄算。
 
 展示用路徑（\\texttt{} 與行內程式碼裡寫的文件路徑）不是可點的連結，寫法常相對某個上層目錄或文件庫，
 所以這些基準都算有效：文件所在目錄與它到專案根之間的每一層、專案內任一文件庫根或其下一層子目錄；
@@ -22,7 +26,14 @@ from pathlib import Path
 from urllib.parse import unquote
 
 from lint.files import Blocked, frontmatter, read_text
-from lint.library import libraries_in, markdown_sources, sources
+from lint.library import (
+    include_file,
+    is_fragment,
+    libraries_in,
+    markdown_sources,
+    printed_in,
+    sources,
+)
 from lint.project import label, project_config, project_root
 from lint.result import Finding, Result
 from lint.text import (
@@ -39,6 +50,7 @@ HINT = (
     "  死連結：目標若是改名，改成新路徑；若真的已刪除，據實在文中標註退役，\n"
     "  不要硬湊一個看起來像的路徑；確定無替代文件者連同理由加進專案的連結例外清單\n"
     "  （_quarto.yml 的 doc-lint.link-ignore）。\n"
+    "  片段裡的 include 要寫從主檔所在目錄算起的路徑，或以 / 開頭從專案根算起。\n"
     "  連結文字要等於目標的 title（可省略標題前的短代號），限定語寫在連結外。"
 )
 
@@ -85,6 +97,8 @@ def run(root: Path, _args=None) -> Result:
     skip_prefixes, skip_exact = _load_ignore(project)
     library_bases = _library_bases(project)
     code = project_config(project).short_code
+    files = markdown_sources(root)
+    hosts = printed_in(root, files)
 
     def checkable(kind: str, t: str) -> bool:
         if not t or t.startswith(("http://", "https://", "mailto:", "tel:", "#")) or "://" in t:
@@ -110,10 +124,23 @@ def run(root: Path, _args=None) -> Result:
             cands += [str(d / t) for d in (*ups, *library_bases)]
         return any(os.path.exists(c) for c in cands)
 
+    def dead_include(target: str, path: Path) -> str | None:
+        """include 找不到目標時，回傳路徑是從哪裡算的（就是這份檔案自己時是空字串）；找得到回 None。"""
+        docs = hosts[path] or [path]
+        broken = [d for d in docs if not include_file(target.split("#", maxsplit=1)[0], d, project).exists()]
+        if not broken:
+            return None
+        if not hosts[path] and is_fragment(path, root):
+            return "（本庫沒有文件 include 這個片段，從它自己的目錄算）"
+        if broken == [path]:
+            return ""
+        more = f"等 {len(broken)} 份文件" if len(broken) > 1 else ""
+        return f"（從主檔所在目錄算，印在 {broken[0].relative_to(root).as_posix()} {more}裡時找不到）"
+
     checked = 0
     # 連結檢查看的是所有 .qmd/.md，含 README/AGENTS 這類說明檔——它們一樣會
     # 引用其他文件，一樣會在改名後斷掉。
-    for path in markdown_sources(root):
+    for path in files:
         keep = is_raw_latex if path.suffix == ".qmd" else None
         lines = blank_fences(read_text(path), keep).split("\n")
         base_dir = str(path.parent)
@@ -130,8 +157,12 @@ def run(root: Path, _args=None) -> Result:
                         continue
                     seen.add((kind, target))
                     checked += 1
-                    if not resolves(kind, base_dir, target):
-                        res.findings.append(Finding(f"[{kind}] 死連結：{target}", path, lineno))
+                    if kind == "include":
+                        where = dead_include(target, path)
+                    else:
+                        where = None if resolves(kind, base_dir, target) else ""
+                    if where is not None:
+                        res.findings.append(Finding(f"[{kind}] 死連結：{target}{where}", path, lineno))
     checked += _check_targets(root, res, code)
     res.summary = f"{checked} 筆引用全部指向存在的檔案與章節"
     return res

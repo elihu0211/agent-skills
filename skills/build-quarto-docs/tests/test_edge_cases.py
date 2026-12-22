@@ -269,6 +269,105 @@ def test_sections_out_of_order_are_flagged(repo: Path, lib: Path):
     assert "順序" in r.stderr
 
 
+# ---- include 的路徑：Quarto 一律從主檔所在目錄算，寫在片段裡的也一樣；開頭是 / 的從專案根算 ----
+
+
+def test_an_include_in_a_fragment_resolves_from_the_document(repo: Path, lib: Path):
+    main = write(lib / "a.qmd", "{{< include _parts/_q.qmd >}}\n")
+    leaf = write(lib / "_parts" / "_r.qmd", "內文。\n")
+    part = write(lib / "_parts" / "_q.qmd", "{{< include _parts/_r.qmd >}}\n")
+    r = lint(repo, "links", main)
+    assert r.returncode == 0, r.stderr
+    assert library.documents(lib) == {main: {main, part, leaf}}
+
+    write(part, "{{< include _r.qmd >}}\n")  # 片段旁邊有這個檔，但 Quarto 找的是主檔旁邊
+    r = lint(repo, "links", main)
+    assert r.returncode == 1
+    assert "_q.qmd:1" in r.stderr and "死連結：_r.qmd" in r.stderr and "a.qmd" in r.stderr
+    assert library.documents(lib) == {main: {main, part}}
+
+
+def test_every_level_of_nested_includes_resolves_from_the_document(repo: Path, lib: Path):
+    """主檔與片段在不同目錄，中間還隔著一份 `.md` 片段。"""
+    leaf = write(lib / "_shared" / "_leaf.qmd", "內文。\n")
+    middle = write(lib / "_shared" / "_middle.md", "{{< include ../_shared/_leaf.qmd >}}\n")
+    top = write(lib / "_shared" / "_top.qmd", "{{< include ../_shared/_middle.md >}}\n")
+    main = write(lib / "guide" / "a.qmd", "{{< include ../_shared/_top.qmd >}}\n")
+    r = lint(repo, "links", main)
+    assert r.returncode == 0, r.stderr
+    assert library.documents(lib) == {main: {main, top, middle, leaf}}
+    assert library.printed_in(lib) == {main: [main], top: [main], leaf: [main]}
+
+    write(middle, "{{< include _leaf.qmd >}}\n")
+    r = lint(repo, "links", main)
+    assert r.returncode == 1 and "_middle.md:1" in r.stderr and "guide/a.qmd" in r.stderr
+
+
+def test_a_fragment_shared_by_two_directories_must_resolve_in_both(repo: Path, lib: Path):
+    """同一片段在兩個目錄的主檔裡，同一個相對路徑指到不同的檔案；缺一個就只有那份主檔編不過。"""
+    part = write(lib / "_parts" / "_q.qmd", "{{< include _near.qmd >}}\n")
+    one = write(lib / "one" / "a.qmd", "{{< include ../_parts/_q.qmd >}}\n")
+    two = write(lib / "two" / "b.qmd", "{{< include ../_parts/_q.qmd >}}\n")
+    near_one = write(lib / "one" / "_near.qmd", "甲。\n")
+    near_two = write(lib / "two" / "_near.qmd", "乙。\n")
+    r = lint(repo, "links", part)
+    assert r.returncode == 0, r.stderr
+    assert library.documents(lib) == {one: {one, part, near_one}, two: {two, part, near_two}}
+
+    near_two.unlink()
+    r = lint(repo, "links", part)
+    assert r.returncode == 1 and "_q.qmd:1" in r.stderr
+    assert "two/b.qmd" in r.stderr and "one/a.qmd" not in r.stderr
+
+
+def test_a_leading_slash_in_a_fragment_starts_at_the_project_root(repo: Path, lib: Path):
+    leaf = write(lib / "_parts" / "_r.qmd", "內文。\n")
+    part = write(lib / "_parts" / "_q.qmd", "{{< include /demo/docs/_parts/_r.qmd >}}\n")
+    one = write(lib / "a.qmd", "{{< include _parts/_q.qmd >}}\n")
+    two = write(lib / "sub" / "b.qmd", "{{< include /demo/docs/_parts/_q.qmd >}}\n")
+    r = lint(repo, "links", one)
+    assert r.returncode == 0, r.stderr
+    assert library.documents(lib) == {one: {one, part, leaf}, two: {two, part, leaf}}
+
+    write(part, "{{< include /_parts/_r.qmd >}}\n")
+    r = lint(repo, "links", one)
+    assert r.returncode == 1 and "死連結：/_parts/_r.qmd" in r.stderr
+
+
+def test_a_document_included_elsewhere_must_resolve_in_both_places(repo: Path, lib: Path):
+    """會單獨編譯的文件也可以被別份 include：它的 include 在自己的目錄與那份主檔的目錄都要找得到。"""
+    write(lib / "sub" / "_near.qmd", "內文。\n")
+    inner = write(lib / "sub" / "b.qmd", "{{< include _near.qmd >}}\n")
+    assert lint(repo, "links", inner).returncode == 0
+    write(lib / "a.qmd", "{{< include sub/b.qmd >}}\n")
+    r = lint(repo, "links", inner)
+    assert r.returncode == 1 and "b.qmd:1" in r.stderr and "a.qmd" in r.stderr
+
+
+def test_a_fragment_nobody_includes_resolves_from_its_own_directory(repo: Path, lib: Path):
+    """沒有主檔就不知道 Quarto 會從哪裡算：照它自己被編譯的情形，從自己的目錄算，並在訊息裡說明。"""
+    write(lib / "_parts" / "_r.qmd", "內文。\n")
+    part = write(lib / "_parts" / "_q.qmd", "{{< include _r.qmd >}}\n")
+    r = lint(repo, "links", part)
+    assert r.returncode == 0, r.stderr
+    write(part, "{{< include _parts/_r.qmd >}}\n")
+    r = lint(repo, "links", part)
+    assert r.returncode == 1 and "本庫沒有文件 include" in r.stderr
+
+
+def test_nested_fragments_use_the_settings_and_anchors_of_the_document(repo: Path, lib: Path):
+    """第二層片段也印在主檔裡：主檔的書目、自訂型別與錨點都算數。"""
+    write(lib / "own.bib", "@book{own,\n title={x}\n}\n")
+    write(lib / "_parts" / "_r.qmd", "見 @itv-one 與 \\cref{sec:main}，依據 [@own]。\n")
+    write(lib / "_parts" / "_q.qmd", "{{< include _parts/_r.qmd >}}\n")
+    front = "---\ntitle: x\nbibliography: own.bib\ncrossref:\n  custom:\n    - {kind: float, reference-prefix: 訪談, key: itv}\n---\n\n"
+    body = "## 1. 主 \\label{sec:main}\n\n::: {#itv-one}\n訪談\n:::\n\n{{< include _parts/_q.qmd >}}\n"
+    main = write(lib / "a.qmd", front + body)
+    for check in ("citations", "section-numbering"):
+        r = lint(repo, check, main)
+        assert r.returncode == 0, r.stderr
+
+
 # ---- 表格（table-columns、table-template）----
 
 
@@ -581,7 +680,7 @@ def test_a_fragment_newer_than_the_document_pdf_is_stale(repo: Path, lib: Path, 
 
 
 def test_nested_includes_resolve_to_the_rendered_document(repo: Path, lib: Path, monkeypatch):
-    report, parts = _report(lib, monkeypatch, INCLUDE_A, a="{{< include b.qmd >}}\n", b=GOOD)
+    report, parts = _report(lib, monkeypatch, INCLUDE_A, a="{{< include _chapters/b.qmd >}}\n", b=GOOD)
     _built(report, [report, *parts])
 
     assert not layout.run(lib).blocked
