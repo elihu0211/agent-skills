@@ -1,0 +1,40 @@
+# 示範：層帶模式的單欄圖。每層一列方塊，層與層之間用帶箭頭的說明框寫流動的東西。
+# 事實：各層放什麼、給誰用，依 Azure Databricks 文件〈What is the medallion lakehouse architecture?〉
+#（https://learn.microsoft.com/azure/databricks/lakehouse/medallion，2026-12-22 核對）；資料表是示意的連鎖零售情境。
+title: 連鎖零售的湖倉分層
+subtitle: （獎章架構 medallion：資料由下往上，每過一層就更可信、更好用）
+footer: 原始資料只進不改，任何一層算錯都能從銅層重算
+bands:
+  - color: blue
+    name: 使用端
+    en: （Consumers）
+    boxes:
+      - [營運報表, 各店每日業績, 主管與分析師]
+      - [補貨預測, 未來兩週需求, 供應鏈團隊]
+    bridge: {text: 查詢彙總後的資料表, arrow: up}
+  - color: yellow
+    name: 金層
+    en: （Gold）
+    note: 依業務問題建模
+    boxes:
+      - [門市日業績, 每店每天一列]
+      - [商品週銷量, 每品項每週一列]
+      - [會員分群, 依消費頻率與金額]
+    bridge: {text: 彙總並套用業務規則, arrow: up}
+  - color: gray
+    name: 銀層
+    en: （Silver）
+    note: 驗證、去重、對齊
+    boxes:
+      - [銷售明細, 每筆交易一列, 保留未彙總的明細]
+      - [商品主檔, 統一各系統品號]
+      - [會員主檔, 合併重複會員]
+    bridge: {text: 清理型別、空值與重複, arrow: up}
+  - color: orange
+    name: 銅層
+    en: （Bronze）
+    note: 原樣保存、只附加
+    boxes:
+      - [POS 交易紀錄, 收銀機原始格式]
+      - [電商訂單, 平台匯出的 JSON]
+      - [庫存盤點檔, 門市上傳的 CSV]

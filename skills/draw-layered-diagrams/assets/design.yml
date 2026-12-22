@@ -1,0 +1,257 @@
+# 分層圖的設計參數：尺寸、間距、字級、線寬、混色比例、守門門檻與走線偏好。scripts/ 只有演算法，數字都從這裡讀。
+#
+# 單位是 SVG 像素，輸出 PNG 時再乘 --scale；字重是 CSS font-weight；baseline 是文字基線到所在方框頂端的距離。
+# 顏色與字型不在這裡，來自專案的 _brand.yml。規格與專案都不能覆寫這份檔案：同系列的圖靠同一組參數長得一致。
+#
+# 改任何一個值都會改變畫面與 PNG 內的指紋，消費端已提交的 PNG 要全部重畫，所以屬於破壞性變更。
+# 數字的寫法也算在內：2 和 2.0 印進 SVG 是不同的字，指紋跟著不同。
+
+# ---------- 兩種模式共用 ----------
+
+canvas:
+  margin: 30          # 圖的四周
+  top: 165            # 第一層（或欄標題列）的頂端，標題與副標在它上方
+  width_step: 100     # 文字放不下時畫布每次加寬多少
+  width_max: 3000     # 最多放寬到這裡，仍放不下就回報 overflow
+
+title: {baseline: 78, size: 50, weight: 800, spacing: 3}
+subtitle: {baseline: 128, size: 23, weight: 600, spacing: 1}
+footer:
+  baseline: 62        # 相對最後一層的底
+  size: 27
+  weight: 800
+  spacing: 1
+  tail: 100           # 最後一層的底到畫布下緣
+  tail_empty: 40      # 沒有結論列時
+
+# 估字寬（em）：全形字一字寬，其餘依字元類別折算。取常見無襯線字型裡偏寬的比例，寧可多報溢出
+glyph:
+  upper: 0.66
+  upper_bold: 0.70
+  narrow: 0.30        # 空格、i、l 與標點
+  other: 0.56
+  other_bold: 0.60
+
+text:
+  baseline: 0.72      # 行高裡基線的位置（層名面板與側欄逐行往下排時用）
+
+frame:                # 層帶的外框
+  radius: 18
+  stroke: 2
+  dash: "10 7"
+  rule_inset: 2       # 層名面板的分隔線上下各縮多少
+
+panel:                # 層帶左側的層名面板
+  width: 300
+  gap: 20             # 面板到內容、內容到層框右緣
+
+box:                  # 方塊與節點
+  radius: 12
+  stroke: 2.5
+  dash: "8 6"
+  inset: 20           # 文字左右合計至少留多少
+
+# 品牌色票換算成色族的五個角色（brand.py）：基準色在與白混合時占的比例
+color:
+  panel: 0.14         # 層名面板；品牌有 <色票>-lite 時用它
+  border: 0.36        # 層帶框線
+  line: 0.50          # 方塊框線
+  fill: 0.5           # 層帶底色：面板色再混白
+  edge: 0.5           # 沒指定顏色的連線：ink 與 slate 各半
+  mute: 0.72          # 品牌沒有 slate-mute 時的說明字：slate 混白
+  text_contrast: 4.5  # 層色文字對面板底色的最低對比（WCAG 2.2 成功準則 1.4.3，一般文字）
+  text_step: 0.05     # 對比不夠時每次往 ink 混多少
+
+# ---------- 層帶模式 ----------
+
+bands:
+  width: 2000         # 畫布寬從這裡起試
+  col_gap: 34         # 對照欄之間
+  row_h: 132          # 每層高
+  row_gap: 16         # 層與層之間
+  box_h: 104
+  box_gap: 14
+  # 方塊內各行：標題、重點、補充
+  line:
+    - {size: 22, weight: 800}
+    - {size: 18, weight: 700}
+    - {size: 16, weight: 500}
+  line_baseline: {1: [60], 2: [45, 77], 3: [35, 65, 91]}
+  # 層名面板各行：層名、第二行、附註
+  label:
+    - {size: 29, weight: 800}
+    - {size: 20, weight: 700}
+    - {size: 17, weight: 600}
+  label_baseline: {1: [75], 2: [58, 92], 3: [46, 80, 112]}
+  label_inset: 20
+  head:               # 欄標題列
+    height: 70
+    after: 22         # 欄標題列到第一層
+    radius: 16
+    stroke: 2.5
+    label_stroke: 2.0
+    inset: 20
+    label: {size: 26, weight: 800, baseline: 44}
+    title: {size: 27, weight: 800, baseline: 45}
+    note: {size: 21, weight: 700, gap: 8}
+  bridge:             # 層間說明框
+    room: 40          # 有說明框時層間距加多少
+    arrow_room: 24    # 說明框帶箭頭時再加多少，箭頭才不會被層框吃掉
+    size: 19
+    weight: 700
+    height: 38
+    radius: 19
+    pad: 56           # 框比文字寬多少
+    baseline: 7       # 相對框的垂直中線
+    inset: 40
+    box_stroke: 2.0
+    stroke: 2         # 貫穿線
+    dash: "6 5"
+    arrow: {length: 13, half: 8}
+
+# ---------- 節點圖模式 ----------
+
+graph:
+  width: 2200         # 畫布寬從這裡起試
+  wider_tries: 3      # 文字放得下、版面卻不乾淨時，再試寬幾級
+  grid: 48            # 規格沒寫 grid 時，內容區分成幾欄
+
+  band:
+    min_h: 132
+    pad: 24           # 層內上下留白的起點
+    row_gap: 52       # 列距的起點
+    gap: 52           # 有連線經過的層間距的起點
+    gap_empty: 24     # 沒有連線經過的層間距
+    space_max: 400    # 上面這些空間最多自動加大到多少
+    area_tail: 14     # 走線最多可以低於最後一層多少
+
+  label:              # 左側層名面板
+    name: {size: 28, weight: 800, line_h: 38}
+    en: {size: 20, weight: 700, line_h: 27, last_line_h: 34}
+    note: {size: 17, weight: 600, line_h: 30}
+    inset: 16
+    air: 24           # 各行加起來的高度到層框至少多留多少
+
+  header:             # labels: top 時寫在層內的層名
+    inset: 26         # 層框左右的內距
+    text_indent: 4
+    name: {size: 26, weight: 800, baseline: 40, line_h: 34}
+    en: {size: 19, weight: 700, before: 2, line_h: 28}
+    box_top: 12       # 層名占位框的頂端，節點與標籤要避開它
+    box_cut: 4
+    tail: 24          # 最後一行基線到層底
+    side_air: 8       # 節點和層名左右離不到這麼遠，就排到層名下方
+    below_air: 28     # 層名到下方節點
+    stroke: 2
+    named_stroke: 2.5
+
+  node:
+    max_lines: 6
+    height: {1: 68, 2: 88, 3: 110}
+    line_h: 27        # 第四行起每行加高多少
+    baseline: {1: [42], 2: [37, 66], 3: [36, 66, 93]}
+    title: {size: 22, weight: 800}
+    detail: {size: 17, weight: 600}
+    accent: {size: 17, weight: 800}
+    strong_stroke: 3.2
+    left_inset: 28    # align: left 時文字離左框
+    left_tail: 14     # 同上，離右框
+    divider: {room: 14, inset: 36, stroke: 1.5, lift: 5}
+
+  callout: {line_h: 27, pad: 22, baseline: 19, weight: 700, radius: 14, stroke: 2}
+
+  group:
+    title: {size: 22, weight: 800, baseline: 31}
+    title_h: 48       # 外框比成員高出的標題列
+    run: 8            # 框內距＝最長的箭頭＋這麼長的線身：箭頭整支落在框內，還看得到線
+    air: 16           # 外框到層框或鄰列
+    radius: 14
+    stroke: 3
+
+  rail:               # 跨層側欄
+    width: 260
+    gap: 64           # 側欄到層帶，放得下雙向箭頭
+    stroke: 2.5
+    card: {inset: 20, pad: 22, radius: 14, stroke: 2, title_line_h: 36, detail_line_h: 30, after_title: 6, text_inset: 14}
+
+  bullets:            # 條列面板
+    head_h: 82        # 膠囊標題列
+    item_h: 80        # 每個條目的基本行距
+    item_max: 96      # 面板被同列撐高時，條目行距最多拉到這裡
+    tail: 6
+    inset: 22
+    radius: 18
+    stroke: 3
+    pill: {size: 20, weight: 800, baseline: 47, inset: 18, height: 44, radius: 22, pad: 52, text_inset: 30, stroke: 2}
+    head: {size: 18, weight: 800, baseline: 28}
+    detail: {size: 16, weight: 600, toned_weight: 700, baseline: 57}
+
+  block: {shaft: 32, head_w: 64, head_h: 46, stroke: 3}  # 大型方向箭頭
+
+  edge:
+    # 線寬、箭頭長、箭頭半寬；鍵名就是規格 weight 的可用值
+    weight:
+      normal: {stroke: 2.4, head: 13, half: 7}
+      thick: {stroke: 6.0, head: 20, half: 11}
+    dash: "9 6"
+    corner: 10        # 轉角半徑
+    hop: 9            # 跳線弧半徑
+    hop_air: 2        # 弧離線段端點至少再多遠才畫
+    tuck: 2           # 線身伸進箭頭底部多少，兩者之間才不露縫
+    port_inset: 18    # 自動選的接點離方框的角至少多遠
+    loop_depth: 46    # ㄩ字回路深度的起點
+
+  pill: {size: 18, weight: 700, line_h: 24, pad: 26, pad_v: 10, baseline: 23, radius: 17, stroke: 2.0}  # 連線標籤
+
+  # 版面守門（guard.py）：不合就以 layout 擋下；自動版面找位置時用同一組門檻
+  guard:
+    node_gap: 8       # 節點之間至少隔這麼遠
+    end_inset: 2      # 線接到自己兩端的節點：進到框內超過這麼多才算穿過
+    node_clear: 5     # 線經過別的節點：離框線不到這麼遠就算貼到
+    panel_air: 4      # 連線與標籤離層名面板
+    arrow_run: 5      # 箭頭後面至少露出這麼長的線身
+    overlap_near: 6   # 兩條平行線隔不到這麼遠，視為在同一條線上
+    overlap_max: 6    # 在同一條線上重疊超過這麼長，就算疊在一起
+    frame_gap: 4      # 標籤和層框邊線：壓在邊線上就分不出屬於哪一層
+    label_node: 3     # 標籤離節點
+    label_label: 4    # 標籤離別的標籤
+    label_head: 2     # 標籤離箭頭
+    label_line: 2     # 標籤離不相干的線
+
+  # 自動走線的偏好（layout.py）：代價越低的走法越優先。沒有外部標準，是對著範例與測試調出來的經驗值
+  route:
+    lane: 28          # 平行的線想要的間隔
+    lane_cost: 3      # 每不足 1 像素
+    frame_air: 20     # 走線離層框邊線想要的距離
+    frame_cost: 4     # 每不足 1 像素
+    cross_cost: 40    # 每個交叉
+    hug_near: 14      # 離節點不到這麼遠算貼著走
+    hug_cost: 10
+    port_air: 60      # L 形線的接點離別條線端點想要的距離
+    port_cost: 3      # 每不足 1 像素
+    length_cost: 0.04 # L 形線每像素線長
+    center_cost: 8    # L 形線的接點從邊的正中移到盡頭
+    stub_run: 200     # L 形線的橫段短於這裡時，落在節點列的代價按長度打折：只是進框前的一小截
+    row_cost: 24      # 橫的中段落在節點列上
+    pad_cost: 6       # 橫的中段落在層內留白
+    mid_cost: 0.15    # 橫的中段每偏離所在空間正中 1 像素
+    upright_cost: 0.05  # 直的中段每偏離兩端正中 1 像素
+    bare_end: 14      # 沒有箭頭的那一端，轉折至少離它這麼遠
+    coarse: 6         # 粗找的步距，之後在最佳值附近逐像素細找
+    loop_max: 200     # ㄩ字回路最深
+    loop_cost: 0.6    # 回路深度每偏離起點 1 像素
+    loop_air: 20      # 回路外側到層框
+    loop_label_min: 6   # 有標籤的回路：深度至少是半個標籤高再加這麼多
+    loop_label_air: 24  # 同上，偏好的深度
+    loop_label_room: 8  # 同上，標籤到所在空間的邊緣（守門的 frame_gap 之外）
+    grow_min: 12      # 放不下時每次至少加大多少
+    passes: 16        # 最多重排幾輪
+    sweeps: 3         # 每輪最多輪流替每條線重找幾次
+
+  # 自動放標籤的偏好（layout.py），同樣是經驗值
+  place:
+    step: 4           # 沿線試放的步距
+    comfort: 6        # 比守門門檻多留的空氣
+    corner_air: 6     # 離自己這條線的轉角
+    room_cap: 30      # 前後各留到這麼多就算夠寬裕
+    drift: 0.02       # 離預設位置每像素扣多少

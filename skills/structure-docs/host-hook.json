@@ -1,9 +1,5 @@
 {
-  "skill": "structure-docs",
   "hooks": [
-    {
-      "event": "stop",
-      "args": ["--stop"]
-    }
+    { "event": "stop", "args": ["--stop"] }
   ]
 }

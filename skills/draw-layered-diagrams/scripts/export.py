@@ -34,6 +34,12 @@ def fingerprint(svg: str) -> str:
     return hashlib.sha256(page_html(svg).encode("utf-8")).hexdigest()
 
 
+def is_complete(png: bytes, size: tuple[int, int]) -> bool:
+    """整張 PNG 都寫完了，而且尺寸正是要的。"""
+    return (png.startswith(PNG_SIGNATURE) and png[-8:-4] == b"IEND"
+            and struct.unpack(">II", png[16:24]) == size)
+
+
 def stamp(png: bytes, digest: str) -> bytes:
     """在 IHDR 之後插入帶指紋的 tEXt 區塊。"""
     data = FINGERPRINT_KEY + digest.encode("ascii")
@@ -62,7 +68,7 @@ def stale_reason(out: Path, digest: str) -> str | None:
         return "不是 PNG"
     found = read_fingerprint(png)
     if found is None:
-        return "沒有內容指紋（舊版引擎畫的，或被其他工具改寫過）"
+        return "沒有內容指紋（不是這個引擎畫的，或被其他工具改寫過）"
     return None if found == digest else "不是由目前的規格與引擎畫出"
 
 
@@ -140,8 +146,10 @@ def to_png(svg: str, size: tuple[int, int], scale: int, out: Path) -> None:
         result = subprocess.run(
             [*cmd, page.as_uri()], check=False, capture_output=True, text=True, encoding="utf-8", errors="replace"
         )
-        if result.returncode != 0 or not shot.is_file():
+        png = shot.read_bytes() if shot.is_file() else b""
+        # Chrome 偶爾在圖寫完後才於收尾逾時（stderr：Teardown watchdog expired）而回非 0：圖完整、尺寸對就照用
+        if not png or (result.returncode != 0 and not is_complete(png, (w * scale, h * scale))):
             name = Path(browser.path).name
             raise RuntimeError(f"{name} 截圖失敗（結束碼 {result.returncode}）：{result.stderr.strip()[-500:]}")
-        out.write_bytes(stamp(shot.read_bytes(), fingerprint(svg)))
+        out.write_bytes(stamp(png, fingerprint(svg)))
 

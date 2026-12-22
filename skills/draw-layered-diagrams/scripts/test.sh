@@ -6,4 +6,4 @@ cd "$(dirname "$0")/.."
 uvx ruff check scripts
 uv run -q scripts/draw.py --help > /dev/null
 uv run -q scripts/hook.py --help > /dev/null
-uv run --isolated --with pytest --with 'pyyaml>=6' --with 'fonttools>=4.50' pytest -q scripts/tests
+uv run --isolated --with pytest --with pytest-xdist --with 'pyyaml>=6' --with 'fonttools>=4.50' pytest -q -n auto scripts/tests

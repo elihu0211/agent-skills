@@ -3,38 +3,26 @@
 技能的 `scripts/hook.py` 只寫「檢查什麼」；這裡負責：
 1. 讀 stdin JSON 或命令列的 `--files`／`--command`，正規化成 `HookContext`。
 2. 列出 git 工作樹改過的檔案（git 回報的路徑相對 repo 根，再濾到專案目錄之下）。
-3. 把檢查結果翻成各宿主的輸出與結束碼。
+3. 把檢查結果翻成各宿主的輸出與結束碼；由派發器呼叫時改交一行中立格式的結果，由派發器合併後再翻譯。
 
-輸入只讀各宿主文件寫明的欄位，不猜別名（`path`、`TargetFile`、`file`、`CommandLine`、`cmd` 都不讀）：
-- Claude Code、Gemini CLI、Grok Build（原 Cursor） `preToolUse`：`tool_input.file_path`、`tool_input.command`、`tool_input.content`。
-- Grok Build `afterFileEdit`／`beforeReadFile`：最上層 `file_path`。`beforeShellExecution`：最上層 `command`。
-- Antigravity：`toolCall.args` 的 `Path`（`write_file`、`edit_file`）、`Content`（`write_file`）、
-  `CommandLine`（`run_command`）；專案根取自 `workspacePaths`，session 鍵是 `conversationId`。
+宿主的設定檔、事件與工具名、環境變數和文件出處在同名的 `hook_runtime.toml`；這裡只有協定（adapter），
+一種協定可以有多個宿主用。輸入只讀各宿主文件寫明的欄位，不猜別名。
 
-各宿主協定（Claude Code 於 2026-12-05、Grok Build 與 Gemini CLI 於 2026-12-09 核對）：
-- Claude Code（https://code.claude.com/docs/en/hooks）：exit 2 擋下，stderr 交給 agent
-  （PreToolUse 擋工具、PostToolUse 把 stderr 給 agent、Stop 讓對話繼續）；exit 0 讀 stdout JSON。
-  Stop 的輸入 `stop_hook_active` 為真，表示這一輪已經因收尾 hook 續跑過。
-- Grok Build（https://docs.grok.com/build/agents-window/hooks）：
-  exit 0 讀 stdout JSON；exit 2 等同 `permission: "deny"`。權限類事件（beforeShellExecution、
-  preToolUse 等）回傳的 JSON 不合格式會擋下動作，所以放行也回 `permission: "allow"`。
-  `stop` 以 `followup_message` 續跑，輸入帶 `loop_count`。每個 agent 事件的共同輸入欄位有 `conversation_id`
-  （整段對話不變；sessionStart、sessionEnd 另帶 `session_id`，文件只寫明 sessionStart 的值與它相同），
-  所以 Grok Build 的 session 鍵取它。
-- Gemini CLI（https://geminicli.com/docs/hooks/）：exit 0 讀 stdout JSON，`decision: "deny"` 時
-  `reason` 交給 agent（AfterTool 取代工具結果、AfterAgent 當成新提示要求重做）；exit 2 以 stderr 為理由。
-  2026-06-18 起免費與 Google AI Pro／Ultra 使用者改用 Antigravity CLI，協定見下一項。
-- Antigravity（https://antigravity.google/docs/hooks/ 與 CLI 1.5.25 內附的 hooks.md，2026-12-09 核對）：
-  非零結束碼與逾時依文件一律放行，所以一律結束碼 0。PreToolUse 以 `decision: "deny"` 擋下；沒有意見時
-  什麼都不印：實跑 `{}` 與 `{"decision": ""}` 都被當成拒絕（文件寫無法辨識的值會放行，實際不是）。
-  文件說 `allow` 是自動放行，不拿它表示通過。PostToolUse 只能用 `overwriteResult` 取代工具結果。
-  Stop 以 `decision: "continue"` 續跑，之後的 Stop hook 這次跳過；實跑時續跑後 `continuationActive` 仍是
-  false，所以 `executionNum > 0` 也算已續跑過。`terminationReason`
-  屬於 `AGY_INTERRUPTED`（使用者取消、出錯、超過上限等）時不阻擋。指令經 `sh -c`（Windows `cmd /c`），
-  工作目錄是 `hooks.json` 所在目錄，沒有專案根變數。沒有 SessionEnd。
-  輸入欄位與回應於 2026-12-09 以 `agy -p` 實跑核對（1.5.27；`{}` 被拒在 1.5.25 也一樣）。
+各協定的輸出（2026-12-22 依清單裡的文件核對）：
+- claude（Claude Code、Grok Build 終端版）：exit 2 擋下，stderr 交給 agent（PreToolUse 擋工具、PostToolUse 把 stderr 給
+  agent、Stop 讓對話繼續）；exit 0 讀 stdout JSON。Stop 的輸入 `stop_hook_active` 為真，表示這一輪已經因收尾 hook 續跑過。
+- cursor（Grok Build 桌面版）：exit 0 讀 stdout JSON；exit 2 等同 `permission: "deny"`。權限類事件回傳的 JSON 不合格式會擋下
+  動作，所以放行也回 `permission: "allow"`。`stop` 以 `followup_message` 續跑，輸入帶 `loop_count`。每個 agent 事件的共同欄位是
+  `conversation_id`，`session_id` 只有部分事件有，所以 session 鍵取前者。
+- gemini：exit 0 讀 stdout JSON，`decision: "deny"` 時 `reason` 交給 agent（AfterTool 取代工具結果、AfterAgent 當成新提示要求
+  重做）；exit 2 以 stderr 為理由。
+- antigravity：非零結束碼與逾時一律放行，所以一律結束碼 0。PreToolUse 以 `decision: "deny"` 擋下；沒有意見時什麼都不印：
+  `{}` 會被當成拒絕（2026-12-09 以 `agy -p` 實跑），`allow` 是自動核准工具，不拿它表示通過。PostToolUse 只能用
+  `overwriteResult` 取代工具結果。Stop 以 `decision: "continue"` 續跑，之後的 Stop hook 這次跳過；續跑後 `continuationActive`
+  實跑仍是 false，所以 `executionNum > 0` 也算已續跑過。`terminationReason` 屬於 `AGY_INTERRUPTED` 時不阻擋。
+  hook 行程的工作目錄是 `hooks.json` 所在目錄，專案根取自輸入的 `workspacePaths`。
 
-本檔由 repo 的 `scripts/sync.py` 複製成各技能的 `scripts/_hook_runtime.py`；
+本檔與 `hook_runtime.toml` 由 repo 的 `scripts/sync.py` 複製成各技能的 `scripts/_hook_runtime.*`；
 技能執行期只匯入自己目錄內的副本，不匯入 repo 根。
 """
 
@@ -42,15 +30,18 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import functools
 import json
 import os
 import subprocess
 import sys
+import tomllib
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-ADAPTERS = ("auto", "claude", "cursor", "gemini", "antigravity", "plain")
+#: 派發器執行技能的 hook.py 時設這個變數：結果改印一行中立格式，不翻成宿主的輸出
+REPORT_ENV = "SKILL_HOOK_REPORT"
 
 # Antigravity 的 terminationReason：這些是被中斷或另有 hook 要求結束。沒列到的值照常檢查，continuationActive 防迴圈
 AGY_INTERRUPTED = frozenset(
@@ -64,6 +55,12 @@ AGY_INTERRUPTED = frozenset(
         "INJECTED_RESPONSE",
     }
 )
+
+
+@functools.cache
+def hosts() -> dict[str, dict[str, Any]]:
+    """宿主清單 {代號: 設定}；欄位說明在資料檔開頭。用到才讀：只借 `utf8_stdio` 這類函式的腳本不需要它。"""
+    return tomllib.loads(Path(__file__).with_suffix(".toml").read_text(encoding="utf-8"))
 
 
 def utf8_stdio() -> None:
@@ -84,19 +81,20 @@ class HookContext:
     content: str | None  # 整檔寫入工具（如 Write）要寫的內容；編輯片段的工具沒有
     work_dir: Path
     project_root: Path
-    session_id: str | None  # 這段對話的穩定識別；Grok Build 取 conversation_id
+    session_id: str | None  # 這段對話的穩定識別
     stop_hook_active: bool
     stdin_error: str | None = None
-    interrupted: bool = False  # 收尾不是正常結束（使用者取消、出錯、超過上限），不該要求續跑
+    interrupted: bool = False  # 收尾不是正常結束（使用者取消、出錯、工作階段結束），不該要求續跑
+    host: str | None = None  # 從輸入認出的宿主代號（`hosts()` 的鍵）；認不出來是 None
 
 
 def add_host_args(parser: argparse.ArgumentParser, *, files: bool = True, command: bool = False) -> None:
     """各技能 hook 共用的宿主參數；說明只寫在這裡，命令列介面才不會各說各話。"""
     parser.add_argument(
         "--adapter",
-        choices=ADAPTERS,
+        choices=("auto", *dict.fromkeys(h["adapter"] for h in hosts().values()), "plain"),
         default="auto",
-        help="宿主協定：claude、cursor、gemini、antigravity 或 plain（預設 auto，依輸入判斷）",
+        help="宿主的輸入與輸出協定；plain 給命令列用（預設 auto，依輸入判斷）",
     )
     if files:
         parser.add_argument(
@@ -126,34 +124,33 @@ def _git_toplevel(cwd: Path) -> Path | None:
     return Path(out).resolve() if out else None
 
 
-def _detect_adapter(requested: str, data: dict[str, Any], tool_name: str) -> str:
+def _host_of(data: dict[str, Any]) -> str | None:
+    """從輸入認出實際的宿主；認不出來回傳 None。不看環境變數：巢狀執行時會繼承到別的宿主的。"""
+    return next(
+        (name for name, host in hosts().items() if any(set(keys) <= data.keys() for keys in host.get("payload", []))),
+        None,
+    )
+
+
+def _detect_adapter(requested: str, data: dict[str, Any]) -> str:
     if requested != "auto":
         return requested
-    if "conversationId" in data and "workspacePaths" in data:
-        return "antigravity"
-    if (
-        os.environ.get("CURSOR_VERSION")
-        or os.environ.get("CURSOR_PROJECT_DIR")
-        or "edits" in data
-        or "loop_count" in data
-        or ("file_path" in data and "tool_input" not in data)
-    ):
-        return "cursor"
-    if (
-        os.environ.get("GEMINI_CLI")
-        or os.environ.get("GEMINI_PROJECT_DIR")
-        or tool_name in {"write_file", "replace", "edit_file", "run_shell_command", "run_command"}
-    ):
-        return "gemini"
-    return "claude"
+    host = _host_of(data) or next(
+        (name for name, host in hosts().items() if any(os.environ.get(v) for v in host.get("env", []))), "claude"
+    )
+    return hosts()[host]["adapter"]
 
 
-def _tool_input(data: dict[str, Any]) -> dict[str, Any]:
-    ti = data.get("tool_input")
-    return ti if isinstance(ti, dict) else {}
+def _tool_input(data: dict[str, Any], name: str) -> Any:
+    """工具參數 `name`；宿主替它取了別的鍵名（清單的 `input`）時也讀得到。"""
+    args = data.get("tool_input")
+    if not isinstance(args, dict):
+        return None
+    aliases = hosts().get(_host_of(data) or "", {}).get("input", {}).get(name, [])
+    return next((args[key] for key in (name, *aliases) if key in args), None)
 
 
-def _native_str(primary: Any, fallback: Any) -> str | None:
+def _native_str(primary: Any, fallback: Any = None) -> str | None:
     """先取工具參數，沒有才取該事件最上層的同名欄位。只接受非空白字串。"""
     for raw in (primary, fallback):
         if isinstance(raw, str) and raw.strip():
@@ -162,22 +159,21 @@ def _native_str(primary: Any, fallback: Any) -> str | None:
 
 
 def _stdin_path(data: dict[str, Any]) -> str | None:
-    """Claude／Gemini／Grok Build preToolUse 的 `tool_input.file_path`，或 Grok Build 檔案事件最上層的 `file_path`。"""
-    return _native_str(_tool_input(data).get("file_path"), data.get("file_path"))
+    """`tool_input.file_path`，或 cursor 檔案事件最上層的 `file_path`。"""
+    return _native_str(_tool_input(data, "file_path"), data.get("file_path"))
 
 
 def _stdin_command(data: dict[str, Any]) -> str | None:
-    """Claude／Gemini／Grok Build preToolUse 的 `tool_input.command`，或 Grok Build `beforeShellExecution` 最上層的 `command`。"""
-    raw = _tool_input(data).get("command")
-    if isinstance(raw, str):
-        return raw
-    top = data.get("command")
-    return top if isinstance(top, str) else None
+    """`tool_input.command`，或 cursor `beforeShellExecution` 最上層的 `command`。"""
+    for raw in (_tool_input(data, "command"), data.get("command")):
+        if isinstance(raw, str):
+            return raw
+    return None
 
 
 def _stdin_content(data: dict[str, Any]) -> str | None:
-    """Claude Write 的 `tool_input.content`。Grok Build `beforeReadFile` 的最上層 `content` 是檔案現況，不是即將寫入的內容。"""
-    content = _tool_input(data).get("content")
+    """整檔寫入工具的內容。cursor `beforeReadFile` 最上層的 `content` 是檔案現況，不是即將寫入的內容，所以不讀。"""
+    content = _tool_input(data, "content")
     return content if isinstance(content, str) else None
 
 
@@ -191,8 +187,9 @@ def _antigravity_call(data: dict[str, Any]) -> tuple[str, str | None, str | None
     name = str(call.get("name") or "")
     args = call.get("args")
     args = args if isinstance(args, dict) else {}
-    path = _native_str(args.get("Path"), None) if name in {"write_file", "edit_file"} else None
-    command = _native_str(args.get("CommandLine"), None) if name == "run_command" else None
+    tools = hosts()["antigravity"]["tools"]
+    path = _native_str(args.get("Path")) if name in tools["edit"] else None
+    command = _native_str(args.get("CommandLine")) if name in tools["shell"] else None
     content = args.get("Content") if name == "write_file" and not args.get("Append") else None
     return name, path, command, content if isinstance(content, str) else None
 
@@ -246,23 +243,20 @@ def read_context(
     data, stdin_error = ({}, None) if from_cli else _read_stdin_json()
 
     tool_name = str(data.get("tool_name") or "")
-    resolved = "plain" if from_cli and adapter == "auto" else _detect_adapter(adapter, data, tool_name)
+    resolved = "plain" if from_cli and adapter == "auto" else _detect_adapter(adapter, data)
     agy = resolved == "antigravity"
 
     cwd_val = data.get("cwd")
     has_cwd = isinstance(cwd_val, str) and bool(cwd_val.strip())
     cwd = Path(cwd_val).resolve() if has_cwd else None
-    # Antigravity 沒有專案根變數；環境裡別的宿主的變數是繼承來的，輸入的工作區優先
+    # antigravity 沒有專案根變數；環境裡別的宿主的變數是繼承來的，輸入的工作區優先
     workspace = _antigravity_root(data, cwd) if agy else None
     work_dir = cwd or workspace or Path.cwd().resolve()
-    proj_env = (
-        os.environ.get("CLAUDE_PROJECT_DIR")
-        or os.environ.get("CURSOR_PROJECT_DIR")
-        or os.environ.get("GEMINI_PROJECT_DIR")
-    )
+    variables = (os.environ.get(h["project_dir"], "") for h in hosts().values() if "project_dir" in h)
+    proj_env = next((v for v in variables if v.strip()), None)
     if workspace:
         project_root = workspace
-    elif proj_env and proj_env.strip():
+    elif proj_env:
         project_root = Path(proj_env).resolve()
     elif has_cwd:
         project_root = work_dir
@@ -279,8 +273,8 @@ def read_context(
     raw_paths = cli_files if cli_files is not None else [one] if one else []
     files = tuple(p if p.is_absolute() else work_dir / p for p in map(Path, raw_paths))
 
-    # Grok Build 的 stop 沒有 stop_hook_active，改看 loop_count（已自動續跑幾次）；
-    # Antigravity 看 continuationActive 與 executionNum（實跑前者續跑後仍是 false）
+    # cursor 的 stop 沒有 stop_hook_active，改看 loop_count（已自動續跑幾次）；
+    # antigravity 看 continuationActive 與 executionNum（實跑前者續跑後仍是 false）
     counts = [data.get("loop_count"), data.get("executionNum") if agy else None]
     retrying = (
         bool(data.get("stop_hook_active"))
@@ -289,6 +283,13 @@ def read_context(
     )
     session_key = {"cursor": "conversation_id", "antigravity": "conversationId"}.get(resolved, "session_id")
     session = data.get(session_key)
+    host = _host_of(data)
+    turn_end = hosts().get(host or "", {}).get("turn_end", {})
+    interrupted = event == "stop" and (
+        str(data.get("terminationReason")) in AGY_INTERRUPTED
+        if agy
+        else any(data.get(key) not in (None, value) for key, value in turn_end.items())
+    )
 
     return HookContext(
         adapter=resolved,
@@ -302,7 +303,8 @@ def read_context(
         session_id=session if isinstance(session, str) and session else None,
         stop_hook_active=retrying,
         stdin_error=stdin_error,
-        interrupted=agy and event == "stop" and str(data.get("terminationReason")) in AGY_INTERRUPTED,
+        interrupted=interrupted,
+        host=host,
     )
 
 
@@ -354,6 +356,28 @@ def _print_json(obj: dict[str, Any]) -> None:
     print(json.dumps(obj, ensure_ascii=False))
 
 
+def _report(kind: str, message: str | None) -> int:
+    _print_json({"skill_hook": kind, "message": message or ""})
+    return 0
+
+
+def read_report(stdout: str) -> tuple[str, str] | None:
+    """派發器讀技能 hook 交回的（類別, 訊息）；類別是 pass、block、warn。沒有這一行時回傳 None。"""
+    for line in reversed(stdout.splitlines()):
+        with contextlib.suppress(ValueError, KeyError, TypeError):
+            data = json.loads(line)
+            return data["skill_hook"], data["message"]
+    return None
+
+
+def _agent_note(ctx: HookContext, note: str | None) -> dict[str, Any]:
+    """編輯後交給 agent 的補充脈絡；只有 claude 與 gemini 有這個欄位。"""
+    if not note or ctx.event != "post_tool" or ctx.adapter not in {"claude", "gemini"}:
+        return {}
+    extra = {"hookEventName": "PostToolUse"} if ctx.adapter == "claude" else {}
+    return {"hookSpecificOutput": {**extra, "additionalContext": note}}
+
+
 def _antigravity_no_opinion(ctx: HookContext) -> None:
     """沒有意見。PreToolUse 什麼都不印（`{}` 與空的 decision 會被當成拒絕）；其他事件回空物件。"""
     if ctx.event != "pre_tool":
@@ -362,6 +386,8 @@ def _antigravity_no_opinion(ctx: HookContext) -> None:
 
 def emit_pass(ctx: HookContext, note: str | None = None) -> int:
     """通過。`note` 只在編輯後（post_tool）交給 agent 當補充脈絡；plain 模式印到 stdout。"""
+    if os.environ.get(REPORT_ENV):
+        return _report("pass", note)
     if ctx.adapter == "plain":
         if note:
             print(note)
@@ -372,9 +398,8 @@ def emit_pass(ctx: HookContext, note: str | None = None) -> int:
     if ctx.adapter == "cursor":
         _print_json({"permission": "allow"} if ctx.event == "pre_tool" else {})
         return 0
-    if note and ctx.event == "post_tool":
-        extra = {"hookEventName": "PostToolUse"} if ctx.adapter == "claude" else {}
-        _print_json({"hookSpecificOutput": {**extra, "additionalContext": note}})
+    if payload := _agent_note(ctx, note):
+        _print_json(payload)
     return 0
 
 
@@ -384,6 +409,8 @@ def emit_fail(ctx: HookContext, message: str) -> int:
     收尾事件已因本 hook 續跑過（`stop_hook_active`）仍沒過時，改成提醒、不再阻擋：
     違規可能早於這次對話或 agent 修不了，一直擋只會卡到宿主的續跑上限。
     """
+    if os.environ.get(REPORT_ENV):
+        return _report("block", message)
     if ctx.adapter == "plain":
         print(message, file=sys.stderr)
         return 1
@@ -414,6 +441,8 @@ def emit_fail(ctx: HookContext, message: str) -> int:
 
 def emit_deny(ctx: HookContext, message: str) -> int:
     """工具執行前（pre_tool）擋下這個動作，理由同時給使用者與 agent。"""
+    if os.environ.get(REPORT_ENV):
+        return _report("block", message)
     if ctx.adapter == "plain":
         print(message, file=sys.stderr)
         return 1
@@ -435,9 +464,16 @@ def emit_deny(ctx: HookContext, message: str) -> int:
     return 0
 
 
-def emit_env(ctx: HookContext, message: str) -> int:
-    """執行環境有問題（缺工具、逾時、壞輸入）：不擋編輯，只提醒使用者；plain 模式結束碼 2。"""
+def emit_env(ctx: HookContext, message: str, note: str | None = None) -> int:
+    """執行環境有問題（缺工具、逾時、壞輸入）：不擋編輯，只提醒使用者；plain 模式結束碼 2。
+
+    `note` 是其他檢查通過時給 agent 的補充脈絡，和提醒放進同一份輸出。
+    """
+    if os.environ.get(REPORT_ENV):
+        return _report("warn", message)
     if ctx.adapter == "plain":
+        if note:
+            print(note)
         print(message, file=sys.stderr)
         return 2
     if ctx.adapter == "antigravity":
@@ -448,5 +484,5 @@ def emit_env(ctx: HookContext, message: str) -> int:
         _print_json({"permission": "allow", "user_message": message} if ctx.event == "pre_tool" else {})
         print(message, file=sys.stderr)
         return 0
-    _print_json({"systemMessage": message})
+    _print_json({"systemMessage": message, **_agent_note(ctx, note)})
     return 0

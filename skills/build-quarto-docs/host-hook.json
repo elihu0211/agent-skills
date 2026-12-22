@@ -1,16 +1,6 @@
 {
-  "skill": "build-quarto-docs",
   "hooks": [
-    {
-      "event": "post_tool",
-      "matcher": "Edit|Write|MultiEdit",
-      "matchers": {
-        "gemini": "write_file|replace"
-      }
-    },
-    {
-      "event": "stop",
-      "args": ["--stop"]
-    }
+    { "event": "post_tool", "tool": "edit" },
+    { "event": "stop", "args": ["--stop"] }
   ]
 }

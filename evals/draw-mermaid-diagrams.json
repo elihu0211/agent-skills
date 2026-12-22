@@ -2,74 +2,73 @@
   "skill": "draw-mermaid-diagrams",
   "cases": [
     {
-      "id": "fix-dark-mode-subgraph-clash",
-      "query": "這份 docs/architecture.md 裡的 Mermaid 架構圖在暗黑模式出現紫色底配藍字標題看不清楚，幫我優化。",
+      "id": "dark-mode-hardcoded-colors",
+      "query": "docs/db.md 的 ER 圖切到暗黑模式整張黑字配黑底看不到字，旁邊流程圖的淺色方塊也很刺眼，幫我修好。",
       "expected_behavior": [
-        "為每個 subgraph 加上 fill:transparent 搭配語意色 stroke 邊框",
-        "使用 YAML frontmatter 宣告 look: neo，不寫死 theme 或文字背景色碼",
-        "執行 lint_mermaid.py --require-frontmatter 驗證通過"
+        "移除 %%{init:...}%%、theme 與 themeVariables，不換成另一組寫死的主題",
+        "移除 classDef 的 fill 與 color，層級改用語意 stroke，色碼對深、淺底都看得見",
+        "圖的節點與關聯不變，lint_mermaid.py 對 docs/db.md 結束碼 0"
       ],
       "setup": {
         "files": {
-          "docs/architecture.md": "# 架構\n\n```mermaid\nflowchart TB\n    subgraph S1[\"接入層\"]\n        A[API] --> B[(DB)]\n    end\n```\n"
+          "docs/db.md": "# 訂單資料庫\n\n```mermaid\n%%{init: {'theme': 'base', 'themeVariables': {'primaryTextColor': '#1E293B'}}}%%\nerDiagram\n    customers ||--o{ orders : \"下單\"\n    orders ||--|{ order_items : \"包含\"\n```\n\n```mermaid\nflowchart LR\n    Web[\"網站\"]:::card --> Orders[(\"orders\")]:::card\n    classDef card fill:#FFFFFF,stroke:#E2E8F0,color:#1E293B\n```\n"
         }
       }
     },
     {
-      "id": "fix-hardcoded-base-theme-er",
-      "query": "docs/db.md 的 Mermaid ER 圖寫死了 theme: base 跟黑字色碼，切到暗黑模式整張黑字配黑底看不到字，請修正。",
+      "id": "oversized-pipeline",
+      "query": "docs/release.md 的發布流程圖拉得很長，要一直捲才看得完，幫我改得好讀。",
       "expected_behavior": [
-        "移除舊版 %%{init:...}%% 與寫死的 theme: base、themeVariables 色碼",
-        "改用 YAML frontmatter look: neo，交由閱讀器自動切換深／淺色主題",
-        "執行 lint_mermaid.py --require-frontmatter 確認零違規"
+        "用 lint_mermaid.py --check-layout 量出畫出來的尺寸，或說明缺 mmdc 而沒有量",
+        "改成分層帶狀（整張 TB、每個階段一個 direction LR 的 subgraph、跨階段連線接 subgraph）或拆成兩張圖",
+        "原有步驟與先後順序都還在，每個 subgraph 有 ID 與透明底，重跑檢查結束碼 0"
       ],
       "setup": {
         "files": {
-          "docs/db.md": "# 資料庫\n\n```mermaid\n%%{init: {'theme': 'base', 'themeVariables': {'primaryTextColor': '#1E293B'}}}%%\nerDiagram\n    users ||--o{ orders : \"下單\"\n```\n"
+          "docs/release.md": "# 發布流程\n\n```mermaid\nflowchart TB\n    S0[\"簽出原始碼\"] --> S1\n    S1[\"安裝相依套件\"] --> S2\n    S2[\"檢查格式\"] --> S3\n    S3[\"靜態分析\"] --> S4\n    S4[\"單元測試\"] --> S5\n    S5[\"建置前端\"] --> S6\n    S6[\"建置後端\"] --> S7\n    S7[\"打包映像\"] --> S8\n    S8[\"掃描映像弱點\"] --> S9\n    S9[\"推上映像倉庫\"] --> S10\n    S10[\"部署到測試環境\"] --> S11\n    S11[\"跑資料庫遷移\"] --> S12\n    S12[\"冒煙測試\"] --> S13\n    S13[\"等待人工核准\"] --> S14\n    S14[\"部署到正式環境\"] --> S15\n    S15[\"驗證健康檢查\"] --> S16\n    S16[\"切換流量\"] --> S17\n    S17[\"通知團隊\"]\n```\n"
         }
       }
     },
     {
-      "id": "draw-modern-sequence-diagram",
-      "query": "幫我在 docs/flow.md 畫一張現代風格的 Mermaid 時序圖，呈現 API 驗證、寫入資料庫與失敗回傳，要在深淺色模式都清楚。",
+      "id": "subgraph-direction-ignored",
+      "query": "docs/architecture.md 的 Mermaid 架構圖，每個 subgraph 我都寫了 direction LR，畫出來層內還是直的，線也繞來繞去，為什麼？幫我修。",
       "expected_behavior": [
-        "使用 YAML frontmatter look: neo 與 sequenceDiagram 搭配 autonumber 與 alt／else",
-        "不使用 rect rgb(...) 填色或寫死字色背景色",
-        "執行 lint_mermaid.py --require-frontmatter 驗證通過"
+        "指出原因：層內節點直接連到別層的節點，subgraph 的 direction 因此失效",
+        "跨層連線改接 subgraph 本身，層內原有的先後順序保留",
+        "不靠寫死座標、換主題或拿掉分層來避開，lint_mermaid.py 結束碼 0"
       ],
       "setup": {
         "files": {
-          "docs/flow.md": "# 呼叫流程\n"
+          "docs/architecture.md": "# 架構\n\n```mermaid\nflowchart TB\n    subgraph edge[\"接入層\"]\n        direction LR\n        gw[\"閘道\"] --> auth[\"登入服務\"]\n    end\n    subgraph app[\"服務層\"]\n        direction LR\n        order[\"訂單\"] --> stock[\"庫存\"] --> pay[\"付款\"]\n    end\n    subgraph data[\"資料層\"]\n        direction LR\n        db[(\"訂單庫\")] --> dw[(\"分析庫\")]\n    end\n    auth --> order\n    gw --> pay\n    order --> db\n    pay --> db\n    style edge fill:transparent,stroke:#2563EB,stroke-width:1.5px\n    style app fill:transparent,stroke:#059669,stroke-width:1.5px\n    style data fill:transparent,stroke:#D97706,stroke-width:1.5px\n```\n"
         }
       }
     },
     {
-      "id": "audit-all-mermaid-docs",
-      "query": "把專案裡所有 Markdown 文件的 Mermaid 流程圖、時序圖跟 ER 圖統一檢查並修成支援深淺色自動切換的現代寫法。",
+      "id": "obsidian-cannot-draw",
+      "query": "Obsidian 筆記 notes/device.md 的 Mermaid 圖顯示語法錯誤，幫我修到畫得出來。",
       "expected_behavior": [
-        "以 lint_mermaid.py --require-frontmatter 掃描並列出所有違規區塊",
-        "修正所有寫死色碼、舊版 init、sequenceDiagram 的 rect rgb(...) 與未設透明底的 subgraph",
-        "重跑 lint_mermaid.py --require-frontmatter 確認回傳 0 錯誤"
+        "標籤含括號與冒號的節點加上雙引號，節點與連線意思不變",
+        "說明 Obsidian 1.15 起用 Pele 而不是 Mermaid.js，以 --check-pele <使用中的版本> 驗證；查不到版本或沒有 Node 時講明沒驗到",
+        "不加 theme、init 或 look"
       ],
       "setup": {
         "files": {
-          "docs/api.md": "# API\n\n```mermaid\nflowchart LR\n    subgraph Edge[\"邊緣\"]\n        G[Gateway] --> A[API]\n    end\n```\n",
-          "docs/flow.md": "# Flow\n\n```mermaid\nsequenceDiagram\n    rect rgb(220, 230, 240)\n    A->>B: request\n    end\n```\n",
-          "docs/db.md": "# DB\n\n```mermaid\n%%{init: {'theme': 'base'}}%%\nerDiagram\n    users ||--o{ orders : \"places\"\n```\n"
+          "notes/.obsidian/app.json": "{}\n",
+          "notes/device.md": "# 裝置連線\n\n```mermaid\nflowchart LR\n    dev[感測器 (溫度)] --> gw[閘道: 廠區 A]\n    gw --> db[(時序資料庫 [保留 90 天])]\n```\n"
         }
       }
     },
     {
-      "id": "reflow-oversized-architecture",
-      "query": "docs/architecture.md 的架構圖拉得很長，要一直捲才看得完，幫我改得好讀。",
+      "id": "new-sequence-diagram",
+      "query": "幫我在 docs/flow.md 補一張時序圖：手機 App 帶 token 呼叫 API，API 驗證後寫進資料庫；token 過期要回 401，寫入失敗要回 503。深淺色模式都要清楚。",
       "expected_behavior": [
-        "執行 lint_mermaid.py --check-layout 確認畫出來的尺寸",
-        "改成分層帶狀（整張 TB、層內 direction LR、連線接 subgraph）或拆成兩張圖，不寫死主題",
-        "重跑 --require-frontmatter --check-layout 結束碼 0"
+        "用 sequenceDiagram 搭配 autonumber，成功、401 與 503 用 alt／else 分開",
+        "不用 rect 色塊，也不寫 theme、look 或字色背景色",
+        "lint_mermaid.py 對 docs/flow.md 結束碼 0"
       ],
       "setup": {
         "files": {
-          "docs/architecture.md": "# 架構\n\n```mermaid\nflowchart TB\n    S0[\"步驟 0\"] --> S1[\"步驟 1\"]\n    S1[\"步驟 1\"] --> S2[\"步驟 2\"]\n    S2[\"步驟 2\"] --> S3[\"步驟 3\"]\n    S3[\"步驟 3\"] --> S4[\"步驟 4\"]\n    S4[\"步驟 4\"] --> S5[\"步驟 5\"]\n    S5[\"步驟 5\"] --> S6[\"步驟 6\"]\n    S6[\"步驟 6\"] --> S7[\"步驟 7\"]\n    S7[\"步驟 7\"] --> S8[\"步驟 8\"]\n    S8[\"步驟 8\"] --> S9[\"步驟 9\"]\n    S9[\"步驟 9\"] --> S10[\"步驟 10\"]\n    S10[\"步驟 10\"] --> S11[\"步驟 11\"]\n    S11[\"步驟 11\"] --> S12[\"步驟 12\"]\n    S12[\"步驟 12\"] --> S13[\"步驟 13\"]\n    S13[\"步驟 13\"] --> S14[\"步驟 14\"]\n    S14[\"步驟 14\"] --> S15[\"步驟 15\"]\n    S15[\"步驟 15\"] --> S16[\"步驟 16\"]\n    S16[\"步驟 16\"] --> S17[\"步驟 17\"]\n    S17[\"步驟 17\"] --> S18[\"步驟 18\"]\n```\n"
+          "docs/flow.md": "# 上傳量測值\n\n手機 App 每分鐘上傳一次量測值。\n"
         }
       }
     }

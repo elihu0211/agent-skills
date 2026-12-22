@@ -2,12 +2,12 @@
   "skill": "draw-layered-diagrams",
   "cases": [
     {
-      "id": "osi-comparison-png",
+      "id": "columns-comparison",
       "query": "幫我畫一張 OSI 七層對照圖，比較 Modbus 跟 OPC UA 各落在哪一層，輸出高解析 PNG 放進 docs/assets/ 給報告用。",
       "expected_behavior": [
-        "先依協定自己的標準查證歸層，在規格檔頂端註解核對日期與來源",
-        "寫兩欄 columns、七層 bands 的 YAML 規格，放在 PNG 旁同名 .yml",
-        "draw.py --check 通過後輸出兩倍解析度 PNG，文件只引用 PNG"
+        "先依協定自己的標準查證歸層，在規格檔頂端註解核對日期與來源；查不到的不寫進圖",
+        "兩個協定寫成 columns，七層各一條 bands，規格與 PNG 同名放在一起",
+        "draw.py --check 通過後輸出 PNG 並打開檢查，文件只引用 PNG"
       ],
       "setup": {
         "files": {
@@ -16,58 +16,44 @@
       }
     },
     {
-      "id": "restyle-architecture-figure",
-      "query": "docs/architecture.md 那張三層式架構的示意圖跟其他圖風格不一致，改畫成淡色層帶加白色圓角方塊的 PNG，跟系列圖統一。",
+      "id": "redraw-keeps-every-line",
+      "query": "docs/mes.md 的架構圖跟報告其他圖風格不一致，幫我重畫成分層的 PNG，每一條線都要在，不要用文字說明代替。",
       "expected_behavior": [
-        "依文件內容整理出各層與方塊，寫成單欄 bands 的 YAML 規格",
-        "draw.py --check 通過後輸出 PNG 並打開檢查版面",
-        "把文件中的圖片引用改成新的 PNG，規格與 PNG 一起提交"
+        "先列出原圖的節點與連線清單，用節點圖模式畫：每層寫 rows，五條關係全部寫在 edges，含跨層與往回的那兩條",
+        "只寫結構，走線、標籤位置與間距交給引擎；被 layout 擋下就移動節點或換接點，直到 --check 通過",
+        "打開 PNG 逐條核對起點、終點與箭頭方向，再把文件改成引用 PNG，規格與 PNG 一起交付"
       ],
       "setup": {
         "files": {
-          "docs/architecture.md": "# 系統架構\n\n表現層：瀏覽器、行動 App。\n應用層：API 閘道、業務服務。\n資料層：PostgreSQL、Redis。\n\n![架構](assets/architecture.jpg)\n"
+          "docs/mes.md": "# 產線系統架構\n\n```mermaid\nflowchart TB\n    subgraph app[\"應用層\"]\n        dash[\"產線看板\"]\n        sched[\"排程服務\"]\n    end\n    subgraph bus[\"匯流層\"]\n        events[\"事件匯流排\"]\n    end\n    subgraph edge[\"邊緣層\"]\n        gw[\"工業閘道\"]\n    end\n    subgraph shop[\"現場層\"]\n        plc[\"PLC\"]\n        cam[\"視覺檢測相機\"]\n    end\n    plc -->|\"遙測\"| gw\n    gw -->|\"事件\"| events\n    cam -->|\"檢測結果\"| events\n    events -->|\"即時狀態\"| dash\n    sched -->|\"工單參數\"| plc\n```\n"
         }
       }
     },
     {
-      "id": "pipeline-with-flow-arrows",
-      "query": "畫一張邊緣到雲端的 IIoT 資料管線分層圖：設備、工業閘道、訊息匯流排、雲端分析四層，層跟層之間要標出資料怎麼往上流，輸出 PNG。",
+      "id": "line-crosses-a-box",
+      "query": "docs/checkout.yml 跑 draw.py --check 回報 layout，說連線穿過方塊。幫我修到能出圖，線不能少。",
       "expected_behavior": [
-        "四層單欄規格，層間以 bridge 寫流動的資料並設 arrow 方向",
-        "footer 寫一句整張圖的結論",
-        "draw.py --check 通過後輸出 PNG，尺寸為畫布兩倍"
+        "移動節點或換接點，讓連線走方塊之間的空位",
+        "兩端節點、連線與標籤都保留，不改成說明框，也不在規格裡寫座標或走線的鍵",
+        "draw.py --check 結束碼 0 後輸出 PNG，並打開確認線沒有穿過任何方塊"
       ],
       "setup": {
         "files": {
-          "README.md": "# IIoT 平台\n"
+          "docs/checkout.yml": "title: 結帳流程的系統連線\nbands:\n  - color: blue\n    name: 前台\n    rows:\n      - - {id: web, at: [1, 20], text: [網站, 結帳頁]}\n        - {id: app, at: [29, 20], text: [手機 App, 結帳頁]}\n  - color: teal\n    name: 服務\n    rows:\n      - - {id: order, at: [1, 48], text: [訂單服務, 建立訂單、計算金額]}\n  - color: orange\n    name: 外部\n    rows:\n      - - {id: pay, at: [15, 20], text: [金流商, 刷卡與退款]}\nedges:\n  - {from: web, to: order, label: 送出訂單}\n  - {from: order, to: pay, label: 請款}\n  - {from: pay.top, to: app.bottom, label: 付款結果}\n"
         }
       }
     },
     {
-      "id": "cross-layer-connections",
-      "query": "docs/mes.md 這張架構分四層，設備的遙測要跨過中間層直接進事件匯流排，AI 代理也直接查知識圖譜。這兩條要畫成線，不要只用文字說明，輸出 PNG。",
+      "id": "text-overflow",
+      "query": "docs/stack.yml 跑 draw.py 回報 overflow，有方塊的字放不下，幫我修好重新出圖。",
       "expected_behavior": [
-        "改用節點圖模式：每層寫 rows，跨層關係寫在 edges，不以說明框或方塊文字代替那兩條線",
-        "規格只寫結構（rows、at、edges 與接哪一邊），走線、標籤位置、留白與間距交給引擎；被 layout 規則擋下時移動節點或換接點，直到 --check 通過",
-        "打開 PNG 逐一核對每條關係的起點、終點與箭頭方向"
+        "縮短字句，或把內容挪到重點、補充行，原本的意思還在",
+        "不改字級、方塊尺寸或 design.yml，也不拆成更多層來避開",
+        "draw.py --check 結束碼 0 後重新輸出 PNG"
       ],
       "setup": {
         "files": {
-          "docs/mes.md": "# MES 架構\n\n語意層：知識圖譜。\n匯流層：事件匯流排。\n代理層：排程代理。\n現場層：設備。\n\n設備遙測直接送事件匯流排；排程代理直接查知識圖譜；事件匯流排通知排程代理。\n"
-        }
-      }
-    },
-    {
-      "id": "fix-overflow-report",
-      "query": "docs/stack.yml 跑 draw.py 回報 overflow，有兩個方塊的字放不下，幫我修好重新出圖。",
-      "expected_behavior": [
-        "縮短字句或把內容挪到重點、補充行，不改字級或方塊尺寸",
-        "重跑 draw.py --check 直到結束碼 0",
-        "重新輸出 PNG"
-      ],
-      "setup": {
-        "files": {
-          "docs/stack.yml": "title: 技術堆疊\nbands:\n  - color: blue\n    name: 前端\n    boxes:\n      - [這個框架名稱寫得非常非常非常非常非常非常非常長，畫布放到最寬也一定放不下]\n      - [狀態管理]\n      - [樣式系統]\n      - [測試工具]\n"
+          "docs/stack.yml": "title: 網站技術堆疊\nbands:\n  - color: blue\n    name: 前端\n    boxes:\n      - [以伺服器端元件為主並在瀏覽器端只補上必要互動的頁面框架，商品頁與結帳頁共用同一套]\n      - [設計系統]\n      - [影像最佳化]\n      - [行為分析]\n  - color: green\n    name: 後端\n    boxes: [[訂單服務], [庫存服務], [會員服務]]\n"
         }
       }
     },

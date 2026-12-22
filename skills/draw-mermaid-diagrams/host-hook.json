@@ -1,36 +1,20 @@
 {
-  "skill": "draw-mermaid-diagrams",
   "hooks": [
     {
       "event": "post_tool",
-      "args": ["--require-frontmatter", "--check-layout"],
-      "matcher": "Edit|Write|MultiEdit",
-      "matchers": {
-        "gemini": "write_file|replace"
-      },
-      "if": {
-        "claude": ["Edit(//**/*.md)", "Write(//**/*.md)", "Edit(//**/*.qmd)", "Write(//**/*.qmd)"]
-      },
-      "timeout": {
-        "claude": 120,
-        "grok": 120
-      },
-      "previous_args": [
-        ["--require-frontmatter"]
-      ],
-      "user_args": ["--check-layout"]
+      "tool": "edit",
+      "files": ["*.md", "*.qmd"],
+      "args": ["--check-layout"],
+      "user_args": ["--check-layout"],
+      "retired_args": ["--require-frontmatter"],
+      "timeout_seconds": 120
     },
     {
       "event": "stop",
-      "args": ["--stop", "--require-frontmatter", "--check-layout"],
-      "timeout": {
-        "claude": 300,
-        "grok": 300
-      },
-      "previous_args": [
-        ["--stop", "--require-frontmatter"]
-      ],
-      "user_args": ["--stop", "--check-layout"]
+      "args": ["--stop", "--check-layout"],
+      "user_args": ["--stop", "--check-layout"],
+      "retired_args": ["--require-frontmatter"],
+      "timeout_seconds": 300
     }
   ]
 }
