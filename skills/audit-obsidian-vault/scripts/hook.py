@@ -19,9 +19,11 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import _hook_runtime as hr
+from vault_audit.config import CONFIG_CANDIDATES
 
 AUDIT = Path(__file__).resolve().parent / "audit.py"
-MARKERS = (".obsidian", ".obsidian-audit.json", ".agents/audit.json")
+MARKERS = (".obsidian", *CONFIG_CANDIDATES)
+CONFIG_NAMES = {Path(c).name for c in CONFIG_CANDIDATES}
 
 
 def _is_vault(root: Path) -> bool:
@@ -31,7 +33,7 @@ def _is_vault(root: Path) -> bool:
 def _relevant_change(p: Path) -> bool:
     if p.name == "types.json" and p.parent.name == ".obsidian":
         return True
-    return p.suffix.lower() in (".md", ".base") or p.name in ("audit.json", ".obsidian-audit.json")
+    return p.suffix.lower() in (".md", ".base") or p.name in CONFIG_NAMES
 
 
 def main(argv: list[str] | None = None) -> int:

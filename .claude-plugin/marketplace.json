@@ -9,7 +9,7 @@
   "plugins": [
     {
       "name": "audit-obsidian-vault",
-      "description": "以腳本唯讀稽核 Obsidian 知識庫的結構與圖譜：支援章節模板（template）與平桶圖譜（graph：唯一檔名、Properties、原生 Bases）兩種版面，檢查斷鏈、孤兒筆記、Frontmatter 與 aliases 撞名，輸出文字或 JSON 健康報告與修復順序。用於健檢或修復知識庫結構，程式碼區塊裡的 `[[ ]]` 被誤報成斷鏈、搬移筆記後連結失效，或驗證內嵌 Bases 語法時。",
+      "description": "以腳本唯讀稽核 Obsidian 知識庫的結構與連結：找出斷鏈、孤兒筆記、讀不出來的 frontmatter、撞名的 aliases、缺少的主題首頁或章首，以及讓 Bases 表格空白的語法，輸出文字或 JSON 報告與修復順序；資料夾式（template）與圖譜式（graph）版面都支援。用於健檢或修復知識庫、檢查每一章該有的檔案缺了哪些、搬移筆記後連結失效、屬性或 Bases 表格不見了，或程式碼區塊裡的 `[[ ]]` 被誤報成斷鏈時。",
       "source": "./",
       "skills": [
         "./skills/audit-obsidian-vault"
@@ -17,7 +17,7 @@
     },
     {
       "name": "build-knowledge-book",
-      "description": "建立完整的知識筆記模板體系並將知識庫主題建造成結構一致的成書專論：提供七套 Diátaxis 標準模板（moc、chapter-moc、concept、guide、reference、glossary、postmortem）、百位 order 章序腳手架與流程架構圖優先展開規範，串接多視圖 Obsidian Bases 儀表板、零重疊全景畫布與筆記排版／分層／零異常符號守門。用於在知識庫初始化標準筆記模板、開一本像書籍一樣的多章專論、把散落筆記升級為有章節總覽與術語表的完整專書、檢查 order 與章入口索引，或排查修正中文粗體星號破版（`**` 露出）、表格未跳脫管線與標題跳階時。",
+      "description": "建立 Obsidian 筆記範本，並把一個主題建成多章的書：七份範本（moc、chapter-moc、concept、guide、reference、glossary、postmortem）、章節編號與骨架、章入口索引與 Bases 視圖，另附單篇筆記的排版檢查。用於在知識庫初始化或同步筆記範本、開一本多章專書或專論、把散落的筆記整理成有章節總覽與術語表的書，或修正筆記排版：中文粗體的 `**` 露出、表格被 `|` 切開、標題跳階、範本提示沒填完時。",
       "source": "./",
       "skills": [
         "./skills/build-knowledge-book"

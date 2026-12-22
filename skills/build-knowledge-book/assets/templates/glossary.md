@@ -1,58 +1,30 @@
 ---
 type: reference
 topics:
-  - "[[主題名稱]]"
-order: 900
-status: active
-updated: YYYY-MM-DD
-aliases:
-  - Topic Glossary
-tags: [術語]
+  - "{{parent}}"
+order: "{{order}}"
+status: "{{draft_status}}"
+updated: "{{date}}"
+aliases: []
+tags: []
 ---
 
-# 主題名稱 術語
+# {{title}}
 
-回到 [[主題名稱]]。這一章是全專論各階段名詞與縮寫的對照詞彙表，每個條目只給一行定義並連回擁有完整說明的筆記；技術詞彙保留英文原形，這裡只為需要中文名稱的概念固定譯名。查證於 YYYY-MM。
+回到 {{parent}}。%% 填：收錄範圍；每個術語只寫一句定義，完整說明留在「詳見」的筆記。 %%
 
-## 全書術語跨階段關聯
+## 術語
 
-```mermaid
----
-config:
-  look: neo
-  flowchart:
-    curve: basis
-    nodeSpacing: 24
-    rankSpacing: 38
----
-flowchart LR
-  subgraph S1["第 1 章｜階段一"]
-    direction TB
-    T1["核心名詞 A / B"]
-  end
-  subgraph S2["第 2 章｜階段二"]
-    direction TB
-    T2["核心名詞 C / D"]
-  end
-  S1 -->|"介面產物"| S2
-  style S1 fill:transparent,stroke:#2563EB,stroke-width:1.5px
-  style S2 fill:transparent,stroke:#059669,stroke-width:1.5px
-```
-
-術語依資料與依賴流向分群，每個階段對齊對應章節的權威定義。
-
-## 中文名稱取捨
-
-| 英文原詞 | 本專論採用譯名 | 說明與不混用的詞 |
-| :--- | :--- | :--- |
-| | | |
-
-## 一、核心概念與縮寫
-
-| 術語 | 英文／縮寫 | 定義 | 詳見 |
+| 術語 | 原文或縮寫 | 定義 | 詳見 |
 | :--- | :--- | :--- | :--- |
-| | | | |
+
+## 譯名
+
+%% 填：只列有多種譯法的詞；沒有就刪掉本節。 %%
+
+| 原文 | 採用的譯名 | 不採用的譯名與原因 |
+| :--- | :--- | :--- |
 
 ## 待確認事項
 
-（目前無。）
+%% 填：還沒查證或還沒決定的事；沒有就寫「無」。 %%

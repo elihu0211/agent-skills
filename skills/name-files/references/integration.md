@@ -8,18 +8,7 @@
 
 ## 專案例外
 
-`.agents/name-files.json` 追加到技能內建的 `assets/naming-rules.json`：
-
-```json
-{
-  "allow_names": ["LegacyDoc.md"],
-  "ignore_globs": ["fixtures/**"],
-  "ignore_dirs": ["vendor"],
-  "max_path_length": 180
-}
-```
-
-`allow_names` 追加工具規定名稱、`ignore_dirs` 追加略過的目錄名稱（任何深度）、`ignore_globs` 以相對專案根的路徑或檔名比對、`max_path_length` 取代預設的路徑長度上限。只接受上列鍵；JSON 格式錯誤、鍵名打錯或型別不對時，`lint_names.py` 以結束碼 `2` 停下，hook 改成提醒、不擋。
+寫在 `.agents/name-files.json`，可用的鍵與範例見 [checks.md](checks.md#設定)。設定檔寫錯時，`lint_names.py` 以結束碼 `2` 停下，hook 改成提醒、不擋。
 
 ## pre-commit 與 CI
 
