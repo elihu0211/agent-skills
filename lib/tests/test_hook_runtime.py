@@ -122,25 +122,29 @@ def test_conversation_id_only_counts_for_cursor(monkeypatch: pytest.MonkeyPatch)
     assert hr.read_context(adapter="gemini", event="pre_tool").session_id == "s1"
 
 
+#: 目前磁碟機上的絕對路徑；寫死 "/w" 在 Windows 會被補上磁碟機代號
+WORK = Path("/w").absolute()
+
+
 def grok(**extra) -> dict:
-    return {"hookEventName": "post_tool_use", "workspaceRoot": "/w", "cwd": "/w", "session_id": "s1", **extra}
+    return {"hookEventName": "post_tool_use", "workspaceRoot": str(WORK), "cwd": str(WORK), "session_id": "s1", **extra}
 
 
 def test_grok_input_wins_over_the_cursor_variables_it_sets(monkeypatch: pytest.MonkeyPatch) -> None:
     """終端版同時設 CLAUDE_PROJECT_DIR 與 CURSOR_PROJECT_DIR，但協定是 claude：先看輸入，環境變數只是後備。"""
-    monkeypatch.setenv("CURSOR_PROJECT_DIR", "/w")
-    feed(monkeypatch, grok(tool_name="search_replace", tool_input={"file_path": "/w/a.md"}))
+    monkeypatch.setenv("CURSOR_PROJECT_DIR", str(WORK))
+    feed(monkeypatch, grok(tool_name="search_replace", tool_input={"file_path": str(WORK / "a.md")}))
     c = hr.read_context()
-    assert (c.adapter, c.host, c.session_id, c.files) == ("claude", "grok", "s1", (Path("/w/a.md"),))
-    feed(monkeypatch, {"tool_input": {"file_path": "/w/a.md"}})
+    assert (c.adapter, c.host, c.session_id, c.files) == ("claude", "grok", "s1", (WORK / "a.md",))
+    feed(monkeypatch, {"tool_input": {"file_path": str(WORK / "a.md")}})
     c = hr.read_context()
     assert (c.adapter, c.host) == ("cursor", None)
 
 
 def test_grok_preset_tools_name_their_fields_differently(monkeypatch: pytest.MonkeyPatch) -> None:
-    feed(monkeypatch, grok(tool_name="Write", tool_input={"path": "/w/a.md", "contents": "x\n"}))
+    feed(monkeypatch, grok(tool_name="Write", tool_input={"path": str(WORK / "a.md"), "contents": "x\n"}))
     c = hr.read_context(adapter="claude", event="pre_tool")
-    assert (c.files, c.content) == ((Path("/w/a.md"),), "x\n")
+    assert (c.files, c.content) == ((WORK / "a.md",), "x\n")
 
 
 @pytest.mark.parametrize(("reason", "interrupted"), [({}, False), ({"reason": "end_turn"}, False), ({"reason": "shutdown"}, True)])
