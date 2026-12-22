@@ -89,7 +89,7 @@ type:
   lede: sm            # 標題下資料列（輔助灰）：標題補一句前提或範圍，一行
   panel-title: md     # 右側論證註記與泳道圖下方的論證（arch_graph、bench_chart、shots、chart、swimlane 共用）
   panel-body: sm
-  label: xs           # 連線標籤與序號徽章的小字
+  label: xs           # 連線標籤、序號徽章、膠囊徽章與阻斷「✕」的小字
   kpi-value: display  # kpi 區塊的大數字
   body: lg            # 範本「標題與內容」版面的內文第一層，往下每層小 2 pt（lg、md、sm）；手工加的文字框也用它
   body-min: sm        # 內文往下遞減的下限
@@ -145,7 +145,8 @@ diagram:
   roof-slope: 0.42         # 屋頂每側內縮 = 屋頂高 × 此值
   shape-pad: 0.06          # 箭桿與屋頂裡文字的左右內距
   diamond-air: 0.08        # 菱形文字上下的空白
-  pill-h: 0.22             # 三字以上的徽章
+  pill-h: 0.22             # 三字以上的徽章：高、左右留白合計
+  pill-pad: 0.16
   # 帶欄位清單的方框（資料表、類別）
   field-head-h: 0.34       # 名稱列
   field-pad: 0.08          # 欄位清單上下的留白
@@ -205,14 +206,10 @@ blocks:
     zone-body: sm
     header: sm          # 欄標題
     field: sm           # 方框裡的欄位清單
-    pill: xs            # 三字以上的徽章
-    blocked-mark: xs    # 阻斷邊中點的「✕」
   flowchart:
     title: sm
     body: xs
     group: sm           # 分組框的標題
-    pill: xs            # 三字以上的徽章
-    blocked-mark: xs    # 阻斷邊中點的「✕」
   timeline-diagram: {track: md, time: sm, title: md, body: sm}
   table: {head: md, body: [md, sm]}
   steps: {num: display, title: lg, body: md}

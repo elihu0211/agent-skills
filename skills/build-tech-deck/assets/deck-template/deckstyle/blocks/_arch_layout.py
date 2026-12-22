@@ -21,13 +21,17 @@ from itertools import product
 from typing import Any
 
 from ..draw import card_text_height, split, stack_need
-from ..measure import text_em
+from ..measure import one_line_w, text_em, text_width_in
+from ..ortho import TOL, Rect
 from ..spec import SpecError, as_lines
 from ..theme import Theme
 from . import _fields
 from ._base import BADGE_GAP, BOX_AIR, BOX_AIR_MIN, DOT_D, EDGE_INSET, side_col
+from ._diagram import badge_text, has_pill
 
 PAD_X = 0.10  # 方框文字的左右內距（英吋）
+NODE_PAD_Y = 0.06  # 方框文字的上下內距（英吋）
+DOT_INSET = 0.02  # 圓形徽章的圓心離方框左緣與上緣（英吋）
 AIR_TIGHT = 0.05  # 最後才用的上下留白（英吋）：再少，字就貼到框線
 STUB = 0.14  # 繞線離開與進入節點前直走的長度（英吋）：轉角不貼著方框，箭頭看得出方向
 BAND_PAD_X = 0.12  # 層帶左右緣到層名、到最右一欄節點的距離（英吋）
@@ -36,14 +40,12 @@ _BAND_LABEL_GAP = 0.16  # 層名欄與第一欄節點之間（英吋）
 _ARROW_ROOM = 0.1  # 「✕」徽章兩側各留給連線與箭頭的長度
 _SAME_COLUMN = 0.35  # 兩節點中心的水平差小於此值時，連線走直向
 _EDGE_MARGIN = 0.1  # 垂直線落在寬節點的邊上時，離左右角至少這麼遠（英吋）
-_TOL = 0.01  # 邊界相貼不算重疊（英吋）
 
 #: 菱形裡文字可用的寬占菱形寬的比例；內接矩形的寬高比例相加為 1，文字高因此只能用到菱形高的 1 − 此值
 DIAMOND_TEXT_W = 0.6
 #: 剪影形狀（外形另畫、文字疊在內框）：箭頭只有桿身放字，屋頂兩側斜邊讓出的寬度不放字
 SILHOUETTES = ("arrow-down", "arrow-up", "roof")
 
-Rect = tuple[float, float, float, float]  # x, y, 寬, 高
 Node = Mapping[str, Any]
 Slots = Mapping[str, tuple[float, float]]  # 節點 id → 在自己那一格裡的（左緣, 寬），都是格寬的比例
 
@@ -107,6 +109,11 @@ def _fits_width(t: Theme, nd: Node, w: float, tier: Tier, pad: float) -> bool:
     return max(line_widths(t, nd, tier)) <= room * t.lint.safety + 1e-6
 
 
+def _text_pad(t: Theme, kw: Mapping[str, Any]) -> float:
+    """方框文字離左右框線的距離：置中的方框不寫內距（`draw._insets`），可用寬由零折行檢查的 `box-pad` 扣。"""
+    return t.lint.box_pad if kw.get("align") == "center" else PAD_X
+
+
 # ---- 節點的高度 ----
 
 
@@ -149,12 +156,15 @@ def node_min_h(t: Theme, nd: Node, w: float, tier: Tier, air: float) -> float:
     if nd.get("shape") == "decision" or nd.get("shape") in SILHOUETTES or nd.get("fields"):
         return node_need_h(t, nd, w, tier)
     need = card_text_height(t, w, pad_x=PAD_X, **node_text(nd, tier))
-    h = need + 2 * air
-    b_str = str(nd["badge"]) if nd.get("badge") else ""
-    if nd.get("badges") or b_str:
-        drop = t.diagram.pill_h / 2 if len(b_str) > 2 else 0.02 + DOT_D / 2
-        h = max(h, need + drop + BADGE_GAP + 0.06)
-    return h
+    drop = badge_drop(t, nd)
+    return max(need + 2 * air, need + drop + BADGE_GAP + NODE_PAD_Y if drop else 0.0)
+
+
+def badge_drop(t: Theme, nd: Node) -> float:
+    """節點左上角的徽章往下伸進方框多深（英吋）；沒有徽章回 0。"""
+    if has_pill(nd):
+        return t.diagram.pill_h / 2
+    return DOT_INSET + DOT_D / 2 if badge_text(nd) or nd.get("badges") else 0.0
 
 
 # ---- 橫向：欄寬與欄距 ----
@@ -184,41 +194,37 @@ class Grid:
         return self.x(nd["col"]) + w * left, w * frac
 
 
+def _facing(a: Node, b: Node) -> tuple[Node, Node, range] | None:
+    """左右相望的兩個節點：（左, 右, 兩者都占到的列）；列範圍沒有交集就回 None。"""
+    rows = range(max(a["row"], b["row"]), min(a["row"] + a.get("row_span", 1), b["row"] + b.get("row_span", 1)))
+    left, right = (a, b) if a["col"] < b["col"] else (b, a)
+    return (left, right, rows) if rows else None
+
+
+def _last_col(o: Mapping[str, Any]) -> int:
+    return o["col"] + o.get("col_span", 1) - 1
+
+
 def is_adjacent_horizontal(a: Node, b: Node) -> bool:
     """兩節點是否為相鄰欄且以水平線相連（含跨列節點）。"""
-    r_lo = max(a["row"], b["row"])
-    r_hi = min(a["row"] + a.get("row_span", 1), b["row"] + b.get("row_span", 1))
-    if r_lo >= r_hi:
+    if (facing := _facing(a, b)) is None:
         return False
-    left_nd, right_nd = (a, b) if a["col"] < b["col"] else (b, a)
-    if right_nd["col"] != left_nd["col"] + left_nd.get("col_span", 1):
-        return False
-    return a["row"] == b["row"] or a.get("row_span", 1) != b.get("row_span", 1)
+    left, right, _ = facing
+    level = a["row"] == b["row"] or a.get("row_span", 1) != b.get("row_span", 1)
+    return right["col"] == _last_col(left) + 1 and level
 
 
 def horizontal_zone_pads(t: Theme, a: Node, b: Node, zones: Sequence[Mapping[str, Any]] | None) -> tuple[float, float]:
     """水平跨欄邊兩側是否緊鄰區域容器（zone）的外擴邊框：回傳 `(左擴, 右擴)`（英吋）。"""
-    r_lo = max(a["row"], b["row"])
-    r_hi = min(a["row"] + a.get("row_span", 1), b["row"] + b.get("row_span", 1))
-    if r_lo >= r_hi:
+    if (facing := _facing(a, b)) is None or _last_col(facing[0]) >= facing[1]["col"]:
         return 0.0, 0.0
-    left_nd, right_nd = (a, b) if a["col"] < b["col"] else (b, a)
-    left_edge = left_nd["col"] + left_nd.get("col_span", 1) - 1
-    right_edge = right_nd["col"]
-    if left_edge >= right_edge:
-        return 0.0, 0.0
-    left_pad = right_pad = 0.0
-    for z in zones or []:
-        z_r0, z_r1 = z["row"], z["row"] + z.get("row_span", 1)
-        if max(z_r0, r_lo) >= min(z_r1, r_hi):
-            continue
-        z_c0 = z["col"]
-        z_c1 = z_c0 + z.get("col_span", 1) - 1
-        if z_c1 == left_edge:
-            left_pad = t.diagram.zone_pad
-        if z_c0 == right_edge:
-            right_pad = t.diagram.zone_pad
-    return left_pad, right_pad
+    left, right, rows = facing
+    beside = [z for z in zones or () if z["row"] < rows.stop and z["row"] + z.get("row_span", 1) > rows.start]
+    pad = t.diagram.zone_pad
+    return (
+        pad if any(_last_col(z) == _last_col(left) for z in beside) else 0.0,
+        pad if any(z["col"] == right["col"] for z in beside) else 0.0,
+    )
 
 
 def _column_gaps(t: Theme, kw: Mapping[str, Any], has_side: bool, tight: bool) -> list[float]:
@@ -236,10 +242,10 @@ def _column_gaps(t: Theme, kw: Mapping[str, Any], has_side: bool, tight: bool) -
         a, b = placed.get(ed["from"]), placed.get(ed["to"])
         if ed.get("label") and a is not None and b is not None and is_adjacent_horizontal(a, b):
             left_nd = a if a["col"] < b["col"] else b
-            gap_idx = left_nd["col"] + left_nd.get("col_span", 1) - 1
+            gap_idx = _last_col(left_nd)
             lp, rp = horizontal_zone_pads(t, a, b, kw.get("zones"))
-            w_em = text_em(str(ed["label"])) * t.type.label * (1 + t.lint.bold_extra) / 72
-            need[gap_idx] = max(need[gap_idx], w_em + 2 * t.diagram.label_margin + lp + rp)
+            label_w = text_width_in(str(ed["label"]), t.type.label * (1 + t.lint.bold_extra))
+            need[gap_idx] = max(need[gap_idx], label_w + 2 * t.diagram.label_margin + lp + rp)
     gaps = [max(base_gap, n) for n in need]
     excess = sum(gaps) - base_gap * len(gaps)
     if excess > 0:
@@ -259,9 +265,9 @@ def band_label_w(t: Theme, bands: Sequence[Mapping[str, Any]]) -> float:
     tfs, bfs = t.size("arch-graph", "zone_title"), t.size("arch-graph", "zone_body")
     widths = [0.0]
     for band in bands:
-        widths += [text_em(ln) * tfs * (1 + t.lint.bold_extra) for ln in str(band["title"]).split("\n")]
-        widths += [text_em(ln) * bfs for ln in as_lines(band.get("sub"))]
-    return min(max(widths) / 72 / t.lint.safety + 0.02, t.diagram.lane_label_w)
+        widths += [one_line_w(t, ln, tfs, True) for ln in str(band["title"]).split("\n")]
+        widths += [one_line_w(t, ln, bfs) for ln in as_lines(band.get("sub"))]
+    return min(max(widths) + 0.02, t.diagram.lane_label_w)
 
 
 def _grid(t: Theme, kw: Mapping[str, Any], has_side: bool, graph_w: float, tight: bool) -> Grid:
@@ -277,7 +283,7 @@ def _grid(t: Theme, kw: Mapping[str, Any], has_side: bool, graph_w: float, tight
     return Grid(t.layout.left + left, (graph_w - left - right - sum(gaps)) / cols, gaps)
 
 
-def _cell(nd: Node) -> tuple[int, int, int, int]:
+def cell_of(nd: Node) -> tuple[int, int, int, int]:
     return nd["col"], nd["row"], nd.get("col_span", 1), nd.get("row_span", 1)
 
 
@@ -291,7 +297,7 @@ def _slots(
     out = {nd["id"]: (0.0, 1.0) for nd in nodes}
     cells: dict[tuple[int, int, int, int], list[Node]] = {}
     for nd in nodes:
-        cells.setdefault(_cell(nd), []).append(nd)
+        cells.setdefault(cell_of(nd), []).append(nd)
     for group in cells.values():
         if len(group) > 1:
             w = cell_w(group[0])
@@ -343,7 +349,7 @@ def plumb(a: Rect, b: Rect) -> float | None:
     照中心判斷會從寬節點的側邊折回自己底下，線就穿過節點。
     """
     (ax, ay, aw, ah), (bx, by, bw, bh) = a, b
-    if ay + ah > by + _TOL and by + bh > ay + _TOL:  # 高度重疊的不是上下鄰居
+    if ay + ah > by + TOL and by + bh > ay + TOL:  # 高度重疊的不是上下鄰居
         return None
     a_mid, b_mid = ax + aw / 2, bx + bw / 2
     if abs(a_mid - b_mid) < _SAME_COLUMN:
@@ -418,7 +424,7 @@ def _row_gaps(t: Theme, kw: Mapping[str, Any], grid: Grid, slots: Slots) -> tupl
             if 0 <= g < rows - 1:
                 least[g] = max(least[g], d.zone_pad + d.row_gap_min)
     for nd in kw["nodes"]:
-        if nd["row"] and len(str(nd.get("badge") or "")) > 2:  # 膠囊徽章騎在方框上緣，伸進上面的列距
+        if nd["row"] and has_pill(nd):  # 膠囊徽章騎在方框上緣，伸進上面的列距
             least[nd["row"] - 1] = max(least[nd["row"] - 1], d.pill_h / 2 + d.row_gap_min)
     return normal, [min(lo, hi) for lo, hi in zip(least, normal, strict=True)]
 
@@ -533,7 +539,7 @@ def _plan(
             r, need = nd["row"], node_min_h(t, nd, width[nd["id"]], tier, air)
             if (short := need - sum(floors[r : r + n]) - sum(least[r : r + n - 1])) > 0:
                 floors[r : r + n] = [f + short / n for f in floors[r : r + n]]
-    pad = 0.06 if kw.get("align") == "center" else PAD_X  # 置中的方框不寫內距，零折行檢查扣 `box-pad`
+    pad = _text_pad(t, kw)
     fits = all(_fits_width(t, nd, width[nd["id"]], tier, pad) for nd in nodes)
     return _Plan(tier, grid, slots, max(natural, *floors), floors, gaps, least, fits)
 
@@ -580,7 +586,7 @@ def _node_tiers(t: Theme, kw: Mapping[str, Any], p: _Plan, rows: Rows) -> dict[s
     out = {nd["id"]: p.tier for nd in kw["nodes"]}
     if p.tier == big:
         return out
-    pad = 0.06 if kw.get("align") == "center" else PAD_X
+    pad = _text_pad(t, kw)
     for nd in kw["nodes"]:
         n = nd.get("row_span", 1)
         if n == 1:

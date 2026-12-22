@@ -20,15 +20,11 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from itertools import pairwise
 
+from .ortho import EPS, TOL, Point, Rect, crosses, overlaps, shares, simplify, strikes
 from .spec import SpecError
-
-Point = tuple[float, float]
-Rect = tuple[float, float, float, float]  # x, y, 寬, 高
 
 DIRECTIONS = ("TB", "BT", "LR", "RL")
 
-_EPS = 1e-6
-_TOL = 0.01  # 邊界相貼不算重疊（英吋）
 _SWEEPS = 12  # 重心法來回掃的次數
 _PLACE_ITERS = 24  # 座標回歸的輪數
 
@@ -248,7 +244,7 @@ def _pav(desired: Sequence[float], weights: Sequence[float], seps: Sequence[floa
     blocks: list[list[float]] = []  # [值, 權重, 個數]
     for d, w, c in zip(desired, weights, offset, strict=True):
         blocks.append([d - c, w, 1.0])
-        while len(blocks) > 1 and blocks[-2][0] > blocks[-1][0] + _EPS:
+        while len(blocks) > 1 and blocks[-2][0] > blocks[-1][0] + EPS:
             v2, w2, n2 = blocks.pop()
             v1, w1, n1 = blocks.pop()
             blocks.append([(v1 * w1 + v2 * w2) / (w1 + w2), w1 + w2, n1 + n2])
@@ -257,52 +253,6 @@ def _pav(desired: Sequence[float], weights: Sequence[float], seps: Sequence[floa
 
 
 # ---- 繞線輔助 ----
-
-
-def _simplify(points: Sequence[Point]) -> list[Point]:
-    out: list[Point] = []
-    for p in points:
-        if out and abs(out[-1][0] - p[0]) < _EPS and abs(out[-1][1] - p[1]) < _EPS:
-            continue
-        if len(out) >= 2:
-            (ax, ay), (bx, by) = out[-2], out[-1]
-            if (abs(ax - bx) < _EPS and abs(bx - p[0]) < _EPS) or (abs(ay - by) < _EPS and abs(by - p[1]) < _EPS):
-                out[-1] = p
-                continue
-        out.append(p)
-    return out
-
-
-def _hits(a: Rect, b: Rect) -> bool:
-    return (
-        a[0] < b[0] + b[2] - _TOL
-        and b[0] < a[0] + a[2] - _TOL
-        and a[1] < b[1] + b[3] - _TOL
-        and b[1] < a[1] + a[3] - _TOL
-    )
-
-
-def _seg_rect(p: Point, q: Point) -> Rect:
-    return (min(p[0], q[0]), min(p[1], q[1]), max(abs(q[0] - p[0]), 2 * _TOL), max(abs(q[1] - p[1]), 2 * _TOL))
-
-
-def _crosses(a: Point, b: Point, c: Point, d: Point) -> bool:
-    """兩段正交線段是否交叉（端點相接不算）或共線重疊。"""
-    a_u = abs(a[0] - b[0]) < _EPS  # u 固定、沿 v 走
-    c_u = abs(c[0] - d[0]) < _EPS
-    if a_u != c_u:
-        (p, q), (r, s) = ((a, b), (c, d)) if a_u else ((c, d), (a, b))
-        u, v = p[0], r[1]
-        return (
-            min(r[0], s[0]) + _TOL < u < max(r[0], s[0]) - _TOL and min(p[1], q[1]) + _TOL < v < max(p[1], q[1]) - _TOL
-        )
-    axis = 0 if a_u else 1  # 固定的那一軸
-    if abs(a[axis] - c[axis]) > _TOL:
-        return False
-    run = 1 - axis
-    lo = max(min(a[run], b[run]), min(c[run], d[run]))
-    hi = min(max(a[run], b[run]), max(c[run], d[run]))
-    return hi - lo > _TOL
 
 
 class _Plan:
@@ -589,7 +539,7 @@ class _Router:
             e = p.edges[k]
             if side == "down" and e.label:
                 r = p.rank[e.src]
-                straight = downs[e.src] == 1 and abs(p.pos[self._first_target(k)] - p.pos[e.src]) < _TOL
+                straight = downs[e.src] == 1 and abs(p.pos[self._first_target(k)] - p.pos[e.src]) < TOL
                 room = sp.rank if straight else sp.rank / 2
                 label_ext[r] = max(label_ext[r], p.label_u(k) + 2 * sp.label_gap - room)
         length = [max((p.length(k) for k in layer if not p.items[k].virtual), default=0.0) for layer in p.layers]
@@ -677,12 +627,11 @@ class _Router:
         return (u0, self.p.pos[nid] - B / 2, L, B)
 
     def _blocked(self, a: Point, b: Point, starts: Sequence[float], skip: Sequence[str]) -> bool:
-        seg = _seg_rect(a, b)
         for nid in self.p.nodes:
             if nid in skip:
                 continue
             u0, v0, L, B = self._box(nid, starts)
-            if _hits(seg, (u0, v0, L, B)):
+            if strikes([(a, b)], (u0, v0, L, B)):
                 return True
         return False
 
@@ -728,7 +677,7 @@ class _Router:
                     pts.append((chans[c + 1], v))
                 else:
                     pts.append(t_in)
-            routes[k] = _simplify(pts)
+            routes[k] = simplify(pts)
         self._back_routes(routes, exits, starts, chans)
         for k, pts in enumerate(routes):
             for a, b in pairwise(pts):
@@ -744,12 +693,12 @@ class _Router:
         for k, pts in enumerate(routes):
             e = p.edges[k]
             tu0 = self._box(e.dst, starts)[0]
-            enters_top = abs(pts[-1][1] - p.pos[e.dst]) < _EPS and abs(pts[-1][0] - (tu0 - sp.inset)) < _EPS
+            enters_top = abs(pts[-1][1] - p.pos[e.dst]) < EPS and abs(pts[-1][0] - (tu0 - sp.inset)) < EPS
             found = []
             for idx, (a, b) in enumerate(pairwise(pts)):
-                if abs(a[0] - b[0]) < _EPS and abs(a[1] - b[1]) > _EPS:
+                if abs(a[0] - b[0]) < EPS and abs(a[1] - b[1]) > EPS:
                     for c, cu in enumerate(chans):
-                        if abs(a[0] - cu) < _EPS:
+                        if abs(a[0] - cu) < EPS:
                             found.append((c, idx, (a[1], b[1])))
                             break
             for n, (c, idx, span) in enumerate(found):
@@ -815,13 +764,13 @@ class _Router:
                     ins.append(([(chans[c_before], lane_v), (chans[c_before], t_in[1]), t_in], False))
                 for out in outs:
                     for tail, side_in in ins:
-                        pts = _simplify(out + tail)
+                        pts = simplify(out + tail)
                         if any(self._blocked(a, b, starts, (e.src, e.dst)) for a, b in pairwise(pts)):
                             continue
                         score = sum(abs(a[0] - b[0]) + abs(a[1] - b[1]) for a, b in pairwise(pts))
                         score += 0.1 * (len(pts) - 2)
                         edge_chan = any(
-                            abs(a[0] - chans[c]) < _EPS and abs(b[0] - chans[c]) < _EPS
+                            abs(a[0] - chans[c]) < EPS and abs(b[0] - chans[c]) < EPS
                             for c in (0, last)
                             for a, b in pairwise(pts)
                         )
@@ -830,11 +779,11 @@ class _Router:
                             merge = p.edges[j].dst == e.dst
                             for a, b in pairwise(pts):
                                 for c, d in pairwise(other):
-                                    if _crosses(a, b, c, d) and not (
-                                        merge and abs(b[0] - d[0]) + abs(b[1] - d[1]) < _EPS
+                                    if (crosses((a, b), (c, d)) or shares((a, b), (c, d))) and not (
+                                        merge and abs(b[0] - d[0]) + abs(b[1] - d[1]) < EPS
                                     ):
                                         score += 1.0
-                        if best is None or score < best[0] - _EPS:
+                        if best is None or score < best[0] - EPS:
                             best = (score, pts, side, side_in)
             if best is None:
                 raise SpecError(f"回頭邊 {e.src}→{e.dst} 找不到不穿過節點的路線：把回頭邊接到別的節點或調整邊的順序")
@@ -908,7 +857,7 @@ class _Router:
             )
         for gi, (members, g) in enumerate(zip(p.groups, group_rects, strict=True)):
             for nid, r in node_rects.items():
-                if nid not in members and _hits(g, r):
+                if nid not in members and overlaps(g, r):
                     raise SpecError(
                         f"第 {gi + 1} 個分組的框會圈到組外的節點「{nid}」：讓組內節點彼此相連、或調整邊的順序讓它們排在一起"
                     )

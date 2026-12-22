@@ -7,7 +7,7 @@ from typing import Any
 
 from pptx.enum.text import MSO_ANCHOR, PP_ALIGN
 
-from ..draw import badge, card, seg, split, text_box
+from ..draw import card, seg, split, text_box
 from ..outline import md_titled
 from ..schema import BOOL, STR, STRS
 from ..theme import Theme
@@ -23,6 +23,7 @@ from ._base import (
     content_box_h,
     pad_top_below_badge,
 )
+from ._diagram import draw_dot
 
 
 def _flow_layout(t: Theme, n: int, edge_labels: Sequence[str] | None) -> tuple[float, float, float]:
@@ -123,19 +124,8 @@ def draw(
             align=ALIGN[align],
         )
         if numbered:
-            is_dark = it.get("kind") == "solid_dark"
-            badge(
-                t,
-                slide,
-                x + 0.04,
-                by + 0.04,
-                str(i + 1),
-                fill=t.white if is_dark else t.ink,
-                ink=t.ink if is_dark else t.white,
-                line_color=t.ink,
-                d=DOT_D,
-                fs=t.type.label,
-            )
+            dark = it.get("kind") == "solid_dark"  # 步驟的序號一律墨色，不跟語義色走
+            draw_dot(t, slide, x + 0.04, by + 0.04, str(i + 1), "solid_dark" if dark else "dark")
         if i < n - 1:
             ay = by + box_h / 2
             seg(t, slide, x + cw + 0.04, ay, x + cw + gap - 0.04, ay)

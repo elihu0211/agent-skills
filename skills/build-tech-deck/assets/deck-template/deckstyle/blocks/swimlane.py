@@ -8,8 +8,6 @@ from typing import Any
 from pptx.enum.text import MSO_ANCHOR
 
 from ..draw import (
-    badge,
-    badge_fill,
     card,
     edge_label_color,
     edge_style,
@@ -21,12 +19,13 @@ from ..draw import (
     split,
     text_box,
 )
-from ..measure import line_height, text_em
+from ..measure import line_height, one_line_w
 from ..outline import md_table, md_titled
 from ..schema import INT, STR
 from ..spec import SpecError, as_lines
 from ..theme import Theme
 from ._base import DOT_D, EDGE_INSET, TXT, Block, Context, pad_top_below_badge
+from ._diagram import draw_dot
 
 _THESIS_GAP = 0.32  # 論證註記之間（英吋）
 
@@ -173,20 +172,7 @@ def draw(
             pad_y=0.04,
             pad_top=pad_top,
         )
-        is_solid = kind == "solid_dark"
-        fill = badge_fill(t, kind)
-        badge(
-            t,
-            slide,
-            sx,
-            sy,
-            str(k + 1),
-            fill=fill,
-            ink=t.ink if is_solid else t.white,
-            line_color=t.ink if is_solid else fill,
-            d=DOT_D,
-            fs=t.type.label,
-        )
+        draw_dot(t, slide, sx, sy, str(k + 1), kind)
 
     # 5. 下方論證註記列
     ty = y + lane_area_h + thesis_gap
@@ -225,7 +211,7 @@ def _draw_edge_label(
     # 同一泳道的箭頭只有兩個方框之間的縫
     left = x0 if same_lane else x0 + t.diagram.label_pad
     avail = end_x - left - (0.0 if same_lane else t.diagram.label_pad)
-    need = text_em(label) * t.type.label * (1 + t.lint.bold_extra) / 72 / t.lint.safety  # 與零折行檢查同一個估寬
+    need = one_line_w(t, label, t.type.label, True)
     if need > avail:
         where = "同一泳道的箭頭只有方框之間的縫" if same_lane else "水平段的走廊"
         raise SpecError(

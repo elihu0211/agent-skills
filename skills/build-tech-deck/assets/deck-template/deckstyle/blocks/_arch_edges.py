@@ -17,18 +17,29 @@ from typing import Any
 
 from pptx.enum.text import MSO_ANCHOR, PP_ALIGN
 
-from ..draw import badge, edge_label_color, edge_style, seg, text_box
-from ..measure import line_height, text_em
+from ..measure import line_height, one_line_w
+from ..ortho import (
+    EPS,
+    TOL,
+    Point,
+    Rect,
+    Segment,
+    crosses,
+    length,
+    longest_middle,
+    overlaps,
+    segment_rect,
+    simplify,
+    strikes,
+)
+from ..ortho import shares as on_one_line
 from ..spec import SpecError
 from ..theme import Theme
-from ._arch_layout import STUB, Rect, horizontal_zone_pads, plumb
+from ._arch_layout import STUB, horizontal_zone_pads, plumb
 from ._base import EDGE_INSET
+from ._diagram import draw_label, draw_route
 
-Point = tuple[float, float]
-Segment = tuple[Point, Point]
 Edge = Mapping[str, Any]
-
-_OVERLAP_TOL = 0.01  # 邊界相貼不算重疊（英吋）
 
 #: 邊從節點哪一邊出、從哪一邊進（Graphviz 連接埠 n、e、s、w）
 SIDES = ("top", "right", "bottom", "left")
@@ -46,69 +57,6 @@ _NEAR = 0.05  # 兩條平行線近到這個距離以內就當作重疊（英吋�
 
 _ROUTE_LABEL_GAP = 0.06  # 繞線標籤與出口的距離（英吋）
 _ROUTE_LABEL_H = 0.22
-
-
-# ---- 幾何 ----
-
-
-def _intersects(a: Rect, b: Rect) -> bool:
-    return (
-        a[0] < b[0] + b[2] - _OVERLAP_TOL
-        and b[0] < a[0] + a[2] - _OVERLAP_TOL
-        and a[1] < b[1] + b[3] - _OVERLAP_TOL
-        and b[1] < a[1] + a[3] - _OVERLAP_TOL
-    )
-
-
-def _segment_rect(segment: Segment) -> Rect:
-    """線段當成細長方形：水平或垂直線至少有 2 倍容差的厚度，才量得出它和方框是否相交。"""
-    (x1, y1), (x2, y2) = segment
-    return (min(x1, x2), min(y1, y2), max(abs(x2 - x1), 2 * _OVERLAP_TOL), max(abs(y2 - y1), 2 * _OVERLAP_TOL))
-
-
-def _length(s: Segment) -> float:
-    return abs(s[1][0] - s[0][0]) + abs(s[1][1] - s[0][1])
-
-
-def _simplify(points: Sequence[Point]) -> list[Point]:
-    """去掉重複點與同一直線上的中間點（含折返：折返後再檢查相交，會被擋下）。"""
-    out: list[Point] = []
-    for p in points:
-        if out and abs(out[-1][0] - p[0]) < 1e-6 and abs(out[-1][1] - p[1]) < 1e-6:
-            continue
-        if len(out) >= 2:
-            (ax, ay), (bx, by) = out[-2], out[-1]
-            if (abs(ax - bx) < 1e-6 and abs(bx - p[0]) < 1e-6) or (abs(ay - by) < 1e-6 and abs(by - p[1]) < 1e-6):
-                out[-1] = p
-                continue
-        out.append(p)
-    return out
-
-
-def _crosses(s: Segment, other: Segment) -> bool:
-    """一橫一直的兩段在彼此內部相交（十字交叉）；端點相接、平行重疊不算。"""
-    (sx1, sy1), (sx2, sy2) = s
-    (ox1, oy1), (ox2, oy2) = other
-    tol = 2 * _OVERLAP_TOL
-    s_flat, o_flat = abs(sy1 - sy2) < 1e-6, abs(oy1 - oy2) < 1e-6
-    if s_flat == o_flat:
-        return False
-    (hx1, hx2, hy), (vy1, vy2, vx) = (
-        ((sx1, sx2, sy1), (oy1, oy2, ox1)) if s_flat else ((ox1, ox2, oy1), (sy1, sy2, sx1))
-    )
-    return min(hx1, hx2) + tol < vx < max(hx1, hx2) - tol and min(vy1, vy2) + tol < hy < max(vy1, vy2) - tol
-
-
-def _shares(s: Segment, other: Segment) -> bool:
-    """兩段平行、幾乎在同一條線上，而且有一段重疊：看起來像同一條線。"""
-    (sx1, sy1), (sx2, sy2) = s
-    (ox1, oy1), (ox2, oy2) = other
-    s_flat, o_flat = abs(sy1 - sy2) < 1e-6, abs(oy1 - oy2) < 1e-6
-    if s_flat != o_flat:
-        return False
-    if s_flat:
-        return abs(sy1 - oy1) < _NEAR and min(max(sx1, sx2), max(ox1, ox2)) - max(min(sx1, sx2), min(ox1, ox2)) > _NEAR
-    return abs(sx1 - ox1) < _NEAR and min(max(sy1, sy2), max(oy1, oy2)) - max(min(sy1, sy2), min(oy1, oy2)) > _NEAR
 
 
 def _port(box: Rect, side: str, at: float = 0.5) -> Point:
@@ -154,27 +102,27 @@ def _route(
 
     def inside(point: Point) -> bool:  # 繞線不出圖面：不跑到欄標題、頁面標題或右側論證欄
         x, y = point
-        return left - _OVERLAP_TOL <= x <= left + width + _OVERLAP_TOL and top - _OVERLAP_TOL <= y <= top + height
+        return left - TOL <= x <= left + width + TOL and top - TOL <= y <= top + height
+
+    def edge_len(box: Rect, side: str) -> float:
+        return box[3] if side in ("left", "right") else box[2]
 
     def ports(box: Rect, side: str, only_mid: bool) -> Sequence[float]:
-        length = box[3] if side in ("left", "right") else box[2]
-        return (0.5,) if only_mid or length < _PORT_MIN else _PORTS[side]
+        return (0.5,) if only_mid or edge_len(box, side) < _PORT_MIN else _PORTS[side]
 
     def shift(box: Rect, side: str, at: float) -> float:
-        length = box[3] if side in ("left", "right") else box[2]
-        return 0.0 if at == 0.5 else _PORT_COST + abs(at - 0.5) * length
+        return 0.0 if at == 0.5 else _PORT_COST + abs(at - 0.5) * edge_len(box, side)
 
     def cost(points: Sequence[Point], shifted: float) -> float | None:
         segments = list(pairwise(points))
-        rects = [_segment_rect(s) for s in segments]
-        if any(_intersects(r, box) for r in rects for box in (*blocked, *taken.labels)):
+        if any(strikes(segments, box) for box in (*blocked, *taken.labels)):
             return None
-        total = sum(map(_length, segments)) + _BEND_COST * (len(segments) - 1) + shifted
-        total += _CROSS_COST * sum(_crosses(s, other) for s in segments for other in taken.lines)
-        total += _SHARE_COST * sum(_shares(s, other) for s in segments for other in taken.private)
+        total = sum(map(length, segments)) + _BEND_COST * (len(segments) - 1) + shifted
+        total += _CROSS_COST * sum(crosses(s, other) for s in segments for other in taken.lines)
+        total += _SHARE_COST * sum(on_one_line(s, other, _NEAR) for s in segments for other in taken.private)
         if ed.get("label"):
             own = _route_label_rect(t, ed["label"], segments[0])
-            if any(_intersects(own, box) for box in (*blocked, *taken.labels, *map(_segment_rect, taken.lines))):
+            if strikes(taken.lines, own) or any(overlaps(own, box) for box in (*blocked, *taken.labels)):
                 total += _LABEL_COST
         return total
 
@@ -191,7 +139,7 @@ def _route(
                     middles += [[(x, p1[1]), (x, q1[1])] for x in channels[0]]
                     middles += [[(p1[0], y), (q1[0], y)] for y in channels[1]]
                     for middle in middles:
-                        points = _simplify([p, p1, *middle, q1, q])
+                        points = simplify([p, p1, *middle, q1, q])
                         if not all(inside(pt) for pt in points):
                             continue
                         total = cost(points, shift(a, side_a, at_a) + shift(b, side_b, at_b))
@@ -222,7 +170,7 @@ class Wire:
 
 def _ink(t: Theme, label: str, box: Rect, *, centered: bool, middle: bool) -> Rect:
     """邊標籤實際佔的字框：標籤框比字寬、可以伸到節點上方，重不重疊要看字。"""
-    width = text_em(label) * t.type.label * (1 + t.lint.bold_extra) / 72
+    width = one_line_w(t, label, t.type.label, True) * t.lint.safety  # 字本身的寬，不含安全係數多留的空白
     height = line_height(t.type.label, t.type.line_em, 1.15)
     x, y, w, h = box
     return (x + (w - width) / 2 if centered else x, y + (h - height) / 2 if middle else y, width, height)
@@ -282,9 +230,9 @@ def _direct(
 
 def _route_label_rect(t: Theme, label: str, first: Segment) -> Rect:
     """繞線的標籤放在出口第一段旁：橫段寫在線上方、直段寫在線右側，從出口算起。寬度照 lint 估寬留足。"""
-    w = text_em(label) * t.type.label * (1 + t.lint.bold_extra) / 72 / t.lint.safety + 0.02
+    w = one_line_w(t, label, t.type.label, True) + 0.02
     (x1, y1), (x2, y2) = first
-    if abs(y1 - y2) < 1e-6:
+    if abs(y1 - y2) < EPS:
         x = x1 + _ROUTE_LABEL_GAP if x2 > x1 else x1 - _ROUTE_LABEL_GAP - w
         return x, y1 - _ROUTE_LABEL_H - 0.03, w, _ROUTE_LABEL_H
     y = y1 + _ROUTE_LABEL_GAP if y2 > y1 else y1 - _ROUTE_LABEL_GAP - _ROUTE_LABEL_H
@@ -294,12 +242,11 @@ def _route_label_rect(t: Theme, label: str, first: Segment) -> Rect:
 def _routed(t: Theme, ed: Edge, points: Sequence[Point]) -> Wire:
     """繞線：標籤在出口第一段旁，阻斷「✕」在最長一段的中點。"""
     segments = list(pairwise(points))
-    (x1, y1), (x2, y2) = max(segments, key=_length)
-    mark = ((x1 + x2) / 2, (y1 + y2) / 2)
+    mark = longest_middle(segments)
     if not (label := ed.get("label")):
         return Wire(ed, points, mark)
     box = _route_label_rect(t, label, segments[0])
-    leftward = segments[0][1][0] < segments[0][0][0] - 1e-6
+    leftward = segments[0][1][0] < segments[0][0][0] - EPS
     return Wire(ed, points, mark, box, box, PP_ALIGN.RIGHT if leftward else PP_ALIGN.LEFT)
 
 
@@ -310,7 +257,7 @@ def _through_other_node(wire: Wire, boxes: Mapping[str, Rect]) -> str | None:
     """連線穿過的第一個節點（兩端以外）；沒有就回 None。"""
     ends = (wire.edge["from"], wire.edge["to"])
     for node_id, box in boxes.items():
-        if node_id not in ends and any(_intersects(_segment_rect(s), box) for s in wire.segments):
+        if node_id not in ends and strikes(wire.segments, box):
             return node_id
     return None
 
@@ -321,7 +268,7 @@ def _check_clear(wire: Wire, boxes: Mapping[str, Rect], titles: Mapping[str, str
     name = f"邊 {ed['from']}→{ed['to']}"
     if label is not None:
         for node_id, node in boxes.items():
-            if _intersects(label, node):
+            if overlaps(label, node):
                 raise SpecError(
                     f"{name} 的標籤「{ed['label']}」會壓到節點「{titles[node_id]}」：縮短標籤或調整節點位置"
                 )
@@ -331,10 +278,10 @@ def _check_clear(wire: Wire, boxes: Mapping[str, Rect], titles: Mapping[str, str
         return
     lx, ly, lw, lh = label
     for zx, zy, zw, zh in zones:
-        if ly >= zy + zh - _OVERLAP_TOL or zy >= ly + lh - _OVERLAP_TOL:
+        if ly >= zy + zh - TOL or zy >= ly + lh - TOL:
             continue
         for border in (zx, zx + zw):
-            if lx < border + _OVERLAP_TOL and lx + lw > border - _OVERLAP_TOL:
+            if lx < border + TOL and lx + lw > border - TOL:
                 raise SpecError(f"{name} 的標籤「{ed['label']}」會壓到區域邊框：縮短標籤或調整區域位置")
 
 
@@ -342,7 +289,7 @@ def _check_labels_unstruck(wires: Sequence[Wire]) -> None:
     """邊的標籤不能被任何一條連線劃過（含併成一軌的其他邊）：字上面壓著線就讀不到。"""
     for wire in wires:
         for other in wires:
-            if wire.ink is not None and any(_intersects(wire.ink, _segment_rect(s)) for s in other.segments):
+            if wire.ink is not None and strikes(other.segments, wire.ink):
                 ed, by = wire.edge, other.edge
                 raise SpecError(
                     f"邊 {ed['from']}→{ed['to']} 的標籤「{ed['label']}」被邊 {by['from']}→{by['to']} 的連線劃過："
@@ -358,9 +305,9 @@ def _layer_ports(ed: Edge, boxes: Mapping[str, Rect]) -> Edge:
     a, b = boxes[ed["from"]], boxes[ed["to"]]
     if ed.get("from_side") or ed.get("to_side") or plumb(a, b) is not None:
         return ed
-    if a[1] + a[3] <= b[1] + _OVERLAP_TOL:
+    if a[1] + a[3] <= b[1] + TOL:
         return {**ed, "from_side": "bottom", "to_side": "top"}
-    if b[1] + b[3] <= a[1] + _OVERLAP_TOL:
+    if b[1] + b[3] <= a[1] + TOL:
         return {**ed, "from_side": "top", "to_side": "bottom"}
     return ed
 
@@ -411,7 +358,7 @@ def wires(
     for i in sorted(free, key=lambda i: len(plain[i].points)):  # 直線在前、L 型在後，同類照規格的順序
         bent = len(plain[i].points) > 2
         if _through_other_node(plain[i], boxes) is None and not (
-            bent and any(_shares(s, other) for s in plain[i].segments for other in private(i))
+            bent and any(on_one_line(s, other, _NEAR) for s in plain[i].segments for other in private(i))
         ):
             done[i] = plain[i]
     for i, ed in enumerate(edges):
@@ -468,10 +415,10 @@ def through(wires: Sequence[Wire], gates: Sequence[Rect], boxes: Mapping[str, Re
         for p, q in wire.segments:
             down = q[1] >= p[1]
             for box in sorted(gates, key=lambda g: g[1], reverse=not down):
-                if not _intersects(_segment_rect((p, q)), box):
+                if not overlaps(segment_rect((p, q)), box):
                     continue
                 top, bottom = box[1], box[1] + box[3]
-                if abs(p[0] - q[0]) > _OVERLAP_TOL or min(p[1], q[1]) >= top or max(p[1], q[1]) <= bottom:
+                if abs(p[0] - q[0]) > TOL or min(p[1], q[1]) >= top or max(p[1], q[1]) <= bottom:
                     raise SpecError(f"{name} 只能直著穿過處理層：讓起點和終點落在它的上下兩側、同一欄")
                 enter, leave = (top, bottom) if down else (bottom, top)  # 貼著框線進出，整段都看得到
                 parts[-1].append((p[0], enter))
@@ -489,31 +436,15 @@ def through(wires: Sequence[Wire], gates: Sequence[Rect], boxes: Mapping[str, Re
         x, _, w, _ = boxes[target]
         trunk = ((x + w / 2, tails[0].points[0][1]), (x + w / 2, tails[0].points[-1][1]))
         others = [box for node_id, box in boxes.items() if node_id != target]
-        if len(tails) > 1 and not any(_intersects(_segment_rect(trunk), box) for box in others):
+        if len(tails) > 1 and not any(strikes([trunk], box) for box in others):
             tails = [Wire(tails[0].edge, trunk, tails[0].mark)]
         out.extend(tails)
     return out
 
 
 def draw_wire(t: Theme, slide: Any, wire: Wire) -> None:
-    """畫一條邊：每段一條直線，終點箭頭只在最後一段、雙向時起點箭頭只在第一段；阻斷的「✕」與標籤疊在線上。"""
-    ed, segments = wire.edge, wire.segments
-    color, dash = edge_style(t, ed.get("kind"))
-    for i, ((x1, y1), (x2, y2)) in enumerate(segments):
-        last, both = i == len(segments) - 1, ed.get("arrow") == "both" and i == 0
-        seg(t, slide, x1, y1, x2, y2, color=color, dash=dash, arrow=last, start_arrow=both)
-    if ed.get("kind") == "blocked":
-        fs = t.size("arch-graph", "blocked_mark")
-        badge(t, slide, *wire.mark, "✕", fill=t.tones["red"].line, ink=t.white, d=t.diagram.blocked_mark_d, fs=fs)
+    """畫一條邊與它的標籤。"""
+    kind = wire.edge.get("kind")
+    draw_route(t, slide, wire.points, kind, wire.edge.get("arrow", "forward"), wire.mark)
     if wire.box is not None:
-        text_box(
-            t,
-            slide,
-            *wire.box,
-            ed["label"],
-            size=t.type.label,
-            color=edge_label_color(t, ed.get("kind")),
-            bold=True,
-            align=wire.align,
-            anchor=wire.anchor,
-        )
+        draw_label(t, slide, wire.box, wire.edge["label"], kind, wire.align, wire.anchor)

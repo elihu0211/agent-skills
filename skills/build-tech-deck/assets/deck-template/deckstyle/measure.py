@@ -7,8 +7,12 @@
 from __future__ import annotations
 
 import unicodedata
+from typing import TYPE_CHECKING
 
 from .spec import SpecError
+
+if TYPE_CHECKING:
+    from .theme import Theme
 
 # 允許自動折行的文字框名稱：區塊把這種框命名成它，`lint_wrap` 就不把其中的折行當違規（如參考文獻的長書目）。
 REFLOW = "可折行文字"
@@ -83,6 +87,11 @@ class FitError(SpecError):
 def text_width_in(text: str, size: float) -> float:
     """一行文字（不含換行）在字級 `size` pt 的估寬（英吋），與 `wrap_count` 同一套估法。"""
     return text_em(text) * size / 72.0
+
+
+def one_line_w(t: Theme, text: str, size: float, bold: bool = False) -> float:
+    """一行字不折行需要的框寬（英吋）：照零折行檢查的估寬、粗體加寬與安全係數（`design.yml` 的 `lint`）算。"""
+    return text_width_in(text, size * (1 + t.lint.bold_extra) if bold else size) / t.lint.safety
 
 
 def require_fit(text: str, size: float, avail_in: float, what: str, *, width_in: float | None = None) -> float:

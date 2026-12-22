@@ -26,22 +26,10 @@ from typing import Any
 from pptx.dml.color import RGBColor
 from pptx.enum.shapes import MSO_SHAPE
 from pptx.enum.text import MSO_ANCHOR, PP_ALIGN
-from pptx.util import Pt
 
 from ..design import EDGE_KINDS
-from ..draw import (
-    badge,
-    badge_fill,
-    card,
-    card_stack,
-    card_text_height,
-    outline,
-    pill,
-    pill_kind,
-    rect,
-    stack_need,
-    text_box,
-)
+from ..draw import card, card_stack, card_text_height, outline, rect, stack_need, text_box
+from ..ortho import TOL, Rect
 from ..outline import md_table, md_titled
 from ..schema import BOOL, INT, NUM, SCALAR, STR, STRS
 from ..spec import KINDS, SEMANTIC, SpecError, as_lines
@@ -51,12 +39,15 @@ from ._arch_edges import SIDES, draw_wire, through, wires
 from ._arch_layout import (
     BAND_PAD_X,
     DIAMOND_TEXT_W,
+    DOT_INSET,
+    NODE_PAD_Y,
     PAD_X,
     SILHOUETTES,
     ZONE_PAD_X,
-    Rect,
     Tier,
+    badge_drop,
     band_label_w,
+    cell_of,
     diamond_pad_x,
     gate_h,
     min_height,
@@ -77,9 +68,9 @@ from ._base import (
     side_col,
     side_floor,
 )
+from ._diagram import DOT_CHARS, badge_text, draw_dot, draw_pill, pill_box, stop_at_pill
 
 _BADGE_ROW_GAP = 0.04  # 同一張卡片上並排的圓形徽章之間的間距
-_OVERLAP_TOL = 0.01  # 邊界相貼不算重疊（英吋）
 
 
 def _zone_line(t: Theme, zone: Mapping[str, Any]) -> RGBColor | None:
@@ -140,27 +131,20 @@ def _draw_band(t: Theme, slide: Any, band: Mapping[str, Any], x: float, y: float
 def _draw_node(t: Theme, slide: Any, nd: Mapping[str, Any], box: Rect, tier: Tier, align: str) -> None:
     """一個節點：卡片、圓形徽章列（`badges`）或單一徽章（`badge`：兩字以內圓形、三字以上膠囊）。"""
     nx, ny, nw, nh = box
-    b_str = str(nd["badge"]) if nd.get("badge") else ""
-    b_kind = nd.get("kind", "dark")
-    dots = badge_items(nd)
     text = node_text(nd, tier)
     if nd.get("shape") == "decision":
-        _draw_decision(t, slide, nd, box, text, b_str, b_kind, dots)
+        _draw_decision(t, slide, nd, box, text)
         return
     if nd.get("shape") in SILHOUETTES:
         _draw_silhouette(t, slide, nd, box, text)
         return
     if nd.get("fields"):
         _fields.draw(t, slide, nd, box, PAD_X)
-        if b_str:
-            _draw_pill(t, slide, nx, ny, nw, b_str, b_kind)
+        _draw_badges(t, slide, nd, box)
         return
     pad_top = None
-    if dots:
-        pad_top = pad_top_below_badge(t, f"節點「{nd['title']}」", nw, nh, 0.02 + DOT_D / 2, 0.10, 0.06, **text)
-    elif b_str:
-        drop = (0.02 + DOT_D / 2) if len(b_str) <= 2 else t.diagram.pill_h / 2
-        pad_top = pad_top_below_badge(t, f"節點「{nd['title']}」", nw, nh, drop, 0.10, 0.06, **text)
+    if drop := badge_drop(t, nd):
+        pad_top = pad_top_below_badge(t, f"節點「{nd['title']}」", nw, nh, drop, PAD_X, NODE_PAD_Y, **text)
     card(
         t,
         slide,
@@ -171,91 +155,37 @@ def _draw_node(t: Theme, slide: Any, nd: Mapping[str, Any], box: Rect, tier: Tie
         nd.get("kind", "gray"),
         valign=MSO_ANCHOR.MIDDLE,
         pad_x=PAD_X,
-        pad_y=0.06,
+        pad_y=NODE_PAD_Y,
         pad_top=pad_top,
         align=ALIGN[align],
         **text,
     )
-    # 多個徽章由左往右排在卡片左上角，各自取 kind 的線色；沒寫 kind 的沿用節點顏色
-    for i, (text_i, kind_i) in enumerate(dots):
-        k = kind_i or b_kind
-        dot = badge(
-            t,
-            slide,
-            nx + 0.02 + i * (DOT_D + _BADGE_ROW_GAP),
-            ny + 0.02,
-            text_i,
-            fill=badge_fill(t, k),
-            ink=t.ink if k == "solid_dark" else t.white,
-            d=DOT_D,
-            fs=t.type.label,
-        )
-        # 白色外圈把徽章和卡片隔開：同色的徽章壓在同色卡片或框線上也看得出圓形
-        dot.line.color.rgb = t.white
-        dot.line.width = Pt(t.line_strong)
-    if b_str:
-        if len(b_str) <= 2:
-            badge(
-                t,
-                slide,
-                nx + 0.02,
-                ny + 0.02,
-                b_str,
-                fill=badge_fill(t, b_kind),
-                ink=t.ink if b_kind == "solid_dark" else t.white,
-                d=DOT_D,
-                fs=t.type.label,
-            )
-        else:
-            _draw_pill(t, slide, nx, ny, nw, b_str, b_kind)
+    _draw_badges(t, slide, nd, box)
 
 
-def _pill_width(nw: float, text: str) -> float:
-    return max(0.62, min(nw - 0.16, 0.16 + 0.11 * sum(1.35 if ord(c) > 127 else 0.72 for c in text)))
+def _pill_of(t: Theme, nd: Mapping[str, Any], box: Rect) -> Rect | None:
+    """節點上緣的膠囊徽章占的位置。菱形的膠囊放在外框左上角的空白處，不超過左半邊，讓開上方頂點進出的連線。"""
+    x, y, w, _ = box
+    if nd.get("shape") == "decision":
+        return pill_box(t, nd, x, y, w / 2 - t.diagram.label_margin)
+    return pill_box(t, nd, x + t.diagram.label_pad, y, w - 2 * t.diagram.label_margin)
 
 
-def _draw_pill(t: Theme, slide: Any, nx: float, ny: float, nw: float, text: str, kind: str) -> None:
-    """三字以上的徽章：膠囊壓在方框上緣的左側。"""
-    pw = _pill_width(nw, text)
-    top, h = ny - t.diagram.pill_h / 2, t.diagram.pill_h
-    pill(t, slide, nx + 0.06, top, pw, h, text, kind=pill_kind(kind), fs=t.size("arch-graph", "pill"))
-
-
-def _clear_pills(
-    t: Theme,
-    routed: list[Any],
-    nodes_by_id: Mapping[str, Mapping[str, Any]],
-    node_boxes: Mapping[str, Rect],
-) -> list[Any]:
-    """垂直箭頭從上方進入帶膠囊徽章的節點時，若終點落在膠囊範圍內，箭頭停在膠囊上緣而不刺入徽章。"""
-    from ._arch_edges import EDGE_INSET, Wire
-
-    out = []
-    half_pill = t.diagram.pill_h / 2
-    for wire in routed:
-        pts = list(wire.points)
-        target = wire.edge["to"]
-        nd = nodes_by_id.get(target)
-        b_str = str(nd["badge"]) if nd and nd.get("badge") else ""
-        if len(b_str) > BADGE_DOT_CHARS and len(pts) >= 2 and nd and nd.get("shape", "box") == "box":
-            nx, ny, nw, _ = node_boxes[target]
-            pw = _pill_width(nw, b_str)
-            (px, py), (qx, qy) = pts[-2], pts[-1]
-            # 垂直向下進入上緣且 X 落在膠囊內
-            if (
-                abs(px - qx) < 1e-6
-                and qy > py
-                and abs(qy - (ny - EDGE_INSET)) < 0.03
-                and nx + 0.06 - 0.04 <= qx <= nx + 0.06 + pw + 0.04
-            ):
-                pts[-1] = (qx, min(qy, ny - half_pill - EDGE_INSET))
-                wire = Wire(wire.edge, pts, wire.mark, wire.box, wire.ink, wire.align, wire.anchor)
-        out.append(wire)
-    return out
-
-
-def _cell(nd: Mapping[str, Any]) -> tuple[int, int, int, int]:
-    return nd["col"], nd["row"], nd.get("col_span", 1), nd.get("row_span", 1)
+def _draw_badges(t: Theme, slide: Any, nd: Mapping[str, Any], box: Rect) -> None:
+    """圓形徽章（`badges`、兩字以內的 `badge`）由左往右排在左上角，各自取 kind 的顏色，沒寫就沿用節點的；三字以上畫膠囊。"""
+    if pill := _pill_of(t, nd, box):
+        draw_pill(t, slide, pill, nd)
+        return
+    several = badge_items(nd)
+    dots = several or ([(badge_text(nd), None)] if badge_text(nd) else [])
+    x, y, _, _ = box
+    if nd.get("shape") == "decision":
+        x += DOT_D / 2  # 菱形左上角是空的：整個圓放在外框裡
+    else:
+        x, y = x + DOT_INSET, y + DOT_INSET
+    for i, (text, kind) in enumerate(dots):
+        cx = x + i * (DOT_D + _BADGE_ROW_GAP)
+        draw_dot(t, slide, cx, y, text, kind or nd.get("kind", "dark"), ring=bool(several))
 
 
 def _draw_silhouette(t: Theme, slide: Any, nd: Mapping[str, Any], box: Rect, text: Mapping[str, Any]) -> None:
@@ -275,7 +205,7 @@ def _draw_silhouette(t: Theme, slide: Any, nd: Mapping[str, Any], box: Rect, tex
         sh.adjustments[1] = head / min(nw, nh)  # 頭部長度 = 調整值 × 短邊
         ty, th = (ny, nh - head) if down else (ny + head, nh - head)
     need = card_text_height(t, text_w, pad_x=t.diagram.shape_pad, **text)
-    if need > th + _OVERLAP_TOL:
+    if need > th + TOL:
         raise SpecError(
             f"節點「{nd['title']}」放不下文字：約 {need:.2f} 吋，{shape} 的內框只有 {th:.2f} 吋。"
             "縮短文字、加大跨列數，或改成方框"
@@ -297,22 +227,13 @@ def _draw_silhouette(t: Theme, slide: Any, nd: Mapping[str, Any], box: Rect, tex
     )
 
 
-def _draw_decision(
-    t: Theme,
-    slide: Any,
-    nd: Mapping[str, Any],
-    box: Rect,
-    text: Mapping[str, Any],
-    b_str: str,
-    b_kind: str,
-    dots: Sequence[tuple[str, str | None]],
-) -> None:
+def _draw_decision(t: Theme, slide: Any, nd: Mapping[str, Any], box: Rect, text: Mapping[str, Any]) -> None:
     """判斷菱形：文字置中在內接矩形裡；徽章放在外框左上角的空白處，不擋上方頂點進出的連線與標籤。"""
     nx, ny, nw, nh = box
     pad_x = diamond_pad_x(nw)
     need = card_text_height(t, nw, pad_x=pad_x, **text)
     room = nh * (1 - DIAMOND_TEXT_W)
-    if need > room + _OVERLAP_TOL:
+    if need > room + TOL:
         raise SpecError(
             f"判斷節點「{nd['title']}」放不下文字：約 {need:.2f} 吋，菱形只容得下 {room:.2f} 吋。縮短文字或減少列數"
         )
@@ -331,28 +252,7 @@ def _draw_decision(
         diamond=True,
         **text,
     )
-    if dots:
-        for i, (text_i, kind_i) in enumerate(dots):
-            k = kind_i or b_kind
-            cx = nx + DOT_D / 2 + i * (DOT_D + _BADGE_ROW_GAP)
-            dot = badge(t, slide, cx, ny, text_i, fill=badge_fill(t, k), ink=t.white, d=DOT_D, fs=t.type.label)
-            dot.line.color.rgb = t.white
-            dot.line.width = Pt(t.line_strong)
-    elif len(b_str) <= 2 and b_str:
-        badge(t, slide, nx + DOT_D / 2, ny, b_str, fill=badge_fill(t, b_kind), ink=t.white, d=DOT_D, fs=t.type.label)
-    elif b_str:
-        pw = max(0.62, min(nw / 2 - 0.08, 0.16 + 0.11 * sum(1.35 if ord(c) > 127 else 0.72 for c in b_str)))
-        pill(
-            t,
-            slide,
-            nx,
-            ny - t.diagram.pill_h / 2,
-            pw,
-            t.diagram.pill_h,
-            b_str,
-            kind=pill_kind(b_kind),
-            fs=t.size("arch-graph", "pill"),
-        )
+    _draw_badges(t, slide, nd, box)
 
 
 def draw(
@@ -488,8 +388,10 @@ def draw(
         bounds=(grid.x(0), gy, grid.span(0, cols), rows_at.total),
         layered=bool(bands),
     )
-    for wire in _clear_pills(t, through(routed, gate_boxes, node_boxes), nodes_by_id, node_boxes):
-        draw_wire(t, slide, wire)
+    pills = {nid: _pill_of(t, nd, node_boxes[nid]) for nid, nd in nodes_by_id.items()}
+    for wire in through(routed, gate_boxes, node_boxes):
+        ends = stop_at_pill(wire.points, pills[wire.edge["from"]], pills[wire.edge["to"]])
+        draw_wire(t, slide, replace(wire, points=ends))
 
     # 4. 右側結構化論證面板（side_thesis）
     if side_thesis:
@@ -497,10 +399,6 @@ def draw(
         card_stack(t, slide, t.layout.left + graph_w + t.layout.side_gap, y, side_w, used, side_thesis, bullet=True)
 
     return used
-
-
-#: `badges` 每個圓形徽章最多放的字數：圓徑只容得下一、兩個字
-BADGE_DOT_CHARS = 2
 
 
 def badge_items(node: Mapping[str, Any]) -> list[tuple[str, str | None]]:
@@ -511,7 +409,7 @@ def badge_items(node: Mapping[str, Any]) -> list[tuple[str, str | None]]:
 def _check_shapes(where: str, kw: Mapping[str, Any]) -> None:
     """金字塔的層要在同一欄由上而下；方向箭頭與同格並排的節點不能拉連線。"""
     by_id = {nd["id"]: nd for nd in kw["nodes"]}
-    cells = [_cell(nd) for nd in kw["nodes"]]
+    cells = [cell_of(nd) for nd in kw["nodes"]]
     if tiers := kw.get("pyramid"):
         if unknown := [i for i in tiers if i not in by_id]:
             raise SpecError(f"{where}的 pyramid：不是節點 id：{'、'.join(unknown)}")
@@ -520,14 +418,14 @@ def _check_shapes(where: str, kw: Mapping[str, Any]) -> None:
         if len(nds) < 2 or rows != sorted(set(rows)) or len({(nd["col"], nd.get("col_span", 1)) for nd in nds}) > 1:
             raise SpecError(f"{where}的 pyramid：由上而下列出同一欄、同樣 col-span 的兩個以上節點")
         for nd in nds:
-            if nd.get("shape", "box") != "box" or cells.count(_cell(nd)) > 1:
+            if nd.get("shape", "box") != "box" or cells.count(cell_of(nd)) > 1:
                 raise SpecError(f"{where}的 pyramid：「{nd['title']}」須為方框，且自己占一格")
     for ed in kw.get("edges") or ():
         a, b = by_id.get(ed["from"]), by_id.get(ed["to"])
         for nd in (a, b):
             if nd and str(nd.get("shape", "")).startswith("arrow-"):
                 raise SpecError(f"{where}：方向箭頭「{nd['title']}」本身就表示流向，不接連線")
-        if a and b and a is not b and _cell(a) == _cell(b):
+        if a and b and a is not b and cell_of(a) == cell_of(b):
             raise SpecError(f"{where}：「{a['title']}」與「{b['title']}」並排在同一格，中間沒有連線的位置；分到兩欄")
 
 
@@ -589,9 +487,9 @@ def _check(where: str, kw: Mapping[str, Any]) -> None:
             text = b[0] if isinstance(b, list) else b
             if not isinstance(text, (str, int)) or isinstance(text, bool) or not str(text):
                 raise SpecError(f"{at}：badges 第 {j + 1} 項須為文字或 [文字, kind]：{b!r}")
-            if len(str(text)) > BADGE_DOT_CHARS:
+            if len(str(text)) > DOT_CHARS:
                 raise SpecError(
-                    f"{at}：badges 第 {j + 1} 項「{text}」超過 {BADGE_DOT_CHARS} 個字，圓形徽章放不下；"
+                    f"{at}：badges 第 {j + 1} 項「{text}」超過 {DOT_CHARS} 個字，圓形徽章放不下；"
                     "改用一兩個字的代號，在圖例或備註說明"
                 )
 
@@ -637,7 +535,7 @@ def _floor(t: Theme, kw: Mapping[str, Any], ctx: Context) -> float:
     side = kw.get("side_thesis")
     cards = side_floor(t, side, side_col(t, side, bullet=True, min_w=t.layout.side_w), bullet=True, avail=ctx.avail)
     own = min_height(t, kw)
-    if own > ctx.avail + _OVERLAP_TOL:
+    if own > ctx.avail + TOL:
         raise too_tall(t, kw, ctx.avail)
     return max(cards, own)
 

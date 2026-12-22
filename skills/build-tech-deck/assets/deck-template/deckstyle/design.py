@@ -178,6 +178,7 @@ class Diagram:
     shape_pad: float
     diamond_air: float
     pill_h: float
+    pill_pad: float
     field_head_h: float
     field_pad: float
     field_gap: float
