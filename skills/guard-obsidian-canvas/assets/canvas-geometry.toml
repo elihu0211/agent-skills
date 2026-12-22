@@ -1,0 +1,24 @@
+# check.py 用的畫布幾何。單位都是畫布座標的 px（與 .canvas 裡的 x、y、width、height 相同）。
+
+# Obsidian 怎麼畫：讀 1.15.1 桌面版的 app.js 與 app.css，並用那份 CSS 在瀏覽器量出實際大小（2026-12-22 核對）。
+# JSON Canvas 1.0 規格（https://jsoncanvas.org/spec/1.0/）只定義資料格式，不管這些；升級 Obsidian 後外觀變了才重量。
+[obsidian]
+file_title = 23.5        # file、link 卡片框外上方的檔名或網址，縮放 100% 時的高度
+group_title = 34.5       # group 框外上方的標題膠囊，縮放 100% 時的高度
+label_cjk = 20           # 連線標籤的全形字寬（標籤各值都是縮放 100% 時的大小）
+label_upper = 13         # 大寫英文字母的平均寬
+label_other = 10         # 其他半形字，取偏寬的值
+label_line = 26          # 標籤每行高
+label_padding = 6        # 標籤四邊的內距
+label_max_width = 340    # 標籤最寬（含內距），超過就換行；字級以 1/√縮放 放大，這個上限以 1/縮放 放大
+edge_offset = 7          # 連線端點離卡片邊的距離
+edge_handle = [70, 150]  # 貝茲控制點離端點的距離是兩端距離的一半，限制在這個範圍
+
+# 判斷標準：看圖定的經驗值
+[policy]
+# 標題、標籤以 1/√縮放 放大，縮得越小占的畫布越多；檔名縮到約 31% 以下就隱藏，取略高於它的比例，等於檢查最擠的時候
+zoom = 0.35              # 可用 --zoom 覆寫
+min_gap = 20             # 外框之間的最小間距，等於 Obsidian 的一格格線；可用 --min-gap 覆寫
+group_top_pad = 28       # 群組內第一排卡片（含檔名）離群組頂邊
+group_side_pad = 20      # 群組內卡片離群組側邊與底邊
+label_pad = 10           # 標籤離卡片、標題膠囊與其他標籤
