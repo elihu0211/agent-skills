@@ -12,13 +12,12 @@ from ..theme import Theme
 from ._base import Block, Context, text_need
 
 _BODY_TOP = 0.72  # 欄標題占的高度：條列從這裡起
-_GAP = 0.35  # 欄與欄的距離
 
 
 def _need(t: Theme, kw: Mapping[str, Any]) -> float:
     """條列放得下不截字所需的高度：標題區加上最多行那一欄的文字高。"""
     n = len(kw["cols"])
-    width = (t.layout.width - _GAP * (n - 1)) / n
+    width = (t.layout.width - t.gaps.columns * (n - 1)) / n
     lines = [["・" + it for it in as_lines(c.get("items"))] for c in kw["cols"]]
     return _BODY_TOP + text_need(t, lines, t.size("columns", "body", n >= 3), width, _space(n))
 
@@ -40,8 +39,8 @@ def draw(
     """多欄對比框：頂部細線、大號綠/黑標題、短條列。"""
     n = len(cols)
     h = min(height, t.limits.columns_max_h)
-    for (x, cw), col in zip(split(t.layout.left, t.layout.width, n, _GAP), cols, strict=True):
-        line(t, slide, x, y, cw, color=kind_line(t, col.get("kind")), weight=2.0)
+    for (x, cw), col in zip(split(t.layout.left, t.layout.width, n, t.gaps.columns), cols, strict=True):
+        line(t, slide, x, y, cw, color=kind_line(t, col.get("kind")), weight=t.design.geometry.accent_pt)
         size = t.size("columns", "title", n >= 3)
         text_box(t, slide, x, y + 0.16, cw, 0.46, col["title"], size=size, color=t.ink, bold=True)
         items, size = as_lines(col.get("items")), t.size("columns", "body", n >= 3)

@@ -19,8 +19,6 @@ from ..spec import SEMANTIC, SpecError
 from ..theme import Theme
 from ._base import TXT, Context
 from ._plot import (
-    GAP_X,
-    TITLE_H,
     Plot,
     box_of,
     chart_block,
@@ -36,12 +34,7 @@ from ._plot import (
     value_text,
 )
 
-_MIN_CELL_H = 0.28
-_MAX_CELL_H = 0.72
-_LEGEND_W = 0.22
 _LEGEND_STEPS = 9
-_CELL_GAP = 0.03
-_MAX_LEGEND_H = 2.4
 _ALT_CELLS = 20  # 替代文字最多列幾格
 
 
@@ -113,16 +106,16 @@ def draw(
     row_w = max(text_w(t, str(r), label_fs, bold=True) for r in [*rows, row_title or ""])
     leg_labels = [value_text(lo, fmt), value_text(hi, fmt)]
     tick = t.size("stat", "tick")
-    leg_w = _LEGEND_W + 0.08 + max(text_w(t, s, tick) for s in leg_labels)
-    head_h = TITLE_H if col_title else 0.0
-    x0 = t.layout.left + row_w + GAP_X
-    cell_w = (area_w - row_w - 2 * GAP_X - leg_w) / len(cols)
+    leg_w = t.plot.scale_w + 0.08 + max(text_w(t, s, tick) for s in leg_labels)
+    head_h = t.plot.title_h if col_title else 0.0
+    x0 = t.layout.left + row_w + t.plot.gap_x
+    cell_w = (area_w - row_w - 2 * t.plot.gap_x - leg_w) / len(cols)
     top = y + head_h + lh + 0.06
-    cell_h = min((box_h - head_h - lh - 0.06) / len(rows), _MAX_CELL_H)
-    need_height("熱圖", cell_h * len(rows), _MIN_CELL_H * len(rows))
+    cell_h = min((box_h - head_h - lh - 0.06) / len(rows), t.plot.cell_max_h)
+    need_height("熱圖", cell_h * len(rows), t.plot.cell_min_h * len(rows))
     texts = [[("" if v is None else value_text(float(v), fmt)) for v in r] for r in cells]
     widest = max(text_w(t, s, value_fs, bold=True) for r in texts for s in r)
-    if widest + 0.04 > cell_w - _CELL_GAP:
+    if widest + 0.04 > cell_w - t.plot.cell_gap:
         raise SpecError(
             f"熱圖：格寬 {cell_w:.2f} 吋放不下最長的數字（需 {widest + 0.04:.2f} 吋）；減少欄數、縮短 fmt 的小數位或拆頁"
         )
@@ -130,7 +123,7 @@ def draw(
     left, head_y = t.layout.left, top - lh - 0.04
     name = partial(text_box, t, slide, color=t.ink, bold=True)
     if col_title:
-        name(x0, y, grid.w, TITLE_H - 0.04, col_title, size=axis_fs, align=PP_ALIGN.CENTER)
+        name(x0, y, grid.w, t.plot.title_h - 0.04, col_title, size=axis_fs, align=PP_ALIGN.CENTER)
     if row_title:
         name(left, head_y, row_w, lh, row_title, size=axis_fs, anchor=MSO_ANCHOR.BOTTOM)
     for j, c in enumerate(cols):
@@ -143,20 +136,22 @@ def draw(
     for i, r in enumerate(rows):
         name(left, top + i * cell_h, row_w, cell_h, str(r), size=label_fs, anchor=MSO_ANCHOR.MIDDLE)
         for j, v in enumerate(cells[i]):
-            cx, cy = x0 + j * cell_w + _CELL_GAP / 2, top + i * cell_h + _CELL_GAP / 2
+            cx, cy = x0 + j * cell_w + t.plot.cell_gap / 2, top + i * cell_h + t.plot.cell_gap / 2
             fill = t.gray_fill if v is None else _fill(t, float(v), lo, hi, kw)
-            cell = rect(t, slide, cx, cy, cell_w - _CELL_GAP, cell_h - _CELL_GAP, fill=fill)
+            cell = rect(t, slide, cx, cy, cell_w - t.plot.cell_gap, cell_h - t.plot.cell_gap, fill=fill)
             if v is not None:
                 center_text(t, cell, texts[i][j], value_fs, best_ink(t, fill))
     # 色階條：上端是最大值，下端是最小值
-    lx = grid.right + GAP_X
-    leg_h = min(grid.h, _MAX_LEGEND_H)
+    lx = grid.right + t.plot.gap_x
+    leg_h = min(grid.h, t.plot.scale_max_h)
     step_h = leg_h / _LEGEND_STEPS
     for k in range(_LEGEND_STEPS):
         v = hi - (hi - lo) * k / (_LEGEND_STEPS - 1)
-        rect(t, slide, lx, top + k * step_h, _LEGEND_W, step_h, fill=_fill(t, v, lo, hi, kw))
+        rect(t, slide, lx, top + k * step_h, t.plot.scale_w, step_h, fill=_fill(t, v, lo, hi, kw))
     for s, ty in ((leg_labels[1], top), (leg_labels[0], top + leg_h - line_h(t, tick))):
-        text_box(t, slide, lx + _LEGEND_W + 0.08, ty, text_w(t, s, tick), line_h(t, tick), s, size=tick, color=t.gray)
+        text_box(
+            t, slide, lx + t.plot.scale_w + 0.08, ty, text_w(t, s, tick), line_h(t, tick), s, size=tick, color=t.gray
+        )
     put_side(t, slide, y, box_h, area_w, side_w, side)
     return box_h
 
@@ -173,8 +168,8 @@ _LABELS = {"type": "array", "items": {"type": ["string", "number"]}, "minItems":
 
 
 def _floor(t: Theme, kw: Mapping[str, Any], ctx: Context) -> float:
-    head = (TITLE_H if kw.get("col_title") else 0.0) + line_h(t, t.size("stat", "label")) + 0.06
-    return floor_of(t, kw, ctx, head + _MIN_CELL_H * len(kw["rows"]))
+    head = (t.plot.title_h if kw.get("col_title") else 0.0) + line_h(t, t.size("stat", "label")) + 0.06
+    return floor_of(t, kw, ctx, head + t.plot.cell_min_h * len(kw["rows"]))
 
 
 BLOCK = chart_block(

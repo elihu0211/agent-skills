@@ -180,11 +180,11 @@ def test_validate_does_not_mutate(template_spec: dict[str, Any]) -> None:
 
 
 def test_settings_modules_load_without_pptx() -> None:
-    """讀設定與規格的模組（spec、design、config、yamlio、facts、outline、schema）匯入時不載入 python-pptx：
+    """讀設定與規格的模組（spec、design、config、yamlio、facts、outline、schema、flowlayout）匯入時不載入 python-pptx：
     區塊登記表連同繪圖程式只在驗證、大綱與 schema 真正用到時才載入。"""
     code = (
         "import sys; import deckstyle.spec, deckstyle.design, deckstyle.config, deckstyle.yamlio, deckstyle.facts, "
-        "deckstyle.outline, deckstyle.schema; "
+        "deckstyle.outline, deckstyle.schema, deckstyle.flowlayout; "
         "heavy = sorted(m for m in sys.modules if m.split('.')[0] in ('pptx', 'lxml', 'PIL') or m == 'deckstyle.blocks'); "
         "print(heavy); sys.exit(1 if heavy else 0)"
     )

@@ -21,10 +21,7 @@ from ..spec import SEMANTIC, SpecError
 from ..theme import Theme
 from ._base import TXT, Context, check_unique
 from ._plot import (
-    GAP_X,
-    PAD,
     REFS,
-    TITLE_H,
     Plot,
     axis_title,
     box_of,
@@ -57,15 +54,11 @@ from ._plot import (
     y_axis,
 )
 
-_LINE_PT = 2.5
-_DASH_PT = 1.5
 _GAP_ARROW_PT = 1.75
-_DOT_D = 0.11
 _SWATCH = 0.10
 _SWATCH_GAP = 0.05
 _MAX_DOTS = 16  # 點數在這之內才畫資料點
 _MIN_POINTS = 3
-_MAX_PLOT_RATIO = 0.58  # 繪圖區最大高寬比，避免窄圖把時間序列拉成尖刺正方形
 
 
 def _resolve_point(where: str, x: Sequence[Any], point: Any) -> int:
@@ -214,7 +207,14 @@ def _place_callouts(
     for ann, (gx, y1, y2) in zip(annotations, targets, strict=True):
         bw, bh = callout_size(t, _lines(ann))
         pos = place_callout(
-            plot, bw, bh, (gx, (y1 + y2) / 2), segments=segments, band_spans=band_spans, occupied=occupied
+            plot,
+            bw,
+            bh,
+            (gx, (y1 + y2) / 2),
+            gap=t.plot.callout_gap,
+            segments=segments,
+            band_spans=band_spans,
+            occupied=occupied,
         )
         if pos is None:
             return None, False
@@ -294,17 +294,17 @@ def draw(
         mid = [None if a is None else (float(a) + float(b)) / 2 for a, b in zip(band["lo"], band["hi"], strict=True)]
         tags.append((_band_name(band), band.get("kind") or "gray", mid, True))
     name_w = max(text_w(t, n, label_fs, bold=True) + (_SWATCH + _SWATCH_GAP if b else 0.0) for n, _, _, b in tags)
-    top = y + (TITLE_H if y_title else 0.0) + (0.1 if refs else 0.0)
+    top = y + (t.plot.title_h if y_title else 0.0) + (0.1 if refs else 0.0)
     raw_plot_h = box_h - (top - y) - ticks_h(t, x_title)
 
     def layout(lo: float, hi: float, step: float) -> tuple[Plot, float, float]:
         ylab_w = tick_label_w(t, [lo, hi], fmt)
         min_h = plot_min_h(t, lo, hi, step)
         need_height("折線帶圖", raw_plot_h, min_h)
-        plot_w = area_w - ylab_w - PAD - name_w - GAP_X - refs_reserve(t, refs)
-        plot_h = min(raw_plot_h, max(min_h, plot_w * _MAX_PLOT_RATIO))
+        plot_w = area_w - ylab_w - t.plot.pad - name_w - t.plot.gap_x - refs_reserve(t, refs)
+        plot_h = min(raw_plot_h, max(min_h, plot_w * t.plot.line_max_ratio))
         y_off = (raw_plot_h - plot_h) / 2
-        return Plot(t.layout.left + ylab_w + PAD, top + y_off, plot_w, plot_h), ylab_w, y_off
+        return Plot(t.layout.left + ylab_w + t.plot.pad, top + y_off, plot_w, plot_h), ylab_w, y_off
 
     axes = _axes(kw)
     lo, hi, step = axes[0]
@@ -351,18 +351,18 @@ def draw(
     # 虛線次要基準先畫，實線主序列後畫在前
     for s in sorted(series, key=lambda s: not s.get("dash")):
         col, is_dash = color_of(t, s.get("kind") or "blue"), bool(s.get("dash"))
-        weight = _DASH_PT if is_dash else _LINE_PT
+        weight = t.plot.line_dash_pt if is_dash else t.plot.line_pt
         pts = _points(plot, xs, s["values"], lo, hi)
         for a, b in itertools.pairwise(pts):
             if a and b:
                 seg(t, slide, *a, *b, color=col, weight=weight, dash=is_dash, arrow=False)
         if n <= _MAX_DOTS:
             for pt in filter(None, pts):
-                badge(t, slide, *pt, "", d=_DOT_D, fs=label_fs, fill=col, line_color=t.white)
+                badge(t, slide, *pt, "", d=t.plot.line_dot_d, fs=label_fs, fill=col, line_color=t.white)
     ends = [[pt for pt in _points(plot, xs, values, lo, hi) if pt][-1] for _, _, values, _ in tags]
     ys = _spread([y_end - lh / 2 for _, y_end in ends], lh, plot.y - lh / 2, plot.bottom - lh / 2)
     for ty, (x_end, y_end), (name, kind, _, is_band) in zip(ys, ends, tags, strict=True):
-        label_x, label_w, label_cy = plot.right + refs_reserve(t, refs) + GAP_X / 2, name_w, ty + lh / 2
+        label_x, label_w, label_cy = plot.right + refs_reserve(t, refs) + t.plot.gap_x / 2, name_w, ty + lh / 2
         col = color_of(t, kind)
         if is_band:
             sy = ty + (lh - _SWATCH) / 2
@@ -432,7 +432,7 @@ _VALUES = {"type": "array", "items": {"type": ["number", "null"]}}
 
 
 def _floor(t: Theme, kw: Mapping[str, Any], ctx: Context) -> float:
-    top = (TITLE_H if kw.get("y_title") else 0.0) + (0.1 if kw.get("refs") else 0.0)
+    top = (t.plot.title_h if kw.get("y_title") else 0.0) + (0.1 if kw.get("refs") else 0.0)
     lo, hi, step = _range(kw)
     return floor_of(t, kw, ctx, top + ticks_h(t, kw.get("x_title")) + plot_min_h(t, lo, hi, step))
 

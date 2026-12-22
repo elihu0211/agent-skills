@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import re
+from dataclasses import fields, is_dataclass
 from pathlib import Path
 from typing import Any
 
@@ -51,6 +53,16 @@ def test_kebab_keys_become_snake_fields() -> None:
         (lambda d: d["blocks"].update(cards=[16]), r"blocks cards：須為對應表"),
         (lambda d: d["blocks"]["cards"].update(title=["md", -1]), r"blocks cards\.title 須為字級表的階名"),
         (lambda d: d["blocks"]["banner"].update(title="大"), r"blocks banner\.title 須為字級表的階名"),
+        (lambda d: d.pop("cover"), "缺少 cover 表"),
+        (lambda d: d["flowchart"].pop("rank"), "flowchart：缺 rank"),
+        (lambda d: d["table"].update(**{"big-row-h": "大"}), "table big_row_h 須為正數"),
+        (lambda d: d["gaps"].update(**{"notes-min": 0.5}), r"gaps：notes-min（0\.5）須不大於 notes（0\.34）"),
+        (lambda d: d["box"].update(**{"air-min": 0.4}), "box：air-min"),
+        (lambda d: d["formula"].update(**{"pad-y-min": 0.2}), "formula：pad-y-min"),
+        (lambda d: d["cover"].update(**{"gap-min": 0.6}), "cover：gap-min"),
+        (lambda d: d["cover"].update(**{"map-gap-min": 0.2}), "cover：map-gap-min"),
+        (lambda d: d["plot"].update(**{"row-min-h": 9}), "plot：row-min-h"),
+        (lambda d: d["plot"].update(**{"actual-frac": 1.2}), "actual-frac"),
     ],
 )
 def test_invalid_design_is_rejected(edit: Any, message: str) -> None:
@@ -58,6 +70,16 @@ def test_invalid_design_is_rejected(edit: Any, message: str) -> None:
     edit(data)
     with pytest.raises(design.DesignError, match=message):
         design.parse(data)
+
+
+def test_every_parameter_is_used_by_the_engine() -> None:
+    """改了沒有效果的參數比沒有參數更糟：每個欄位都要有程式讀它。"""
+    engine = Path(design.__file__).parent
+    code = "\n".join(p.read_text(encoding="utf-8") for p in engine.rglob("*.py") if p.name != "design.py")
+    d = design.load()
+    sections = [getattr(d, f.name) for f in fields(d)]
+    names = {f"{type(s).__name__}.{f.name}" for s in sections if is_dataclass(s) for f in fields(s)}
+    assert [n for n in sorted(names) if not re.search(rf"[._\"]{n.split('.')[1]}\b", code)] == []
 
 
 def test_top_level_must_be_a_mapping() -> None:

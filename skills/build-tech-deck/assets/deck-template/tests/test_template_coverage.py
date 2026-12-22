@@ -71,6 +71,12 @@ def test_templates_show_every_block_field_and_enum_value() -> None:
     )
 
 
+def test_gallery_alone_uses_every_block() -> None:
+    """圖鑑是「有哪些區塊」的清單：少一種，使用者就以為引擎畫不出來。欄位細節可以分散在四份範本。"""
+    shown = {block for page in slides_of(load_template_spec("gallery")) for block, _ in page["blocks"]}
+    assert not REGISTRY.keys() - shown
+
+
 def test_exemptions_are_real_and_explained() -> None:
     for key, why in EXEMPT.items():
         block, _, path = key.partition(".")

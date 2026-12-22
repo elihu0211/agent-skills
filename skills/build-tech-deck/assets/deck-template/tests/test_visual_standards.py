@@ -1,4 +1,4 @@
-"""主流圖表與表格規則（IBCS、Schwabish、英國政府 Analysis Function、Few、Knaflic）、字級表、WCAG 對比、無框註記與生成式套路的檢查。"""
+"""圖表與表格規則（依據見 style.md〈來源〉）、字級表、WCAG 對比、無框註記與生成式套路的檢查。"""
 
 from __future__ import annotations
 
@@ -45,7 +45,7 @@ def _val_ax(chart: Any) -> Any:
 
 
 def test_labeled_bars_drop_value_axis_and_gridlines(build_spec: Build) -> None:
-    """IBCS SI 3.1：每根長條都標了數值，數值軸與格線只是重複。"""
+    """每根長條都標了數值，數值軸與格線只是重複。"""
     (chart,) = _charts(build_spec(one_slide([("chart", BAR)])))
     ax = _val_ax(chart)
     assert ax.find(qn("c:tickLblPos")).get("val") == "none"
@@ -243,7 +243,11 @@ def test_table_headers_are_not_label_titles(build_spec: Build) -> None:
 
 # ---- 字級表：整份簡報只用幾階，相差零點幾 pt 的字級不再出現 ----
 
-_MULTIPLIERS = {"title_line", "title_tracking", "subtitle_line", "line_em"}
+#: `type` 裡不是字級的值：行高與行距的倍數、字距、段距
+_MULTIPLIERS = {
+    *("title_line", "title_tracking", "subtitle_line", "line_em", "para_gap"),
+    *("line_spacing", "title_spacing", "en_spacing", "body_spacing"),
+}
 
 
 def _walk(shapes: Any) -> Iterator[Any]:

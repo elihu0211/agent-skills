@@ -29,7 +29,7 @@ def draw(
     n = len(tiers)
     gap = t.diagram.tier_gap
     th = min(t.diagram.tier_max_h, (height - gap * (n - 1)) / n)
-    rx = t.layout.left + left_w + 0.55 + 0.14  # 說明不加框：文字從原本框內距的位置起排
+    rx = t.layout.left + left_w + t.gaps.layers
     rw = t.layout.right - rx
     for i, tier in enumerate(tiers):
         ty = y + i * (th + gap)
@@ -39,7 +39,7 @@ def draw(
         card(
             t, slide, px, ty, pw, th, tier.get("kind", "gray"), tier["name"], tier.get("sub"),
             tfs=t.size("layers", "name"), bfs=t.size("layers", "sub"),
-            valign=MSO_ANCHOR.MIDDLE, pad_x=0.12, pad_y=0.04,
+            valign=MSO_ANCHOR.MIDDLE, pad_x=t.diagram.frame_pad_x, pad_y=t.box.node_pad_y,
         )  # fmt: skip
         cy = ty + th / 2
         seg(t, slide, px + pw + 0.04, cy, rx - 0.06, cy, color=t.muted, weight=t.line_hair, dash=True, arrow=False)

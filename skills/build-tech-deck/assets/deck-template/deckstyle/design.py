@@ -11,7 +11,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass, fields
+from dataclasses import dataclass, fields, is_dataclass
 from pathlib import Path
 from types import MappingProxyType
 from typing import Any, get_type_hints
@@ -27,6 +27,25 @@ class DesignError(ValueError):
     """`design.yml` 不合規格；訊息帶出出錯的位置。"""
 
 
+def _key(name: str) -> str:
+    """欄位名 → `design.yml` 裡的鍵名。"""
+    return name.replace("_", "-")
+
+
+def _check_fractions(where: str, section: Any, *names: str) -> None:
+    """`-frac` 結尾的欄位與另外點名的 `names` 是比例，須在 (0, 1)。"""
+    for name in (*names, *(f.name for f in fields(section) if f.name.endswith("_frac"))):
+        if not 0 < getattr(section, name) < 1:
+            raise DesignError(f"{where}：{_key(name)} 是比例，須在 (0, 1)：{getattr(section, name)!r}")
+
+
+def _check_order(where: str, section: Any, low: str, high: str) -> None:
+    """成對的下限與上限（或擠的時候與平常的值）：下限不可大於上限。"""
+    lo, hi = getattr(section, low), getattr(section, high)
+    if lo > hi:
+        raise DesignError(f"{where}：{_key(low)}（{lo:g}）須不大於 {_key(high)}（{hi:g}）")
+
+
 @dataclass(frozen=True)
 class Geometry:
     radius_pt: float
@@ -34,6 +53,7 @@ class Geometry:
     normal_pt: float
     strong_pt: float
     cell_pt: float  # 表格儲存格框線
+    accent_pt: float
 
 
 @dataclass(frozen=True)
@@ -103,7 +123,7 @@ class Frame:
 
 @dataclass(frozen=True)
 class Type:
-    """字級（pt）與單倍行高。"""
+    """字級（pt）、行高與行距的倍數、段距。"""
 
     cover_category: float
     cover_title: float
@@ -130,7 +150,97 @@ class Type:
     title_line: float
     title_tracking: float
     subtitle_line: float
+    line_spacing: float
+    title_spacing: float
+    en_spacing: float
+    body_spacing: float
+    para_gap: float
     line_em: float  # PowerPoint 的單倍行高（em），不是字級
+
+
+@dataclass(frozen=True)
+class Gaps:
+    """並排或疊放的項目之間的距離（英吋）；各值的意義見 `design.yml` 的 `gaps`。"""
+
+    cards: float
+    columns: float
+    steps: float
+    kpi: float
+    panels: float
+    terms: float
+    shots: float
+    bench: float
+    tracks: float
+    phases: float
+    thesis: float
+    layers: float
+    flow: float
+    flow_label: float
+    flow_label_tight: float
+    notes: float
+    notes_min: float
+
+    def __post_init__(self) -> None:
+        _check_order("gaps", self, "notes_min", "notes")
+
+
+@dataclass(frozen=True)
+class Box:
+    """方框、註記與徽章的內距與留白（英吋）；各值的意義見 `design.yml` 的 `box`。"""
+
+    pad_x: float
+    pad_y: float
+    node_pad_x: float
+    node_pad_y: float
+    air: float
+    air_min: float
+    badge_d: float
+    badge_clear: float
+    tag_pad: float
+    tag_gap: float
+    note_rule: float
+    side_pad: float
+    side_min: float
+    panel_pad: float
+    hatch: float
+
+    def __post_init__(self) -> None:
+        _check_order("box", self, "air_min", "air")
+
+
+@dataclass(frozen=True)
+class TableStyle:
+    """表格的內距與線寬；各值的意義見 `design.yml` 的 `table`。"""
+
+    cell_pad_x: float
+    cell_pad_y: float
+    head_extra: float
+    big_row_h: float
+    rule_pt: float
+
+
+@dataclass(frozen=True)
+class FormulaStyle:
+    """算式面板的內距與段距（英吋）；各值的意義見 `design.yml` 的 `formula`。"""
+
+    pad_x: float
+    pad_y: float
+    pad_y_min: float
+    title_gap: float
+    plug_gap: float
+    terms_gap: float
+
+    def __post_init__(self) -> None:
+        _check_order("formula", self, "pad_y_min", "pad_y")
+
+
+@dataclass(frozen=True)
+class ShotStyle:
+    """截圖圖說的高與間距（英吋）；各值的意義見 `design.yml` 的 `shots`。"""
+
+    caption_gap: float
+    caption_h: float
+    caption_h_dense: float
 
 
 @dataclass(frozen=True)
@@ -171,6 +281,13 @@ class Diagram:
     lane_label_w: float
     step_max_w: float
     step_max_h: float
+    step_gap_x: float
+    step_gap_y: float
+    step_pad_x: float
+    frame_pad_x: float
+    band_label_gap: float
+    node_pad_y: float
+    air_tight: float
     arrow_shaft: float
     arrow_head_h: float
     arrow_head_frac: float
@@ -178,19 +295,149 @@ class Diagram:
     shape_pad: float
     diamond_air: float
     pill_h: float
+    pill_pad: float
+    badge_inset: float
+    badge_row_gap: float
     field_head_h: float
     field_pad: float
     field_gap: float
     field_line: float
     blocked_mark_d: float
+    edge_inset: float
+    stub: float
+    arrow_room: float
+    route_label_gap: float
     label_margin: float
     label_pad: float
     label_lift: float
 
     def __post_init__(self) -> None:
-        for name in ("pyramid_top", "arrow_shaft", "arrow_head_frac"):
-            if not 0 < getattr(self, name) < 1:
-                raise DesignError(f"diagram：{name.replace('_', '-')} 是比例，須在 (0, 1)：{getattr(self, name)!r}")
+        _check_fractions("diagram", self, "pyramid_top", "arrow_shaft")
+
+
+@dataclass(frozen=True)
+class Flowchart:
+    """流程圖的節點與走線（英吋）；各值的意義見 `design.yml` 的 `flowchart`。"""
+
+    node: float
+    virtual: float
+    rank: float
+    track: float
+    lane: float
+    stub: float
+    inset: float
+    label_gap: float
+    group_pad: float
+    group_title: float
+    air: float
+    min_w: float
+    connector_d: float
+
+
+@dataclass(frozen=True)
+class CoverFigure:
+    """封面架構縮影的排版（英吋與 em）；各值的意義見 `design.yml` 的 `cover`。"""
+
+    edge: float
+    pad: float
+    gap: float
+    gap_min: float
+    head_h: float
+    body_h: float
+    sub_line_h: float
+    row_h: float
+    boundary_h: float
+    focus_title_h: float
+    item_h: float
+    item_gap: float
+    stack_h: float
+    stack_sub_h: float
+    stack_gap: float
+    item_pad: float
+    map_arrow: float
+    map_head_h: float
+    map_row_h: float
+    map_row_sub_h: float
+    map_gap: float
+    map_gap_min: float
+    caption_h: float
+    caption_clear: float
+    tracking: float
+    caption_tracking: float
+
+    def __post_init__(self) -> None:
+        _check_order("cover", self, "gap_min", "gap")
+        _check_order("cover", self, "map_gap_min", "map_gap")
+
+
+@dataclass(frozen=True)
+class PlotStyle:
+    """用形狀畫的統計圖的留白、粗細與列高（英吋、pt 與比例）；各值的意義見 `design.yml` 的 `plot`。"""
+
+    pad: float
+    gap_x: float
+    title_h: float
+    tick_gap: float
+    line_pt: float
+    line_dash_pt: float
+    ref_pt: float
+    line_dot_d: float
+    point_d: float
+    scatter_d: float
+    scatter_gap: float
+    line_max_ratio: float
+    row_min_h: float
+    row_max_h: float
+    whisker_pt: float
+    whisker_focus_pt: float
+    whisker_muted_pt: float
+    whisker_cap: float
+    estimate_d: float
+    estimate_focus_d: float
+    estimate_muted_d: float
+    range_frac: float
+    actual_frac: float
+    target_frac: float
+    target_pt: float
+    box_max_w: float
+    box_frac: float
+    outlier_d: float
+    bar_gap: float
+    cell_min_h: float
+    cell_max_h: float
+    cell_gap: float
+    scale_w: float
+    scale_max_h: float
+    fold_row_min_h: float
+    fold_row_max_h: float
+    fold_bar_frac: float
+    fold_bar_max_h: float
+    callout_pad_x: float
+    callout_pad_y: float
+    callout_gap: float
+
+    def __post_init__(self) -> None:
+        _check_fractions("plot", self)
+        for row in ("row", "cell", "fold_row"):
+            _check_order("plot", self, f"{row}_min_h", f"{row}_max_h")
+        if not self.actual_frac < self.target_frac < self.range_frac:
+            raise DesignError("plot：須滿足 actual-frac < target-frac < range-frac（粗條、目標線與底帶才分得出來）")
+
+
+@dataclass(frozen=True)
+class ChartStyle:
+    """原生圖表的繪圖區留白與線條；各值的意義見 `design.yml` 的 `chart`。"""
+
+    pad: float
+    title_h: float
+    axis_h: float
+    legend_h: float
+    label_pad: float
+    ref_label_h: float
+    bar_gap: float
+    series_overlap: float
+    line_pt: float
+    marker: float
 
 
 #: 邊的種類：一般、確定、候選、攔截（帶 ✕）；`design.yml` 的 `edges` 每種各給一個樣式
@@ -246,7 +493,16 @@ class Design:
     frame: Frame
     type: Type
     limits: Limits
+    gaps: Gaps
+    box: Box
+    table: TableStyle
+    formula: FormulaStyle
+    shots: ShotStyle
     diagram: Diagram
+    flowchart: Flowchart
+    cover: CoverFigure
+    plot: PlotStyle
+    chart: ChartStyle
     edges: Mapping[str, EdgeStyle]  # 邊的 kind → 顏色角色與虛實
     page: Page
     lint: Lint
@@ -345,13 +601,17 @@ def parse(data: Any) -> Design:
         raise DesignError("最上層須為對應表")
     if data.get("schema") != SCHEMA:
         raise DesignError(f"schema 須為 {SCHEMA}：{data.get('schema')!r}")
-    tables = {cls.__name__.lower(): cls for cls in (Geometry, Layout, Frame, Limits, Diagram, Page, Lint)}
-    if unknown := set(data) - tables.keys() - {"schema", "scale", "type", "edges", "blocks"}:
+    if unknown := set(data) - {f.name for f in fields(Design)} - {"schema"}:
         raise DesignError(f"未知的區段 {', '.join(sorted(map(str, unknown)))}")
     scale = _scale(data.get("scale"))
+    # 型別是 dataclass 的欄位各對應一個同名區段：加一節只要宣告它的 dataclass 與 `Design` 的欄位
+    sections = {
+        name: _build(cls, data.get(name), name, scale if cls is Type else None)
+        for name, cls in get_type_hints(Design).items()
+        if isinstance(cls, type) and is_dataclass(cls)
+    }
     design = Design(
-        **{name: _build(cls, data.get(name), name) for name, cls in tables.items()},
-        type=_build(Type, data.get("type"), "type", scale),
+        **sections,
         edges=_edges(data.get("edges")),
         blocks=_sizes(data.get("blocks"), scale),
         scale=scale,

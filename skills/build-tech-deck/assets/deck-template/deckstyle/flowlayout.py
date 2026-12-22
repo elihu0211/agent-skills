@@ -20,9 +20,11 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from itertools import pairwise
 
+from .design import Flowchart
 from .spec import SpecError
 
 Point = tuple[float, float]
+Segment = tuple[Point, Point]
 Rect = tuple[float, float, float, float]  # x, y, 寬, 高
 
 DIRECTIONS = ("TB", "BT", "LR", "RL")
@@ -31,22 +33,6 @@ _EPS = 1e-6
 _TOL = 0.01  # 邊界相貼不算重疊（英吋）
 _SWEEPS = 12  # 重心法來回掃的次數
 _PLACE_ITERS = 24  # 座標回歸的輪數
-
-
-@dataclass(frozen=True)
-class Spacing:
-    """排版間距（英吋）。node 與 virtual 是層內方框之間、虛擬節點旁的間隙；rank 是層與層之間的基本間隙。"""
-
-    node: float = 0.34
-    virtual: float = 0.14
-    rank: float = 0.42
-    track: float = 0.09  # 同一通道裡並行橫段的間距
-    lane: float = 0.18  # 回頭道與圖、回頭道彼此的間距
-    stub: float = 0.16  # 從菱形側頂點或回頭邊出口先直走的長度
-    inset: float = 0.03  # 連線端點離節點邊框的距離
-    label_gap: float = 0.06  # 標籤離連線與出口的距離
-    group_pad: float = 0.12
-    group_title: float = 0.28
 
 
 @dataclass(frozen=True)
@@ -285,8 +271,20 @@ def overlaps(a: Rect, b: Rect) -> bool:
 
 
 def segment_rect(p: Point, q: Point) -> Rect:
-    """線段當成細長方形：水平或垂直線至少有 2 倍容差的厚度，才量得出它和方框是否相交。"""
-    return (min(p[0], q[0]), min(p[1], q[1]), max(abs(q[0] - p[0]), 2 * _TOL), max(abs(q[1] - p[1]), 2 * _TOL))
+    """線段當成以線為中心、厚 `_TOL` 的細長方形：沿著方框邊線走不算穿過，四個方向一致。"""
+    half = _TOL / 2
+    return min(p[0], q[0]) - half, min(p[1], q[1]) - half, abs(q[0] - p[0]) + _TOL, abs(q[1] - p[1]) + _TOL
+
+
+def shares(s: Segment, other: Segment, near: float = _TOL) -> bool:
+    """兩段平行、相距不到 `near`，而且重疊超過 `near`：看起來像同一條線。"""
+    flat = abs(s[0][1] - s[1][1]) < _EPS
+    if flat != (abs(other[0][1] - other[1][1]) < _EPS):
+        return False
+    run = 0 if flat else 1  # 沿著線走的那一軸
+    lo = max(min(p[run] for p in s), min(p[run] for p in other))
+    hi = min(max(p[run] for p in s), max(p[run] for p in other))
+    return abs(s[0][1 - run] - other[0][1 - run]) < near and hi - lo > near
 
 
 def _crosses(a: Point, b: Point, c: Point, d: Point) -> bool:
@@ -312,7 +310,12 @@ class _Plan:
     """一次排版的中間狀態：抽象座標（u, v）上的節點、層、通道與路線。"""
 
     def __init__(
-        self, nodes: Sequence[Node], edges: Sequence[Edge], groups: Sequence[Sequence[str]], direction: str, sp: Spacing
+        self,
+        nodes: Sequence[Node],
+        edges: Sequence[Edge],
+        groups: Sequence[Sequence[str]],
+        direction: str,
+        sp: Flowchart,
     ):
         self.sp = sp
         self.direction = direction
@@ -502,13 +505,12 @@ def layout(
     *,
     direction: str = "TB",
     groups: Sequence[Sequence[str]] = (),
-    spacing: Spacing | None = None,
+    spacing: Flowchart,
 ) -> Layout:
     """排版一張流程圖。節點與邊依規格順序傳入；回傳以左上角為原點的節點框、連線折線與分組框。"""
-    sp = spacing or Spacing()
     if direction not in DIRECTIONS:
         raise SpecError(f"direction 只能是 {'、'.join(DIRECTIONS)}：{direction}")
-    plan = _Plan(nodes, edges, groups, direction, sp)
+    plan = _Plan(nodes, edges, groups, direction, spacing)
     return _Router(plan).run()
 
 

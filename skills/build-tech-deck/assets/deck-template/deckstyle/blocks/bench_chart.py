@@ -19,8 +19,6 @@ from ._base import TXT, Block, Context, side_col, side_floor, side_width
 from ._plot import format_value
 from .chart import bar_label_need, plot
 
-_GROUP_GAP = 0.18  # 組與組之間（英吋）
-
 
 def _check(where: str, kw: Mapping[str, Any]) -> None:
     for g in kw["groups"]:
@@ -50,7 +48,7 @@ def draw(
     side_w = side_col(t, thesis, ctx.side_min, bullet=True)
     area_w = t.layout.width - side_w - t.layout.side_gap
     shared = replace(ctx, label_min=max(ctx.label_min, _label_need(t, groups)))
-    for (gy, gh), g in zip(split(y, height, len(groups), _GROUP_GAP), groups, strict=True):
+    for (gy, gh), g in zip(split(y, height, len(groups), t.gaps.bench), groups, strict=True):
         series = [{"name": g["title"], "values": g["values"], "kind": g.get("kind")}]
         bars = {k: g[k] for k in ("categories", "title", "fmt", "highlight") if k in g}
         plot(t, slide, t.layout.left, gy, area_w, gh, shared, type="bar", series=series, legend=False, vmin=0, **bars)
@@ -60,7 +58,7 @@ def draw(
 
 def _label_need(t: Theme, groups: Sequence[Mapping[str, Any]]) -> float:
     """各組類別標籤欄取最寬者：長條起點上下對齊。"""
-    return max(bar_label_need(g["categories"], t.size("chart", "text")) for g in groups)
+    return max(bar_label_need(t, g["categories"]) for g in groups)
 
 
 def _outline(kw: Mapping[str, Any]) -> str:

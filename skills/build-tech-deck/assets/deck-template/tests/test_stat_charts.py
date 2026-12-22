@@ -16,6 +16,7 @@ from conftest import one_slide
 from pptx import Presentation
 from pptx.enum.shapes import MSO_SHAPE, MSO_SHAPE_TYPE
 
+from deckstyle import design
 from deckstyle.blocks._plot import Plot, nice_range, nice_step, place_callout, resolve_axis, ticks_of, value_text
 from deckstyle.blocks.band_chart import _spread
 from deckstyle.blocks.boxplot import five_number
@@ -24,6 +25,7 @@ from deckstyle.spec import SpecError
 
 Build = Callable[..., Path]
 _EMU = 914400
+GAP = design.load().plot.callout_gap
 
 INTERVAL = {
     "items": [
@@ -302,10 +304,12 @@ def test_place_callout_avoids_data_lines_and_prior_callouts() -> None:
     plot = Plot(1.0, 2.0, 6.0, 4.0)
     segments = [(1.2, 2.5, 6.8, 2.5), (1.2, 3.8, 6.8, 3.8)]  # 兩條橫跨繪圖區的資料線
     bw, bh = 1.4, 0.45
-    b1x, b1y = place_callout(plot, bw, bh, (4.0, 2.5), segments=segments)
+    b1x, b1y = place_callout(plot, bw, bh, (4.0, 2.5), gap=GAP, segments=segments)
     for y_line in (2.5, 3.8):
         assert not (b1y - 0.04 <= y_line <= b1y + bh + 0.04)  # 不壓線
-    b2x, b2y = place_callout(plot, bw, bh, (4.1, 2.5), segments=segments, occupied=[(b1x, b1y, b1x + bw, b1y + bh)])
+    b2x, b2y = place_callout(
+        plot, bw, bh, (4.1, 2.5), gap=GAP, segments=segments, occupied=[(b1x, b1y, b1x + bw, b1y + bh)]
+    )
     # 與第一個標註框不重疊
     assert b2x + bw <= b1x or b1x + bw <= b2x or b2y + bh <= b1y or b1y + bh <= b2y
 
@@ -316,19 +320,19 @@ def test_place_callout_prefers_near_zero_crossing_over_band_avoidance() -> None:
     segments = [(1.2, 4.5, 6.8, 4.5), (1.2, 3.0, 6.8, 3.0)]
     band_spans = [(x, 3.5, 5.8) for x in [1.5, 2.0, 2.5, 3.0]]
     bw, bh = 1.2, 0.45
-    _, by = place_callout(plot, bw, bh, (2.2, 5.7), segments=segments, band_spans=band_spans)
+    _, by = place_callout(plot, bw, bh, (2.2, 5.7), gap=GAP, segments=segments, band_spans=band_spans)
     assert by + bh > 4.6  # 留在下區（目標附近），不跨越兩條線跑到 y < 3.0 的上區
 
 
 def test_place_callout_refuses_a_box_larger_than_the_plot() -> None:
     with pytest.raises(SpecError, match="放不進"):
-        place_callout(Plot(1.0, 2.0, 3.0, 2.0), 3.2, 0.5, (2.0, 3.0), segments=[])
+        place_callout(Plot(1.0, 2.0, 3.0, 2.0), 3.2, 0.5, (2.0, 3.0), gap=GAP, segments=[])
 
 
 def test_place_callout_never_covers_the_target() -> None:
     plot = Plot(1.0, 2.0, 3.0, 2.0)
-    assert place_callout(plot, 2.8, 1.5, (2.5, 3.0), segments=[]) is None  # 哪裡放都蓋住點
-    pos = place_callout(plot, 1.0, 0.5, (2.5, 3.0), segments=[])
+    assert place_callout(plot, 2.8, 1.5, (2.5, 3.0), gap=GAP, segments=[]) is None  # 哪裡放都蓋住點
+    pos = place_callout(plot, 1.0, 0.5, (2.5, 3.0), gap=GAP, segments=[])
     assert pos is not None
     assert not (pos[0] <= 2.5 <= pos[0] + 1.0 and pos[1] <= 3.0 <= pos[1] + 0.5)
 
@@ -365,7 +369,6 @@ def test_band_chart_dense_x_ticks_do_not_overlap_at_edges(build_spec: Build) -> 
 
 def test_band_chart_caps_plot_aspect_ratio_when_side_narrows_the_plot(build_spec: Build) -> None:
     """有寬卡片欄縮窄繪圖區時，繪圖區高寬比不超過上限，避免時間序列過度拉高變形。"""
-    from deckstyle.blocks.band_chart import _MAX_PLOT_RATIO
 
     kw = {
         "x": [f"08-{i + 1:02d}" for i in range(30)],
@@ -374,7 +377,7 @@ def test_band_chart_caps_plot_aspect_ratio_when_side_narrows_the_plot(build_spec
     }
     path = build_spec(one_slide([("band_chart", kw)]))
     frame = max(_autos(path, MSO_SHAPE.RECTANGLE), key=lambda s: s.width)
-    assert frame.height / frame.width <= _MAX_PLOT_RATIO + 0.02
+    assert frame.height / frame.width <= design.load().plot.line_max_ratio + 0.02
 
 
 def test_band_chart_with_x_title_dark_kind_and_annotations_has_no_overlap(build_spec: Build) -> None:

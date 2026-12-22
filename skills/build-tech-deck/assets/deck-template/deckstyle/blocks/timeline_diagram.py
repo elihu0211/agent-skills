@@ -19,7 +19,6 @@ from ..theme import Theme
 from ._base import ALIGN, NODE_ALIGNS, Block, Context
 
 _TAG_H = 0.28  # 時序標籤列的高（英吋）
-_PHASE_GAP = 0.34  # 階段方框之間，箭頭畫在這裡
 
 
 def draw(
@@ -33,14 +32,14 @@ def draw(
     align: str = "left",
 ) -> float:
     """雙軌時序軸與狀態推進閘門圖：視覺化展示同步波次推進、兩步探針切換或優雅關閉時間窗。"""
-    for (ty, th), tr in zip(split(y, height, len(tracks), 0.26), tracks, strict=True):
+    for (ty, th), tr in zip(split(y, height, len(tracks), t.gaps.tracks), tracks, strict=True):
         # 軌道：上緣細線與標題，不加底色與外框
         line(t, slide, t.layout.left, ty, t.layout.width, color=t.rule, weight=t.line_hair)
         size = t.size("timeline-diagram", "track")
         text_box(t, slide, t.layout.left, ty + 0.08, t.layout.width, 0.28, tr["title"], size=size, bold=True)
 
         phases = tr["phases"]
-        cols = split(t.layout.left, t.layout.width, len(phases), _PHASE_GAP)
+        cols = split(t.layout.left, t.layout.width, len(phases), t.gaps.phases)
         py, card_y = ty + 0.42, ty + 0.42 + _TAG_H + 0.06
         card_h = th - 0.54 - _TAG_H - 0.06
         for pi, ((px, pw), phase) in enumerate(zip(cols, phases, strict=True)):
@@ -54,13 +53,13 @@ def draw(
             card(
                 t, slide, px, card_y, pw, card_h, phase.get("kind", "white"), phase["title"], phase.get("body"),
                 tfs=t.size("timeline-diagram", "title"), bfs=t.size("timeline-diagram", "body"),
-                valign=MSO_ANCHOR.MIDDLE, pad_x=0.10, pad_y=0.04, align=ALIGN[align],
+                valign=MSO_ANCHOR.MIDDLE, pad_x=t.box.node_pad_x, pad_y=t.box.node_pad_y, align=ALIGN[align],
             )  # fmt: skip
 
             # 階段間推進箭頭
             if pi < len(phases) - 1:
                 ay = card_y + card_h / 2
-                seg(t, slide, px + pw + 0.03, ay, px + pw + _PHASE_GAP - 0.03, ay)
+                seg(t, slide, px + pw + t.diagram.edge_inset, ay, px + pw + t.gaps.phases - t.diagram.edge_inset, ay)
 
     return height
 

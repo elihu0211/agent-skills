@@ -2,7 +2,7 @@
 
 配到的高度夠時每列等高、列距一致。不夠時依序讓步，先讓看不出差別的、最後才動字級：
 
-1. 方框上下的留白縮到 `BOX_AIR_MIN`。
+1. 方框上下的留白縮到 `t.box.air_min`。
 2. 列距縮到還放得下經過的連線與標籤（沒有連線經過的縮得最多）。
 3. 各列改依自己的字取高度，字少的列讓出高度。
 4. 標題下的小字（`en`）併到標題同一行，再來才用字級表小一階的字。
@@ -15,6 +15,7 @@
 
 from __future__ import annotations
 
+import math
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from itertools import product
@@ -22,19 +23,12 @@ from typing import Any
 
 from ..draw import card_text_height, split, stack_need
 from ..flowlayout import Rect
-from ..measure import line_height, text_em
+from ..measure import text_em, text_line_h
 from ..spec import SpecError, as_lines
 from ..theme import Theme
 from . import _fields
-from ._base import BADGE_GAP, BOX_AIR, BOX_AIR_MIN, DOT_D, EDGE_INSET, side_col
+from ._base import side_col
 
-PAD_X = 0.10  # 方框文字的左右內距（英吋）
-AIR_TIGHT = 0.05  # 最後才用的上下留白（英吋）：再少，字就貼到框線
-STUB = 0.14  # 繞線離開與進入節點前直走的長度（英吋）：轉角不貼著方框，箭頭看得出方向
-BAND_PAD_X = 0.12  # 層帶左右緣到層名、到最右一欄節點的距離（英吋）
-ZONE_PAD_X = 0.12  # 分組框標題的左右內距（英吋）
-_BAND_LABEL_GAP = 0.16  # 層名欄與第一欄節點之間（英吋）
-_ARROW_ROOM = 0.1  # 「✕」徽章兩側各留給連線與箭頭的長度
 _SAME_COLUMN = 0.35  # 兩節點中心的水平差小於此值時，連線走直向
 _EDGE_MARGIN = 0.1  # 垂直線落在寬節點的邊上時，離左右角至少這麼遠（英吋）
 _TOL = 0.01  # 邊界相貼不算重疊（英吋）
@@ -97,12 +91,12 @@ def line_widths(t: Theme, nd: Node, tier: Tier) -> list[float]:
 
 def line_w(t: Theme, nd: Node, tier: Tier) -> float:
     """方框節點每一行都不折行所需的寬。"""
-    return max(line_widths(t, nd, tier)) / t.lint.safety + 2 * PAD_X + 0.02
+    return max(line_widths(t, nd, tier)) / t.lint.safety + 2 * t.box.node_pad_x + 0.02
 
 
-def _text_pad(kw: Mapping[str, Any]) -> float:
+def _text_pad(t: Theme, kw: Mapping[str, Any]) -> float:
     """量折行時方框文字的左右內距：置中的方框不寫內距，零折行檢查扣的是 `box-pad`。"""
-    return 0.06 if kw.get("align") == "center" else PAD_X
+    return t.lint.box_pad if kw.get("align") == "center" else t.box.node_pad_x
 
 
 def _fits_width(t: Theme, nd: Node, w: float, tier: Tier, pad: float) -> bool:
@@ -133,7 +127,7 @@ def silhouette_frame(t: Theme, nd: Node, w: float, h: float) -> tuple[float, flo
 
 
 def node_need_h(t: Theme, nd: Node, w: float, tier: Tier) -> float:
-    """節點放得下文字、上下各留 `BOX_AIR` 的高度；菱形的文字只能用到高的 1 − `DIAMOND_TEXT_W`。"""
+    """節點放得下文字、上下各留 `t.box.air` 的高度；菱形的文字只能用到高的 1 − `DIAMOND_TEXT_W`。"""
     if nd.get("fields"):
         return _fields.need_h(t, nd)
     text = node_text(nd, tier)
@@ -142,24 +136,24 @@ def node_need_h(t: Theme, nd: Node, w: float, tier: Tier) -> float:
         return need / (1 - DIAMOND_TEXT_W) + 2 * t.diagram.diamond_air
     if nd.get("shape") in SILHOUETTES:
         # 屋頂兩側斜邊的內縮隨高度變、高度又隨字折行變：從方框高度起算，逼近三次就穩定
-        h = card_text_height(t, w, pad_x=t.diagram.shape_pad, **text) + 2 * BOX_AIR
+        h = card_text_height(t, w, pad_x=t.diagram.shape_pad, **text) + 2 * t.box.air
         for _ in range(3):
             text_w, _, head = silhouette_frame(t, nd, w, h)
-            h = card_text_height(t, text_w, pad_x=t.diagram.shape_pad, **text) + head + 2 * BOX_AIR
+            h = card_text_height(t, text_w, pad_x=t.diagram.shape_pad, **text) + head + 2 * t.box.air
         return h
-    return card_text_height(t, w, pad_x=PAD_X, **text) + 2 * BOX_AIR
+    return card_text_height(t, w, pad_x=t.box.node_pad_x, **text) + 2 * t.box.air
 
 
 def node_min_h(t: Theme, nd: Node, w: float, tier: Tier, air: float) -> float:
     """節點壓到最矮的高度：上下各留 `air`；有徽章時上緣另讓出徽章，與 `pad_top_below_badge` 的放得下條件一致。"""
     if nd.get("shape") == "decision" or nd.get("shape") in SILHOUETTES or nd.get("fields"):
         return node_need_h(t, nd, w, tier)
-    need = card_text_height(t, w, pad_x=PAD_X, **node_text(nd, tier))
+    need = card_text_height(t, w, pad_x=t.box.node_pad_x, **node_text(nd, tier))
     h = need + 2 * air
     b_str = str(nd["badge"]) if nd.get("badge") else ""
     if nd.get("badges") or b_str:
-        drop = t.diagram.pill_h / 2 if len(b_str) > 2 else 0.02 + DOT_D / 2
-        h = max(h, need + drop + BADGE_GAP + 0.06)
+        drop = t.diagram.pill_h / 2 if len(b_str) > 2 else t.diagram.badge_inset + t.box.badge_d / 2
+        h = max(h, need + drop + t.box.badge_clear + t.diagram.node_pad_y)
     return h
 
 
@@ -265,7 +259,7 @@ def _grid(t: Theme, kw: Mapping[str, Any], has_side: bool, graph_w: float, tight
     cols, bands = kw.get("cols", 3), kw.get("bands") or ()
     gaps = _column_gaps(t, kw, has_side, tight)
     if bands:
-        left, right = BAND_PAD_X + band_label_w(t, bands) + _BAND_LABEL_GAP, BAND_PAD_X
+        left, right = t.diagram.frame_pad_x + band_label_w(t, bands) + t.diagram.band_label_gap, t.diagram.frame_pad_x
     else:
         zones = kw.get("zones") or ()
         left = t.diagram.zone_pad if any(z["col"] == 0 for z in zones) else 0.0
@@ -382,7 +376,7 @@ def _row_gaps(t: Theme, kw: Mapping[str, Any], grid: Grid, slots: Slots) -> tupl
     plain = d.row_gap if rows >= 3 else d.row_gap_2
     normal = [plain if not layer or same else d.band_gap for same in same_layer]
     least = [d.row_gap_min if not layer or same else 2 * d.zone_pad + d.row_gap_min for same in same_layer]
-    mark = d.blocked_mark_d + 2 * (_ARROW_ROOM + EDGE_INSET)
+    mark = d.blocked_mark_d + 2 * (t.diagram.arrow_room + t.diagram.edge_inset)
 
     def cell(nd: Node) -> Rect:  # 高度以列為單位，只用來判斷誰在上、誰在下
         x, w = grid.node_x(nd, slots)
@@ -399,11 +393,11 @@ def _row_gaps(t: Theme, kw: Mapping[str, Any], grid: Grid, slots: Slots) -> tupl
             if len(crossed) == 1:
                 least[crossed[0]] = max(least[crossed[0]], mark)
         if not straight:
-            room = 2 * STUB + 0.04
+            room = 2 * t.diagram.stub + 0.04
         elif ed.get("label") and len(crossed) == 1:  # 跨好幾列的直線，標籤落在它經過的空格裡，不占列距
             room = d.row_gap_line
         else:
-            room = d.row_gap_min + 2 * EDGE_INSET
+            room = d.row_gap_min + 2 * t.diagram.edge_inset
         for g in crossed:
             least[g] = max(least[g], room)
     for z in kw.get("zones") or ():
@@ -483,7 +477,7 @@ def _badge_rise(t: Theme, nd: Node) -> float:
         return t.diagram.pill_h / 2
     if not text and not nd.get("badges"):
         return 0.0
-    return DOT_D / 2 - (0.0 if nd.get("shape") == "decision" else 0.02)
+    return t.box.badge_d / 2 - (0.0 if nd.get("shape") == "decision" else t.diagram.badge_inset)
 
 
 def _frame(t: Theme, kw: Mapping[str, Any]) -> tuple[float, float, float]:
@@ -500,7 +494,7 @@ def _frame(t: Theme, kw: Mapping[str, Any]) -> tuple[float, float, float]:
 def header_lift(t: Theme, col_headers: Sequence[str], nodes: Sequence[Node], pad_top: float) -> float:
     """欄標題的字要往上提多少（英吋），才和第一列突出的徽章隔開；只挪用字上方的空白，圖的位置與高度都不變。"""
     size = t.size("arch-graph", "header")
-    text_h = max(h.count("\n") + 1 for h in col_headers) * line_height(size, t.type.line_em, 1.15)
+    text_h = max(h.count("\n") + 1 for h in col_headers) * text_line_h(t, size)
     rise = max((_badge_rise(t, nd) for nd in nodes if nd["row"] == 0), default=0.0)
     blank = max(0.0, (t.diagram.header_h - text_h) / 2)  # 字在標題列裡置中，上下各有這麼多空白
     return min(blank, max(0.0, rise + _HEADER_CLEAR - blank - pad_top)) if rise else 0.0
@@ -510,12 +504,13 @@ def _zone_title_h(t: Theme, z: Mapping[str, Any], grid: Grid) -> float:
     """分組框標題與副標的高度（英吋）。"""
     tfs, bfs = t.size("arch-graph", "zone_title"), t.size("arch-graph", "zone_body")
     w = grid.span(z["col"], z.get("col_span", 1)) + 2 * t.diagram.zone_pad
-    return card_text_height(t, w, z["title"], z.get("sub"), tfs, bfs, pad_x=ZONE_PAD_X)
+    return card_text_height(t, w, z["title"], z.get("sub"), tfs, bfs, pad_x=t.diagram.frame_pad_x)
 
 
-def gate_h(t: Theme, gate: Mapping[str, Any], w: float, tier: Tier) -> float:
-    """處理層的高：就是一行層名，不另加留白，省下的高度留給各列。"""
-    return card_text_height(t, w, gate["title"], None, tier.title, tier.body, pad_x=PAD_X)
+def gate_h(t: Theme, gate: Mapping[str, Any], w: float, tier: Tier, gap: float) -> float:
+    """處理層在列距 `gap` 裡的高：一行層名加上下內距（箭頭停在它的上緣）；列距不夠時先收內距，箭頭留 `zone-pad`。"""
+    text = card_text_height(t, w, gate["title"], None, tier.title, tier.body, pad_x=t.box.node_pad_x)
+    return max(text, min(text + 2 * t.diagram.node_pad_y, gap - 2 * t.diagram.zone_pad))
 
 
 def _plan(
@@ -527,12 +522,12 @@ def _plan(
     width = {nd["id"]: grid.node_x(nd, slots)[1] for nd in nodes}
     gaps, least = _row_gaps(t, kw, grid, slots)
     for gate in kw.get("gates") or ():
-        g, high = gate["above"] - 1, gate_h(t, gate, graph_w, tier)
-        # 上下各一截箭頭：寬裕時取一般列距，擠的時候縮到 `zone-pad`
-        gaps[g] = max(gaps[g], high + 2 * t.diagram.row_gap)
-        least[g] = max(least[g], high + 2 * t.diagram.zone_pad)
+        g = gate["above"] - 1
+        # 上下各一截箭頭：寬裕時取一般列距，擠的時候縮到 `zone-pad`、層名不留內距
+        gaps[g] = max(gaps[g], gate_h(t, gate, graph_w, tier, math.inf) + 2 * t.diagram.row_gap)
+        least[g] = max(least[g], gate_h(t, gate, graph_w, tier, 0.0) + 2 * t.diagram.zone_pad)
     single = [nd for nd in nodes if nd.get("row_span", 1) == 1]
-    natural = max((node_need_h(t, nd, width[nd["id"]], tier) for nd in single), default=2 * BOX_AIR)
+    natural = max((node_need_h(t, nd, width[nd["id"]], tier) for nd in single), default=2 * t.box.air)
     floors = [
         max((node_min_h(t, nd, width[nd["id"]], tier, air) for nd in single if nd["row"] == r), default=2 * air)
         for r in range(rows)
@@ -545,13 +540,13 @@ def _plan(
             r, need = nd["row"], node_min_h(t, nd, width[nd["id"]], tier, air)
             if (short := need - sum(floors[r : r + n]) - sum(least[r : r + n - 1])) > 0:
                 floors[r : r + n] = [f + short / n for f in floors[r : r + n]]
-    fits = all(_fits_width(t, nd, width[nd["id"]], tier, _text_pad(kw)) for nd in nodes)
+    fits = all(_fits_width(t, nd, width[nd["id"]], tier, _text_pad(t, kw)) for nd in nodes)
     return _Plan(tier, grid, slots, max(natural, *floors), floors, gaps, least, fits)
 
 
 def _plans(t: Theme, kw: Mapping[str, Any], has_side: bool, graph_w: float) -> Iterator[_Plan]:
     """由最寬鬆到最緊湊的組合：留白、字級、欄距依序收緊。"""
-    for air, tier, tight in product((BOX_AIR_MIN, AIR_TIGHT), tiers(t, kw["nodes"]), (False, True)):
+    for air, tier, tight in product((t.box.air_min, t.diagram.air_tight), tiers(t, kw["nodes"]), (False, True)):
         yield _plan(t, kw, has_side, graph_w, tier, tight, air)
 
 
@@ -593,7 +588,7 @@ def _node_tiers(t: Theme, kw: Mapping[str, Any], p: _Plan, rows: Rows) -> dict[s
         return out
     for nd in (nd for nd in kw["nodes"] if nd.get("row_span", 1) > 1):
         w, h = p.grid.node_x(nd, p.slots)[1], rows.span(nd["row"], nd["row_span"])
-        if node_min_h(t, nd, w, big, BOX_AIR_MIN) <= h and _fits_width(t, nd, w, big, _text_pad(kw)):
+        if node_min_h(t, nd, w, big, t.box.air_min) <= h and _fits_width(t, nd, w, big, _text_pad(t, kw)):
             out[nd["id"]] = big
     return out
 
@@ -602,7 +597,9 @@ def too_tall(t: Theme, kw: Mapping[str, Any], room: float) -> SpecError:
     """整張圖縮到最緊仍放不下：說出差多少、哪個節點的字最多與改法。"""
     has_side, graph_w, _ = _graph_w(t, kw)
     p = min(_plans(t, kw, has_side, graph_w), key=lambda p: p.min_total)
-    height = {nd["id"]: node_min_h(t, nd, p.grid.node_x(nd, p.slots)[1], p.tier, AIR_TIGHT) for nd in kw["nodes"]}
+    height = {
+        nd["id"]: node_min_h(t, nd, p.grid.node_x(nd, p.slots)[1], p.tier, t.diagram.air_tight) for nd in kw["nodes"]
+    }
     top = max(kw["nodes"], key=lambda nd: height[nd["id"]] / nd.get("row_span", 1))
     what = f"，{len(top['fields'])} 列欄位" if top.get("fields") else ""
     return SpecError(

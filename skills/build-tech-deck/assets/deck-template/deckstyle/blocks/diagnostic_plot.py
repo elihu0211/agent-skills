@@ -19,9 +19,6 @@ from ..theme import Theme
 from ._base import TXT, Context
 from ._plot import (
     AXIS,
-    PAD,
-    REF_PT,
-    TITLE_H,
     Plot,
     axis_title,
     box_of,
@@ -45,7 +42,6 @@ from ._plot import (
 from ._plot import x_axis as draw_x_axis
 from ._plot import y_axis as draw_y_axis
 
-_DOT = 0.10
 _MAX_POINTS = 600
 _MIN_POINTS = 3
 _NAMES = {"parity": "預測對實際", "residual": "殘差對預測"}
@@ -115,8 +111,10 @@ def draw(
     box_h, area_w, side_w = box_of(t, height, ctx, side)
     label_fs = t.size("stat", "label")
     ylab_w = tick_label_w(t, [y0, y1], fmt)
-    top = y + TITLE_H
-    plot = Plot(t.layout.left + ylab_w + PAD, top, area_w - ylab_w - PAD, box_h - TITLE_H - ticks_h(t))
+    top = y + t.plot.title_h
+    plot = Plot(
+        t.layout.left + ylab_w + t.plot.pad, top, area_w - ylab_w - t.plot.pad, box_h - t.plot.title_h - ticks_h(t)
+    )
     need_height("診斷散佈圖", plot.h, _plot_min(t, kw))
     axes = f"橫軸 {x_axis['title']}（{x0:g}–{x1:g}），縱軸 {y_axis['title']}（{y0:g}–{y1:g}）"
     frame(t, slide, plot, f"{_NAMES[type]}散佈圖：{axes}，{len(points)} 個點")
@@ -130,10 +128,10 @@ def draw(
         p0, p1 = (plot.px(a, x0, x1), plot.py(a, y0, y1)), (plot.px(b, x0, x1), plot.py(b, y0, y1))
     else:
         p0, p1 = (plot.x, plot.py(0.0, y0, y1)), (plot.right, plot.py(0.0, y0, y1))
-    seg(t, slide, *p0, *p1, color=t.ink, weight=REF_PT, dash=True, arrow=False)
+    seg(t, slide, *p0, *p1, color=t.ink, weight=t.plot.ref_pt, dash=True, arrow=False)
     for p in points:
         cx, cy, fill = plot.px(float(p[0]), x0, x1), plot.py(float(p[1]), y0, y1), color_of(t, [*p, kind][2])
-        badge(t, slide, cx, cy, "", d=_DOT, fs=label_fs, fill=fill, line_color=t.white)
+        badge(t, slide, cx, cy, "", d=t.plot.point_d, fs=label_fs, fill=fill, line_color=t.white)
     text = baseline_label or _REF_DEFAULT[type]
     w = text_w(t, text, label_fs, bold=True)
     lh = line_h(t, label_fs)
@@ -160,7 +158,7 @@ def _outline(kw: Mapping[str, Any]) -> str:
 
 
 def _floor(t: Theme, kw: Mapping[str, Any], ctx: Context) -> float:
-    return floor_of(t, kw, ctx, TITLE_H + ticks_h(t) + _plot_min(t, kw))
+    return floor_of(t, kw, ctx, t.plot.title_h + ticks_h(t) + _plot_min(t, kw))
 
 
 BLOCK = chart_block(

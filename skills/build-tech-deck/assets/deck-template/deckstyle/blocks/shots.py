@@ -12,14 +12,12 @@ from pptx.enum.text import MSO_ANCHOR, PP_ALIGN
 from pptx.util import Inches
 
 from ..draw import alt_text, card_stack, rect, split, stack_need, text_box
-from ..measure import line_height
+from ..measure import text_line_h
 from ..outline import md_parts
 from ..schema import BOOL, NUM, STR
 from ..spec import SpecError
 from ..theme import Theme
 from ._base import TXT, Block, Context, side_col, side_floor, side_of, side_width
-
-_CAP_GAP = 0.08  # 圖與圖下的圖說（英吋）
 
 
 def _image_aspect(path: Path) -> float:
@@ -86,7 +84,18 @@ def _caption_below(
 ) -> None:
     """圖說寫在圖的正下方；`y` 是圖的下緣，`cap` 是圖說列的高（含與圖的距離）。"""
     size = t.size("shots", "caption")
-    text_box(t, slide, x, y + _CAP_GAP, w, cap - _CAP_GAP, _shot_label(it), size=size, color=t.gray, align=align)
+    text_box(
+        t,
+        slide,
+        x,
+        y + t.shots.caption_gap,
+        w,
+        cap - t.shots.caption_gap,
+        _shot_label(it),
+        size=size,
+        color=t.gray,
+        align=align,
+    )
 
 
 def draw(
@@ -120,9 +129,9 @@ def draw(
         return _figure(t, slide, y, items[0], side, cap_h, height, ctx.assets, cap_below)
     side_w = side_col(t, side, ctx.side_min)  # 卡片欄取文字所需與同頁最寬者，截圖拿走其餘
     area_w = t.layout.width - (side_w + t.layout.side_gap if side else 0.0)
-    cap = cap_h if cap_h is not None else (0.78 if len(items) >= 3 else 0.56)
+    cap = cap_h if cap_h is not None else (t.shots.caption_h_dense if len(items) >= 3 else t.shots.caption_h)
     used = 0.0
-    for (ix, cw), it in zip(split(t.layout.left, area_w, len(items), 0.24), items, strict=True):
+    for (ix, cw), it in zip(split(t.layout.left, area_w, len(items), t.gaps.shots), items, strict=True):
         path = _asset(ctx.assets, it["image"])
         full, aspect = _shot_aspect(path, it)
         iw, ih = cw, cw * aspect
@@ -139,7 +148,7 @@ def draw(
 
 
 def _cap_line_h(t: Theme) -> float:
-    return line_height(t.size("shots", "caption"), t.type.line_em, 1.15)
+    return text_line_h(t, t.size("shots", "caption"))
 
 
 def _figure_caption_lines(it: dict[str, Any]) -> list[str]:
@@ -156,7 +165,7 @@ def _figure_cap_h(t: Theme, it: dict[str, Any], cap_h: float | None) -> float:
 
 def figure_caption_h(t: Theme, cap_h: float | None = None) -> float:
     """圖下的一行圖說占的高度：與圖的距離再加一行字。`cap_h` 有寫就用它。"""
-    return cap_h if cap_h is not None else _CAP_GAP + _cap_line_h(t)
+    return cap_h if cap_h is not None else t.shots.caption_gap + _cap_line_h(t)
 
 
 def figure_slot(

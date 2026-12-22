@@ -28,23 +28,13 @@ def _cell_text(cell: Any) -> str:
     return cell[0] if isinstance(cell, list) else str(cell)
 
 
-_CELL_PAD_X, _CELL_PAD_Y = 0.10, 0.04  # 儲存格左右、上下內距（英吋）
-
-_CELL_SPACING = 1.15  # 儲存格段落的行距倍數
-
-
-_BIG_ROW = 0.56  # 基準列高達此值用內文的第一階字級，否則第二階
-
-_HEAD_EXTRA = 0.10  # 首列在字高之外多留的上下空白（英吋）：表頭緊湊，高度留給內容列
-
-
 def _row_need(t: Theme, row: Sequence[Any], widths: Sequence[float], size: float, bold: bool) -> float:
     """一列放得下它最多行的儲存格所需的高度（英吋）：明確換行與（lint 會擋的）自動折行都算進去。"""
     lines = max(
         wrap_count(_cell_text(c), size * (1 + t.lint.bold_extra if bold or isinstance(c, list) else 1.0), w)
         for c, w in zip(row, widths, strict=True)
     )
-    return lines * line_height(size, t.type.line_em, _CELL_SPACING) + 2 * _CELL_PAD_Y
+    return lines * line_height(size, t.type.line_em, t.type.line_spacing) + 2 * t.table.cell_pad_y
 
 
 def table_rows(
@@ -56,14 +46,14 @@ def table_rows(
 ) -> tuple[float, list[float]]:
     """回傳（內文字級, 每列高度）。
 
-    首列（欄名）緊湊：只留字高加 `_HEAD_EXTRA` 的上下空白，不跟內容列一起被拉高。內容列的基準列高照列數均分
+    首列（欄名）緊湊：只留字高加 `t.table.head_extra` 的上下空白，不跟內容列一起被拉高。內容列的基準列高照列數均分
     剩下的高度（至多 t.limits.row_max_h）；放不下內容的列（儲存格有兩三行）撐高到剛好放得下。撐高後總高超過
-    `height` 時壓低基準列高，讓整張表仍在 `height` 內；基準列高低於 `_BIG_ROW` 時內文改用第二階字級重算。
+    `height` 時壓低基準列高，讓整張表仍在 `height` 內；基準列高低於 `t.table.big_row_h` 時內文改用第二階字級重算。
     連每列都只留內容所需還放不下，就照所需高度回傳，由頁面的溢出檢查回報。
     """
     scale = t.layout.width / sum(col_w)
-    widths = [w * scale - 2 * _CELL_PAD_X for w in col_w]
-    head = _row_need(t, rows[0], widths, t.size("table", "head"), True) + _HEAD_EXTRA
+    widths = [w * scale - 2 * t.table.cell_pad_x for w in col_w]
+    head = _row_need(t, rows[0], widths, t.size("table", "head"), True) + t.table.head_extra
     body = rows[1:]
     big, small = t.size("table", "body", 0), t.size("table", "body", 1)
     if not body:
@@ -80,7 +70,7 @@ def table_rows(
             base = lo
         else:
             base = hi
-        if base >= _BIG_ROW or size == small:
+        if base >= t.table.big_row_h or size == small:
             return size, [head, *(max(base, n) for n in need)]
     raise AssertionError("unreachable")
 
@@ -121,20 +111,20 @@ def draw(
     aligns = list(aligns) if aligns else ["right" if numeric_column(rows, j) else "left" for j in range(nc)]
 
     def line_of(i: int) -> tuple[Any, float]:  # 第 i 列下緣的線：表頭與最後一列用墨線，其餘細灰線
-        return (t.ink, _RULE_STRONG) if i in (0, nr - 1) else (t.rule, t.design.geometry.cell_pt)
+        return (t.ink, t.table.rule_pt) if i in (0, nr - 1) else (t.rule, t.design.geometry.cell_pt)
 
     for i in range(nr):
         tbl.rows[i].height = Inches(heights[i])
         for j in range(nc):
             c = tbl.cell(i, j)
-            c.margin_left = c.margin_right = Inches(_CELL_PAD_X)
-            c.margin_top = c.margin_bottom = Inches(_CELL_PAD_Y)
+            c.margin_left = c.margin_right = Inches(t.table.cell_pad_x)
+            c.margin_top = c.margin_bottom = Inches(t.table.cell_pad_y)
             c.vertical_anchor = MSO_ANCHOR.MIDDLE
             tf = c.text_frame
             tf.word_wrap = True
             p = tf.paragraphs[0]
             p.alignment = ALIGN[aligns[j]]
-            p.line_spacing = _CELL_SPACING
+            p.line_spacing = t.type.line_spacing
             head, hl = i == 0, bool(highlight and i in highlight)
             text, tone = rows[i][j] if isinstance(rows[i][j], list) else (rows[i][j], None)
             fs, color = (t.size("table", "head"), t.ink) if head else (size, kind_head(t, tone))
@@ -147,8 +137,6 @@ def draw(
             _rules(c, top=line_of(i - 1) if i else None, bottom=line_of(i))
     return h
 
-
-_RULE_STRONG = 1.0  # 表頭下緣與表格最下緣的線寬（pt）
 
 #: 數字儲存格：可帶「<」「約」等前綴、正負號、千分位、小數、百分比與短單位（「分」「次」「萬」「ms」）
 _NUMERIC = re.compile(r"^(?:[<>≤≥≈~約]\s*)?[+\-−]?\d[\d,]*(?:\.\d+)?\s*(?:%|[^\d\s]{1,2})?$")

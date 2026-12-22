@@ -20,7 +20,6 @@ from ..spec import SpecError
 from ..theme import Theme
 from ._base import TXT, Context, check_unique
 from ._plot import (
-    GAP_X,
     Plot,
     box_of,
     chart_block,
@@ -42,16 +41,6 @@ from ._plot import (
     x_axis,
     x_axis_title,
 )
-
-_DOT = 0.20
-_DOT_HI = 0.22
-_DOT_LO = 0.16
-_CAP = 0.12
-_WHISKER_PT = 2.5
-_WHISKER_HI = 2.8
-_WHISKER_LO = 2.0
-_MIN_ROW_H = 0.40
-_MAX_ROW_H = 0.78
 
 
 def _check(where: str, kw: Mapping[str, Any]) -> None:
@@ -76,7 +65,7 @@ def _metrics(t: Theme, kw: Mapping[str, Any]) -> tuple[float, float, float, floa
     dir_h = line_h(t, tick_fs) + 0.04 if (kw.get("dir_left") or kw.get("dir_right")) else 0.0
     bottom_h = ticks_h(t, kw.get("x_title"))
     has_sub = any(it.get("sub") for it in items)
-    min_row_h = max(_MIN_ROW_H, line_h(t, label_fs) + line_h(t, tick_fs) + 0.06) if has_sub else _MIN_ROW_H
+    min_row_h = max(t.plot.row_min_h, line_h(t, label_fs) + line_h(t, tick_fs) + 0.06) if has_sub else t.plot.row_min_h
     sec_h = line_h(t, tick_fs) + 0.08
     n_sec = sum(1 for it in items if it.get("section"))
     return bl_h, dir_h, bottom_h, min_row_h, sec_h, n_sec
@@ -161,11 +150,11 @@ def draw(
     top_h = bl_h + dir_h
     plot_avail_h = box_h - top_h - bottom_h
     need_height("區間圖", plot_avail_h, min_row_h * len(items) + sec_h * n_sec)
-    row_h = min((plot_avail_h - sec_h * n_sec) / len(items), _MAX_ROW_H)
+    row_h = min((plot_avail_h - sec_h * n_sec) / len(items), t.plot.row_max_h)
     plot = Plot(
-        t.layout.left + name_w + GAP_X,
+        t.layout.left + name_w + t.plot.gap_x,
         y + top_h,
-        area_w - name_w - num_w - 2 * GAP_X,
+        area_w - name_w - num_w - 2 * t.plot.gap_x,
         row_h * len(items) + sec_h * n_sec,
     )
     if dir_left or dir_right:
@@ -221,13 +210,13 @@ def draw(
         col = color_of(t, kind)
         hi_row = bool(it.get("highlight"))
         bold = is_bold(it)
-        dot_d = (_DOT_HI if hi_row else _DOT_LO) if has_hi else _DOT
-        whisker_pt = (_WHISKER_HI if hi_row else _WHISKER_LO) if has_hi else _WHISKER_PT
+        dot_d = (t.plot.estimate_focus_d if hi_row else t.plot.estimate_muted_d) if has_hi else t.plot.estimate_d
+        whisker_pt = (t.plot.whisker_focus_pt if hi_row else t.plot.whisker_muted_pt) if has_hi else t.plot.whisker_pt
         x0, x1, xe = (plot.px(float(it[key]), lo, hi) for key in ("lo", "hi", "est"))
         whisker = partial(seg, t, slide, color=col, weight=whisker_pt, arrow=False)
         whisker(x0, cy, x1, cy)
         for xc in (x0, x1):
-            whisker(xc, cy - _CAP / 2, xc, cy + _CAP / 2)
+            whisker(xc, cy - t.plot.whisker_cap / 2, xc, cy + t.plot.whisker_cap / 2)
         badge(t, slide, xe, cy, "", d=dot_d, fs=label_fs, fill=col, line_color=t.white)
         # 名稱與副標兩行合起來垂直置中
         lh, sh = line_h(t, label_fs), line_h(t, tick_fs) if it.get("sub") else 0.0
@@ -250,7 +239,7 @@ def draw(
                     bold=strong,
                     anchor=MSO_ANCHOR.MIDDLE,
                 )
-        row_text(t, slide, plot.right + GAP_X, cy, num_w, _text(it, fmt), value_fs, head_of(t, kind), bold=bold)
+        row_text(t, slide, plot.right + t.plot.gap_x, cy, num_w, _text(it, fmt), value_fs, head_of(t, kind), bold=bold)
     x_axis(t, slide, plot, lo, hi, step, fmt)
     x_axis_title(t, slide, plot, x_title, area_w)
     put_side(t, slide, y, box_h, area_w, side_w, side)

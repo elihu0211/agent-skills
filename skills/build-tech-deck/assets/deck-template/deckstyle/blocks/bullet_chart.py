@@ -16,7 +16,6 @@ from ..spec import SpecError
 from ..theme import Theme
 from ._base import TXT, Context, check_unique
 from ._plot import (
-    GAP_X,
     Plot,
     box_of,
     chart_block,
@@ -38,13 +37,7 @@ from ._plot import (
     x_axis_title,
 )
 
-_MIN_ROW_H = 0.4
-_MAX_ROW_H = 0.78
 _MAX_RANGES = 3
-_BAND_FRAC = 0.74  # 底帶占列高的比例
-_BAR_FRAC = 0.30  # 實際值的粗條占列高的比例
-_TARGET_FRAC = 0.58  # 目標豎線占列高的比例
-_TARGET_PT = 3.0
 
 
 def _check(where: str, kw: Mapping[str, Any]) -> None:
@@ -103,27 +96,29 @@ def draw(
     name_w = max(text_w(t, str(it["label"]), label_fs, bold=True) for it in items)
     num_w = max(text_w(t, _text(it, fmt), value_fs, bold=True) for it in items)
     plot_h = box_h - ticks_h(t, x_title)
-    need_height("目標達成圖", plot_h, _MIN_ROW_H * len(items))
-    row_h = min(plot_h / len(items), _MAX_ROW_H)
-    plot = Plot(t.layout.left + name_w + GAP_X, y, area_w - name_w - num_w - 2 * GAP_X, row_h * len(items))
+    need_height("目標達成圖", plot_h, t.plot.row_min_h * len(items))
+    row_h = min(plot_h / len(items), t.plot.row_max_h)
+    plot = Plot(
+        t.layout.left + name_w + t.plot.gap_x, y, area_w - name_w - num_w - 2 * t.plot.gap_x, row_h * len(items)
+    )
     frame(t, slide, plot, "目標達成圖：" + "；".join(f"{it['label']} {_text(it, fmt)}" for it in items))
     for k, it in enumerate(items):
         cy = plot.y + (k + 0.5) * row_h
         kind = it.get("kind") or "blue"
         ranges = [float(v) for v in it.get("ranges") or ()]
-        band_h = row_h * _BAND_FRAC
+        band_h = row_h * t.plot.range_frac
         # 由高到低畫，低級的底帶蓋在高級上面：最低級最深
         for i in reversed(range(len(ranges))):
             shade = mix(t.rule, t.gray_fill, i / max(1, len(ranges) - 1)) if len(ranges) > 1 else t.rule
             right = plot.px(ranges[i], lo, hi)
             rect(t, slide, plot.x, cy - band_h / 2, right - plot.x, band_h, fill=shade)
-        bar_h, bar_w = row_h * _BAR_FRAC, max(0.02, plot.px(float(it["actual"]), lo, hi) - plot.x)
+        bar_h, bar_w = row_h * t.plot.actual_frac, max(0.02, plot.px(float(it["actual"]), lo, hi) - plot.x)
         rect(t, slide, plot.x, cy - bar_h / 2, bar_w, bar_h, fill=color_of(t, kind))
         if it.get("target") is not None:
-            tx, th = plot.px(float(it["target"]), lo, hi), row_h * _TARGET_FRAC
-            seg(t, slide, tx, cy - th / 2, tx, cy + th / 2, color=t.ink, weight=_TARGET_PT, arrow=False)
+            tx, th = plot.px(float(it["target"]), lo, hi), row_h * t.plot.target_frac
+            seg(t, slide, tx, cy - th / 2, tx, cy + th / 2, color=t.ink, weight=t.plot.target_pt, arrow=False)
         row_text(t, slide, t.layout.left, cy, name_w, str(it["label"]), label_fs, t.ink)
-        row_text(t, slide, plot.right + GAP_X, cy, num_w, _text(it, fmt), value_fs, head_of(t, kind))
+        row_text(t, slide, plot.right + t.plot.gap_x, cy, num_w, _text(it, fmt), value_fs, head_of(t, kind))
     x_axis(t, slide, plot, lo, hi, step, fmt)
     x_axis_title(t, slide, plot, x_title, area_w)
     put_side(t, slide, y, box_h, area_w, side_w, side)
@@ -144,7 +139,7 @@ def _outline(kw: Mapping[str, Any]) -> str:
 
 
 def _floor(t: Theme, kw: Mapping[str, Any], ctx: Context) -> float:
-    return floor_of(t, kw, ctx, _MIN_ROW_H * len(kw["items"]) + ticks_h(t, kw.get("x_title")))
+    return floor_of(t, kw, ctx, t.plot.row_min_h * len(kw["items"]) + ticks_h(t, kw.get("x_title")))
 
 
 BLOCK = chart_block(

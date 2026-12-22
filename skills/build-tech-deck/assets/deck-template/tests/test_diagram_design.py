@@ -19,7 +19,7 @@ from pptx.util import Inches
 from deckstyle import design, engine, lint, measure, spec, yamlio
 from deckstyle.blocks import REGISTRY
 from deckstyle.blocks._arch_edges import Wire, _inside
-from deckstyle.blocks._base import DOT_D
+from deckstyle.blocks._arch_layout import gate_h, min_height, plan
 from deckstyle.draw import edge_label_color, edge_style
 from deckstyle.spec import SEMANTIC, SpecError
 from deckstyle.theme import Theme
@@ -425,6 +425,19 @@ def test_gate_spans_the_graph_and_merges_the_lines_it_passes_on(build_spec: Buil
     assert len(above) == 2 and len(below) == 1
     assert below[0].left == pytest.approx(result.left + result.width / 2, abs=Inches(0.01))
     assert lint.lint_overlap(out) == []
+    text = measure.line_height(theme.size("arch-graph", "title"), theme.type.line_em, 1.0)
+    pad = theme.diagram.node_pad_y  # 箭頭停在橫條上緣，字的上下都留節點內距才不會被箭頭碰到
+    assert bar.height >= Inches(text + 2 * pad)
+
+
+def test_gate_gives_up_its_padding_when_the_page_is_full(theme: Theme) -> None:
+    """擠到最矮時橫條只留一行字的高，上下的箭頭仍各有一截：不為了內距把放得下的圖擋下來。"""
+    kw = _gated()["slides"][0]["blocks"][0]
+    layout, graph_w, _ = plan(theme, kw, min_height(theme, kw))
+    gap = layout.rows.gaps[0]
+    high = gate_h(theme, kw["gates"][0], graph_w, layout.tier, gap)
+    assert high == pytest.approx(gate_h(theme, kw["gates"][0], graph_w, layout.tier, 0.0))
+    assert (gap - high) / 2 >= theme.diagram.zone_pad - 1e-9
 
 
 @pytest.mark.parametrize(
@@ -494,7 +507,7 @@ def test_every_template_builds_clean(name: str, tmp_path: Path, theme: Theme) ->
 
 
 def test_architecture_template_keeps_few_colours_per_page() -> None:
-    """一頁最多三種語義色；並列的元件不各給一色（style.md〈色票語義〉）。"""
+    """一頁最多三種語義色；並列的元件不各給一色（style.md〈語義色〉）。"""
     for page in load_template_spec("architecture")["slides"]:
         for block in page["blocks"]:
             kinds = {it.get("kind") for it in (*block.get("nodes", ()), *block.get("steps", ()))} & set(SEMANTIC)
@@ -678,8 +691,8 @@ def test_unrelated_lines_into_one_box_do_not_share_a_path(build_spec: Build) -> 
         (0, {}, None),
         (1, {"badge": "量測"}, None),
         (0, {"badge": "量測系統"}, lambda t: t.diagram.pill_h / 2),
-        (0, {"badge": "1"}, lambda t: DOT_D / 2 - 0.02),
-        (0, {"badges": ["1", "2"]}, lambda t: DOT_D / 2 - 0.02),
+        (0, {"badge": "1"}, lambda t: t.box.badge_d / 2 - t.diagram.badge_inset),
+        (0, {"badges": ["1", "2"]}, lambda t: t.box.badge_d / 2 - t.diagram.badge_inset),
     ],
     ids=["沒有徽章", "徽章在第二列", "膠囊", "圓形", "幾個圓形"],
 )

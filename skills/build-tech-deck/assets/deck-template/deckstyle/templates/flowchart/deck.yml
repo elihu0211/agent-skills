@@ -1,38 +1,41 @@
-# 範本：流程說明（線性、判斷與回圈、並行分岔與匯流、分組交棒、資料流符號），每頁示範一種流程圖畫法
+# 範本：流程改善提案。一條故事線走過常用的流程圖：線性、判斷與回圈、並行分岔與匯流、分組交棒、資料流符號、
+# 由下往上的責任鏈、由右往左的回溯，以及分階段推行。
 # 簡報來源：只改這個檔案。建置：`uv run deckstyle build .`；預覽：`uv run deckstyle preview .`。
-# 範例內容為虛構的「線上請款」流程，數字皆為示例。版面規則同預設範本：每頁一張主圖、標題寫成論點、不寫問句。
+# 範例為虛構的「線上請款」流程，數字皆為示例；結案天數由四段相加，改善前 1＋4＋5＋2 ＝ 12 天，試辦後 0＋1＋1＋2 ＝ 4 天。
 #
 # flowchart 只寫節點（nodes）、邊（edges）與分組（groups），位置、繞線與標籤位置由引擎算：
-# - direction：TB 由上往下（預設）、LR 由左往右、BT、RL。步驟多、每步字少用 LR；有判斷與回圈用 TB。
+# - direction：TB 由上往下（預設）、LR 由左往右、BT 由下往上、RL 由右往左。步驟多、每步字少用 LR；有判斷與回圈用 TB。
 # - shape：terminal 開始或結束、process 處理（預設）、decision 判斷、io 輸入輸出、subprocess 子流程、
 #   document 文件、database 資料庫、manual 人工作業、preparation 準備或分派、connector 接點（一兩個字，接到別頁）。
 # - 主線：每個節點寫在最前面的那條出邊是主線，排成直線；判斷的第一條出邊直走，其他分支往旁邊開。
 #   想讓哪一支直走，就把它寫在前面。三條以上的分岔與匯流會對齊中間那條。
 # - 指回前面步驟的邊（補件後重審）自動走圖外側的回頭道；不畫指回自己的邊。
-# - 邊的 label 寫分支條件（是、否、逾期），kind 標語義：blocked 是被擋下的路（紅色虛線加 ✕）、dashed 是例外或回頭。
+# - 邊的 label 寫分支條件（是、否、逾期），kind 標語義：blocked 是被擋下的路（紅色虛線加 ✕）、dashed 是例外或回頭；
+#   arrow 是 forward（預設）、both（雙向）或 none（只表示相關，沒有方向）。
+# - 節點的 badge 是壓在方框左上角的序號或代號（最多兩個字）；rank 指定最早排在第幾層，讓不相連的節點對齊。
 # - groups 把同一個角色或系統的節點圈起來（虛線框加標題），一個節點只屬一組。
 # - 字放不下、連線穿過節點、標籤被擋住或圖超出版面，建置會停下並說明怎麼改（改 direction、拆頁或縮短字）。
 title: |-
-  請款改採線上核銷
-  結案天數由 12 天縮至 4 天
-subtitle: 三項查核並行，退件僅剩一次往返
-category: 財務處｜流程改善
+  請款改走線上核銷
+  結案由 12 天縮到 4 天
+subtitle: 三項查核同時進行，八成以上自動核准
+category: 財務處｜流程改善提案
 short-title: 線上請款 · 流程改善
 output-file: claims-flow-demo
 lint:
   deny: []
   allow: []
-notes: 今天請大家同意下季起全面改走線上請款：試辦兩個月，平均結案天數由 12 天降到 4 天。
+notes: 今天請大家同意下一季起全面改走線上請款。試辦兩個月，平均結案天數由 12 天降到 4 天。
 slides:
 # 摘要：整條新流程一頁看完；步驟少、每步字少，用 LR 排成一列，上方放成效。
 - ref: 摘要
-  title: 新流程五步完成，申請人僅上傳一次單據
+  title: 建議全面改走線上請款，結案快 8 天
   blocks:
   - block: kpi
     items:
-    - {value: 4 天, label: 平均結案天數, sub: 改善前 12 天, kind: green}
-    - {value: 1 次, label: 平均退件來回, sub: 改善前 2.4 次, kind: green}
-    - {value: 82%, label: 自動核准比例, sub: 三項查核全數通過, kind: blue}
+    - {value: 4 天, label: 平均結案天數, sub: 紙本 12 天, kind: green}
+    - {value: 82%, label: 自動核准比例, sub: 250 張中 205 張, kind: green}
+    - {value: 1 次, label: 需要上傳的單據, sub: 紙本每單平均送件 2.4 次, kind: blue}
   - block: flowchart
     direction: LR
     nodes:
@@ -46,30 +49,31 @@ slides:
     - {from: upload, to: check}
     - {from: check, to: approve}
     - {from: approve, to: pay}
-  source: 資料來源：試辦兩個月的請款紀錄；示例數據
-  notes: 新流程只有五步，申請人上傳一次單據，之後由系統查核、主管只看例外，平均四天撥款。
-# 現況：判斷加退件回圈。判斷的第一條出邊（是）直走，否往旁邊開；退回後重審是回頭邊，自動繞到圖外側。
+  source: 資料來源：試辦兩個月共 250 張請款單；示例數據
+  notes: 試辦的 250 張裡有 205 張由系統直接核准，平均四天撥款。申請人只上傳一次單據，主管只看例外。
+# 判斷加退件回圈（direction: TB 是預設，這裡明寫）。判斷的第一條出邊（是）直走，否往旁邊開；退回後重審是回頭邊，自動繞到圖外側。
 - ref: 現況
-  title: 紙本流程缺件即退回重審，每單平均往返 2.4 次
+  title: 紙本流程 12 天裡，有 9 天在等補件與簽核
   blocks:
   - block: flowchart
+    direction: TB
     nodes:
-    - {id: receive, shape: terminal, title: 收單}
+    - {id: receive, shape: terminal, title: 收單, sub: 1 天}
     - {id: complete, shape: decision, title: 憑證齊全}
-    - {id: sign, title: 主管簽核, sub: 平均等候 5 天}
-    - {id: back, title: 退回補件, sub: 平均等候 4 天, kind: amber}
-    - {id: book, shape: terminal, title: 入帳付款}
+    - {id: sign, shape: process, title: 主管簽核, sub: 平均等候 5 天, kind: red}
+    - {id: back, title: 退回補件, sub: 平均等候 4 天, kind: red}
+    - {id: book, shape: terminal, title: 入帳付款, sub: 2 天}
     edges:
-    - {from: receive, to: complete}
+    - {from: receive, to: complete, arrow: forward}
     - {from: complete, to: sign, label: 是}
     - {from: complete, to: back, label: 否}
     - {from: back, to: complete, label: 補件後, kind: dashed}
     - {from: sign, to: book}
-  source: 資料來源：改善前三個月的紙本請款單；示例數據
-  notes: 紙本流程最耗時的是退件：缺一張憑證就整張退回，補件後從頭再審，一張單平均來回 2.4 次。
-# 做法：並行分岔與匯流。preparation 表示分派，三項查核同時跑，再匯進同一個判斷。
+  source: 資料來源：改善前三個月的紙本請款單，每單平均送件 2.4 次；示例數據
+  notes: 四段加起來 12 天，真正在做事的只有收單和入帳三天。缺一張憑證就整張退回，補件後從頭再審，平均要送 2.4 次。
+# 並行分岔與匯流：preparation 表示分派，三項查核同時跑，再匯進同一個判斷。
 - ref: 做法
-  title: 三項查核並行，全數通過即自動核准
+  title: 三項查核同時進行，全數通過即自動核准
   blocks:
   - block: flowchart
     nodes:
@@ -92,9 +96,9 @@ slides:
     - {from: pass, to: auto, label: 是}
     - {from: pass, to: manual, label: 否}
   notes: 三項查核彼此獨立，同時跑完才判定；全數通過就自動核准，只有例外才交給主管。
-# 做法：分組交棒。每個角色一組，跨組的邊就是交棒點；退回修正是回頭邊。
+# 分組交棒：每個角色一組，跨組的邊就是交棒點；比對不符的退回是回頭邊。
 - ref: 做法
-  title: 申請人、系統與會計分段負責，僅兩處交接
+  title: 申請人、系統與會計各管一段，只交接兩次
   blocks:
   - block: flowchart
     direction: LR
@@ -114,25 +118,103 @@ slides:
     - {from: read, to: match}
     - {from: match, to: book, label: 是}
     - {from: match, to: fill, label: 否, kind: dashed}
-  notes: 申請人只負責填單與上傳，系統辨識並比對金額，會計抽核後入帳。交棒只有送出與比對通過兩處，比對不符就退回申請人修正。
-# 做法：資料流。io、database、document、manual 分別是輸入、資料庫、產出的文件與人工作業；connector 接到別頁。
+  notes: 申請人只負責填單與上傳，系統辨識並比對金額，會計抽核後入帳。交棒只有送出與比對通過兩處，比對不符當下就退回申請人修正。
+# 資料流：io、database、document、manual 分別是輸入、資料庫、產出的文件與人工作業；connector 接到別頁同一個代號。
+# rank 讓「人工更正」與「上傳發票」排在同一層；arrow: both 表示兩邊互相更新。
 - ref: 做法
-  title: 單據僅存一份主檔，核銷單與月報均由此產生
+  title: 發票只存一份主檔，核銷單與月報均由此產生
   blocks:
   - block: flowchart
     nodes:
     - {id: scan, shape: io, title: 上傳發票}
-    - {id: fix, shape: manual, title: 人工更正}
     - {id: read, shape: subprocess, title: 欄位辨識}
     - {id: master, shape: database, title: 發票主檔}
+    - {id: fix, shape: manual, title: 會計更正, rank: 1}
     - {id: voucher, shape: document, title: 核銷單}
     - {id: report, shape: document, title: 月報表}
     - {id: next, shape: connector, title: A}
     edges:
     - {from: scan, to: read}
-    - {from: fix, to: read}
     - {from: read, to: master}
+    - {from: fix, to: master, arrow: both, label: 查詢與更正}
     - {from: master, to: voucher}
     - {from: master, to: report}
     - {from: voucher, to: next}
-  notes: 發票辨識後只寫進一份主檔，核銷單和月報表都從主檔產生，不再各自抄一份；A 接到撥款流程。
+  notes: 發票辨識後只寫進一份主檔，會計要更正也改這一份，核銷單和月報表都從主檔產生。A 接到撥款流程。
+# direction: BT 由下往上：層級由底往上長，適合組織與責任鏈。每一層的第一條出邊往上，結案的分支往旁邊開。
+- ref: 做法
+  title: 例外逐級往上，250 張裡僅 7 張需主任裁決
+  blocks:
+  - block: flowchart
+    direction: BT
+    nodes:
+    - {id: all, shape: terminal, title: 250 張請款單}
+    - {id: auto, title: 系統查核, sub: 三項同時進行, kind: green, badge: L1}
+    - {id: lead, title: 主管複核, sub: 45 張, kind: blue, badge: L2}
+    - {id: fin, title: 會計主任裁決, sub: 7 張, kind: amber, badge: L3}
+    - {id: done1, shape: terminal, title: 自動核准, sub: 205 張, kind: green}
+    - {id: done2, shape: terminal, title: 主管核准, sub: 38 張, kind: green}
+    edges:
+    - {from: all, to: auto}
+    - {from: auto, to: lead, label: 任一項未過}
+    - {from: auto, to: done1, label: 全數通過}
+    - {from: lead, to: fin, label: 超出預算}
+    - {from: lead, to: done2, label: 預算內}
+  source: 資料來源：試辦兩個月共 250 張請款單的結案層級；示例數據
+  notes: 250 張裡有 205 張在系統這一層就結案，45 張轉給主管，主管核准 38 張，只有 7 張因為超出預算送到會計主任。
+# direction: RL 由右往左，用在回溯；arrow: none 畫沒有箭頭的連線，只表示相關。
+- ref: 做法
+  title: 稽核由付款往回查，每一筆都能追到原始發票
+  blocks:
+  - block: flowchart
+    direction: RL
+    nodes:
+    - {id: pay, shape: document, title: 付款紀錄, kind: blue}
+    - {id: voucher, shape: document, title: 核銷單, sub: 核准人與時間}
+    - {id: master, shape: database, title: 發票主檔, sub: 更正留紀錄, kind: green}
+    - {id: image, shape: io, title: 發票影像, kind: dark}
+    - {id: rule, shape: subprocess, title: 查核規則, sub: 當時的版本, kind: gray}
+    edges:
+    - {from: pay, to: voucher}
+    - {from: voucher, to: master}
+    - {from: master, to: image}
+    - {from: master, to: rule, arrow: none, kind: dashed, label: 同版本}
+  notes: 從右往左是稽核往回查的方向：付款、核銷單、主檔到發票影像。虛線表示主檔記下了當時用哪一版規則。
+# 成效拆到每一段：兩個系列對照，差額加總等於省下的天數。
+- ref: 成效
+  title: 省下的 8 天裡，有 7 天來自補件與簽核
+  blocks:
+  - block: chart
+    type: column
+    title: 各段平均天數
+    categories: [收單, 補件, 簽核, 入帳]
+    series:
+    - {name: 紙本（合計 12 天）, values: [1, 4, 5, 2], kind: gray}
+    - {name: 線上（合計 4 天）, values: [0, 1, 1, 2], kind: green}
+    fmt: '0'
+    legend: true
+    side:
+    - {kind: green, title: 補件與簽核省 7 天, body: 上傳當下即查缺件，主管僅審例外}
+    - {kind: gray, title: 入帳仍為 2 天, body: 付款排程每週兩次，不在本案範圍}
+  source: 資料來源：改善前三個月的紙本請款單，與試辦兩個月的 250 張線上請款單；示例數據
+  notes: 補件省三天、簽核省四天，收單省一天，合計八天。入帳還是兩天，因為付款排程每週兩次，這次不動。
+# 分階段推行也是流程：badge 標階段序號，未達標的分支寫明怎麼辦。
+- ref: 下一步
+  title: 請同意下一季全面上線，未達標即延長並行
+  blocks:
+  - block: flowchart
+    direction: LR
+    nodes:
+    - {id: trial, title: 三處室試辦, sub: 已完成, kind: green, badge: '1'}
+    - {id: all, title: 全面上線, sub: 紙本並行一個月, kind: blue, badge: '2'}
+    - {id: gate, shape: decision, title: 平均 5 天內}
+    - {id: stop, title: 停收紙本, kind: green, badge: '3'}
+    - {id: more, title: 延長並行, sub: 逐案檢討退件, kind: amber}
+    edges:
+    - {from: trial, to: all}
+    - {from: all, to: gate}
+    - {from: gate, to: stop, label: 是}
+    - {from: gate, to: more, label: 否}
+    - {from: more, to: gate, label: 滿一個月, kind: dashed}
+  - {block: banner, kind: green, title: 同意下一季起全面改走線上請款, body: 並行一個月後，平均結案在 5 天內才停收紙本。}
+  notes: 請同意下一季全面上線。前一個月紙本並行，平均結案在五天內才停收紙本；沒達標就延長並行，逐案檢討退件原因。

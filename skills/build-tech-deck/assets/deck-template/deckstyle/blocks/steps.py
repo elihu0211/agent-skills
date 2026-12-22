@@ -12,14 +12,13 @@ from ..theme import Theme
 from ._base import Block, Context, text_need
 
 _BODY_TOP = 1.50  # 序號與標題占的高度：說明從這裡起
-_GAP = 0.25  # 步驟與步驟的距離
 _SPACE = 8  # 說明的段距（pt）
 
 
 def _need(t: Theme, kw: Mapping[str, Any]) -> float:
     """說明放得下不截字所需的高度：序號與標題區加上最多行那一格的說明高。"""
     items = kw["items"]
-    width = (t.layout.width - _GAP * (len(items) - 1)) / len(items)
+    width = (t.layout.width - t.gaps.steps * (len(items) - 1)) / len(items)
     return _BODY_TOP + text_need(t, [as_lines(it.get("body")) for it in items], t.size("steps", "body"), width, _SPACE)
 
 
@@ -34,7 +33,9 @@ def draw(
 ) -> float:
     """序號步驟列：頂部細線、大號序號綠字、下方說明。"""
     h = min(height, t.limits.steps_max_h)
-    for i, ((x, cw), it) in enumerate(zip(split(t.layout.left, t.layout.width, len(items), _GAP), items, strict=True)):
+    for i, ((x, cw), it) in enumerate(
+        zip(split(t.layout.left, t.layout.width, len(items), t.gaps.steps), items, strict=True)
+    ):
         line(t, slide, x, y, cw, color=t.accent, weight=t.line_strong)
         num, size = str(it.get("num", i + 1)), t.size("steps", "num")
         text_box(t, slide, x, y + 0.15, cw, 0.70, num, size=size, color=t.accent_text, bold=True)

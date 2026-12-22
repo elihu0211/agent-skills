@@ -1084,7 +1084,7 @@ def test_stacked_charts_share_side_and_label_columns(build_spec: Build) -> None:
         x = float(manual.find(qn("c:x")).get("val"))
         starts.append(gf.left + x * gf.width)
     assert abs(starts[0] - starts[1]) < Inches(0.01)  # 長條起點對齊
-    need = blocks.chart.bar_label_need(["長得多的類別標籤 Category", "乙"])
+    need = blocks.chart.bar_label_need(Theme.load(), ["長得多的類別標籤 Category", "乙"])
     assert abs(starts[0] - frames[0].left - Inches(need)) < Inches(0.01)
 
 

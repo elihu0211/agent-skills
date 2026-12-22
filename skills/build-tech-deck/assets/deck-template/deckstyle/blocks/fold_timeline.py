@@ -18,12 +18,8 @@ from ..schema import BOOL, INT, STR
 from ..spec import SpecError
 from ..theme import Theme
 from ._base import Block, Context, check_unique
-from ._plot import GAP_X, line_h, need_height, row_text, text_w
+from ._plot import line_h, need_height, row_text, text_w
 
-_MIN_ROW_H = 0.30
-_MAX_ROW_H = 0.52
-_BAR_FRAC = 0.70
-_BAR_MAX = 0.30
 _STRIP_GAP = 0.06  # 段落條與第一列之間
 _LEGEND_GAP = 0.12  # 最後一列與圖例之間
 _SWATCH = 0.18
@@ -121,10 +117,10 @@ def draw(
     label_fs, tick_fs = t.size("stat", "label"), t.size("stat", "tick")
     strip_h, tail = _fixed_h(t, legend)
     kw = {"folds": folds, "legend": legend}
-    need_height("滾動起點評估", height, _total_h(t, kw, _MIN_ROW_H))
-    box_h = min(height, _total_h(t, kw, _MAX_ROW_H))
+    need_height("滾動起點評估", height, _total_h(t, kw, t.plot.fold_row_min_h))
+    box_h = min(height, _total_h(t, kw, t.plot.fold_row_max_h))
     name_w = max(text_w(t, str(f["label"]), label_fs, bold=True) for f in folds)
-    x0, w = lay.left + name_w + GAP_X, lay.width - name_w - GAP_X
+    x0, w = lay.left + name_w + t.plot.gap_x, lay.width - name_w - t.plot.gap_x
     total = sum(s["days"] for s in segments)
     bounds = [0]
     for s in segments:
@@ -156,8 +152,8 @@ def draw(
 
     rows_top = y + strip_h + _STRIP_GAP
     n = len(folds)
-    row_h = min((box_h - strip_h - _STRIP_GAP - tail) / n, _MAX_ROW_H)
-    bar_h = min(row_h * _BAR_FRAC, _BAR_MAX)
+    row_h = min((box_h - strip_h - _STRIP_GAP - tail) / n, t.plot.fold_row_max_h)
+    bar_h = min(row_h * t.plot.fold_bar_frac, t.plot.fold_bar_max_h)
     cap_x = [  # 每列說明的左緣：條（含不出題段）右端再空一點；沒寫說明的列為 None
         px(bounds[f["learn"]] + f["exam"] + f.get("rest", 0)) + 0.10 if f.get("caption") else None for f in folds
     ]
@@ -258,8 +254,8 @@ BLOCK = Block(
     draw=draw,
     outline=_outline,
     check=_check,
-    height=lambda t, kw, share: min(share, _total_h(t, kw, _MAX_ROW_H)),
-    floor=lambda t, kw, ctx: _total_h(t, kw, _MIN_ROW_H),
+    height=lambda t, kw, share: min(share, _total_h(t, kw, t.plot.fold_row_max_h)),
+    floor=lambda t, kw, ctx: _total_h(t, kw, t.plot.fold_row_min_h),
     data=True,
     exhibit=True,
 )

@@ -79,7 +79,7 @@ def text_box(
     anchor: MSO_ANCHOR = MSO_ANCHOR.TOP,
     bullet: bool = False,
     space: float = 4,
-    line_spacing: float = 1.15,
+    line_spacing: float | None = None,
 ) -> Any:
     color = color or t.ink
     tb = plain_box(slide, x, y, w, h, anchor)
@@ -89,7 +89,7 @@ def text_box(
         p = tf.paragraphs[0] if i == 0 else tf.add_paragraph()
         p.alignment = align
         p.space_after = Pt(space if i < len(items) - 1 else 0)
-        p.line_spacing = line_spacing
+        p.line_spacing = t.type.line_spacing if line_spacing is None else line_spacing
         runs(t, p, ("・" + text) if bullet else text, size, color, bold)
     return tb
 
@@ -151,8 +151,9 @@ def line(
     )
 
 
-def hatch(t: Theme, slide: Any, x: float, y: float, w: float, h: float, pitch: float = 0.17) -> None:
-    """斜線底紋：由左下往右上的細線，裁在框內；`pitch` 是相鄰兩線的水平間距（英吋）。"""
+def hatch(t: Theme, slide: Any, x: float, y: float, w: float, h: float, pitch: float | None = None) -> None:
+    """斜線底紋：由左下往右上的細線，裁在框內；`pitch` 是相鄰兩線的水平間距（英吋），預設 `box.hatch`。"""
+    pitch = pitch or t.box.hatch
     k = -h
     while k < w:
         s0, s1 = max(0.0, -k), min(h, w - k)
@@ -282,9 +283,9 @@ def badge(
     return sh
 
 
-def pill_w(text: str) -> float:
-    """節點圖上的膠囊徽章放得下這些字的寬（英吋）：全形字算 1.35、半形算 0.72 個 0.11 吋的字寬，兩側共留 0.16 吋。"""
-    return 0.16 + 0.11 * sum(1.35 if ord(c) > 127 else 0.72 for c in text)
+def pill_w(t: Theme, text: str) -> float:
+    """節點圖上的膠囊徽章放得下這些字的寬（英吋）：全形字算 1.35、半形算 0.72 個 0.11 吋的字寬，兩側共留 `diagram.pill-pad`。"""
+    return t.diagram.pill_pad + 0.11 * sum(1.35 if ord(c) > 127 else 0.72 for c in text)
 
 
 def pill(t: Theme, slide: Any, x: float, y: float, w: float, h: float, text: str, *, kind: str, fs: float) -> Any:
@@ -293,13 +294,6 @@ def pill(t: Theme, slide: Any, x: float, y: float, w: float, h: float, text: str
     sh = _rounded(t, slide, x, y, w, h, spec.fill, spec.line, t.line_normal)
     center_text(t, sh, text, fs, spec.head)
     return sh
-
-
-# 卡片文字的行距倍數與段距：`card` 排版與 `card_text_height` 估高共用，改一處兩邊同步。
-_TITLE_SPACING = 1.12
-_EN_SPACING = 1.05
-_BODY_SPACING = 1.14
-_PARA_GAP = 3.0  # 段與段的間距（pt）
 
 
 def card(
@@ -317,8 +311,8 @@ def card(
     bfs: float,
     bullet: bool = False,
     valign: MSO_ANCHOR = MSO_ANCHOR.TOP,
-    pad_x: float = 0.13,
-    pad_y: float = 0.08,
+    pad_x: float | None = None,
+    pad_y: float | None = None,
     en: str | None = None,
     en_inline: bool = False,
     pad_top: float | None = None,
@@ -339,6 +333,7 @@ def card(
     `diamond` 改畫流程圖的判斷菱形：色票與文字排法同卡片；文字放在菱形中央、寬為 `w - 2 * pad_x` 的透明方框，回傳該方框。
     `bare` 只畫文字：透明、無框的方框，字色照 `kind`；流程圖的其他符號先用 `outline` 畫外形，再把字疊在符號的內框。
     """
+    pad_x, pad_y = t.box.pad_x if pad_x is None else pad_x, t.box.pad_y if pad_y is None else pad_y
     spec = t.cards.get(kind, t.cards["gray"])
     border = line_color or spec.line
     dash = dash or spec.dash
@@ -361,8 +356,8 @@ def card(
     if title:
         p0 = tf.paragraphs[0]
         p0.alignment = align
-        p0.space_after = Pt(_PARA_GAP if items and (en_inline or not en) else 0)
-        p0.line_spacing = _TITLE_SPACING
+        p0.space_after = Pt(t.type.para_gap if items and (en_inline or not en) else 0)
+        p0.line_spacing = t.type.title_spacing
         runs(t, p0, title, tfs, spec.head, bold=True)
         small = spec.ink if kind == "solid_dark" else t.muted
         if en and en_inline:
@@ -370,14 +365,14 @@ def card(
         elif en:
             pe = tf.add_paragraph()
             pe.alignment = align
-            pe.space_after = Pt(_PARA_GAP if items else 0)
-            pe.line_spacing = _EN_SPACING
+            pe.space_after = Pt(t.type.para_gap if items else 0)
+            pe.line_spacing = t.type.en_spacing
             runs(t, pe, en, t.type.label, small)
     for i, item in enumerate(items):
         p = tf.paragraphs[0] if (i == 0 and not title) else tf.add_paragraph()
         p.alignment = align
-        p.space_after = Pt(_PARA_GAP if i < len(items) - 1 else 0)
-        p.line_spacing = _BODY_SPACING
+        p.space_after = Pt(t.type.para_gap if i < len(items) - 1 else 0)
+        p.line_spacing = t.type.body_spacing
         runs(t, p, ("・" + item) if bullet else item, bfs, spec.ink, bold=False)
     return sh
 
@@ -390,7 +385,7 @@ def card_text_height(
     tfs: float,
     bfs: float,
     bullet: bool = False,
-    pad_x: float = 0.13,
+    pad_x: float | None = None,
     en: str | None = None,
     en_inline: bool = False,
     title_cut: float = 0.0,
@@ -399,39 +394,32 @@ def card_text_height(
 
     `title_cut` 是標題右側讓給判定徽章的寬度（`note` 的 `badge`），只縮標題的折行寬度，內文不受影響。
     """
-    inner = w - 2 * pad_x
+    inner = w - 2 * (t.box.pad_x if pad_x is None else pad_x)
     items = as_lines(body)
     lh = lambda size, spacing: line_height(size, t.type.line_em, spacing)
     total = 0.0
     if title:
         if en and en_inline:
             title_cut, en = title_cut + (1 + text_em(en)) * t.type.label / 72, None
-        total += wrap_count(title, tfs * (1 + t.lint.bold_extra), inner - title_cut) * lh(tfs, _TITLE_SPACING)
-        total += _PARA_GAP / 72.0 if items and not en else 0.0
+        total += wrap_count(title, tfs * (1 + t.lint.bold_extra), inner - title_cut) * lh(tfs, t.type.title_spacing)
+        total += t.type.para_gap / 72.0 if items and not en else 0.0
         if en:
             en_size = t.type.label
-            total += wrap_count(en, en_size, inner) * lh(en_size, _EN_SPACING)
-            total += _PARA_GAP / 72.0 if items else 0.0
+            total += wrap_count(en, en_size, inner) * lh(en_size, t.type.en_spacing)
+            total += t.type.para_gap / 72.0 if items else 0.0
     for i, item in enumerate(items):
-        total += wrap_count(("・" + item) if bullet else item, bfs, inner) * lh(bfs, _BODY_SPACING)
-        total += _PARA_GAP / 72.0 if i < len(items) - 1 else 0.0
+        total += wrap_count(("・" + item) if bullet else item, bfs, inner) * lh(bfs, t.type.body_spacing)
+        total += t.type.para_gap / 72.0 if i < len(items) - 1 else 0.0
     return total
 
 
 # ---- 版面分割與疊放 ----
-
-SIDE_PAD = 0.12  # 右側卡片欄的卡片左右內距（英吋）；估卡片欄寬時用同一個值
 
 
 def split(start: float, total: float, n: int, gap: float) -> list[tuple[float, float]]:
     """把長度 total 等分成 n 格、格距 gap；回傳每格的（起點, 長度）。水平與垂直共用。"""
     size = (total - gap * (n - 1)) / n
     return [(start + i * (size + gap), size) for i in range(n)]
-
-
-_NOTE_RULE = 0.12  # 註記上緣色線到標題的距離（英吋）
-_NOTE_GAP = 0.34  # 註記之間的距離上限（英吋）
-_NOTE_GAP_MIN = 0.12  # 註記之間的距離下限（英吋）：再擠，上一則的末行就貼到下一則的上緣線
 
 
 def note_color(t: Theme, kind: str | None) -> RGBColor:
@@ -442,19 +430,15 @@ def note_color(t: Theme, kind: str | None) -> RGBColor:
     return t.ink if base in ("dark", "solid_dark") else t.muted
 
 
-_BADGE_GAP = 0.14  # 標題與判定徽章之間的最小距離（英吋）
-_BADGE_PAD = 0.22  # 徽章文字左右各留的空白合計（英吋）
-
-
 def badge_reserve(t: Theme, text: str, tfs: float) -> tuple[float, float, float]:
     """註記標題右側判定徽章的（寬, 高, 標題要讓出的寬度），單位英吋。
 
     徽章字級用 `type.label`、粗體；高度取一行字加上下各 0.03 吋，不高過標題那一行，才能與標題第一行置中對齊。
     """
     fs = min(t.type.label, tfs)
-    w = text_em(text) * fs * (1 + t.lint.bold_extra) / 72 + _BADGE_PAD
-    h = min(line_height(fs, t.type.line_em, 1.0) + 0.06, line_height(tfs, t.type.line_em, _TITLE_SPACING))
-    return w, h, w + _BADGE_GAP
+    w = text_em(text) * fs * (1 + t.lint.bold_extra) / 72 + t.box.tag_pad
+    h = min(line_height(fs, t.type.line_em, 1.0) + 0.06, line_height(tfs, t.type.line_em, t.type.title_spacing))
+    return w, h, w + t.box.tag_gap
 
 
 def note_height(
@@ -463,7 +447,7 @@ def note_height(
     """`note` 以這些參數排版後佔的高度（英吋），含上緣線到標題的距離；有 `badge` 時標題讓出徽章的寬度。"""
     cut = badge_reserve(t, it["badge"], tfs)[2] if it.get("badge") else 0.0
     text_h = card_text_height(t, w, it["title"], it.get("body"), tfs, bfs, bullet, pad_x=0, title_cut=cut)
-    return (_NOTE_RULE if rule else 0.0) + text_h
+    return (t.box.note_rule if rule else 0.0) + text_h
 
 
 def note(
@@ -488,24 +472,24 @@ def note(
     kind, badge = it.get("kind"), it.get("badge")
     if rule:
         line(t, slide, x, y, w, color=note_color(t, kind), weight=t.line_strong)
-    top = _NOTE_RULE if rule else 0.0
+    top = t.box.note_rule if rule else 0.0
     th = note_height(t, w, it, tfs, bfs, bullet=bullet, rule=False)
     tf = plain_box(slide, x, y + top, w, th).text_frame
     items = as_lines(it.get("body"))
     p0 = tf.paragraphs[0]
-    p0.space_after = Pt(_PARA_GAP if items else 0)
-    p0.line_spacing = _TITLE_SPACING
+    p0.space_after = Pt(t.type.para_gap if items else 0)
+    p0.line_spacing = t.type.title_spacing
     bw, bh, cut = badge_reserve(t, badge, tfs) if badge else (0.0, 0.0, 0.0)
     if badge:
         p0._p.get_or_add_pPr().set("marR", str(int(Inches(cut))))  # 標題段右側讓出徽章，內文段不受影響
     runs(t, p0, it["title"], tfs, t.ink, bold=True)
     for i, item in enumerate(items):
         p = tf.add_paragraph()
-        p.space_after = Pt(_PARA_GAP if i < len(items) - 1 else 0)
-        p.line_spacing = _BODY_SPACING
+        p.space_after = Pt(t.type.para_gap if i < len(items) - 1 else 0)
+        p.line_spacing = t.type.body_spacing
         runs(t, p, ("・" + item) if bullet else item, bfs, t.ink, bold=False)
     if badge:
-        by = y + top + (line_height(tfs, t.type.line_em, _TITLE_SPACING) - bh) / 2
+        by = y + top + (line_height(tfs, t.type.line_em, t.type.title_spacing) - bh) / 2
         pill(t, slide, x + w - bw, by, bw, bh, badge, kind=pill_kind(kind), fs=min(t.type.label, tfs))
     return top + th
 
@@ -520,7 +504,7 @@ def stack_need(t: Theme, w: float, items: Sequence[Mapping[str, Any]], bullet: b
 
     `card_stack` 放不下就停在建置、各區塊靠它向引擎宣告最矮能畫多高（`Block.floor`），兩處同一個算法。
     """
-    return _stack_text_h(t, w, items, bullet) + _NOTE_GAP_MIN * max(0, len(items) - 1)
+    return _stack_text_h(t, w, items, bullet) + t.gaps.notes_min * max(0, len(items) - 1)
 
 
 def stack_too_tall(need: float, room: float) -> SpecError:
@@ -543,13 +527,13 @@ def card_stack(
 ) -> None:
     """在 (x, y, w, h) 內由上往下疊放論證註記（右側論證欄），貼著圖表上緣排，讀者的視線從圖直接走到解讀。
 
-    間距是 `_NOTE_GAP`，放不下時縮到剛好放得下，最小 `_NOTE_GAP_MIN`；連最小距離都放不下就停在建置（`stack_need`）。
+    間距是 `t.gaps.notes`，放不下時縮到剛好放得下，最小 `t.gaps.notes_min`；連最小距離都放不下就停在建置（`stack_need`）。
     """
     need = stack_need(t, w, items, bullet)
     if h < need - 1e-6:
         raise stack_too_tall(need, h)
     room = h - _stack_text_h(t, w, items, bullet)
-    step = min(_NOTE_GAP, room / (len(items) - 1)) if len(items) > 1 else 0.0
+    step = min(t.gaps.notes, room / (len(items) - 1)) if len(items) > 1 else 0.0
     for it in items:
         y += note(t, slide, x, y, w, it, tfs=t.type.panel_title, bfs=t.type.panel_body, bullet=bullet) + step
 

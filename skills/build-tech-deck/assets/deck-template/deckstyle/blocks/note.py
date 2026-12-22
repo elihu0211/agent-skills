@@ -35,7 +35,7 @@ def draw(
     tf.margin_left = tf.margin_right = 0
     tf.margin_top = tf.margin_bottom = 0
     p = tf.paragraphs[0]
-    p.line_spacing = 1.15
+    p.line_spacing = t.type.line_spacing
     runs(t, p, lines[0], size, t.ink if bold else t.gray, bold=bold)  # 驗證保證只有一行
     return t.layout.note_h
 

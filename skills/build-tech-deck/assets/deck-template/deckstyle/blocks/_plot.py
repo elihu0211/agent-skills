@@ -22,12 +22,6 @@ from ..spec import SpecError
 from ..theme import Theme
 from ._base import Block, Context, side_col, side_floor, side_of
 
-PAD = 0.10  # 軸標籤與繪圖區之間
-TITLE_H = 0.30  # 軸名稱列
-GAP_X = 0.14  # 標籤欄與繪圖區之間
-REF_PT = 2.0  # 參考線粗細（pt）：比長條的資料標籤醒目，但不蓋過長條
-_TICK_TOP = 0.04  # 繪圖區下緣到橫軸刻度字
-
 
 @dataclass(frozen=True)
 class Plot:
@@ -181,7 +175,7 @@ def draw_refs(t: Theme, slide: Any, plot: Plot, refs: Sequence[Mapping[str, Any]
         ly = plot.bottom - (float(r["at"]) - lo) / (hi - lo) * (plot.bottom - plot.y)
         end, kind = plot.right + 0.08, r.get("kind", "red")
         bw, bh, _ = badge_reserve(t, r["label"], size)
-        seg(t, slide, plot.x, ly, end, ly, color=kind_line(t, kind), weight=REF_PT, dash=True, arrow=False)
+        seg(t, slide, plot.x, ly, end, ly, color=kind_line(t, kind), weight=t.plot.ref_pt, dash=True, arrow=False)
         pill(t, slide, end, ly - bh / 2, bw, bh, r["label"], kind=pill_kind(kind), fs=min(t.type.label, size))
 
 
@@ -243,7 +237,7 @@ def row_text(
 
 def y_axis(t: Theme, slide: Any, plot: Plot, lo: float, hi: float, step: float, fmt: str, label_w: float) -> None:
     """縱向數值軸：每個刻度一條淡格線，刻度值靠右對齊貼在繪圖區左側。"""
-    x, tick = plot.x - PAD - label_w, t.size("stat", "tick")
+    x, tick = plot.x - t.plot.pad - label_w, t.size("stat", "tick")
     for v in ticks_of(lo, hi, step):
         yy = plot.py(v, lo, hi)
         line(t, slide, plot.x, yy, plot.w)
@@ -288,18 +282,18 @@ def x_ticks(t: Theme, slide: Any, plot: Plot, values: Sequence[float], lo: float
 def tick_text(t: Theme, slide: Any, plot: Plot, x: float, w: float, text: str) -> None:
     """橫軸刻度列的一格字。"""
     tick = t.size("stat", "tick")
-    y, h = plot.bottom + _TICK_TOP, line_h(t, tick)
+    y, h = plot.bottom + t.plot.tick_gap, line_h(t, tick)
     text_box(t, slide, x, y, w, h, text, size=tick, color=t.gray, align=PP_ALIGN.CENTER)
 
 
 def ticks_h(t: Theme, title: Any = True) -> float:
     """橫軸刻度列的高，有軸名稱時加上那一列。"""
-    return _TICK_TOP + line_h(t, t.size("stat", "tick")) + (TITLE_H if title else 0.0)
+    return t.plot.tick_gap + line_h(t, t.size("stat", "tick")) + (t.plot.title_h if title else 0.0)
 
 
 def axis_title(t: Theme, slide: Any, x: float, y: float, w: float, text: str, align: PP_ALIGN = PP_ALIGN.LEFT) -> None:
     size = t.size("stat", "axis")
-    text_box(t, slide, x, y, w, TITLE_H - 0.04, text, size=size, color=t.ink, bold=True, align=align)
+    text_box(t, slide, x, y, w, t.plot.title_h - 0.04, text, size=size, color=t.ink, bold=True, align=align)
 
 
 def format_value(v: float, fmt: str) -> str:
@@ -330,7 +324,7 @@ def x_axis_title(t: Theme, slide: Any, plot: Plot, text: str | None, area_w: flo
         return
     left, cx = t.layout.left, plot.x + plot.w / 2
     half = max(plot.w / 2, min(cx - left, left + area_w - cx))
-    y = plot.bottom + _TICK_TOP + line_h(t, t.size("stat", "tick"))
+    y = plot.bottom + t.plot.tick_gap + line_h(t, t.size("stat", "tick"))
     axis_title(t, slide, cx - half, y, 2 * half, text, PP_ALIGN.CENTER)
 
 
@@ -366,11 +360,8 @@ def mix(a: Any, b: Any, f: float) -> Any:
 
 # ---- 無碰撞標註配置與繪製 ----
 
-_CALLOUT_PAD_X = 0.07
-_CALLOUT_PAD_Y = 0.04
 _CALLOUT_MARGIN = 0.06  # 標註框與繪圖區邊緣
 _CALLOUT_LINE_PAD = 0.05  # 標註框與資料線
-_CALLOUT_LEADER = 0.14  # 標註框與它指的點至少隔這麼遠，點與箭頭才看得到
 
 
 def _seg_hits_box(x1: float, y1: float, x2: float, y2: float, box: tuple[float, float, float, float]) -> bool:
@@ -439,7 +430,7 @@ def callout_size(t: Theme, lines: Sequence[str]) -> tuple[float, float]:
     fs = t.size("stat", "tick")
     inner_w = max(text_w(t, ln, fs, bold=True) for ln in lines)
     line_step = fs / 72.0 * t.type.line_em
-    return inner_w + 2 * _CALLOUT_PAD_X, len(lines) * line_step + 2 * _CALLOUT_PAD_Y + 0.02
+    return inner_w + 2 * t.plot.callout_pad_x, len(lines) * line_step + 2 * t.plot.callout_pad_y + 0.02
 
 
 def place_callout(
@@ -448,13 +439,14 @@ def place_callout(
     box_h: float,
     target: tuple[float, float],
     *,
+    gap: float,
     segments: Sequence[tuple[float, float, float, float]],
     band_spans: Sequence[tuple[float, float, float]] = (),
     occupied: Sequence[tuple[float, float, float, float]] = (),
 ) -> tuple[float, float] | None:
     """在繪圖區內找不遮擋資料線、色帶與既有標註的標註框位置 `(bx, by)`。
 
-    框一定留在繪圖區內、不蓋住它指的點：框比繪圖區大就停下，每個位置都蓋到點則回 `None`。
+    框一定留在繪圖區內、離它指的點至少 `gap`：框比繪圖區大就停下，每個位置都蓋到點則回 `None`。
     """
     margin = _CALLOUT_MARGIN
     if box_w > plot.w - 2 * margin or box_h > plot.h - 2 * margin:
@@ -488,7 +480,7 @@ def place_callout(
     non_target_segs = [
         s for s in segments if math.hypot(s[0] - tx, s[1] - ty) > 0.06 and math.hypot(s[2] - tx, s[3] - ty) > 0.06
     ]
-    occ_pad, line_pad, gap = 0.06, _CALLOUT_LINE_PAD, _CALLOUT_LEADER
+    occ_pad, line_pad = 0.06, _CALLOUT_LINE_PAD
     cands = [
         (bx, by) for bx, by in cands if not (bx - gap < tx < bx + box_w + gap and by - gap < ty < by + box_h + gap)
     ]
@@ -546,7 +538,7 @@ def draw_callout(
     kind: str | None,
 ) -> tuple[float, float, float, float]:
     """繪製白底細框標註與導引箭頭，回傳占用的 `(x0, y0, x1, y1)` 矩形。"""
-    col, px, py = color_of(t, kind), _CALLOUT_PAD_X, _CALLOUT_PAD_Y
+    col, px, py = color_of(t, kind), t.plot.callout_pad_x, t.plot.callout_pad_y
     seg(t, slide, *_nearest_anchor(bx, by, bw, bh, *target), *target, color=col, weight=t.line_normal, arrow=True)
     rect(t, slide, bx, by, bw, bh, fill=t.white, line_color=col, weight=t.line_hair)
     look: dict[str, Any] = {"size": t.size("stat", "tick"), "color": head_of(t, kind), "bold": True}

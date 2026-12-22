@@ -20,9 +20,7 @@ from ..spec import SpecError
 from ..theme import Theme
 from ._base import TXT, Context, check_unique
 from ._plot import (
-    PAD,
     REFS,
-    TITLE_H,
     Plot,
     axis_title,
     box_of,
@@ -48,8 +46,6 @@ from ._plot import (
 )
 
 _STATS = ("low", "q1", "median", "q3", "high")
-_OUT_D = 0.09
-_MAX_BOX_W = 0.9
 _MIN_VALUES = 5
 
 
@@ -133,10 +129,13 @@ def draw(
     label_fs, value_fs = t.size("stat", "label"), t.size("stat", "value")
     stats = [_stats(g) for g in groups]
     ylab_w = tick_label_w(t, [lo, hi], fmt)
-    top = y + (TITLE_H if y_title else 0.0) + (0.1 if refs else 0.0)
+    top = y + (t.plot.title_h if y_title else 0.0) + (0.1 if refs else 0.0)
     cat_h = line_h(t, label_fs) + 0.06
     plot = Plot(
-        t.layout.left + ylab_w + PAD, top, area_w - ylab_w - PAD - refs_reserve(t, refs), box_h - (top - y) - cat_h
+        t.layout.left + ylab_w + t.plot.pad,
+        top,
+        area_w - ylab_w - t.plot.pad - refs_reserve(t, refs),
+        box_h - (top - y) - cat_h,
     )
     need_height("箱形圖", plot.h, t.limits.chart_min_plot_h)
     if y_title:
@@ -154,7 +153,7 @@ def draw(
     )
     y_axis(t, slide, plot, lo, hi, step, fmt, ylab_w)
     slot = plot.w / len(groups)
-    bw = min(_MAX_BOX_W, slot * 0.46)
+    bw = min(t.plot.box_max_w, slot * t.plot.box_frac)
     for k, (g, s) in enumerate(zip(groups, stats, strict=True)):
         kind = g.get("kind") or "blue"
         col, cx = color_of(t, kind), plot.x + (k + 0.5) * slot
@@ -168,7 +167,7 @@ def draw(
         rect(t, slide, cx - bw / 2, q3, bw, iqr, fill=tint_of(t, kind), line_color=col, weight=t.line_strong)
         whisker(cx - bw / 2, median, cx + bw / 2, median, color=t.ink, weight=t.line_strong * 2)
         for v in s["outliers"]:
-            badge(t, slide, cx, plot.py(v, lo, hi), "", d=_OUT_D, fs=label_fs, fill=col, line_color=t.white)
+            badge(t, slide, cx, plot.py(v, lo, hi), "", d=t.plot.outlier_d, fs=label_fs, fill=col, line_color=t.white)
         text = value_text(s["median"], fmt)
         w = text_w(t, text, value_fs, bold=True)
         if w + 0.1 <= slot * 0.54:  # 組距太窄放不下中位數的數字就不印，數字仍在替代文字裡
@@ -193,7 +192,7 @@ def _outline(kw: Mapping[str, Any]) -> str:
 
 
 def _floor(t: Theme, kw: Mapping[str, Any], ctx: Context) -> float:
-    top = (TITLE_H if kw.get("y_title") else 0.0) + (0.1 if kw.get("refs") else 0.0)
+    top = (t.plot.title_h if kw.get("y_title") else 0.0) + (0.1 if kw.get("refs") else 0.0)
     return floor_of(t, kw, ctx, top + line_h(t, t.size("stat", "label")) + 0.06 + t.limits.chart_min_plot_h)
 
 

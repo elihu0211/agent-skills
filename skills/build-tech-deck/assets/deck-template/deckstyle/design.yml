@@ -10,9 +10,10 @@ geometry:
   normal-pt: 1.0
   strong-pt: 1.5
   cell-pt: 0.5        # 表格儲存格的框線
+  accent-pt: 2.0      # 欄、大數字與面板的上緣色線
 
-# 版面（英吋）：版心、區塊間距與頁尾。圖解的佈局、外形與線條在下方 diagram、edges；其餘區塊內的局部尺寸
-# （卡片內距、圖內間距）留在各區塊的模組（deckstyle/blocks/）。
+# 版面（英吋）：版心、區塊間距與頁尾。區塊裡的間距、內距與列高在下方各節；模組裡只留單一區塊自己的對齊
+# 微調、佈局演算法的成本與判斷容差。
 layout:
   slide-w: 13.333
   slide-h: 7.5
@@ -59,7 +60,7 @@ frame:
   closing-sub-h: 0.8
 
 # 字級表（pt）：整份簡報只用這七階，type 與 blocks 都寫階名。相鄰兩階至少差 1.5 pt，投影時看得出層級；
-# 從前 10–14.5 pt 之間有十種字級，彼此差 0.2–0.5 pt，只讓小字看起來參差。加階前先想能不能併進現有的一階。
+# 只差零點幾 pt 的兩級讀不出層級，只顯得參差。加階前先想能不能併進現有的一階。
 scale:
   xs: 10.5       # 頁尾、資料來源、署名下行、連線標籤與徽章
   sm: 12         # 圖表文字與數值、註記內文、節點與泳道內文、密表格內文
@@ -96,9 +97,76 @@ type:
   title-line: 1.22     # 封面、分隔頁、結語頁大標題的行高倍數
   title-tracking: 0.02 # 大標題的字距（em）：中文字距微調 +2%
   subtitle-line: 1.55  # 封面副標的行高倍數
-  # PowerPoint 的單倍行高（em）；表格列高與參考文獻依它估高度。Microsoft 文件沒寫單倍行距怎麼算（2026-12-02 查過），
-  # 這是實測值：12.5 pt、1.15 倍行距的儲存格每多一行高 0.24 吋（測量日期與字型沒有紀錄，未重測）
+  line-spacing: 1.15   # 內文的行距倍數
+  # 卡片與註記：標題、標題下的英文名與內文的行距倍數，段與段之間的距離（pt）
+  title-spacing: 1.12
+  en-spacing: 1.05
+  body-spacing: 1.14
+  para-gap: 3
+  # PowerPoint 的單倍行高（em）；凡是依行數估高度的地方都用它。Microsoft 文件沒寫單倍行距怎麼算，這是實測值：
+  # 2026-12-22 以 PowerPoint for Mac 匯出 PDF 量基線距，12.5、14、20 pt 的單倍行距都是 1.20 em（Calibri 配新細明體），
+  # 品牌字型 Noto Sans CJK TC 14 pt、1.15 倍行距是 18.96 pt，即 1.18 em
   line-em: 1.2
+
+# 並排或疊放的項目之間的距離（英吋）
+gaps:
+  cards: 0.32          # 並列的註記（cards 與泳道圖下方的論證）：沒有外框，靠留白分開
+  columns: 0.35
+  steps: 0.25
+  kpi: 0.30
+  panels: 0.28
+  terms: 0.30          # formula 的符號說明
+  shots: 0.24
+  bench: 0.18          # bench-chart 的組與組
+  tracks: 0.26         # timeline-diagram 的軌道
+  phases: 0.34         # 同一軌的階段：箭頭畫在這裡
+  thesis: 0.26         # 泳道圖與下方的論證
+  layers: 0.69         # 分層金字塔與右側說明：細虛線畫在這裡
+  flow: 0.28           # flow 的方框：箭頭畫在這裡
+  flow-label: 0.68     # 箭頭上有字
+  flow-label-tight: 0.42   # 箭頭上有字、五步以上
+  notes: 0.34          # 右側論證欄疊放的註記：放不下時縮到 notes-min；再擠，末行就貼到下一則的上緣線
+  notes-min: 0.12
+
+# 方框、註記與徽章（英吋）
+box:
+  pad-x: 0.13          # 語義方框的預設內距
+  pad-y: 0.08
+  node-pad-x: 0.10     # 圖解的節點與步驟
+  node-pad-y: 0.04     # 字垂直置中的方框上下保底的內距
+  air: 0.36            # 依字數取高度的方框，文字上下各留的空白
+  air-min: 0.08        # 頁面擠的時候壓到這裡
+  badge-d: 0.25        # 圓形序號徽章
+  badge-clear: 0.02    # 徽章與方框文字之間至少留的空白
+  tag-pad: 0.22        # 判定徽章（如「未達標」）文字左右的空白合計
+  tag-gap: 0.14        # 標題與判定徽章之間
+  note-rule: 0.12      # 註記的上緣色線到標題
+  side-pad: 0.12       # 估右側論證欄的寬時，最長一行兩側各留的空白
+  side-min: 2.00       # 右側論證欄最窄：字很少時也看得出是一欄
+  panel-pad: 0.18      # 並排面板的外框到內容
+  hatch: 0.17          # 斜線底紋相鄰兩線的水平間距
+
+table:
+  cell-pad-x: 0.10     # 儲存格內距（英吋）
+  cell-pad-y: 0.04
+  head-extra: 0.10     # 首列在字高之外多留的上下空白：表頭緊湊，高度留給內容列
+  big-row-h: 0.56      # 內容列高達此值用內文的第一階字級，否則第二階
+  rule-pt: 1.0         # 表頭下緣與表格最下緣的線寬
+
+# 算式面板（英吋）
+formula:
+  pad-x: 0.30
+  pad-y: 0.08          # 只包住算式，多的高度讓給同頁的主圖
+  pad-y-min: 0.04      # 頁面擠的時候壓到這裡
+  title-gap: 0.06      # 公式名稱到算式
+  plug-gap: 0.10       # 算式到代入數字
+  terms-gap: 0.20      # 算式（或代入數字）到符號說明
+
+# 截圖的圖說（英吋）
+shots:
+  caption-gap: 0.08    # 圖與圖說之間
+  caption-h: 0.56      # 圖說列的高，含與圖的距離；規格的 cap-h 可另外指定
+  caption-h-dense: 0.78    # 三張以上並排：圖窄，圖說會多折一行
 
 # 區塊高度上限（英吋）：flow、cards 的方框依內容取高度、最高到這裡；其餘區塊再怎麼有空間也不畫得比這高，避免被拉成大方塊。
 limits:
@@ -138,6 +206,13 @@ diagram:
   lane-label-w: 1.75       # 泳道左側的角色欄
   step-max-w: 1.72         # 泳道的步驟方框
   step-max-h: 0.78
+  step-gap-x: 0.16         # 步驟方框與左右鄰格、與泳道上下緣至少留的空白（兩側合計）
+  step-gap-y: 0.14
+  step-pad-x: 0.08         # 步驟方框的左右內距
+  frame-pad-x: 0.12        # 層帶、分組框與泳道的左右緣到裡面的字
+  band-label-gap: 0.16     # 層名欄與第一欄節點之間
+  node-pad-y: 0.06         # 節點文字的上下內距
+  air-tight: 0.05          # 高度不夠時，節點文字上下最後才壓到的留白：再少，字就貼到框線
   # 外形：方向箭頭、屋頂、菱形、徽章
   arrow-shaft: 0.78        # 箭桿占箭頭寬的比例，字只放在箭桿裡
   arrow-head-h: 0.46       # 箭頭頭部高的上限
@@ -145,17 +220,131 @@ diagram:
   roof-slope: 0.42         # 屋頂每側內縮 = 屋頂高 × 此值
   shape-pad: 0.06          # 箭桿與屋頂裡文字的左右內距
   diamond-air: 0.08        # 菱形文字上下的空白
-  pill-h: 0.22             # 三字以上的徽章
+  pill-h: 0.22             # 三字以上的徽章：高、左右留白合計
+  pill-pad: 0.16
+  badge-inset: 0.02        # 圓形徽章的圓心離方框左緣與上緣
+  badge-row-gap: 0.04      # 同一張卡片上並排的圓形徽章之間
   # 帶欄位清單的方框（資料表、類別）
   field-head-h: 0.34       # 名稱列
   field-pad: 0.08          # 欄位清單上下的留白
   field-gap: 0.14          # 欄與欄之間
   field-line: 1.42         # 每列欄位的高（字級的倍數），固定行高，中英混排的列才等高
   blocked-mark-d: 0.22     # 阻斷邊中點的「✕」
-  # 連線標籤
+  # 連線與標籤
+  edge-inset: 0.03         # 連線兩端離節點邊緣
+  stub: 0.14               # 繞線離開與進入節點前直走的長度：轉角不貼著方框，箭頭看得出方向
+  arrow-room: 0.10         # 「✕」徽章兩側各留給連線與箭頭的長度
+  route-label-gap: 0.06    # 繞線的標籤與出口
   label-margin: 0.08       # 標籤與左右節點
   label-pad: 0.06          # 泳道的標籤與方框、轉角
   label-lift: 0.04         # 泳道的標籤與下方連線
+
+# 流程圖（flowchart）的節點與走線，單位英吋；節點位置由圖的結構算（flowlayout.py）
+flowchart:
+  node: 0.34               # 同一層的節點之間
+  virtual: 0.14            # 跨層連線的通道與鄰居之間
+  rank: 0.42               # 層與層之間
+  track: 0.09              # 同一通道裡並行橫段的間距
+  lane: 0.18               # 回頭道與圖、回頭道彼此的間距
+  stub: 0.16               # 從菱形側頂點或回頭邊出口先直走的長度
+  inset: 0.03              # 連線端點離節點邊框的距離
+  label-gap: 0.06          # 標籤離連線與出口的距離
+  group-pad: 0.12          # 分組框外擴
+  group-title: 0.28        # 分組框的標題列
+  air: 0.12                # 符號裡文字上下的空白
+  min-w: 1.25              # 一般節點最窄：字少的節點也看得出符號的外形
+  connector-d: 0.46        # 接點
+
+# 封面的架構縮影（cover-figure），單位英吋；字級在 blocks.cover-figure
+cover:
+  edge: 0.25               # 圖離頁面上下緣至少這麼遠
+  pad: 0.17                # 框內左右內距
+  gap: 0.56                # 層與層之間，放箭頭；放不下時縮到 gap-min，箭頭還看得出方向
+  gap-min: 0.22
+  head-h: 0.33             # 上排（代號與說明）
+  body-h: 0.60             # 下排（標題與補充）
+  sub-line-h: 0.24         # 補充換到標題下一行時多出的高度
+  row-h: 0.54              # 壓成一列的層
+  boundary-h: 0.60
+  focus-title-h: 0.46      # 焦點層的標題列
+  item-h: 0.62             # 並排的子方塊
+  item-gap: 0.16
+  stack-h: 0.38            # 直排的子方塊：標題與補充同一行
+  stack-sub-h: 0.54        # 直排的子方塊：補充另起一行
+  stack-gap: 0.08
+  item-pad: 0.10           # 直排子方塊與對照格的左右內距
+  map-arrow: 0.56          # 對照兩欄之間
+  map-head-h: 0.34         # 對照的欄名列
+  map-row-h: 0.48
+  map-row-sub-h: 0.64      # 帶補充的對照列
+  map-gap: 0.14
+  map-gap-min: 0.08
+  caption-h: 0.22
+  caption-clear: 0.08      # 圖得往上移時，圖說上方另留的空白
+  tracking: 0.08           # 等寬小字的字距（em）
+  caption-tracking: 0.14
+
+# 用形狀畫的統計圖（interval-chart、histogram、boxplot、band-chart、bullet-chart、heatmap、fold-timeline、diagnostic-plot、
+# scatter），單位英吋；-pt 是線寬，-frac、-ratio 是比例。位置由數值換算，這裡只管留白、粗細與每列的高
+plot:
+  pad: 0.10                # 刻度值與繪圖區之間
+  gap-x: 0.14              # 列名欄、數字欄與繪圖區之間
+  title-h: 0.30            # 軸名列
+  tick-gap: 0.04           # 橫軸刻度列與繪圖區下緣
+  line-pt: 2.5             # 折線
+  line-dash-pt: 1.5        # 虛線的次要折線
+  ref-pt: 2.0              # 參考線、標線與基準線（chart 的參考線也是）
+  line-dot-d: 0.11         # 折線上的資料點
+  point-d: 0.10            # 診斷散佈圖的點
+  scatter-d: 0.16          # 散佈圖的點
+  scatter-gap: 0.08        # 散佈圖的點與它的名稱
+  line-max-ratio: 0.58     # 折線帶圖繪圖區的高寬比上限：窄圖才不會把時間序列拉成尖刺
+  # 每列一筆的圖（區間圖、目標達成圖）
+  row-min-h: 0.40
+  row-max-h: 0.78
+  whisker-pt: 2.5          # 區間線；有主列時，主列用 -focus、其餘用 -muted
+  whisker-focus-pt: 2.8
+  whisker-muted-pt: 2.0
+  whisker-cap: 0.12        # 區間線兩端的短豎線
+  estimate-d: 0.20         # 點估計
+  estimate-focus-d: 0.22
+  estimate-muted-d: 0.16
+  range-frac: 0.74         # 目標達成圖：分級底帶、實際值粗條與目標豎線占列高的比例
+  actual-frac: 0.30
+  target-frac: 0.58
+  target-pt: 3.0
+  # 箱形圖、直方圖與熱圖
+  box-max-w: 0.90
+  box-frac: 0.46           # 箱寬占組距的比例
+  outlier-d: 0.09
+  bar-gap: 0.02            # 直方圖長條之間的細縫
+  cell-min-h: 0.28
+  cell-max-h: 0.72
+  cell-gap: 0.03
+  scale-w: 0.22            # 熱圖右側的色階條
+  scale-max-h: 2.40
+  # 滾動起點評估的階梯條
+  fold-row-min-h: 0.30
+  fold-row-max-h: 0.52
+  fold-bar-frac: 0.70
+  fold-bar-max-h: 0.30
+  # 折線帶圖的標註框
+  callout-pad-x: 0.07
+  callout-pad-y: 0.04
+  callout-gap: 0.14        # 框與它指的點至少隔這麼遠，點與箭頭才看得到
+
+# 原生圖表（chart、bench-chart），單位英吋
+chart:
+  pad: 0.12                # 標籤與繪圖區之間、繪圖區與圖框邊緣
+  title-h: 0.34            # 圖表標題列
+  axis-h: 0.30             # 橫條圖上緣的數值軸標籤列
+  legend-h: 0.40
+  label-pad: 0.22          # 橫條圖的類別標籤與長條之間：PowerPoint 的字寬略大於估寬，加上它的標籤偏移
+  ref-label-h: 0.34        # 橫條圖參考線的標籤列，在繪圖區上緣之上
+  bar-gap: 60              # 長條之間的空隙，長條寬的百分比（PowerPoint 的「類別間距」）
+  series-overlap: 5        # 同一類別裡相鄰系列的空隙，同上
+  line-pt: 2.25
+  marker: 7                # 折線的資料點（pt）
 
 # 連線樣式：規格裡邊的 kind → 顏色角色與虛實（線寬是 geometry 的 strong-pt）。角色是 ink、gray、muted 或語義色，
 # 色碼仍在 _brand.yml。線條是讀圖必需的資訊，對底色至少 3:1（WCAG 2.2 的 1.4.11；tests/test_diagram_design.py 守），
@@ -167,7 +356,7 @@ edges:
   blocked: {tone: red, dash: true}
 
 # 頁面行為。transition：none 或 fade；footer：每頁下方是否印簡報短名與頁碼。
-# 預設不轉場：換頁的動態不傳達內容，只把注意力從論點拉走（style.md〈讓視線落在論點上〉）。
+# 預設不轉場：換頁的動態不傳達內容，只把注意力從論點拉走。
 # 頁面沒有裝飾線：標題、內容與頁尾只靠留白分區，線條只出現在圖表與區塊自己的語義上。
 page:
   transition: none

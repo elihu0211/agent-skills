@@ -17,7 +17,6 @@ from ._base import Block, Context
 
 _REF_HANG = 0.40  # 懸掛縮排（英吋）：續行比首行內縮這麼多
 
-_REF_SPACING = 1.15
 
 _REF_GAP = 7.0  # 書目之間的段距（pt）
 
@@ -28,11 +27,11 @@ def _height(t: Theme, kw: Mapping[str, Any], _limit: Any = None) -> float:
     """參考文獻區塊的估算高度：每筆依懸掛縮排折行後的行數加總，加上段距與標題列；字不縮放，下限也是這個高度。"""
     items, w = as_lines(kw["items"]), t.layout.width
     size = kw.get("size") or t.size("references", "size")
-    lh = line_height(size, t.type.line_em, _REF_SPACING)
+    lh = line_height(size, t.type.line_em, t.type.line_spacing)
     lines = sum(wrap_count(it, size, w - _REF_HANG, first_in=w) for it in items)
     h = lines * lh + _REF_GAP / 72.0 * max(0, len(items) - 1)
     if kw.get("title"):
-        h += line_height(size, t.type.line_em, _REF_SPACING) + _REF_TITLE_GAP / 72.0
+        h += line_height(size, t.type.line_em, t.type.line_spacing) + _REF_TITLE_GAP / 72.0
     return h
 
 
@@ -65,14 +64,14 @@ def draw(
     if title:
         p = tf.paragraphs[0]
         p.space_after = Pt(_REF_TITLE_GAP)
-        p.line_spacing = _REF_SPACING
+        p.line_spacing = t.type.line_spacing
         runs(t, p, title, size, t.muted, bold=True)
         first = False
     for i, text in enumerate(entries):
         p = tf.paragraphs[0] if first else tf.add_paragraph()
         first = False
         p.alignment = PP_ALIGN.LEFT
-        p.line_spacing = _REF_SPACING
+        p.line_spacing = t.type.line_spacing
         p.space_after = Pt(_REF_GAP if i < len(entries) - 1 else 0)
         ppr = p._p.get_or_add_pPr()
         ppr.set("marL", str(Inches(_REF_HANG)))
