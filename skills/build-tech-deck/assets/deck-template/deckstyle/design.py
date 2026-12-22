@@ -507,7 +507,7 @@ class Design:
     page: Page
     lint: Lint
     blocks: Mapping[str, Mapping[str, Size]]  # 區塊（kebab-case 名稱）→ 局部字級名稱（snake_case）→ pt
-    scale: Mapping[str, float] = MappingProxyType({})  # 字級表：階名 → pt
+    scale: Mapping[str, float]  # 字級表：階名 → pt
 
     def size(self, block: str, name: str, tier: int = 0) -> float:
         """區塊的局部字級（pt）；分階的取第 `tier` 階。"""
