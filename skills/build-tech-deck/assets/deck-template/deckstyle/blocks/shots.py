@@ -9,7 +9,6 @@ from pathlib import Path
 from typing import Any
 
 from pptx.enum.text import MSO_ANCHOR, PP_ALIGN
-from pptx.util import Inches
 
 from ..draw import alt_text, card_stack, rect, split, stack_need, text_box
 from ..measure import text_line_h
@@ -17,6 +16,7 @@ from ..outline import md_parts
 from ..schema import BOOL, NUM, STR
 from ..spec import SpecError
 from ..theme import Theme
+from ..units import Inches
 from ._base import TXT, Block, Context, side_col, side_floor, side_of, side_width
 
 

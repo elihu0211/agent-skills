@@ -13,7 +13,6 @@ from typing import Any
 
 from pptx.enum.text import MSO_ANCHOR
 from pptx.oxml.ns import qn
-from pptx.util import Inches, Pt
 
 from ..draw import alt_text, kind_head, runs
 from ..measure import line_height, wrap_count
@@ -21,6 +20,7 @@ from ..outline import md_table
 from ..schema import INT, NUM, STR
 from ..spec import KINDS, SpecError, check_table
 from ..theme import Theme
+from ..units import Inches, Pt
 from ._base import ALIGN, Block, Context
 
 
