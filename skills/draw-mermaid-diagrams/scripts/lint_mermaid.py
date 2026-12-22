@@ -32,8 +32,11 @@ import pele
 
 
 LAYOUT_HELP = (
-    f"量畫出來的尺寸：縮到 {ml.COLUMN_PX}px 的閱讀欄後字小於 {ml.MIN_TEXT_PX:g}px 報 layout-wide，"
+    f"量畫出來的尺寸：縮到閱讀欄寬（見 --column-px）後字小於 {ml.MIN_TEXT_PX:g}px 報 layout-wide，"
     f"流程圖高過 {ml.MAX_SHOWN_HEIGHT_PX}px 報 layout-tall；由畫這份文件的引擎量（.md 給了 --check-pele 就用 Pele，其餘用 mmdc）"
+)
+COLUMN_HELP = (
+    f"--check-layout 用的閱讀欄寬（px）；沒給時 Pele 量的用 Obsidian 預設的 {pele.COLUMN_PX}，mmdc 量的用 {ml.COLUMN_PX}"
 )
 NO_EFFECT_HELP = "沒有作用；只為既有的接線指令保留"
 
@@ -47,20 +50,44 @@ class Doc:
     engine: str | None
 
 
+def column_px(value: str) -> int:
+    if not value.isascii() or not value.isdigit() or not int(value):
+        raise argparse.ArgumentTypeError(f"要給正整數：{value}")
+    return int(value)
+
+
+def add_layout_args(parser: argparse.ArgumentParser, *, note: str = "") -> None:
+    parser.add_argument("--check-layout", action="store_true", help=LAYOUT_HELP + note)
+    parser.add_argument("--column-px", type=column_px, metavar="N", help=COLUMN_HELP)
+
+
 def check_docs(
-    docs: list[Doc], *, pele_spec: str | None = None, layout: bool = False, syntax: bool = False, timeout: float = 30.0
+    docs: list[Doc],
+    *,
+    pele_spec: str | None = None,
+    layout: bool = False,
+    column_px: int | None = None,
+    syntax: bool = False,
+    timeout: float = 30.0,
 ) -> list[ml.Issue]:
-    """靜態規則一律檢查；`syntax`（mmdc）與 `pele_spec`（Pele）驗證畫不畫得出來，`layout` 再量畫出來的尺寸。"""
+    """靜態規則一律檢查；`syntax`（mmdc）與 `pele_spec`（Pele）驗證畫不畫得出來，`layout` 再量畫出來的尺寸。
+
+    `column_px` 是閱讀欄寬，`None` 用各引擎的預設。
+    """
     issues: list[ml.Issue] = []
     for doc in docs:
         for start_line, block in doc.blocks:
             issues.extend(ml.lint_block(doc.label, start_line, block))
         measure = layout and doc.engine == "mmdc"
         if syntax or measure:
-            issues.extend(ml.check_mmdc_file(doc.label, doc.blocks, timeout=timeout, layout=measure))
+            issues.extend(
+                ml.check_mmdc_file(
+                    doc.label, doc.blocks, timeout=timeout, layout=measure, column_px=column_px or ml.COLUMN_PX
+                )
+            )
     if pele_spec:
         notes = [(doc.label, *block) for doc in docs if doc.engine == "pele" for block in doc.blocks]
-        issues.extend(pele.check(pele_spec, notes, layout=layout))
+        issues.extend(pele.check(pele_spec, notes, layout=layout, column_px=column_px or pele.COLUMN_PX))
     return issues
 
 
@@ -94,7 +121,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--limit", type=int, default=50, help="文字輸出最多列幾筆（預設 50，0 為全部）")
     parser.add_argument("--check-mmdc", action="store_true", help="額外呼叫 mmdc 檢查 Mermaid 語法")
     parser.add_argument("--mmdc-timeout", type=float, default=30.0, help="每個圖表呼叫 mmdc 的逾時秒數（預設 30）")
-    parser.add_argument("--check-layout", action="store_true", help=LAYOUT_HELP)
+    add_layout_args(parser)
     parser.add_argument("--check-pele", metavar="版本|JS", help=pele.HELP)
     parser.add_argument("--require-frontmatter", action="store_true", help=NO_EFFECT_HELP)
     args = parser.parse_args(argv)
@@ -112,7 +139,14 @@ def main(argv: list[str] | None = None) -> int:
     if (args.check_mmdc or (args.check_layout and any(d.engine == "mmdc" for d in docs))) and not shutil.which("mmdc"):
         raise dc.UsageError("找不到 mmdc 指令，請先安裝 @mermaid-js/mermaid-cli 或移除 --check-mmdc／--check-layout")
     findings.extend(
-        check_docs(docs, pele_spec=args.check_pele, layout=args.check_layout, syntax=args.check_mmdc, timeout=args.mmdc_timeout)
+        check_docs(
+            docs,
+            pele_spec=args.check_pele,
+            layout=args.check_layout,
+            column_px=args.column_px,
+            syntax=args.check_mmdc,
+            timeout=args.mmdc_timeout,
+        )
     )
     block_count = sum(len(d.blocks) for d in docs)
 

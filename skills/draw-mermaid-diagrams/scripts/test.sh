@@ -206,7 +206,7 @@ EOF
   chmod +x "$TMP/mm/mmdc"
   printf '```mermaid\nflowchart TB\n    A --> B\n```\n' >"$TMP/size.md"
   printf '```mermaid\nsequenceDiagram\n    A->>B: x\n```\n' >"$TMP/seq.md"
-  layout() { PATH="$TMP/mm:$PATH" SVG_W="$1" SVG_H="$2" python3 "$SCRIPT" "$3" --check-layout >"$TMP/layout.out"; }
+  layout() { w="$1" h="$2"; shift 2; PATH="$TMP/mm:$PATH" SVG_W="$w" SVG_H="$h" python3 "$SCRIPT" "$@" --check-layout >"$TMP/layout.out"; }
   layout 1200 1300 "$TMP/size.md" || { echo "FAIL: a readable diagram should pass" >&2; cat "$TMP/layout.out" >&2; exit 1; }
   if layout 1900 200 "$TMP/size.md" || ! grep -q 'layout-wide' "$TMP/layout.out"; then
     echo "FAIL: a diagram whose text shrinks below 9px should fail" >&2; exit 1
@@ -214,6 +214,20 @@ EOF
   if layout 600 1500 "$TMP/size.md" || ! grep -q 'layout-tall' "$TMP/layout.out"; then
     echo "FAIL: a flowchart taller than two screens should fail" >&2; exit 1
   fi
+  # 1300px 寬的圖在預設 800px 欄寬讀得了，欄寬改小就太擠；掛鉤收同一個參數
+  layout 1300 200 "$TMP/size.md" || { echo "FAIL: 1300px should fit the default column" >&2; exit 1; }
+  if layout 1300 200 "$TMP/size.md" --column-px 700 || ! grep -q 'layout-wide.*700px' "$TMP/layout.out"; then
+    echo "FAIL: --column-px should set the reading column" >&2; exit 1
+  fi
+  set +e
+  printf '{"tool_input":{"file_path":"%s"}}' "$TMP/size.md" |
+    PATH="$TMP/mm:$PATH" SVG_W=1300 SVG_H=200 python3 "$DIR/hook.py" --adapter claude --check-layout --column-px 700 >/dev/null 2>"$TMP/column-hook.err"
+  rc=$?
+  python3 "$SCRIPT" "$TMP/size.md" --check-layout --column-px 0 >/dev/null 2>"$TMP/column.err"
+  rc_zero=$?
+  set -e
+  [ "$rc" -eq 2 ] && grep -q "layout-wide" "$TMP/column-hook.err" || { echo "FAIL: hook should take --column-px ($rc)" >&2; exit 1; }
+  [ "$rc_zero" -eq 2 ] && grep -q "正整數" "$TMP/column.err" || { echo "FAIL: --column-px 0 should exit 2 ($rc_zero)" >&2; exit 1; }
   layout 600 3000 "$TMP/seq.md" || { echo "FAIL: a long sequence diagram is not layout-tall" >&2; exit 1; }
   set +e
   printf '{"tool_input":{"file_path":"%s"}}' "$TMP/size.md" |
@@ -231,6 +245,14 @@ EOF
   set -e
   [ "$rc" -eq 1 ] && grep -q "layout-wide" "$TMP/pele-layout.out" && [ ! -e "$TMP/mmdc.used" ] \
     || { echo "FAIL: Obsidian layout should be measured by Pele ($rc)" >&2; cat "$TMP/pele-layout.out" >&2; exit 1; }
+  # Pele 的預設欄寬是 Obsidian 的 700px，比 mmdc 的窄；--column-px 蓋過它
+  sed 's/0 0 2000 100/0 0 1300 100/' "$TMP/pele-stub.js" >"$TMP/pele-1300.js"
+  if python3 "$SCRIPT" "$TMP/size.md" --check-pele "$TMP/pele-1300.js" --check-layout >"$TMP/pele-column.out" \
+    || ! grep -q 'layout-wide.*700px' "$TMP/pele-column.out"; then
+    echo "FAIL: Pele should default to the 700px Obsidian column" >&2; cat "$TMP/pele-column.out" >&2; exit 1
+  fi
+  python3 "$SCRIPT" "$TMP/size.md" --check-pele "$TMP/pele-1300.js" --check-layout --column-px 800 >/dev/null \
+    || { echo "FAIL: --column-px should override the Pele default" >&2; exit 1; }
   # 知識庫裡沒給 --check-pele 的掛鉤（例如使用者層）不拿 mmdc 量，免得誤擋
   mkdir -p "$TMP/vault/.obsidian" "$TMP/vault/notes"
   cp "$TMP/size.md" "$TMP/vault/notes/size.md"

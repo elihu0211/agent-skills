@@ -18,6 +18,7 @@ import _doc_checker as dc
 import _mermaid_lint as ml
 
 CHECKER = Path(__file__).resolve().parent / "pele_check.js"
+COLUMN_PX = 700  # Obsidian「可讀行寬」的預設（CSS 變數 `--file-line-width`，1.15.1，2026-12-22 核對）
 VERSION = re.compile(r"\d+\.\d+\.\d+")  # 只收版本號：不讓設定檔帶進網址或 git 來源
 BUNDLE = Path("node_modules", "pele", "dist", "pele.global.js")
 HELP = "用 Obsidian 的繪圖引擎 Pele 解析每個 .md 區塊（需要 Node 20 以上）：給版本號（如 1.13.0，首次以 npm 下載）或打包檔路徑"
@@ -64,7 +65,9 @@ def bundle(spec: str) -> Path:
     return cache / BUNDLE
 
 
-def check(spec: str, blocks: list[tuple[str, int, str]], *, layout: bool = False) -> list[ml.Issue]:
+def check(
+    spec: str, blocks: list[tuple[str, int, str]], *, layout: bool = False, column_px: int = COLUMN_PX
+) -> list[ml.Issue]:
     """`blocks` 是 (檔名, 圍欄行號, 內容)；一個 Node 行程解析全部。`layout` 另量 Pele 排出的尺寸。"""
     if not blocks:
         return []
@@ -78,5 +81,5 @@ def check(spec: str, blocks: list[tuple[str, int, str]], *, layout: bool = False
         for f in result["failures"]
     ]
     for size in result["sizes"]:
-        issues.extend(ml.layout_issues(*blocks[size["index"]], size["viewBox"]))
+        issues.extend(ml.layout_issues(*blocks[size["index"]], size["viewBox"], column_px=column_px))
     return issues
