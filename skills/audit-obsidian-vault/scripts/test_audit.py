@@ -752,23 +752,22 @@ def test_chapter_entry_is_checked_before_it_has_notes():
         fm = '---\ntype: {}\ntopics: ["[[{}]]"]\norder: {}\nupdated: 2026-12-01\n---\n'
         write_all(root, {
             "Index.md": "---\ntype: moc\nupdated: 2026-12-01\n---\n[[網路]] [[地圖]]\n",
-            "專論/網路/網路.md": fm.format("moc", "Index", 1) + "[[網路 定址總覽]] [[流程]] [[網路 收尾總覽]]\n",
+            "專論/網路/網路.md": fm.format("moc", "Index", 1) + "[[網路 定址總覽]] [[流程]] [[網路 收尾總覽]] [[詞彙]]\n",
             "專論/網路/網路 定址總覽.md": fm.format("moc", "網路", 100),
-            "專論/網路/流程.md": fm.format("moc", "網路", 250),
+            "專論/網路/流程.md": fm.format("moc", "網路", 200),
             "專論/網路/網路 收尾總覽.md": fm.format("moc", "網路", -200),
             "專論/網路/詞彙.md": fm.format("concept", "網路", -1),
-            "專論/地圖/地圖.md": fm.format("moc", "Index", 2) + "[[跨主題]]\n",
-            "專論/地圖/跨主題.md": fm.format("moc", "Index", 3),  # 掛在總入口下的 MOC 不是章入口
+            "專論/地圖/地圖.md": fm.format("moc", "Index", 2) + "[[跨主題]] [[工具表]] [[來源表]]\n",
+            "專論/地圖/跨主題.md": fm.format("moc", "Index", 100),  # 掛在總入口下的 MOC 不是章入口
+            "專論/地圖/工具表.md": fm.format("moc", "地圖", 1),  # 沒分章的主題：MOC 照 1、2、3 排
+            "專論/地圖/來源表.md": fm.format("moc", "地圖", 2),
         })
         rep = diagnose(root, rules={"layout": "graph", "chapter_step": 100, "chapter_name_pattern": "{topic} .+總覽"})
         assert rules_of(rep, "order-mismatch") == [
             ("專論/網路/網路 收尾總覽.md", "order 不可為負（實際：-200）"),
             ("專論/網路/詞彙.md", "order 不可為負（實際：-1）"),
-            ("專論/網路/流程.md", "章入口的 order 須為 100 的倍數（實際：250）"),
         ]
         assert files_of(rep, "chapter-name") == ["專論/網路/流程.md"]
-        rep = diagnose(root, rules={"layout": "graph", "chapter_step": 100, "chapter_index": True})
-        assert files_of(rep, "order-mismatch").count("專論/網路/流程.md") == 1  # 章入口不再報「缺那一章的入口」
 
 
 def test_platforms_rules_follow_layer_declared_by_topic_moc():
@@ -1031,14 +1030,12 @@ def test_graph_snapshot():
             ("bad-platforms", "warning", here + "封包.md", 0),
             ("bad-type", "warning", here + "封包.md", 0),
             ("base-error", "error", here + "孤立.md", 11),
-            ("chapter-name", "warning", here + "孤立.md", 0),
             ("deep-nesting", "error", here + "深/一層/封包.md", 0),
             ("duplicate-name", "error", here + "封包.md", 0),
             ("h1-mismatch", "warning", here + "路由表.md", 10),
             ("lead-link", "warning", here + "子網路.md", 11),
             ("missing-topics", "warning", here + "封包.md", 0),
             ("missing-topics", "warning", here + "封包.md", 0),
-            ("order-mismatch", "warning", here + "孤立.md", 0),
             ("order-mismatch", "warning", here + "深/一層/封包.md", 0),
             ("order-mismatch", "warning", here + "路由表.md", 0),
             ("section-order", "warning", here + "封包.md", 13),

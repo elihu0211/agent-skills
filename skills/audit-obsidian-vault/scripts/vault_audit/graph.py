@@ -189,9 +189,11 @@ def _order_findings(graph: Graph, children: dict[str, list[str]]) -> Iterator[Au
     for rel in [rel for rel, order in orders.items() if order < 0]:
         yield warning("order-mismatch", rel, f"{key} 不可為負（實際：{orders.pop(rel)}）")
     under_topic = {kid for parent, kids in children.items() if graph.is_topic_moc(parent) for kid in kids}
-    chapters = {rel for rel in children.keys() | (under_topic & graph.mocs) if not graph.is_topic_moc(rel)}
+    # 剛建好的章入口還沒有子筆記，靠順序值認；沒分章的主題底下也會有 MOC，順序是 1、2、3
+    empty = {rel for rel in under_topic & graph.mocs if orders.get(rel, 0) >= step and orders[rel] % step == 0}
+    chapters = {rel for rel in children.keys() | empty if not graph.is_topic_moc(rel)}
     for parent in sorted(children.keys() | chapters):
-        kids = children.get(parent, [])  # 剛建好的章入口還沒有子筆記，一樣要查
+        kids = children.get(parent, [])
         if parent in chapters:
             yield from _chapter_findings(graph, parent, kids, orders)
         elif graph.rule["chapter_index"]:
