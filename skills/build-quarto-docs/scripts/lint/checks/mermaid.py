@@ -13,7 +13,7 @@ from lint.result import Finding, Result
 NAME = "mermaid"
 STAGE = "source"
 HINT = (
-    "  Mermaid 守門：改用 YAML frontmatter（look: neo），不寫死 theme／字色／背景色；"
+    "  Mermaid 守門：不寫死 theme／字色／背景色，顏色交給閱讀器的主題；"
     "每個 subgraph 加上 style <id> fill:transparent,stroke:<語意色>,stroke-width:1.5px。"
 )
 
