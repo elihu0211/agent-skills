@@ -60,19 +60,22 @@ def test_default_anomalies_add_up(deck: list[Page]) -> None:
 
 
 def test_default_request_follows_from_the_pilot(deck: list[Page]) -> None:
-    """請求的金額與回收期＝機台數 × 單價、試點每次省下的金額 × 兩線每月次數。"""
+    """請求的金額與回收期＝機台數 × 單價、試點每攔一次省下的金額 × 兩線每月次數；不是攔截省下的不算。"""
     _, cost = _find(deck, "chart", type="waterfall")
     before, *saved, after = cost["series"][0]["values"]
     assert before + sum(saved) == after
+    by_stop = -sum(v for name, v in zip(cost["categories"][1:-1], saved, strict=True) if name.endswith("攔截"))
     page, lines = _find(deck, "scatter")
     pilot = next(it for it in lines["items"] if it["label"].startswith("A 線"))
     first = [it for it in lines["items"] if it["kind"] == "green"]
     machines, stops = sum(it["x"] for it in first), sum(it["y"] for it in first)
-    per_stop = -sum(saved) / pilot["y"]
+    per_stop = by_stop / pilot["y"]
     budget = machines * 5  # 每台 5 萬元
     _says(page, f"改造{machines}台", f"每月可攔{stops}次")
     ask, _ = _find(deck, "timeline_diagram")
-    _says(ask, f"{budget}萬元", f"每次{per_stop:g}萬元", f"約{per_stop * stops:.0f}萬元")
+    _says(
+        ask, f"{budget}萬元", f"省{by_stop}萬元÷{pilot['y']}次≈每次{per_stop:.2f}萬元", f"約{per_stop * stops:.0f}萬元"
+    )
     assert 1.5 < budget / (per_stop * stops) < 2  # 「約兩個月回收」
     split = lines["split"]
     assert {it["label"] for it in lines["items"] if it["x"] < split[0] and it["y"] > split[1]} == {
@@ -98,6 +101,18 @@ def test_architecture_interface_counts() -> None:
     mesh, hub = (s["values"] for s in chart["series"])
     assert hub == [4, 5, 6] and mesh == [n * (n - 1) // 2 for n in hub]
     _says(page, f"{mesh[-1]}條", f"{hub[-1]}條")
+
+
+def test_architecture_gives_each_role_one_colour() -> None:
+    """同名的節點、步驟與底帶整份同一個語義色；`gray` 與 `white` 是中性，只在那一頁不強調。"""
+    kinds: dict[str, set[str]] = {}
+    for page in _pages("architecture"):
+        for _, kw in page["blocks"]:
+            for it in (*kw.get("nodes", ()), *kw.get("steps", ()), *kw.get("bands", ())):
+                if (kind := it.get("kind", "gray")) not in ("gray", "white"):
+                    kinds.setdefault(it["title"], set()).add(kind)
+    assert {"整合層", "統一庫存", "訂單系統"} <= kinds.keys()
+    assert not {title: ks for title, ks in kinds.items() if len(ks) > 1}
 
 
 def test_flowchart_days_and_forms_add_up() -> None:
@@ -190,6 +205,16 @@ def test_gallery_summary_repeats_the_evidence(gallery: list[Page]) -> None:
     for area, _, change, saving in table["rows"][1:]:
         assert change == effect[area]
         _says(page, f"{area}平均省{saving}萬元")
+
+
+def test_gallery_ordering_time_is_the_measured_one(gallery: list[Page]) -> None:
+    """推廣頁說店長花幾分鐘，就是成效頁量到的那個數字。"""
+    page, bench = _find(gallery, "bench_chart")
+    panel = next(g for g in bench["groups"] if "分鐘" in g["title"])
+    before, after = panel["values"]
+    _says(page, f"少花{before - after}分鐘", f"由{before}分縮到{after}分")
+    lanes, _ = _find(gallery, "swimlane")
+    _says(lanes, f"約{after}分鐘")
 
 
 def test_gallery_costs_add_up(gallery: list[Page]) -> None:

@@ -24,7 +24,7 @@ output-file: scan-proposal-demo
 # 層間箭頭預設雙向，link: down／up／none 改方向或不畫；兩欄的欄位對照寫 layout: mapping（見架構圖範本）。
 cover-figure:
   layers:
-  - {tag: L4, note: 雲端, title: 判定規則與主檔, sub: 全廠僅一份}
+  - {tag: L3, note: 雲端, title: 規則判定與事件紀錄, sub: 全廠僅一份}
   - {title: 內外網隔離, style: boundary}
   - tag: L3
     note: 廠內邊緣
@@ -284,9 +284,9 @@ slides:
       - {time: 第 1 月, title: 掃碼訓練, body: 作業員與班長}
       - {time: 第 2 月, kind: green, title: 規則校準, body: 依誤攔案例調整}
       - {time: 第 4 月, kind: solid_dark, title: 作業標準定版, body: 納入新人訓練}
-  - {block: banner, kind: green, title: 核准 C、F 線改造預算 100 萬元，約兩個月回收, body: 依 A 線每攔一次省 1.75 萬元估算，兩線每月可省約 61 萬元。}
-  source: 資料來源：A 線每月省 42 萬元 ÷ 24 次 ＝ 每次 1.75 萬元；兩線每月 35 次；示例數據
-  notes: 請核准 100 萬元。A 線每攔一次省 1.75 萬元，C、F 兩線每月 35 次，一個月約 61 萬元，不到兩個月回收。B、D 兩線第 3 月接續，E 線第 5 月再評估。
+  - {block: banner, kind: green, title: 核准 C、F 線改造預算 100 萬元，約兩個月回收, body: 依 A 線每攔一次省約 1.46 萬元估算，兩線每月可省約 51 萬元。}
+  source: 資料來源：A 線兩項攔截每月省 35 萬元 ÷ 24 次 ≈ 每次 1.46 萬元；兩線每月 35 次；示例數據
+  notes: 請核准 100 萬元。A 線每攔一次省約 1.46 萬元，C、F 兩線每月 35 次，一個月約 51 萬元，約兩個月回收；免補登省下的工時沒有算進來。B、D 兩線第 3 月接續，E 線第 5 月再評估。
 # 泳道：一步一格，lane 是第幾條泳道；edge 標這一步進來的線（green 正常、blocked 攔截），thesis 是圖下方的論證。
 - ref: 附錄
   title: 撞單在開工前就停下，主管只裁決例外
@@ -315,7 +315,7 @@ slides:
     col-w: [4, 4, 4]
     rows:
     - [推論, 目前的證據, 補上的時點]
-    - [他線每攔一次同樣省 1.75 萬元, 僅 A 線一個月的財務月報, 第一波滿一個月]
+    - [他線每攔一次同樣省 1.46 萬元, 僅 A 線一個月的財務月報, 第一波滿一個月]
     - [漏刷率可長期低於 2%, 連續兩週低於門檻, 第一波滿八週]
     - [斷網八小時資料不遺失, 試點期間最長斷網 40 分鐘, 第 2 月排定演練]
   source: 資料來源：A 線試點四週的掃碼事件與財務月報；示例數據
@@ -328,4 +328,4 @@ slides:
     items:
     - "International Society of Automation. (2013). Enterprise-control system integration — Part 3: Activity models of manufacturing operations management (ANSI/ISA-95.00.03-2013). ISA."
     - "International Society of Automation. (2025). Enterprise-control system integration — Part 1: Models and terminology (ANSI/ISA-95.00.01-2025). ISA."
-  notes: 分層與術語依循 ISA-95，封面縮影的 L1 到 L4 就是它的層級。
+  notes: 分層與術語依循 ISA-95。判定與過站都是製造營運（L3），一部分放雲端、一部分放廠內邊緣；L1、L2 是設備控制。

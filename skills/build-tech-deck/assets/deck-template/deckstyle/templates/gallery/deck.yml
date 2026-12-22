@@ -486,13 +486,13 @@ slides:
     - {name: 店長, sub: 每日}
     steps:
     - {lane: 0, kind: green, title: 更新模型, sub: 加入上週資料}
-    - {lane: 2, kind: dark, title: 確認訂貨, sub: 十分鐘內完成, edge-label: 建議量}
+    - {lane: 2, kind: dark, title: 確認訂貨, sub: 約 12 分鐘, edge-label: 建議量}
     - {lane: 1, kind: blue, title: 查看異常店, sub: 報廢逾 15%, edge-label: 每日結果}
     - {lane: 0, kind: amber, title: 檢討誤差, sub: 逐店調整, edge-label: 異常原因}
     thesis:
     - {kind: green, title: 日常由系統處理, badge: 系統, body: 店長只確認，不必逐項估算}
     - {kind: amber, title: 例外逐級上報, badge: 人工, body: 督導彙整原因，總部每週檢討}
-  notes: 總部每週更新模型，店長每天十分鐘確認，區督導只看報廢率超過 15% 的店，把原因帶回總部檢討。
+  notes: 總部每週更新模型，店長每天花約 12 分鐘確認，區督導只看報廢率超過 15% 的店，把原因帶回總部檢討。
 - ref: 推廣
   title: 本處負責模型與門市支援，雲端由供應商維運
   blocks:

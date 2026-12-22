@@ -4,7 +4,8 @@
 # 範例為虛構的連鎖倉儲，數字皆為示例。
 #
 # 規格只寫「誰在哪一格、誰連誰」，不寫寬度、色碼與線寬：
-# - 顏色：節點寫語義 kind，同一種角色整份用同一色（這裡訂單系統藍、倉儲系統靛、現場綠），其餘留 gray 或 white；
+# - 顏色：節點寫語義 kind，同一種角色整份用同一色（這裡訂單系統藍、倉儲系統靛、
+#   新建的整合層綠、現場墨色），其餘留 gray 或 white；
 #   並列的元件用同一色，不為了好看各給一色。
 # - 線條：邊寫 kind（forward 一般、green 標準或確定、dashed 候選或專屬、blocked 攔截）。
 # - 位置：col、row 從 0 起算；同一條水平線上的方框寫同一個 row。
@@ -51,7 +52,7 @@ slides:
     - {id: take, col: 0, row: 1, kind: green, title: 接收資料, sub: 驗證格式}
     - {id: match, col: 1, row: 1, kind: green, title: 比對品號, sub: 品號唯一}
     - {id: check, col: 2, row: 1, kind: green, title: 規則檢核, sub: 不符即退}
-    - {id: store, col: 3, row: 1, kind: blue, title: 統一庫存, sub: 各倉共用一份}
+    - {id: store, col: 3, row: 1, kind: green, title: 統一庫存, sub: 各倉共用一份}
     - {id: oms, col: 0, row: 2, kind: white, title: 訂單系統}
     - {id: wms, col: 1, row: 2, kind: white, title: 倉儲系統}
     - {id: tms, col: 2, row: 2, kind: white, title: 運輸系統}
@@ -194,13 +195,13 @@ slides:
     nodes:
     - {id: order, col: 0, row: 0, kind: blue, title: 訂單系統, sub: 客戶與交期}
     - {id: stock, col: 1, row: 0, kind: indigo, title: 倉儲系統, sub: 可用庫存}
-    - {id: check, col: 2, row: 0, kind: white, title: 品檢系統, sub: 抽驗結果}
+    - {id: truck, col: 2, row: 0, kind: white, title: 運輸系統, sub: 車次與載重}
     - {id: ship, col: 0, row: 1, col-span: 3, kind: green, title: 放行出貨, sub: 缺項一併列出}
     edges:
     - {from: order, to: ship}
     - {from: stock, to: ship}
-    - {from: check, to: ship}
-  notes: 訂單、庫存與抽驗三筆紀錄都齊了才放行。缺哪一項，畫面會一次列出來，不必來回查。
+    - {from: truck, to: ship}
+  notes: 訂單、庫存與車次三筆紀錄都齊了才放行。缺哪一項，畫面會一次列出來，不必來回查。
 # 跨角色交接：泳道的 edge-label 寫在「進到這一步」的箭頭上，說明交出去的是什麼；只寫在換泳道的步驟，第一步沒有。
 - ref: 運作
   title: 一張訂單交接四次，每次都留下可追溯紀錄
@@ -213,7 +214,7 @@ slides:
     steps:
     - {lane: 0, kind: blue, title: 接單, sub: 訂購 60 箱}
     - {lane: 1, kind: indigo, title: 排波次, sub: 合併三張單, edge-label: 出貨單↓}
-    - {lane: 2, kind: green, title: 揀貨封箱, sub: 逐箱掃碼, edge-label: 任務↓}
+    - {lane: 2, kind: dark, title: 揀貨封箱, sub: 逐箱掃碼, edge-label: 任務↓}
     - {lane: 1, kind: indigo, title: 彙整結果, sub: 完成 58 箱, edge-label: 實績↑}
     - {lane: 0, kind: blue, title: 扣帳補貨, sub: 缺 2 箱補單, edge-label: 回報↑}
   - block: note
@@ -282,12 +283,12 @@ slides:
     rows: 3
     col-headers: [集中運算, 三層系統, "", 資料流向]
     nodes:
-    - {id: cloud, col: 0, row: 0, row-span: 3, kind: gray, title: 整合層, sub: "跨倉資料集中\n統一品號與庫存"}
+    - {id: cloud, col: 0, row: 0, row-span: 3, kind: green, title: 整合層, sub: "跨倉資料集中\n統一品號與庫存"}
     - {id: plan, col: 1, row: 0, col-span: 2, kind: blue, title: 訂單系統, sub: 訂單與庫存計畫}
     - {id: run, col: 1, row: 1, col-span: 2, kind: indigo, title: 倉儲系統, sub: 波次、儲位與揀貨}
-    - {id: site, col: 1, row: 2, col-span: 2, kind: green, title: 設備控制, sub: 輸送帶、堆高機與感測器}
+    - {id: site, col: 1, row: 2, col-span: 2, kind: dark, title: 設備控制, sub: 輸送帶、堆高機與感測器}
     - {id: down, col: 3, row: 0, row-span: 3, shape: arrow-down, kind: blue, title: 計畫, sub: "指令\n向下"}
-    - {id: up, col: 3, row: 0, row-span: 3, shape: arrow-up, kind: green, title: 實績, sub: "資料\n向上"}
+    - {id: up, col: 3, row: 0, row-span: 3, shape: arrow-up, kind: dark, title: 實績, sub: "資料\n向上"}
     pyramid: [plan, run, site]
     edges:
     - {from: cloud, to: plan, kind: dashed, arrow: both}
@@ -323,12 +324,12 @@ slides:
     tiers:
     - name: 應用
       sub: 本處維運
-      kind: blue_fill
+      kind: green_fill
       title: 整合層與戰情看板
       body: [品號比對、規則檢核、統一庫存]
     - name: 平台
       sub: 本處維運
-      kind: blue_fill
+      kind: green_fill
       title: 資料庫與排程
       body: [每日備份、版本更新]
     - name: 基礎設施
