@@ -1,10 +1,10 @@
 # 品牌：色票、字型與 TikZ
 
-Quarto 只會把品牌（brand.yml）套到 HTML 與 Typst 輸出，LaTeX 輸出不會自動套用。濾鏡 `assets/filters/brand-latex.lua` 在編譯時補上這一段，所以色碼與字型名稱只寫在品牌檔。濾鏡的值取自 Quarto 已解析的品牌（`quarto.brand`），這個介面的 light／dark 寫法要 Quarto 1.7 以上（2026-12-02 核對 quarto-cli 原始碼：最後一版 1.6 的 v1.6.43 只有單一引數的 `get_color(name)`，第一版 1.7 的 v1.7.29 起是 `get_color(brandMode, name)`）。
+Quarto 只會把品牌（brand.yml）套到 HTML 與 Typst 輸出，LaTeX 輸出不會自動套用。濾鏡 `assets/filters/brand-latex.lua` 在編譯時補上這一段，所以色碼與字型名稱只寫在品牌檔。濾鏡的值取自 Quarto 已解析的品牌（`quarto.brand`），它的 `get_color(brandMode, name)` 要 Quarto 1.7 以上（2026-12-02 核對 quarto-cli 原始碼）。
 
 ## 品牌檔在哪
 
-濾鏡、`doctor.py` 與 `brand-source` 檢查用同一條找法，順序同 Quarto（2026-12-02 於 Quarto 1.11.9 實測）：
+濾鏡、`doctor.py` 與 `brand-source` 檢查用同一條找法，順序同 Quarto（2026-12-02 實測）：
 
 1. `_quarto.yml` 頂層的 `brand`；
 2. `_quarto.yml` 的 `project.brand`；
@@ -40,7 +40,7 @@ typography:
 - 文件或設定自己寫了某個欄位，就照它的；濾鏡只填沒寫的欄位。
 - **中文粗體**：濾鏡填中文字型時，也把 `CJKoptions` 設為 `BoldFont=* Bold`，fontspec 會把 `*` 換成各自的家族名稱。不指名時 XeTeX 自己挑粗體字重：Noto Sans CJK TC 不指名時，粗體取到 Black（2026-12-02 於 macOS、TinyTeX 的 XeLaTeX 實測，以 pdffonts 看嵌入的字型；其他系統未實測）。字型沒有「<家族> Bold」這個字重時，`doctor.py` 會點名；這時在 `_quarto.yml` 自己寫 `CJKoptions`。
 - 字型組只有一個（英數也用那套中文字型）時，英數的粗體同樣指名「<家族> Bold」（`mainfontoptions`、`sansfontoptions`）；英數另寫一套字型的，照它自己的字重選擇。
-- Quarto 1.11 的 LaTeX 範本只讀 `CJKoptions`（套到全部中文字型），`CJKmainfontoptions` 這類鍵會被默默忽略（2026-12-01 於 Quarto 1.11.9 核對 `font-settings.latex`）。
+- 中文字型的選項只有 `CJKoptions` 一個鍵（套到全部中文字型）；Quarto 的 LaTeX 範本不讀 `CJKmainfontoptions` 這類鍵，寫了也不會報錯（2026-12-22 讀 Quarto 1.11.9 的 `font-settings.latex`；1.11.10 沒有改這個檔）。
 - 字型必須裝在編譯的那台機器上。可變字型（variable font）可能套不上粗體：Source Sans 3 的可變字型版（`SourceSans3[wght].ttf`）在 XeLaTeX 裡的粗體仍印成 Regular（2026-12-02 於 macOS、TinyTeX 的 XeLaTeX 實測），裝靜態字重就沒有這個問題。
 
 ## 色票

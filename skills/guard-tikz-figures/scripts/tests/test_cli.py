@@ -7,7 +7,8 @@ from pathlib import Path
 
 import check
 from conftest import FIXTURES, run_json, run_text
-from tikz_guard.rules import POS_NEAR_ARROW, static_issues
+from tikz_guard.rules import static_issues
+from tikz_guard.settings import tolerances
 from tikz_guard.source import parse_pragma, scan_latex, scan_qmd
 
 
@@ -94,17 +95,20 @@ def _figure(code: str):
 def test_allow_applies_only_to_valid_names_and_needs_reason():
     fig = _figure("% tikz-guard: allow abs-coord\n\\begin{tikzpicture}\\node at (0,0) {A};\\end{tikzpicture}")
     assert fig.allow == {"abs-coord"}
-    assert [i.rule for i in static_issues(fig)] == ["invalid-allow", "abs-coord"]
-    assert [i.rule for i in check.figure_issues(fig, {}, None)] == ["invalid-allow"]
+    assert [i.rule for i in static_issues(fig, tolerances())] == ["invalid-allow", "abs-coord"]
+    assert [i.rule for i in check.figure_issues(fig, {}, check.parse_args(["x.tex"]))] == ["invalid-allow"]
 
 
-def test_pos_near_arrow_threshold():
-    def flagged(pos: str) -> bool:
+def test_pos_near_arrow_includes_the_limit():
+    tol = tolerances()
+
+    def flagged(pos: float | str) -> bool:
         fig = _figure(f"\\begin{{tikzpicture}}\\draw (a) -- node[pos={pos}] {{x}} (b);\\end{{tikzpicture}}")
-        return any(i.rule == "pos-near-arrow" for i in static_issues(fig))
+        return any(i.rule == "pos-near-arrow" for i in static_issues(fig, tol))
 
-    assert POS_NEAR_ARROW == 0.85
-    assert [flagged(p) for p in ("0.5", "0.84", "0.85", "0.851", ".9", "1")] == [False, False, True, True, True, True]
+    limit = tol.pos_near_arrow
+    assert [flagged(p) for p in (0.5, round(limit - 0.01, 3), limit, round(limit + 0.01, 3), ".9", 1)] == [
+        False, False, True, True, True, True]
 
 
 def test_bare_tikzpicture_in_qmd_warns(capsys, tmp_path):

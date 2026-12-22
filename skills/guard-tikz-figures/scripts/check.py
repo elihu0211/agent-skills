@@ -8,7 +8,7 @@
   節點互壓或太近｜連線穿過兩端以外的節點｜邊標籤壓到節點、其他標籤或箭頭｜字超出節點外形｜
   兩條連線有一段疊在一起｜（指定 --max-width 時）圖寬超過上限。
 另讀原始碼擋下數值絕對座標、落在箭頭上的 pos 與寫錯的放行註記（--static-only 只跑這些，不必編譯）。
-規則與修法見 ../references/rules.md；實作依職責分在 tikz_guard/。
+規則與修法見 ../references/rules.md，容差見 ../assets/tolerances.yml；實作依職責分在 tikz_guard/。
 
 用法：
   uv run check.py docs/                         遞迴檢查目錄下含 tikzpicture 的 .qmd／.tex
@@ -27,7 +27,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import re
 import sys
 from pathlib import Path
 
@@ -37,27 +36,19 @@ from tikz_guard.build import compile_batch
 from tikz_guard.context import Context, latex_context, quarto_context
 from tikz_guard.measure import measure_pdf
 from tikz_guard.quarto import project_root
+from tikz_guard.report import issue_line, omitted_line
 from tikz_guard.rules import Issue, lint, static_issues
 from tikz_guard.scene import classify
+from tikz_guard.settings import PROJECT_FILE, Length, tolerances
 from tikz_guard.source import Figure, find_sources, scan_file
 from tikz_guard.toolchain import EnvError
 
 
-class Length(float):
-    """命令列的長度（pt、bp、mm、cm、in）；值是 PDF 點，str() 保留使用者寫的樣子。"""
-
-    def __new__(cls, text: str):
-        m = re.fullmatch(r"\s*([0-9]*\.?[0-9]+)\s*(pt|bp|mm|cm|in)?\s*", text)
-        if not m:
-            raise argparse.ArgumentTypeError(f"看不懂長度 {text!r}（例：16cm、2pt）")
-        unit = m.group(2) or "pt"
-        value = float(m.group(1)) * {"pt": 72 / 72.27, "bp": 1, "mm": 72 / 25.4, "cm": 72 / 2.54, "in": 72}[unit]
-        obj = super().__new__(cls, value)
-        obj.text = f"{m.group(1)}{unit}"
-        return obj
-
-    def __str__(self) -> str:
-        return self.text
+def length(text: str) -> Length:
+    try:
+        return Length(text)
+    except ValueError as e:
+        raise argparse.ArgumentTypeError(str(e)) from e
 
 
 def measure(sources: list[Path], args) -> tuple[list[Figure], dict, list[str], int]:
@@ -118,11 +109,12 @@ def _figure_key(ctx: Context, fig: Figure) -> str:
 
 def figure_issues(fig: Figure, result: dict, args) -> list[Issue]:
     """一張圖的問題：靜態規則，加上量得到時的幾何規則；放行註記列出的規則不報。"""
-    issues = static_issues(fig)
+    tol = tolerances(fig.file, min_gap=args.min_gap, max_width=args.max_width)
+    issues = static_issues(fig, tol)
     if "error" in result:
         issues.append(Issue("compile", f"這張圖編譯失敗：{result['error']}"))
     elif "raw" in result:
-        issues += lint(classify(result["raw"]), args.min_gap, args.max_width)
+        issues += lint(classify(result["raw"], tol), tol)
     return [i for i in issues if i.rule not in fig.allow]
 
 
@@ -156,9 +148,10 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     ap.add_argument("--preamble", type=Path, action="append", default=[], metavar="FILE",
                     help="latex 模式的前置檔，可重複；也可以是一份完整文件（取 \\begin{document} 之前）")
     ap.add_argument("--engine", help="TeX 引擎名稱或路徑（預設：quarto 模式沿用專案設定，latex 模式 xelatex）")
-    ap.add_argument("--min-gap", type=Length, default=Length("2pt"), metavar="LEN",
-                    help="節點之間的最小間距（預設 2pt）")
-    ap.add_argument("--max-width", type=Length, metavar="LEN", help="圖寬上限，例如 16cm（預設不檢查）")
+    base = tolerances()
+    ap.add_argument("--min-gap", type=length, metavar="LEN",
+                    help=f"節點之間的最小間距（預設 {base.min_gap}）；全部容差可由專案的 {PROJECT_FILE} 覆寫")
+    ap.add_argument("--max-width", type=length, metavar="LEN", help="圖寬上限，例如 16cm（預設不檢查）")
     ap.add_argument("--json", action="store_true", help="以單一 JSON 物件輸出（ok、issues、warnings 與計數）")
     ap.add_argument("--limit", type=int, default=30, metavar="N", help="最多列出幾個問題（預設 30；0 表示全部）")
     ap.add_argument("--timeout", type=int, default=300, metavar="SEC", help="每次 quarto／TeX 執行的時限（預設 300 秒）")
@@ -204,10 +197,9 @@ def main(argv: list[str] | None = None) -> int:
         for w in report["warnings"]:
             print(f"! {w}", file=sys.stderr)
         for i in shown:
-            tag = f" {i['label']}" if i["label"] else ""
-            print(f"✗ {i['file']}:{i['line']}{tag} [{i['rule']}] {i['message']}", file=sys.stderr)
+            print(f"✗ {issue_line(i)}", file=sys.stderr)
         if report["omitted"]:
-            print(f"… 另有 {report['omitted']} 個問題未列出（--limit 0 列出全部）", file=sys.stderr)
+            print(omitted_line(report["omitted"]), file=sys.stderr)
         if issues:
             bad = len({(i["file"], i["line"]) for i in issues})
             print(f"✗ {summary}：{bad} 張有問題，共 {len(issues)} 個", file=sys.stderr)

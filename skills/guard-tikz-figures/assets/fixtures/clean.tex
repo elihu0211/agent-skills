@@ -2,41 +2,68 @@
 \input{styles.tex}
 \begin{document}
 
-% 流程圖：外框（fit）、外框內的標題字、從外面接進外框成員的線、
-% 註記與 leader 虛線、壓在自己線上的白底標籤、菱形、轉折線與傾斜標籤。
+% 每張圖都要通過：各放一組容易被誤判成壓疊的畫法。
+
+% 流程圖：外框（fit）與外框裡的標題字、從框外接進成員的線、註記的 leader 虛線、
+% 壓在自己線上的白底標籤、折線上的標籤、傾斜的標籤。
 % expect: none
 \begin{tikzpicture}[node distance=12mm and 16mm]
-  \node[box] (start) {Receive};
-  \node[decision, below=of start] (ok) {Complete?};
-  \node[box, below=of ok] (review) {Review\\in depth};
-  \node[box, left=of ok] (fix) {Ask for\\corrections};
-  \node[box, right=of review] (done) {Approve};
-  \node[annot, right=of start] (note) {Checked\\daily};
+  \node[box] (receive) {Receive};
+  \node[decision, below=of receive] (complete) {Complete?};
+  \node[box, below=17mm of complete] (review) {Review\\in depth};
+  \node[box, left=of complete] (correct) {Ask for\\corrections};
+  \node[box, right=of review] (approve) {Approve};
+  \node[annot, right=of receive] (note) {Checked\\daily};
   \begin{scope}[on background layer]
-    \node[region, fit=(review)(done), inner ysep=14pt] (stage) {};
+    \node[region, fit=(review)(approve), inner ysep=14pt] (stage) {};
   \end{scope}
   \node[font=\scriptsize\bfseries, anchor=north west] at (stage.north west) {Stage 2};
-  \draw[flow] (start) -- (ok);
-  \draw[flow] (ok) -- node[lab] {yes} (review);
-  \draw[flow] (ok) -- node[lab, above] {no} (fix);
-  \draw[flow] (fix) |- node[lab, pos=0.25, left] {resubmit} (start);
-  \draw[flow] (review) -- node[lab, above] {pass} (done);
-  \draw[leader] (note) -- (start);
-  \draw[flow] (note) -- node[lab, sloped] {daily check} (done);
+  \draw[flow] (receive) -- (complete);
+  \draw[flow] (complete) -- node[lab] {yes} (review);
+  \draw[flow] (complete) -- node[lab, above] {no} (correct);
+  \draw[flow] (correct) |- node[lab, pos=0.25, left] {resubmit} (receive);
+  \draw[flow] (review) -- node[lab, above] {pass} (approve);
+  \draw[leader] (note) -- (receive);
+  \draw[flow] (note) -- node[lab, sloped] {daily check} (approve);
 \end{tikzpicture}
 
-% 同一接點分岔與匯流（共用線段是刻意的）、預設的 -> 箭頭、double 線、無框的節點旁註。
+% 匯流排：同一接點分岔、匯入同一接點的共用線段是刻意的；double 線畫兩次只算一條；沒有框的旁註。
 % expect: none
 \begin{tikzpicture}[node distance=10mm and 14mm]
-  \node[box] (src) {Source};
-  \node[box, below left=of src] (l) {Left};
-  \node[box, below right=of src] (r) {Right};
-  \node[box, below=24mm of src] (sink) {Sink};
-  \draw[->] (src.south) -- ++(0,-5mm) -| (l.north);
-  \draw[->] (src.south) -- ++(0,-5mm) -| (r.north);
-  \draw[->, double] (l.south) |- (sink.west);
-  \draw[->] (r.south) |- (sink.east);
-  \node[font=\scriptsize, above=1mm of src] {entry point};
+  \node[box] (source) {Source};
+  \node[box, below left=of source] (left) {Shard A};
+  \node[box, below right=of source] (right) {Shard B};
+  \node[box, below=24mm of source] (sink) {Merge};
+  \draw[->] (source.south) -- ++(0,-5mm) -| (left.north);
+  \draw[->] (source.south) -- ++(0,-5mm) -| (right.north);
+  \draw[->, double] (left.south) |- (sink.west);
+  \draw[->] (right.south) |- (sink.east);
+  \node[font=\scriptsize, above=1mm of source] {hash on order id};
+\end{tikzpicture}
+
+% 序列圖：生命線是沒有箭頭的虛線，被 activation 與 note 蓋住是慣例；訊息線會跨過生命線。
+% expect: none
+\begin{tikzpicture}[node distance=26mm]
+  \node[box] (user) {User};
+  \node[box, right=of user] (web) {Web};
+  \node[box, right=of web] (db) {Database};
+  \foreach \actor in {user, web, db} \draw[lifeline] (\actor.south) -- ++(0,-42mm);
+  \node[activation, below=8mm of web, minimum height=26mm] (work) {};
+  \node[annot, below=2mm of db] {primary};
+  \draw[flow] ([yshift=-12mm]user.south) -- node[lab, above] {submit order} ([yshift=-12mm]user.south -| work.west);
+  \draw[flow] ([yshift=-18mm]web.south -| work.east) -- node[lab, above] {insert row} ([yshift=-18mm]db.south);
+  \draw[flow, dashed] ([yshift=-30mm]web.south -| work.west) -- node[lab, above] {receipt} ([yshift=-30mm]user.south);
+\end{tikzpicture}
+
+% 記號：編號圓圈是帶字的小節點，線上的圓點是箭頭類的記號；ultra thick 的 -> 箭頭有 9pt，仍是箭頭不是線。
+% expect: none
+\begin{tikzpicture}[node distance=14mm]
+  \node[draw, circle, inner sep=1.5pt, font=\scriptsize] (one) {1};
+  \node[box, right=3mm of one] (extract) {Extract};
+  \node[box, right=of extract] (load) {Load};
+  \node[draw, ellipse, right=of load] (report) {Report};
+  \draw[->, ultra thick] (extract) -- (load);
+  \draw[-{Circle}, thick] (load) -- (report);
 \end{tikzpicture}
 
 \end{document}

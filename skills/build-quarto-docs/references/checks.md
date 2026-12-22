@@ -23,7 +23,7 @@
 | 名稱 | 層 | 守什麼 | 前提（不成立就略過） |
 | --- | --- | --- | --- |
 | `links` | source | Markdown 連結、include 與 `\href` 的相對路徑指向存在的檔案；展示用路徑（`\texttt{}`、行內程式碼裡的 `.qmd`／`.md`）可相對任一上層或文件庫；連結文字等於目標 `title`（可省略開頭短代號）；`§N` 是目標實有的節 | 無 |
-| `forbidden-chars` | source | xelatex＋中文字型印不出的字元（○、圓圈數字） | 無 |
+| `forbidden-chars` | source | 西文與中文字型多半都缺的字元（○、圓圈數字、狀態 emoji）；不需要字型就能查，沒有品牌檔的專案與沒裝字型的 CI 靠它 | 無 |
 | `glyph-coverage` | source | 每個字元都在 XeLaTeX 會交給它的品牌字型裡：照 xeCJK 預設分類分給英數或中文字型，正文、標題、程式碼各用 `base`、`headings`、`monospace`；書目檔會印出的欄位一併比對（LaTeX 重音巨集先轉成 Unicode）；數學式、註解與圖表圍欄不算 | 專案有品牌檔且寫了 `typography.base`，品牌字型裝在這台機器 |
 | `punctuation` | source | 中文字後緊接的 `, ; : (` 用全形；`.md` 的程式碼不算 | 無 |
 | `section-numbering` | source | `## N.` 連續不重複、順序正確；`\ref`／`\cref` 與 Quarto 交叉引用（`@sec-x`、`@fig-x` 等）都有錨點；散文 `§N` 與短代號 `\texttt{03-05} §4` 指到實有的節（短代號可跨庫） | 無 |
@@ -40,15 +40,14 @@
 不適用的檢查寫進該庫的 `doc-lint.skip`。`skip` 裡寫了不存在的檢查名稱，回結束碼 2，不會默默忽略。
 
 - **錨點的範圍**：交叉引用以同一份 PDF 為範圍。主檔 include 進來的片段與主檔彼此引用得到；沒 include 某個片段的文件引用它的錨點，算懸空。錨點可以是 `\label{}`、Pandoc 屬性 `{#id}`（標題、區塊、圖、表、式），或程式碼區塊的 `{#lst-x}` 與 `#| label: fig-x`。
-- **書目的範圍**：照 Quarto 的合併方式，專案 `_quarto.yml`、各層 `_metadata.yml` 與文件 frontmatter 的 `bibliography` 串在一起（各自相對宣告處的目錄，清單裡每一份都算）；文件自己 frontmatter 的書目只算那份文件的（2026-12-02 於 Quarto 1.11.9 以 `quarto inspect` 與實際編譯核對）。
-- **Quarto 交叉引用的型別**：`fig`、`tbl`、`lst`、`eq`、`sec`、callout（`nte`、`wrn`、`cau`、`tip`、`imp`）、定理類（`thm`、`lem`、`cor`、`prp`、`cnj`、`def`、`exm`、`exr`、`alg`）與證明類（`prf`、`rem`、`sol`）。`@` 接這些前綴的是交叉引用、不是文獻（2026-12-02 於 Quarto 1.11.9 核對 `share/filters/main.lua` 的 `valid_ref_types()`）。`crossref.custom` 自訂的型別不在內。
+- **書目的範圍**：照 Quarto 的合併方式，專案 `_quarto.yml`、各層 `_metadata.yml` 與文件 frontmatter 的 `bibliography` 串在一起（各自相對宣告處的目錄，清單裡每一份都算）；文件自己 frontmatter 的書目只算那份文件和它 include 的片段（2026-12-22 以實際編譯核對）。片段印在幾份文件裡，就要在每一份都查得到。
+- **Quarto 交叉引用的型別**：Quarto 內建的（圖表、式、節、callout、定理與證明類），加上專案、庫或文件以 `crossref.custom` 自訂的 `key`；文件宣告的也適用於它 include 的片段。`@` 接這些前綴的是交叉引用、不是文獻。內建清單在 `scripts/lint/quarto_facts.py`，測試會拿它和安裝的 Quarto 比對。
 
 ## 產物層怎麼找 PDF
 
-- **適用的庫**：最近一層寫了 `format` 的設定決定庫的輸出格式（Quarto 不把上層的格式清單疊上來），其中有 `pdf` 才驗；引擎取最近的 `pdf-engine`，沒寫就是 Quarto 的預設 lualatex（2026-12-02 於 Quarto 1.11.9 核對 `share/schema/document-options.yml` 與 `quarto inspect`）。只看專案與目錄層的設定，文件 frontmatter 自己改的格式不算。
+- **適用的庫**：最近一層寫了 `format` 的設定決定庫的輸出格式（Quarto 不把上層的格式清單疊上來），其中有 `pdf` 才驗；引擎取最近的 `pdf-engine`，沒寫就是 Quarto 的預設（`scripts/lint/quarto_facts.py`，同樣由測試比對）。只看專案與目錄層的設定，文件 frontmatter 自己改的格式不算。
 - **位置**：`project.output-dir`（沒寫就在來源旁）加上來源相對專案根的路徑；frontmatter 的 `output-file` 會改檔名。名稱以 `_` 開頭的片段不會單獨編譯，它的內容出現在 include 它的文件裡。沒人 include 的片段回 2，因為沒有 PDF 可驗。PDF 沒產出或比來源舊時也回 2：拿過期的產物驗，全綠也不算數。
-- **接在 post-render 時**：Quarto 把這次編出的檔案列在環境變數 `QUARTO_PROJECT_OUTPUT_FILES`（[Quarto 文件](https://quarto.org/docs/projects/scripts.html)，2026-12-02 核對並於 Quarto 1.11.9 實測）。有這個變數時，產物層只驗列在裡面的 PDF，這次沒編到的庫標為略過；只編一份文件時，別份還沒編不會讓 render 失敗。Quarto 改用檔案傳清單（`QUARTO_USE_FILE_FOR_PROJECT_OUTPUT_FILES`）時沒有這個變數，就照常驗全部。
-
+- **接在 post-render 時**：Quarto 把這次編出的檔案列在環境變數 `QUARTO_PROJECT_OUTPUT_FILES`（[Quarto 文件](https://quarto.org/docs/projects/scripts.html)，2026-12-22 核對）。有這個變數時，產物層只驗列在裡面的 PDF，這次沒編到的庫標為略過；只編一份文件時，別份還沒編不會讓 render 失敗。Quarto 改用檔案傳清單（`QUARTO_USE_FILE_FOR_PROJECT_OUTPUT_FILES`）時沒有這個變數，就照常驗全部。
 - **要的工具**：`pdftotext`；`layout` 另用同屬 poppler 的 `pdfinfo` 讀頁面旋轉角度。
 
 ## 設定

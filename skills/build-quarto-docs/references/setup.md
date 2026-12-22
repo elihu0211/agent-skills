@@ -51,8 +51,8 @@ doc-lint:                         # 專案層的守門設定，全部可省略
 
 - Quarto 會把 `include-in-header` 的內容串在一起，`_metadata.yml` 寫的會接在專案的後面，不會取代它。把技能的兩個檔放在根 `_quarto.yml`，各庫只加自己需要的套件。
 - `_metadata.yml` 裡的相對路徑以那個目錄為基準解析。所以技能資產的路徑寫在根 `_quarto.yml`，各庫不再寫一次。
-- 沒寫 `pdf-engine` 時 Quarto 用 lualatex；中文文件要 XeLaTeX 就明寫 `pdf-engine: xelatex`。
-- 書目樣式 `assets/csl/` 取自 [citation-style-language/styles](https://github.com/citation-style-language/styles)（CC BY-SA 3.0）。2026-12-02 與上游 master 比對：`chicago-author-date.csl` 與最後改它的提交 `1aaf551f864d50e875a617b4faf2bf5da30f3f15`（2026-04-14）位元相同；`apa.csl` 的內容與最後改它的提交 `3c6698d791a83016d699f50cbbea857f6ee3d2f8`（2026-10-02）相同，只有 `<updated>` 不同（本檔 2026-10-02T20:29:11，上游 2026-02-07）。
+- `pdf-engine: xelatex` 要明寫：Quarto 沒寫時用的不是 XeLaTeX，而品牌濾鏡、TikZ 樣式與 `glyph-coverage` 都照 XeLaTeX＋xeCJK 做。
+- 書目樣式 `assets/csl/` 逐位元取自 [citation-style-language/styles](https://github.com/citation-style-language/styles)（CC BY-SA 3.0），2026-12-22 核對與 master 相同。重查：`curl -fsSL https://raw.githubusercontent.com/citation-style-language/styles/master/apa.csl | cmp - <技能目錄>/assets/csl/apa.csl`（另一份換檔名）；要改樣式就複製到專案裡改，`csl` 指向自己的那份。
 
 ## 文件庫的 `_metadata.yml`
 
@@ -77,78 +77,44 @@ doc-lint:
 
 ## 守門的接法
 
-建議分三層接線，皆可獨立使用且不綁定單一廠商：
+三層各自獨立，都呼叫同一套檢查：
 
-1. **Quarto 原生 `post-render`（完全跨平台、不依賴 AI 宿主）**：在專案根 `_quarto.yml` 的 `project:` 底下掛產物層檢查，每次 `quarto render` 結束自動驗證 PDF：
+1. **編完驗 PDF（Quarto 的 `post-render`）**：在專案根 `_quarto.yml` 的 `project:` 底下掛產物層檢查：
 
-```yaml
-project:
-  type: default
-  output-dir: _output
-  post-render:
-    - "uv run --quiet --no-project .agents/skills/build-quarto-docs/scripts/doclint.py --stage pdf ."
-```
+   ```yaml
+   project:
+     type: default
+     output-dir: _output
+     post-render:
+       - "uv run --quiet --no-project .agents/skills/build-quarto-docs/scripts/doclint.py --stage pdf ."
+   ```
 
-post-render 失敗會讓整次 `quarto render` 失敗，且只驗這次編出的 PDF（依 `QUARTO_PROJECT_OUTPUT_FILES`，見 [checks.md](checks.md#產物層怎麼找-pdf)）。
+   檢查沒過會讓整次 `quarto render` 失敗；只驗這次編出的 PDF（見 [checks.md](checks.md#產物層怎麼找-pdf)）。
 
-2. **Git / CI（pre-commit / pre-push）**：
+2. **push 前驗來源（Git／CI）**：pre-commit 框架的設定如下；不用它時，在 `.githooks/pre-push`（`git config core.hooksPath .githooks`）執行同一個 `entry` 並給路徑 `.`。
 
-```yaml
-repos:
-  - repo: local
-    hooks:
-      - id: doclint
-        name: 文件守門（來源層）
-        entry: uv run --quiet --no-project .agents/skills/build-quarto-docs/scripts/doclint.py
-        language: system
-        files: \.(qmd|md|bib)$|(^|/)_(metadata|quarto)\.ya?ml$|(^|/)_brand\.ya?ml$
-        require_serial: true
-        stages: [pre-push]
-```
+   ```yaml
+   repos:
+     - repo: local
+       hooks:
+         - id: doclint
+           name: 文件守門（來源層）
+           entry: uv run --quiet --no-project .agents/skills/build-quarto-docs/scripts/doclint.py
+           language: system
+           files: \.(qmd|md|bib)$|(^|/)_(metadata|quarto)\.ya?ml$|(^|/)_brand\.ya?ml$
+           require_serial: true
+           stages: [pre-push]
+   ```
 
-不用 pre-commit 時，也可在 `.githooks/pre-push`（`git config core.hooksPath .githooks`）呼叫 `uv run --quiet --no-project .agents/skills/build-quarto-docs/scripts/doclint.py .`。
-
-3. **AI 編輯器即時 Hook（選用，支援 Claude Code／Grok Build（原 Cursor）／Gemini CLI／Antigravity CLI）**：
-
-- Claude Code（`.claude/settings.json`）：`PostToolUse` / `Stop` 執行 `uv run --quiet --no-project "$CLAUDE_PROJECT_DIR"/.agents/skills/build-quarto-docs/scripts/hook.py --adapter claude [--stop]`
-- Grok Build（`.grok/hooks/build-quarto-docs.json`）：事件在 `host-hook.json`。`python scripts/host_hooks.py install --skill build-quarto-docs --root <專案>` 寫入 `PostToolUse` 與 `Stop`，`--adapter claude`
-- Gemini CLI（`.gemini/settings.json`）：`AfterTool` / `AfterAgent` 執行 `uv run --quiet --no-project "$GEMINI_PROJECT_DIR"/.agents/skills/build-quarto-docs/scripts/hook.py --adapter gemini [--stop]`
-
-路徑以專案安裝（`.agents/skills/build-quarto-docs`）為例：`$CLAUDE_PROJECT_DIR`、`$CURSOR_PROJECT_DIR`、`$GEMINI_PROJECT_DIR` 由宿主帶入專案根目錄，agent 切到子目錄也找得到 hook；全域安裝改成 `$HOME/.agents/skills/build-quarto-docs`。
-
-hook 只要有檢查查到違規就擋下，即使另有檢查跑不起來；只有跑不起來而沒有違規時改為提醒。改到 `.bib` 時檢查整個專案的文件庫。
-
-Antigravity CLI 用 `.agents/hooks.json`：指令的工作目錄是 `hooks.json` 所在的 `.agents/`，路徑從那裡起算；全域設定 `~/.gemini/config/hooks.json` 改寫 `"$HOME"/.agents/skills/build-quarto-docs/scripts/hook.py`。最上層鍵是 hook 的名稱，多個技能可併在同一個檔案。`timeout` 以秒計、預設 30。hook 跑不起來（找不到指令、逾時、非零結束碼）時 Antigravity 一律放行。`PostToolUse` 沒有附加脈絡的欄位：檢查沒過時，回饋訊息會取代那次工具結果（開頭註明工具已執行）；通過時不回內容，執行環境問題只寫到 stderr。`Stop` 沒過時以 `decision: continue` 要 agent 續跑；已續跑過一次、使用者取消、出錯或超過上限時不阻擋。一個 hook 要求續跑後，排在它後面的 `Stop` hook 這次不執行；續跑後各檢查只寫到 stderr、不再阻擋。格式依 [Antigravity hooks](https://antigravity.google/docs/hooks/) 與 CLI 1.5.25 內附文件，並以 `agy -p`（1.5.27）實跑核對（2026-12-09）。
-
-```json
-{
-  "build-quarto-docs": {
-    "PostToolUse": [
-      {
-        "matcher": "write_file|edit_file",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "uv run --quiet --no-project skills/build-quarto-docs/scripts/hook.py --adapter antigravity",
-            "timeout": 120
-          }
-        ]
-      }
-    ],
-    "Stop": [
-      {
-        "type": "command",
-        "command": "uv run --quiet --no-project skills/build-quarto-docs/scripts/hook.py --adapter antigravity --stop",
-        "timeout": 120
-      }
-    ]
-  }
-}
-```
+3. **agent 改檔當下驗來源（選用）**：裝技能 `dispatch-skill-hooks`，由它的派發器依本技能的 `host-hook.json` 在編輯後與收尾時呼叫 `scripts/hook.py`；宿主設定的寫法、支援的宿主與停用方式都看那個技能。本技能特有的行為：
+   - 看 `.qmd`、`.md`、`.bib` 與 Quarto、文件庫、品牌的設定檔；改到 `.bib` 或專案設定時檢查整個專案的文件庫。
+   - 只跑來源層；產物層留給 `post-render`。
+   - 有檢查查到違規就擋下，即使另有檢查跑不起來；只有跑不起來而沒有違規時改為提醒。
+   - `--timeout SEC` 是整次檢查的上限，要比宿主給掛鉤的時限短；文件庫大到編輯後查不完時，在派發器停用編輯後那一條，只留收尾。
 
 ## Windows 與換電腦
 
-- 先跑 `uv run <技能目錄>/scripts/doctor.py`，缺什麼照它列的指令裝。Windows 的 Quarto、Poppler 可用 `winget` 裝，TeX 用 `quarto install tinytex`。字型建議「為所有使用者安裝」（裝進 `%WINDIR%\Fonts`）：TeX Live（含 TinyTeX）的 XeTeX 在 Windows 經 fontconfig 讀這個目錄（2026-12-02 核對 TinyTeX 附的 `tlpkg/tlpostcode/xetex.pl`）；只為目前使用者安裝的字型它讀不讀得到，未在 Windows 實測。
+- 先跑 `uv run <技能目錄>/scripts/doctor.py`，缺什麼照它列的指令裝。Windows 的 Quarto、Poppler 可用 `winget` 裝，TeX 用 `quarto install tinytex`。字型建議「為所有使用者安裝」（裝進 `%WINDIR%\Fonts`）：TeX Live（含 TinyTeX）的 XeTeX 在 Windows 經 fontconfig 讀這個目錄（依 TinyTeX 附的 `tlpkg/tlpostcode/xetex.pl`，2026-12-02 核對）；只為目前使用者安裝的字型它讀不讀得到，未在 Windows 實測。
 - 腳本一律以 `uv run` 執行，不依賴 shebang 或系統的 `python3`。輸出固定為 UTF-8，主控台用 cp950 也不會變亂碼。
 - 技能資產的路徑一律用 `/`，Quarto 在 Windows 也認得。
 - Claude Code 的技能入口 `.claude/skills/<名稱>` 是符號連結。Windows 要先開「開發人員模式」並設 `git config --global core.symlinks true`，再 clone。編譯與守門不用符號連結。

@@ -1,4 +1,4 @@
-"""文件庫的設定：本庫的 `doc-lint` 區塊，以及照 Quarto 規則從上層繼承來的書目、輸出格式與 PDF 引擎。
+"""文件庫的設定：本庫的 `doc-lint` 區塊，以及照 Quarto 規則從上層繼承來的書目、輸出格式、PDF 引擎與交叉引用型別。
 
 範圍由庫自己決定，不存庫清單：每支檢查預設套用到每個文件庫，前提不成立的才略過（沒有書目就不驗文獻、
 沒宣告文體詞彙就不驗文體、不編 xelatex／lualatex 的 PDF 就不驗 PDF 版面）。庫要多略過哪一項，寫在 `doc-lint.skip`。
@@ -22,10 +22,7 @@ from lint.project import (
     project_root,
     string_list,
 )
-
-#: Quarto 的 LaTeX 輸出沒寫 pdf-engine 時用的引擎（2026-12-02 於 Quarto 1.11.9 核對
-#: share/schema/document-options.yml 的 pdf-engine 說明，`quarto render --to latex` 也印出 pdf-engine: lualatex）
-DEFAULT_LATEX_ENGINE = "lualatex"
+from lint.quarto_facts import CROSSREF_TYPES, DEFAULT_LATEX_ENGINE
 
 
 @dataclass(frozen=True)
@@ -42,6 +39,8 @@ class LibraryConfig:
     bibliography: tuple[Path, ...] = ()
     #: 庫的輸出格式有 pdf 時，編 PDF 的 LaTeX 引擎（沒寫就是 Quarto 的預設）；不編 LaTeX PDF 時是 None。
     pdf_engine: str | None = None
+    #: 交叉引用的型別：Quarto 內建的，加上各層設定以 `crossref.custom` 自訂的。
+    crossref_types: tuple[str, ...] = CROSSREF_TYPES
 
 
 def quarto_settings(root: Path) -> list[tuple[Path, dict]]:
@@ -68,6 +67,21 @@ def bibliography_files(where: Path, value) -> list[Path]:
 def document_bibliography(src: Path, text: str) -> list[Path]:
     """文件自己 frontmatter 的 `bibliography`；Quarto 把它接在各層設定的書目之後。"""
     return bibliography_files(src.parent, frontmatter(text).get("bibliography"))
+
+
+def _custom_types(data: dict) -> list[str]:
+    """一層設定（或 frontmatter）的 `crossref.custom` 自訂的型別（各項的 `key`）。"""
+    crossref = data.get("crossref")
+    custom = crossref.get("custom") if isinstance(crossref, dict) else None
+    return [str(x["key"]) for x in custom if isinstance(x, dict) and x.get("key")] if isinstance(custom, list) else []
+
+
+def crossref_types(root: Path, *texts: str) -> tuple[str, ...]:
+    """交叉引用型別：庫的（內建加各層設定自訂的），再加這些內容的 frontmatter 自訂的。
+
+    include 進來的片段照主檔的設定編譯，查片段時把主檔的內容也給進來。
+    """
+    return tuple(dict.fromkeys([*config(root).crossref_types, *(k for text in texts for k in _custom_types(frontmatter(text)))]))
 
 
 def _formats(settings: list[tuple[Path, dict]]) -> set[str]:
@@ -117,4 +131,5 @@ def config(root: Path) -> LibraryConfig:
         skip=frozenset(string_list(block.get("skip"), "skip")),
         bibliography=tuple(dict.fromkeys(bibliography)),
         pdf_engine=engine,
+        crossref_types=tuple(dict.fromkeys([*CROSSREF_TYPES, *(k for _, data in settings for k in _custom_types(data))])),
     )

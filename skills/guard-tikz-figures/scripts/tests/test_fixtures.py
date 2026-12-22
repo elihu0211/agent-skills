@@ -1,4 +1,4 @@
-"""fixture 逐張比對：回報的規則集合要等於圖上方的 `% expect:` 註記（乾淨的圖通過、每條規則各有一張被擋下）。
+"""fixture 逐張比對：回報的規則集合要等於圖上方的 `% expect:` 註記；rules.tex 每種壓疊後面緊接著它的修法。
 
 有 TeX 時重新編譯並確認夾帶的 PDF 沒有過期；沒有 TeX 的機器（CI）只量夾帶的 PDF，規則判斷照樣全部驗到。
 fixture 改了就重產 PDF：uv run scripts/check.py assets/fixtures/<名稱> --mode latex --no-cache --keep-pdf assets/fixtures/<名稱去副檔名>.pdf
@@ -10,7 +10,7 @@ import re
 
 import pytest
 from conftest import FIXTURES, needs_tex, run_json
-from tikz_guard.rules import STATIC_RULES
+from tikz_guard.rules import RULES, STATIC_RULES
 
 CASES = {"clean.tex": [], "rules.tex": ["--max-width", "10cm"], "doc.qmd": []}
 
@@ -26,6 +26,13 @@ def expected(name: str) -> dict[int, set[str]]:
             assert pending is not None, f"{name}:{n} 沒有 % expect: 註記"
             want[n], pending = pending, None
     return want
+
+
+def test_every_rule_is_shown_with_its_fix():
+    figures = list(expected("rules.tex").values())
+    bad, fixed = figures[::2], figures[1::2]
+    assert len(bad) == len(fixed) and all(bad) and not any(fixed)
+    assert set().union(*bad) == {*RULES, *STATIC_RULES}
 
 
 def compare(name: str, report: dict, from_pdf: bool) -> None:

@@ -107,7 +107,7 @@ def test_cache_recompiles_only_changed_figures(capsys, tmp_path):
     assert first["compiled"] == first["figures"] and second["compiled"] == 0
     assert first["issues"] == second["issues"]
     text = src.read_text(encoding="utf-8")
-    src.write_text(text.replace("right=-3mm of a] (b) {Beta}", "right=8mm of a] (b) {Beta}", 1), encoding="utf-8")
+    src.write_text(text.replace("right=0.5pt of draft", "right=8mm of draft", 1), encoding="utf-8")
     _, third = run_json(capsys, src, "--mode", "latex", "--cache-dir", store)
     assert third["compiled"] == 1 and len(third["issues"]) == len(first["issues"]) - 1
 
@@ -126,4 +126,5 @@ def test_directory_scan_skips_outputs(capsys, tmp_path, skipped):
     (repo / "docs" / "preamble.tex").write_text("% 只在註解提到 tikzpicture 的前置檔不算圖\n\\usepackage{tikz}\n",
                                                 encoding="utf-8")
     _, report = run_json(capsys, repo, "--static-only")
-    assert (report["files"], report["figures"]) == (2, 4)
+    wanted = sum((FIXTURES / name).read_text(encoding="utf-8").count("% expect:") for name in ("clean.tex", "doc.qmd"))
+    assert (report["files"], report["figures"]) == (2, wanted)
