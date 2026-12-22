@@ -336,7 +336,7 @@ def draw(
         if ed.get("kind") == "blocked":
             (mx1, my1), (mx2, my2) = max(segs, key=lambda s: abs(s[1][0] - s[0][0]) + abs(s[1][1] - s[0][1]))
             look = {"fill": t.tones["red"].line, "ink": t.white, "d": t.diagram.blocked_mark_d}
-            badge(t, slide, (mx1 + mx2) / 2, (my1 + my2) / 2, "✕", fs=t.type.label, **look)
+            badge(t, slide, (mx1 + mx2) / 2, (my1 + my2) / 2, "✕", fs=t.size("flowchart", "blocked_mark"), **look)
         if not ed.get("label"):
             continue
         lw, lh = _label_size(t, ed["label"])
@@ -384,7 +384,7 @@ def draw(
                 fs=t.type.label,
             )
         else:
-            pill(t, slide, *pills[nd["id"]], b_str, kind=pill_kind(kind), fs=t.type.label)
+            pill(t, slide, *pills[nd["id"]], b_str, kind=pill_kind(kind), fs=t.size("flowchart", "pill"))
     return lay.height
 
 

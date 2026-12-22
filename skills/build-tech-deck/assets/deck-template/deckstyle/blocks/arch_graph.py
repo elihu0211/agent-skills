@@ -211,7 +211,7 @@ def _pill_box(t: Theme, nx: float, ny: float, nw: float, text: str) -> Rect:
 
 
 def _draw_pill(t: Theme, slide: Any, nx: float, ny: float, nw: float, text: str, kind: str) -> None:
-    pill(t, slide, *_pill_box(t, nx, ny, nw, text), text, kind=pill_kind(kind), fs=t.type.label)
+    pill(t, slide, *_pill_box(t, nx, ny, nw, text), text, kind=pill_kind(kind), fs=t.size("arch-graph", "pill"))
 
 
 def _pill_of(t: Theme, nd: Mapping[str, Any], box: Rect) -> Rect | None:
@@ -275,7 +275,7 @@ def _draw_decision(
     _draw_dots(t, slide, dots, b_kind, nx + t.box.badge_d / 2, ny, dark_ink=t.white)
     if len(b_str) > BADGE_DOT_CHARS:
         h, pw = t.diagram.pill_h, max(0.62, min(nw / 2 - 0.08, pill_w(t, b_str)))
-        pill(t, slide, nx, ny - h / 2, pw, h, b_str, kind=pill_kind(b_kind), fs=t.type.label)
+        pill(t, slide, nx, ny - h / 2, pw, h, b_str, kind=pill_kind(b_kind), fs=t.size("arch-graph", "pill"))
     elif b_str:
         badge(
             t,

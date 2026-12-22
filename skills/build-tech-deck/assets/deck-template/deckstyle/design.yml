@@ -90,7 +90,7 @@ type:
   lede: sm            # 標題下資料列（輔助灰）：標題補一句前提或範圍，一行
   panel-title: md     # 右側論證註記與泳道圖下方的論證（arch_graph、bench_chart、shots、chart、swimlane 共用）
   panel-body: sm
-  label: xs           # 連線標籤、序號徽章、膠囊徽章與阻斷「✕」的小字
+  label: xs           # 連線標籤與序號徽章的小字
   kpi-value: display  # kpi 區塊的大數字
   body: lg            # 範本「標題與內容」版面的內文第一層，往下每層小 2 pt（lg、md、sm）；手工加的文字框也用它
   body-min: sm        # 內文往下遞減的下限
@@ -394,10 +394,14 @@ blocks:
     zone-body: sm
     header: sm          # 欄標題
     field: sm           # 方框裡的欄位清單
+    pill: xs            # 三字以上的徽章
+    blocked-mark: xs    # 阻斷邊中點的「✕」
   flowchart:
     title: sm
     body: xs
     group: sm           # 分組框的標題
+    pill: xs            # 三字以上的徽章
+    blocked-mark: xs    # 阻斷邊中點的「✕」
   timeline-diagram: {track: md, time: sm, title: md, body: sm}
   table: {head: md, body: [md, sm]}
   steps: {num: display, title: lg, body: md}

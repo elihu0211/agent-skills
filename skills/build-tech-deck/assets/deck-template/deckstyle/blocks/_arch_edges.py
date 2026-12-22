@@ -488,7 +488,7 @@ def draw_wire(t: Theme, slide: Any, wire: Wire) -> None:
         last, both = i == len(segments) - 1, ed.get("arrow") == "both" and i == 0
         seg(t, slide, x1, y1, x2, y2, color=color, dash=dash, arrow=last, start_arrow=both)
     if ed.get("kind") == "blocked":
-        fs = t.type.label
+        fs = t.size("arch-graph", "blocked_mark")
         badge(t, slide, *wire.mark, "✕", fill=t.tones["red"].line, ink=t.white, d=t.diagram.blocked_mark_d, fs=fs)
     if wire.box is not None:
         look = {"color": edge_label_color(t, ed.get("kind")), "align": wire.align, "anchor": wire.anchor}
