@@ -1,7 +1,6 @@
 """`table`：細線表格；表頭粗體墨字加下緣線，內容列只以細橫線分隔，數字欄靠右，儲存格可寫 `[文字, kind]` 做語義高亮。
 
-寫法依 Schwabish〈Ten Guidelines for Better Tables〉（2020）、英國政府 Analysis Function 表格指引與 IBCS SI 3.2：
-不畫直線、不填底色與斑馬紋，數字與它的表頭靠右、文字靠左。
+不畫直線、不填底色與斑馬紋，數字與它的表頭靠右、文字靠左（英國政府 Analysis Function 的表格指引；出處見技能的 style.md）。
 
 列高依內容估算（見 `table_rows`），總高照實際列高加總，頁面的置中與溢出檢查都算得準。"""
 

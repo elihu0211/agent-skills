@@ -1,4 +1,4 @@
-"""主流圖表與表格規則（IBCS、Schwabish、英國政府 Analysis Function、Few、Knaflic）、字級表、WCAG 對比、無框註記與生成式套路的檢查。"""
+"""圖表與表格規則（依據見 style.md〈來源〉）、字級表、WCAG 對比、無框註記與生成式套路的檢查。"""
 
 from __future__ import annotations
 
@@ -45,7 +45,7 @@ def _val_ax(chart: Any) -> Any:
 
 
 def test_labeled_bars_drop_value_axis_and_gridlines(build_spec: Build) -> None:
-    """IBCS SI 3.1：每根長條都標了數值，數值軸與格線只是重複。"""
+    """每根長條都標了數值，數值軸與格線只是重複。"""
     (chart,) = _charts(build_spec(one_slide([("chart", BAR)])))
     ax = _val_ax(chart)
     assert ax.find(qn("c:tickLblPos")).get("val") == "none"

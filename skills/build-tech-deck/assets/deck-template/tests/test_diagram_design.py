@@ -493,7 +493,7 @@ def test_every_template_builds_clean(name: str, tmp_path: Path, theme: Theme) ->
 
 
 def test_architecture_template_keeps_few_colours_per_page() -> None:
-    """一頁最多三種語義色；並列的元件不各給一色（style.md〈色票語義〉）。"""
+    """一頁最多三種語義色；並列的元件不各給一色（style.md〈語義色〉）。"""
     for page in load_template_spec("architecture")["slides"]:
         for block in page["blocks"]:
             kinds = {it.get("kind") for it in (*block.get("nodes", ()), *block.get("steps", ()))} & set(SEMANTIC)
