@@ -1,70 +1,36 @@
 ---
 type: moc
 topics:
-  - "[[Index]]"
-layer: 專論
-order: 0
-status: active
-updated: YYYY-MM-DD
+  - "{{parent}}"
+layer: "{{layer}}"
+order: "{{order}}"
+status: "{{draft_status}}"
+updated: "{{date}}"
 aliases: []
 tags: []
 ---
 
-# 主題名稱
+# {{title}}
 
-回到 [[Index]]。一句話說明本主題的知識邊界、核心控制迴圈或原則，以及它與相鄰專論的分工。
+回到 {{parent}}。%% 填：一句話說明本主題涵蓋什麼、不涵蓋什麼。 %%
 
-> [!abstract]- 全書閱讀路徑與全景畫布
-> - **互動畫布**：[[<主題名> 全景架構.canvas|開啟全景互動架構畫布（Canvas）]]（依四平面視覺化全書脈絡）。
-> - **快速入門路徑**：依「總論 → 主軸章節 → 實戰手冊」閱讀。
+## 全貌
+
+```mermaid
+flowchart LR
+  %% 填：換成本主題的主要部分與實際關係
+  source["從哪裡來"] --> topic["本主題處理什麼"] --> result["交出什麼"]
+```
+
+%% 填：一句話說出看圖要得到的結論。 %%
 
 ## 目錄
 
-%% 由 .agents/book_nav.py 依各篇 order 產生；手寫的只有「—」後的說明 %%
+| 章 | 回答的問題 |
+| :--- | :--- |
+{{chapter_rows}}
 
-- [[總論筆記]] — 一句說明（order 1–99）
-
-## 架構總論
-
-```mermaid
----
-config:
-  look: neo
-  flowchart:
-    curve: basis
-    nodeSpacing: 28
-    rankSpacing: 46
----
-flowchart LR
-  subgraph InputPlane["輸入與準備層"]
-    direction TB
-    A["階段一"]
-  end
-  subgraph CorePlane["核心處理層"]
-    direction TB
-    B["階段二"]
-  end
-  subgraph GovPlane["評估與治理層"]
-    direction TB
-    C["驗證與回饋"]
-  end
-  InputPlane --> CorePlane --> GovPlane
-  GovPlane -.-> InputPlane
-  style InputPlane fill:transparent,stroke:#2563EB,stroke-width:1.5px
-  style CorePlane fill:transparent,stroke:#059669,stroke-width:1.5px
-  style GovPlane fill:transparent,stroke:#D97706,stroke-width:1.5px
-```
-
-用一句文字重述全景架構的核心資料流與控制迴圈。
-
-## 章節地圖
-
-| 章 | 階段／核心職責 | 對應層 |
-| :--- | :--- | :--- |
-| 總論 | 全書控制模型與採用順序 | 控制層 |
-| [[<主題名> 第一章總覽\|第一章]] | | |
-
-## 本主題筆記（Bases）
+## 全部筆記
 
 ```base
 filters:
@@ -73,21 +39,21 @@ filters:
     - 'file.name != this.file.name'
     - 'file.ext == "md"'
 formulas:
-  chapter: 'if(order < 100, "00 總論", "第 " + (order / 100).floor().toString() + " 章")'
+  chapter: 'if(order < {{chapter_step}}, "總論", "第 " + (order / {{chapter_step}}).floor().toString() + " 章")'
 properties:
   formula.chapter:
-    displayName: 章節
-  note.topics:
-    displayName: 所屬章
+    displayName: 章
+  note.order:
+    displayName: 順序
   note.type:
     displayName: 類型
   note.status:
     displayName: 狀態
   note.updated:
-    displayName: 更新時間
+    displayName: 更新日期
 views:
   - type: table
-    name: "依章節分組"
+    name: 依章分組
     groupBy:
       property: formula.chapter
       direction: ASC
@@ -100,30 +66,17 @@ views:
       - note.status
       - note.updated
   - type: table
-    name: "全書閱讀順序"
+    name: 待完成
+    filters: 'status == "{{draft_status}}"'
     sort:
       - property: note.order
         direction: ASC
     order:
+      - note.order
       - file.name
-      - formula.chapter
-      - note.topics
-      - note.type
-      - note.status
-      - note.updated
-  - type: cards
-    name: "章節入口卡片"
-    filters: 'type == "moc"'
-    sort:
-      - property: note.order
-        direction: ASC
-    order:
-      - file.name
-      - formula.chapter
-      - note.status
       - note.updated
 ```
 
 ## 待確認事項
 
-（目前無。）
+%% 填：還沒查證或還沒決定的事；沒有就寫「無」。 %%

@@ -1,0 +1,8 @@
+{
+  "index": "Index",
+  "layer": "專論",
+  "draft_status": "seed",
+  "chapter_step": 100,
+  "chapter_name": "{topic} {chapter}總覽",
+  "glossary_name": "{topic} 術語"
+}

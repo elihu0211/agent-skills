@@ -2,6 +2,7 @@
 
 import io
 import json
+import re
 import sys
 import tempfile
 from contextlib import redirect_stdout
@@ -10,8 +11,13 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent))
 from _doc_checker import UsageError  # noqa: E402
 from audit import diagnose, load_rules, run_audit  # noqa: E402
+from vault_audit.config import OPTIONS  # noqa: E402
+from vault_audit.report import RULES  # noqa: E402
 
 FM = "---\ntype: moc\nupdated: 2026-01-01\ntags: [moc]\n---\n"
+
+
+BASE = "views:\n  - type: table\n    name: A\n"
 
 
 def quiet(*args, **kwargs) -> int:
@@ -79,8 +85,13 @@ def test_custom_names():
         (root / "T" / "Intro").mkdir()
         (root / "T" / "Intro" / "Start.md").write_text(FM, encoding="utf-8")
         names = {"index": "Home.md", "theme_home": "Hub.md", "overview_dir": "Intro", "chapter_home": "Start.md"}
-        assert quiet(root, names) == 0
+        assert quiet(root, overrides=names) == 0
         assert quiet(root) == 1  # 預設名稱找不到 → 結構異常
+        (root / ".obsidian-audit.json").write_text(json.dumps(names), encoding="utf-8")
+        assert quiet(root) == 0  # 同樣的名稱寫在設定檔
+        assert quiet(root, overrides={"index": "Index.md"}) == 1  # 命令列蓋過設定檔
+        (root / ".obsidian-audit.json").write_text('{"theme_home": " "}', encoding="utf-8")
+        raises_usage(lambda: load_rules(root), "theme_home 不可為空")
 
 
 def test_attachment_embed_not_broken():
@@ -231,6 +242,29 @@ def test_markdown_links_resolve_like_obsidian():
     report = content_report(bad)
     assert [f.line for f in report.of("broken-link")] == [4, 5, 6, 7], report.of("broken-link")
     assert report.failed(True) and not report.failed(False)
+
+
+def test_only_notes_resolve_without_extension():
+    """名稱含「.」時先比原樣，其餘一律找同名的 .md；補上或省略 .md 都不會連到其他類型的檔案。"""
+    with tempfile.TemporaryDirectory() as d:
+        root = Path(d)
+        make_vault(root, "[[甲]]\n")
+        (root / "LICENSE").write_text("x", encoding="utf-8")
+        (root / "圖.canvas").write_text("{}", encoding="utf-8")
+        (root / "T" / "00 總論" / "v1.2.md").write_text(FM + "[[甲]]\n", encoding="utf-8")
+        page = root / "T" / "00 總論" / "甲.md"
+        page.write_text(FM + "[[甲.md]] [[V1.2]] [[v1.2.md]] [[圖.canvas]] [x](../../圖.canvas) [y](v1.2.md)\n", encoding="utf-8")
+        assert diagnose(root).of("broken-link") == []
+        page.write_text(FM + "[[LICENSE.md]]\n[[LICENSE]]\n[[圖]]\n[a](../../LICENSE.md)\n[b](圖.canvas.md)\n", encoding="utf-8")
+        assert [f.message for f in diagnose(root).of("broken-link")] == [
+            "[[LICENSE.md]] 找不到目標", "[[LICENSE]] 找不到目標", "[[圖]] 找不到目標",
+            "](../../LICENSE.md) 找不到目標", "](圖.canvas.md) 找不到目標",
+        ]
+
+
+def test_destination_longer_than_a_file_name_is_a_broken_link():
+    report = content_report(f"[1](註：{'長' * 300}/其他)\n")  # 單段超過 255：Python 3.13 以前的 Path.exists() 會拋例外
+    assert [f.line for f in report.of("broken-link")] == [4]
 
 
 def test_updated_must_be_a_real_date():
@@ -571,7 +605,7 @@ def test_graph_standalone_base_files_are_validated():
     with tempfile.TemporaryDirectory() as d:
         root = Path(d)
         make_graph_vault(root)
-        (root / "10 專論" / "清單.base").write_text("views:\n  - type: table\n", encoding="utf-8")
+        (root / "10 專論" / "清單.base").write_text(BASE, encoding="utf-8")
         assert diagnose(root, rules=GRAPH_RULES).of("base-error") == []
         (root / "10 專論" / "壞.base").write_text("filters: [\n", encoding="utf-8")
         (root / "_templates").mkdir()
@@ -610,7 +644,6 @@ def test_graph_platforms_topics_unreachable_moc_and_json():
         assert "10 專論/主題A/孤立MOC.md" in files_of(rep, "unreachable-moc")
         assert [f.message for f in rep.of("alias-conflict")] == ["別名 概念一 撞名：10 專論/主題A/孤立MOC.md, 10 專論/主題A/概念一.md"]
         assert run_audit_with(root, GRAPH_RULES, strict=True) == 1
-
 
 
 SKELETON_RULES = {
@@ -713,6 +746,30 @@ def test_graph_order_and_chapter_entries():
         assert diagnose(root, rules={**rules, "chapter_step": None}).of("order-mismatch") == []
 
 
+def test_chapter_entry_is_checked_before_it_has_notes():
+    with tempfile.TemporaryDirectory() as d:
+        root = Path(d)
+        fm = '---\ntype: {}\ntopics: ["[[{}]]"]\norder: {}\nupdated: 2026-12-01\n---\n'
+        write_all(root, {
+            "Index.md": "---\ntype: moc\nupdated: 2026-12-01\n---\n[[網路]] [[地圖]]\n",
+            "專論/網路/網路.md": fm.format("moc", "Index", 1) + "[[網路 定址總覽]] [[流程]] [[網路 收尾總覽]] [[詞彙]]\n",
+            "專論/網路/網路 定址總覽.md": fm.format("moc", "網路", 100),
+            "專論/網路/流程.md": fm.format("moc", "網路", 200),
+            "專論/網路/網路 收尾總覽.md": fm.format("moc", "網路", -200),
+            "專論/網路/詞彙.md": fm.format("concept", "網路", -1),
+            "專論/地圖/地圖.md": fm.format("moc", "Index", 2) + "[[跨主題]] [[工具表]] [[來源表]]\n",
+            "專論/地圖/跨主題.md": fm.format("moc", "Index", 100),  # 掛在總入口下的 MOC 不是章入口
+            "專論/地圖/工具表.md": fm.format("moc", "地圖", 1),  # 沒分章的主題：MOC 照 1、2、3 排
+            "專論/地圖/來源表.md": fm.format("moc", "地圖", 2),
+        })
+        rep = diagnose(root, rules={"layout": "graph", "chapter_step": 100, "chapter_name_pattern": "{topic} .+總覽"})
+        assert rules_of(rep, "order-mismatch") == [
+            ("專論/網路/網路 收尾總覽.md", "order 不可為負（實際：-200）"),
+            ("專論/網路/詞彙.md", "order 不可為負（實際：-1）"),
+        ]
+        assert files_of(rep, "chapter-name") == ["專論/網路/流程.md"]
+
+
 def test_platforms_rules_follow_layer_declared_by_topic_moc():
     """資料夾屬於哪一層由底下主題 MOC 的 layer 推得；設定只寫層名，資料夾改名或重新編號都不必動設定。"""
     with tempfile.TemporaryDirectory() as d:
@@ -787,6 +844,7 @@ def test_bad_chapter_pattern_is_a_usage_error():
         (root / ".obsidian-audit.json").write_text('{"layout": "graph", "chapter_step": "100"}', encoding="utf-8")
         raises_usage(lambda: load_rules(root), "'chapter_step' 須為整數或 null")
 
+
 def test_chapter_name_pattern_without_step_is_a_usage_error():
     with tempfile.TemporaryDirectory() as d:
         root = Path(d)
@@ -815,11 +873,176 @@ def test_malformed_base_values_are_findings_not_tracebacks():
         root = Path(d)
         make_graph_vault(root)
         base = root / "10 專論" / "清單.base"
-        base.write_text("views:\n  - type: table\n    sort: 5\n", encoding="utf-8")
-        assert [f.message for f in diagnose(root, rules=GRAPH_RULES).of("base-error")] == ["sort 須為清單（實際：5）"]
-        base.write_text("views:\n  - type: [table]\n", encoding="utf-8")
-        messages = [f.message for f in diagnose(root, rules=GRAPH_RULES).of("base-error")]
-        assert len(messages) == 1 and messages[0].startswith("views 沒有內建類型")
+        for text, expected in {
+            BASE: [],
+            BASE + "    sort: 5\n": ["sort 須為清單（實際：5）"],
+            BASE + "    groupBy: {property: type, direction: ASC}\n    order: [file.name, note.type]\n": [],
+            BASE + "    groupBy: {property: type, direction: desc}\n": ["groupBy.direction 須為 ASC 或 DESC（實際：desc）"],
+            "views: []\n": ["缺少 views:"],
+            # 以下寫法在 Obsidian 1.15.1 都是整張表空白、沒有錯誤訊息
+            "views:\n  - type: table\n": ["views 第 1 個缺 name，或 name 不是文字（實際：None）"],
+            "views:\n  - type: table\n    name: 2026\n": ["views 第 1 個缺 name，或 name 不是文字（實際：2026）"],
+            BASE + "  - name: B\n": ["views 第 2 個缺 type，或 type 不是文字（實際：None）"],
+            BASE + "    name: B\n": ["base YAML 語法錯誤：鍵重複：name"],
+            BASE + "    groupBy: type\n": ["views 第 1 個的 groupBy 須同時有 property 與 direction（實際：'type'）"],
+            BASE + "    groupBy: {property: type}\n": [
+                "views 第 1 個的 groupBy 須同時有 property 與 direction（實際：{'property': 'type'}）"
+            ],
+            BASE + "    order: file.name\n": ["views 第 1 個的 order 須為屬性名清單（實際：'file.name'）"],
+            BASE + "    summaries: {note.a: 1}\n": ["views 第 1 個的 summaries 每一項須為文字（實際：{'note.a': 1}）"],
+            BASE + "formulas: {a: 1}\n": ["formulas.a 須為文字（實際：1）"],
+            BASE + "filters:\n": [],
+            BASE + "filters: {not: ['a == 1']}\n": [],
+            BASE + "filters: {and: [a], or: [b]}\n": [
+                "filters 須為運算式，或只有 and、or、not 其中一個鍵（實際：{'and': ['a'], 'or': ['b']}）"
+            ],
+            BASE + "filters:\n  and:\n    - or: a\n": ["filters.and.or 須為清單（實際：'a'）"],
+        }.items():
+            base.write_text(text, encoding="utf-8")
+            assert [f.message for f in diagnose(root, rules=GRAPH_RULES).of("base-error")] == expected, text
+
+
+def test_plugin_view_types_are_declared_in_config():
+    with tempfile.TemporaryDirectory() as d:
+        root = Path(d)
+        make_graph_vault(root)
+        (root / "10 專論" / "行事曆.base").write_text("views:\n  - type: calendar\n    name: A\n", encoding="utf-8")
+        found = diagnose(root, rules=GRAPH_RULES).of("base-error")
+        assert len(found) == 1 and found[0].message.startswith("views 沒有內建類型")
+        assert diagnose(root, rules={**GRAPH_RULES, "base_view_types": ["calendar"]}).of("base-error") == []
+
+
+def test_rooted_and_relative_wikilinks():
+    with tempfile.TemporaryDirectory() as d:
+        root = Path(d)
+        good = "[[/T/00 總論/甲]] [[./甲]] [[../庫首頁]] [[../../Index]] ![[../圖/a.png]] ![[圖/A.PNG]]\n"
+        make_vault(root, "[[甲]]\n")
+        (root / "T" / "00 總論" / "甲.md").write_text(FM + good, encoding="utf-8")
+        (root / "T" / "圖").mkdir()
+        (root / "T" / "圖" / "a.png").write_bytes(b"x")
+        assert diagnose(root).of("broken-link") == []
+        bad = ["/00 總論/甲", "/甲", "../甲", "./庫首頁", "../../../Index"]
+        bad_embeds = ["別處/a.png", "/圖/a.png", "a"]
+        body = "".join(f"[[{t}]]\n" for t in bad) + "".join(f"![[{t}]]\n" for t in bad_embeds)
+        (root / "T" / "00 總論" / "甲.md").write_text(FM + body, encoding="utf-8")
+        assert [f.message for f in diagnose(root).of("broken-link")] == [f"[[{t}]] 找不到目標" for t in bad + bad_embeds]
+
+
+def test_rules_are_listed_and_documented():
+    """程式碼報得出的規則、報告的規則一覽、參考文件三者一致；每個設定鍵都有說明。"""
+    here = Path(__file__).parent
+    source = "".join(p.read_text(encoding="utf-8") for p in (here / "vault_audit").glob("*.py"))
+    reported = set(re.findall(r'\b(?:error|warning)\(\s*"([a-z0-9-]+)"', source))
+    assert reported == {r.id for r in RULES} | {"missing-index"}
+    documented = (here.parent / "references" / "rules.md").read_text(encoding="utf-8")
+    assert [r for r in sorted(reported) if f"`{r}`" not in documented] == []
+    documented = (here.parent / "references" / "config.md").read_text(encoding="utf-8")
+    assert [k for k in OPTIONS if f"`{k}`" not in documented] == []
+    for block in re.findall(r"```json\n(.*?)```", documented, re.S):
+        with tempfile.TemporaryDirectory() as d:
+            (Path(d) / ".obsidian-audit.json").write_text(block, encoding="utf-8")
+            load_rules(Path(d))
+
+
+def test_chapter_index_lists_every_note():
+    with tempfile.TemporaryDirectory() as d:
+        root = Path(d)
+        fm = '---\ntype: {}\ntopics: ["[[{}]]"]\norder: {}\nupdated: 2026-12-01\n---\n'
+        write_all(root, {
+            "Index.md": "---\ntype: moc\nupdated: 2026-12-01\n---\n[[網路]]\n",
+            "專論/網路/網路.md": fm.format("moc", "Index", 1) + "[[網路定址總覽]] [[地圖]]\n",
+            "專論/網路/地圖.md": fm.format("concept", "網路", 1),
+            "專論/網路/網路定址總覽.md": fm.format("moc", "網路", 100) + "[[子網路|第一節]]\n",
+            "專論/網路/子網路.md": fm.format("concept", "網路定址總覽", 101),
+            "專論/網路/路由表.md": fm.format("concept", "網路定址總覽", 102),
+            "專論/網路/封包.md": fm.format("concept", "網路", 201),
+        })
+        rules = {"layout": "graph", "chapter_step": 100}
+        assert diagnose(root, rules=rules).findings == []
+        assert snapshot(root, {**rules, "chapter_index": True}) == [
+            ("order-mismatch", "warning", "專論/網路/封包.md", 0),
+            ("unlisted-note", "warning", "專論/網路/封包.md", 0),
+            ("unlisted-note", "warning", "專論/網路/路由表.md", 0),
+        ]
+
+
+def write_all(root: Path, files: dict[str, str]) -> None:
+    for rel, text in files.items():
+        path = root / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+
+
+def snapshot(root: Path, rules: dict) -> list[tuple]:
+    return sorted((f.rule, f.level, f.file, f.line or 0) for f in diagnose(root, rules=rules).findings)
+
+
+def test_template_snapshot():
+    """同一個知識庫的完整結果：多一筆或少一筆都要是刻意的改動。"""
+    with tempfile.TemporaryDirectory() as d:
+        root = Path(d)
+        write_all(root, {
+            "Index.md": "---\ntype: moc\nupdated: 2026-12-01\ntags: [moc]\n---\n# Index\n[[網路/庫首頁|網路]]\n",
+            "網路/庫首頁.md": "---\ntype: moc\nupdated: 2026-12-01\n---\n# 網路\n[[定址]] [[沒寫的筆記]]\n",
+            "網路/00 總論/0 章首.md": "---\nupdated: 2026-12-01\n---\n[[定址#子網路]] [[定址#沒有]]\n",
+            "網路/01 定址/定址.md": "---\nupdated: 2026-13-01\naliases: [路由]\nports: [80, 443]\n---\n## 子網路\n%% 待補\n",
+            "網路/01 定址/路由.md": "---\nupdated: 2026-12-01\nupdated: 2026-12-02\n---\n",
+            "scripts/build.py": "",
+        })
+        assert snapshot(root, {}) == [
+            ("alias-conflict", "warning", "網路/01 定址/定址.md", 0),
+            ("bad-property", "warning", "網路/01 定址/定址.md", 4),
+            ("bad-yaml", "error", "網路/01 定址/路由.md", 2),
+            ("broken-anchor", "warning", "網路/00 總論/0 章首.md", 4),
+            ("broken-link", "error", "網路/庫首頁.md", 6),
+            ("missing-moc", "warning", "網路/庫首頁.md", 0),
+            ("missing-updated", "warning", "網路/01 定址/定址.md", 0),
+            ("missing-updated", "warning", "網路/01 定址/路由.md", 0),
+            ("orphan", "warning", "網路/01 定址/路由.md", 0),
+            ("structure", "error", "scripts", 0),
+            ("structure", "error", "scripts", 0),
+            ("structure", "error", "網路/01 定址", 0),
+            ("unclosed-block", "warning", "網路/01 定址/定址.md", 7),
+        ]
+
+
+def test_graph_snapshot():
+    with tempfile.TemporaryDirectory() as d:
+        root = Path(d)
+        fm = "---\ntype: {}\ntopics:\n  - \"[[{}]]\"\norder: {}\nstatus: active\nupdated: 2026-12-01\n{}---\n"
+        write_all(root, {
+            "Index.md": "---\ntype: moc\nstatus: active\nupdated: 2026-12-01\n---\n# Index\n[[網路]]\n",
+            "專論/網路/網路.md": fm.format("moc", "Index", 1, "layer: 專論\n") + "# 網路\n[[Index]] 之下。\n[[網路定址總覽]]\n",
+            "專論/網路/網路定址總覽.md": fm.format("moc", "網路", 100, "") + "# 網路定址總覽\n[[網路]] 的第一章。\n",
+            "專論/網路/子網路.md": fm.format("concept", "網路定址總覽", 101, "tags: [網路]\n") + "# 子網路\n先看圖。\n",
+            "專論/網路/路由表.md": fm.format("concept", "網路定址總覽", 101, "layer: 專論\n") + "# 路由\n[[網路定址總覽]] 的例子。\n",
+            "專論/網路/封包.md": fm.format("draft", "子網路", 205, "platforms: [macOS]\n") + "# 封包\n[[子網路]]\n## 參考來源\n## 待確認事項\n",
+            "專論/網路/孤立.md": fm.format("moc", "網路", 150, "") + "# 孤立\n[[網路]]\n```base\nviews:\n  - type: table\n```\n",
+            "專論/網路/深/一層/封包.md": fm.format("concept", "網路定址總覽", 300, "") + "# 封包\n[[網路定址總覽]]\n",
+        })
+        rules = {
+            "layout": "graph", "types": ["moc", "concept"], "statuses": ["active"], "layers": ["專論"],
+            "forbid_platforms_layers": ["專論"], "h1_matches_filename": True, "lead_links_topic": True, "forbid_topic_tag": True,
+            "tail_sections": ["待確認事項", "參考來源"], "chapter_step": 100, "chapter_name_pattern": "{topic}.+總覽",
+        }
+        here = "專論/網路/"
+        assert snapshot(root, rules) == [
+            ("bad-platforms", "warning", here + "封包.md", 0),
+            ("bad-type", "warning", here + "封包.md", 0),
+            ("base-error", "error", here + "孤立.md", 11),
+            ("deep-nesting", "error", here + "深/一層/封包.md", 0),
+            ("duplicate-name", "error", here + "封包.md", 0),
+            ("h1-mismatch", "warning", here + "路由表.md", 10),
+            ("lead-link", "warning", here + "子網路.md", 11),
+            ("missing-topics", "warning", here + "封包.md", 0),
+            ("missing-topics", "warning", here + "封包.md", 0),
+            ("order-mismatch", "warning", here + "深/一層/封包.md", 0),
+            ("order-mismatch", "warning", here + "路由表.md", 0),
+            ("section-order", "warning", here + "封包.md", 13),
+            ("stray-layer", "warning", here + "路由表.md", 0),
+            ("topic-tag", "warning", here + "子網路.md", 0),
+            ("unreachable-moc", "warning", here + "孤立.md", 0),
+        ]
 
 
 if __name__ == "__main__":

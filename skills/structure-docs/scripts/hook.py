@@ -3,7 +3,7 @@
 # requires-python = ">=3.11"
 # dependencies = []
 # ///
-"""跨平台 agent hook wrapper：在 Stop、pre-commit 或手動檢查時驗證文件索引、連結與 ADR 唯增性。
+"""跨宿主 Hook：收尾、pre-commit 或手動執行時檢查文件索引、連結與已採用的決策；支援的宿主見 `--adapter`。
 
 `--files` 的清單裡沒有文件目錄或索引時放行；有的話檢查整個文件目錄（斷鏈與索引要看全部）。
 """
@@ -24,10 +24,10 @@ LIMIT = 30
 
 def main() -> int:
     hr.utf8_stdio()
-    parser = argparse.ArgumentParser(description="structure-docs 跨平台 hook wrapper")
+    parser = argparse.ArgumentParser(description="收尾或提交時檢查文件索引、連結與已採用的決策")
     mode = parser.add_mutually_exclusive_group()
-    mode.add_argument("--stop", action="store_true", help="Stop hook：僅當工作樹有異動文件目錄／索引時執行檢查（預設）")
-    mode.add_argument("--check", action="store_true", help="無條件執行文件檢查")
+    mode.add_argument("--stop", action="store_true", help="收尾事件：工作樹改過文件目錄或索引時才檢查（預設）")
+    mode.add_argument("--check", action="store_true", help="不看工作樹，直接檢查")
     hr.add_host_args(parser)
     parser.add_argument("--docs-dir", default=None, help="覆寫文件目錄")
     parser.add_argument("--index", default=None, help="覆寫索引檔路徑")

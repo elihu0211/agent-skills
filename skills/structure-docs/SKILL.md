@@ -4,48 +4,59 @@ description: "以 Diátaxis 架構組織 repo 的 docs/。用於規劃、拆分�
   撰寫維運手冊、指南、參考、故障排除或 docs/ 裡的決策紀錄（含改選後更新既有決策），在文件寫入版本或清單這類會漂移的值，\
   或一份文件把操作步驟與背景理由混在一起時。"
 license: MIT
-compatibility: 需要 python3（≥ 3.11）；偵測已採用 ADR 異動與 Stop hook 時使用 git；搭配 hook 建議使用 uv。
+compatibility: 需要 python3（≥ 3.11）；比對已採用的決策紀錄與收尾檢查時使用 git；搭配 hook 建議使用 uv。
 metadata:
   author: elihu0211
 ---
 
 # 文件結構（Diátaxis）
 
-每份文件只做一件事。先選類型，再動筆。可用 [`scripts/check_docs.py`](scripts/check_docs.py) 與 [`scripts/hook.py`](scripts/hook.py) 自動檢查索引登記、相對連結與決策只增不改。
+每份文件只服務讀者的一種需求。先判斷類型，再動筆。
 
-| 類型 | 讀者想要 | 寫成 | 不放 |
-|------|----------|------|------|
-| 教學（Tutorial） | 邊做邊學，從頭到尾 | 有順序的步驟，結果看得見 | 背景、選項 |
-| 操作指南（How-to） | 完成一件任務 | 給有能力的讀者的步驟 | 教學、理由 |
-| 參考（Reference） | 查東西 | 精簡、結構與被描述的對象一致 | 指示、意見 |
-| 說明（Explanation） | 理解為什麼 | 散文、取捨、被否決的選項 | 要執行的指令 |
+| 類型 | 讀者正在 | 寫成 | 不放 |
+| :--- | :--- | :--- | :--- |
+| 教學（tutorial） | 學習，跟著做一遍 | 一條保證走得通的路，每一步都看得到結果 | 選項、替代做法、長篇解釋 |
+| 操作指南（how-to） | 工作，要完成一件事 | 給已有基礎的人的步驟，照實際情況分支 | 教學、背景與理由 |
+| 參考（reference） | 工作，要查一個事實 | 中立描述，結構跟著被描述的對象走 | 步驟、意見 |
+| 說明（explanation） | 學習，想弄懂為什麼 | 背景、原因與取捨，可以有觀點 | 步驟、規格表 |
 
-來源：[diataxis.fr](https://diataxis.fr)。決策紀錄屬於「說明」。故障排除屬於「操作指南」，寫法見規則 7。各框架的出處與核對日期見 [references/sources.md](references/sources.md)；整合設定見 [references/integration.md](references/integration.md)。
+分不清時問兩題：這段內容是引導動作，還是描述事物？讀者正在學，還是正在用？決策紀錄屬於「說明」；故障排除屬於「操作指南」，寫法見規則 8。各框架的出處與核對日期見 [references/sources.md](references/sources.md)。
+
+## 步驟
+
+1. 讀消費端 repo 的 `AGENTS.md` 與 `.agents/structure-docs.json`：它自訂的目錄、狀態用語、語言與格式優先。單一體裁的出版物（例如專著文庫）不套用四分法。
+2. 列出要寫或要整理的內容，逐段標上類型。一份文件混了兩種就拆，拆出來的檔案以連結相接。
+3. 依下方規則寫，並登記到索引。
+4. 跑檢查，修到通過：
+
+   ```bash
+   python3 scripts/check_docs.py --root <專案根>
+   ```
+
+   它查索引登記、相對連結，以及已採用的決策有沒有被改寫；類型分得對不對、內容有沒有重複，仍要自己讀過。各項規則、設定與結束碼見 [references/checks.md](references/checks.md)，接到收尾檢查或 CI 見 [references/integration.md](references/integration.md)。
 
 ## 規則
 
-1. **一個檔案一種類型，而且自足**：需要兩種就拆開，用連結而非重複。開頭一句交代這份給誰、做什麼、需要什麼前提，並連到上下游文件，讀者從任何一份進來都接得上（Mark Baker〈Every Page is Page One〉）。
-2. **每份文件登記在單一索引**：預設 `docs/README.md`（目錄與索引可在 `AGENTS.md` 或 `.agents/structure-docs.json` 覆寫），標明 Diátaxis 類型並放相對連結；索引不存在就建立。`AGENTS.md` 不列檔案。
-3. **會漂移的值指向來源檔**（版本、數量、主機名稱、檔案清單）。必須釘選的值只在使用它的步驟寫一次，並附理由。
-4. **決策只增不改**：每筆帶狀態（`已採用`／`Accepted`、`規劃中`／`Proposed`、`接受的缺口`／`Accepted Gap`、`已棄用`／`Deprecated`、`已取代`／`Superseded`）。要改就新增一筆；舊的只改狀態為`已取代`／`Superseded`（或`已棄用`／`Deprecated`），並加一行指向取代者（如 `Superseded by ADR 3`，可附連結），本文不動。依據：Nygard〈Documenting Architecture Decisions〉（2011）：決策被推翻時保留舊檔、標為 superseded 並指向取代者（2026-12-02 核對原文）。新決策至少有標題、脈絡、決策、狀態、後果五段（Nygard）；要記錄如何驗證決策已落實或誰被諮詢時，用 MADR 4 的選填段落（Confirmation、decision-makers／consulted／informed）。消費端已有格式就照它。
-5. **文件與它描述的程式碼或清單在同一個變更裡一起改。**
-6. **保持簡短**：讀者無法據以行動、也無法在別處查到的內容就刪；深入內容連到官方文件。
-7. **故障排除從症狀寫起**：每條以讀者看到的症狀開頭（錯誤訊息原文與發生的環境：版本、平台、設定），再列可能原因，每個原因配一個解法；一個症狀可有多組原因與解法，環境寫明是為了區分症狀相同、解法不同的情況。依據：DITA 1.3 troubleshooting 主題（condition → cause → remedy）與 KCS 文章結構（Issue／Environment／Resolution／Cause）。
+1. **一個檔案一種類型，而且自足**：開頭一句交代給誰、做什麼、需要什麼前提，並連到上下游文件，讀者從任何一份進來都接得上。
+2. **一次整理一小塊**：先修眼前最需要的一份，結構會從內容長出來。不先建四個空資料夾，也不為了湊齊四種類型補寫沒人要的文件。
+3. **每份文件登記在單一索引**：預設 `docs/README.md`，標明類型並放相對連結；索引不存在就建立。`AGENTS.md` 只連到索引，不列檔案。
+4. **會漂移的值指向來源檔**（版本、數量、主機名稱、檔案清單）。必須釘選的值只在使用它的步驟寫一次，並附理由。
+5. **決策只增不改**：改變決策時新增一筆。舊的保留本文，只把狀態改成已取代並指向新的那筆，之後的人才看得到當時的理由。細節見〈決策紀錄〉。
+6. **文件與它描述的程式碼或清單在同一個變更裡一起改。**
+7. **保持簡短**：讀者無法據以行動、也無法在別處查到的內容就刪；深入內容連到官方文件。
+8. **故障排除從症狀寫起**：以讀者看到的錯誤訊息原文與環境（版本、平台、設定）開頭，再列可能原因，每個原因配一個解法。環境要寫明，因為症狀相同時常要靠它分辨該用哪個解法。
 
-## 驗證腳本
+## 決策紀錄
 
-```bash
-python3 scripts/check_docs.py [--root 專案根] [--docs-dir docs] [--index docs/README.md] [--base REF] [--limit N] [--json]
-```
+消費端已有格式就照它；沒有時一筆一個檔案，寫五段：標題、狀態、脈絡、決策、後果。需要記錄怎麼確認決策已落實、誰參與或被諮詢時，加上 MADR 的選填欄位（Confirmation、`decision-makers`、`consulted`、`informed`）。
 
-只檢查文件目錄下的 `.md`（略過 `.` 開頭子目錄；`.qmd`、`.mdx` 等不看）：
+| 狀態 | 什麼時候用 |
+| :--- | :--- |
+| `規劃中`／`Proposed` | 還在討論 |
+| `已採用`／`Accepted` | 定案；之後本文不再改 |
+| `已否決`／`Rejected` | 討論過、決定不做；留著免得重談 |
+| `接受的缺口`／`Accepted Gap` | 知道有缺口、暫不處理；情況變了可以改寫 |
+| `已棄用`／`Deprecated` | 不再適用，也沒有接替的決策 |
+| `已取代`／`Superseded` | 有新的決策接替；加一行指向它，例如 `Superseded by ADR 3` |
 
-- **索引登記**（`missing-index`、`unindexed-doc`）：索引裡要有一個相對連結指到該文件；只提到檔名的文字不算。
-- **相對連結**（`broken-link`）：連結目標要存在；支援行內與參照式寫法（`[文字][標籤]`、`[標籤][]`、`[標籤]` 配 `[標籤]: 路徑`；沒被引用的定義不算連結）、`<含 空白.md>`、`%20` 編碼、`#錨點` 與連結標題，略過程式碼區塊與外部網址。
-- **已採用 ADR 只增不改**（`accepted-adr-modified`、`accepted-adr-status-invalid`）：與 `HEAD` 比對（`--base REF` 改比 REF 與 `HEAD` 的 merge-base，已提交的改寫才抓得到；改名或刪除的檔不比對），只允許改狀態行（`狀態：…` 單行，或 `## 狀態`／`## Status` 標題下第一行；維持 `Accepted` 或改為 `Superseded`／`Deprecated`）、加空行或指向取代者的行（`Superseded by …`、`已由 … 取代`）。ADR 指位於 `adr_dir`（設定檔）、`adr/`／`adrs/`／`decisions/` 目錄或其子目錄，或檔名有 `adr`／`decision`／`decisions`／`決策` 字詞的文件；其他文件即使有 `Status:` 行也不鎖。
-
-問題逐筆印到 stdout（`檔案:行: [規則] 說明`；`--limit` 預設 50，`0` 為全部，只截斷文字）；`--json` 印 `{"ok", "count", "findings": [{"rule", "file", "line", "message"}], "docs_dir", "index_file", "doc_count"}`，列出全部。結束碼：`0` 無問題、`1` 有問題、`2` 用法或環境錯誤（文件目錄不存在、設定檔格式錯誤或有不認得的鍵、`--base` 解析不到）。`--docs-dir`、`--index` 與設定檔都相對於 `--root`。修改腳本後執行 `bash scripts/test.sh`。
-
-## repo 慣例優先
-
-消費端 repo 的 `AGENTS.md` 若自訂文件結構、目錄路徑、狀態用語或風格（語言、編號、建置工具），照它；工具設定可用 `.agents/structure-docs.json` 覆寫（鍵見 [references/integration.md](references/integration.md)）。文件是單一體裁出版物的 repo（例如專著文庫）不必套用四分法。
+修改本技能的腳本後執行 `bash scripts/test.sh`。
