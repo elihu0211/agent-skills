@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from _git_forge import RemoteBranch, first_error, gh
-from gitcmd import GitError, git, git_must, run
+from gitcmd import GitError, git, git_exact, git_must, run
 
 SAFE, NEEDS_HUMAN = "SAFE", "NEEDS_HUMAN"
 
@@ -94,6 +94,8 @@ def judge(repo: Path, tip: str, pr: PullRequest, default: RemoteBranch, mainline
         extra = [f for f in _changed_files(repo, fork, tip) if not _same_as_merged(repo, tip, f, pr.merge_sha, default.ref)]
         if extra:
             return NEEDS_HUMAN, f"PR 合併的內容之外，本機還有沒進 {default} 的變更：{' '.join(extra)}"
+        if fork == tip:
+            tip = pr.head_sha  # 本機落後 PR head：分支的工作都在 PR 裡，後來的 commit 又改過它，要看的是整個 PR
         base = git_must(repo, "merge-base", tip, f"{pr.merge_sha}^1").strip()
         missing = [f for f in _changed_files(repo, base, tip) if not _landed(repo, tip, f, base, pr.merge_sha, default.ref)]
     except GitError as exc:
@@ -115,7 +117,7 @@ def _has_commit(repo: Path, pr: PullRequest, remote: str) -> bool:
 
 def _changed_files(repo: Path, base: str, head: str) -> list[str]:
     # --no-renames：rename 偵測會讓 --name-only 只吐新路徑，「rename 只落地一半」（舊檔沒刪）就看不見
-    out = git_must(
+    out = git_exact(
         repo, "diff", "-z", "--name-only", "--no-renames", "--no-ext-diff", "--ignore-submodules=none", base, head, "--"
     )
     return [f for f in out.split("\0") if f]
@@ -123,7 +125,7 @@ def _changed_files(repo: Path, base: str, head: str) -> list[str]:
 
 def _changed_lines(repo: Path, base: str, head: str, path: str) -> list[str]:
     """這段 diff 對單一檔案的增刪行，不含 context；少了檔尾換行的那一行帶著 git 的標記，和有換行的不同。"""
-    out = git_must(
+    out = git_exact(
         repo, "--literal-pathspecs", "diff", "--no-renames", "--no-color", "--no-ext-diff", "--no-textconv",
         base, head, "--", path,
     )  # fmt: skip
@@ -135,7 +137,7 @@ def _changed_lines(repo: Path, base: str, head: str, path: str) -> list[str]:
 
 def _tree_entry(repo: Path, rev: str, path: str) -> str:
     """rev 裡這個路徑的「mode 型別 物件」，不存在時是空字串。比內容與權限用它，不受任何 diff 設定影響。"""
-    return git_must(repo, "--literal-pathspecs", "ls-tree", "-z", "--full-tree", rev, "--", path).partition("\t")[0]
+    return git_exact(repo, "--literal-pathspecs", "ls-tree", "-z", "--full-tree", rev, "--", path).partition("\t")[0]
 
 
 def _mode(repo: Path, rev: str, path: str) -> str:
@@ -156,7 +158,7 @@ def _landed(repo: Path, tip: str, path: str, base: str, sha: str, default_ref: s
     """
     ours = _changed_lines(repo, base, tip, path)
     if ours and not (Counter(ours) - Counter(_changed_lines(repo, f"{sha}^1", sha, path))):
-        mode = _mode(repo, tip, path)
-        if mode in (_mode(repo, base, path), _mode(repo, sha, path)):
+        mode, merged = _mode(repo, tip, path), _mode(repo, sha, path)
+        if mode == merged or (merged and mode == _mode(repo, base, path)):
             return True
     return _same_as_merged(repo, tip, path, sha, default_ref)
