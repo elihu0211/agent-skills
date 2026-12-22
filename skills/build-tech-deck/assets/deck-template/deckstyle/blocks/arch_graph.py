@@ -61,6 +61,7 @@ from ._arch_layout import (
     cell_of,
     diamond_pad_x,
     gate_h,
+    header_lift,
     min_height,
     natural_height,
     node_text,
@@ -294,9 +295,10 @@ def draw(
     }
     layout, graph_w, side_w = plan(t, kw, height)
     grid, rows_at = layout.grid, layout.rows
+    header_h = layout.header - 2 * header_lift(t, col_headers, nodes, layout.pad_top) if col_headers else 0.0
     for c_idx, h_text in enumerate(col_headers or []):
         look = {"size": t.size("arch-graph", "header"), "color": t.muted, "anchor": MSO_ANCHOR.MIDDLE}
-        text_box(t, slide, grid.x(c_idx), y, grid.cw, layout.header, h_text, bold=True, **look)
+        text_box(t, slide, grid.x(c_idx), y, grid.cw, header_h, h_text, bold=True, **look)
     gy = y + layout.header + layout.pad_top
     pad = layout.pad_top if bands else 0.0  # 底帶比節點外擴一圈，留在區塊配到的高度裡
     used = layout.total

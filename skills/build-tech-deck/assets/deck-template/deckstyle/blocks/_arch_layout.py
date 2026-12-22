@@ -22,7 +22,7 @@ from typing import Any
 
 from ..draw import card_text_height, split, stack_need
 from ..flowlayout import Rect
-from ..measure import text_em
+from ..measure import line_height, text_em
 from ..spec import SpecError, as_lines
 from ..theme import Theme
 from . import _fields
@@ -38,6 +38,7 @@ _ARROW_ROOM = 0.1  # 「✕」徽章兩側各留給連線與箭頭的長度
 _SAME_COLUMN = 0.35  # 兩節點中心的水平差小於此值時，連線走直向
 _EDGE_MARGIN = 0.1  # 垂直線落在寬節點的邊上時，離左右角至少這麼遠（英吋）
 _TOL = 0.01  # 邊界相貼不算重疊（英吋）
+_HEADER_CLEAR = 0.04  # 欄標題的字與下方徽章至少隔這麼遠（英吋）
 
 #: 菱形裡文字可用的寬占菱形寬的比例；內接矩形的寬高比例相加為 1，文字高因此只能用到菱形高的 1 − 此值
 DIAMOND_TEXT_W = 0.6
@@ -486,18 +487,23 @@ def _badge_rise(t: Theme, nd: Node) -> float:
 
 
 def _frame(t: Theme, kw: Mapping[str, Any]) -> tuple[float, float, float]:
-    """網格以外的高度：（欄標題, 上緣外擴, 下緣外擴）。欄標題下方本來就有空間，分組框的外擴不另留；
-    第一列的徽章會往上突出、壓到欄標題的字，突出多少就多留多少。"""
+    """網格以外的高度：（欄標題, 上緣外擴, 下緣外擴）。欄標題下方本來就有空間，分組框的外擴不另留。"""
     header = t.diagram.header_h if kw.get("col_headers") else 0.0
     if kw.get("bands"):
         return header, t.diagram.zone_pad, t.diagram.zone_pad
     zones, rows = kw.get("zones") or (), kw.get("rows", 3)
-    if header:
-        top = max((_badge_rise(t, nd) for nd in kw["nodes"] if nd["row"] == 0), default=0.0)
-    else:
-        top = t.diagram.zone_pad if any(z["row"] == 0 for z in zones) else 0.0
+    top = t.diagram.zone_pad if not header and any(z["row"] == 0 for z in zones) else 0.0
     bottom = t.diagram.zone_pad if any(rows_of(z).stop == rows for z in zones) else 0.0
     return header, top, bottom
+
+
+def header_lift(t: Theme, col_headers: Sequence[str], nodes: Sequence[Node], pad_top: float) -> float:
+    """欄標題的字要往上提多少（英吋），才和第一列突出的徽章隔開；只挪用字上方的空白，圖的位置與高度都不變。"""
+    size = t.size("arch-graph", "header")
+    text_h = max(h.count("\n") + 1 for h in col_headers) * line_height(size, t.type.line_em, 1.15)
+    rise = max((_badge_rise(t, nd) for nd in nodes if nd["row"] == 0), default=0.0)
+    blank = max(0.0, (t.diagram.header_h - text_h) / 2)  # 字在標題列裡置中，上下各有這麼多空白
+    return min(blank, max(0.0, rise + _HEADER_CLEAR - blank - pad_top)) if rise else 0.0
 
 
 def _zone_title_h(t: Theme, z: Mapping[str, Any], grid: Grid) -> float:

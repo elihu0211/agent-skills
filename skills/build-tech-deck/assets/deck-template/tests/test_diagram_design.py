@@ -675,8 +675,8 @@ def test_unrelated_lines_into_one_box_do_not_share_a_path(build_spec: Build) -> 
 @pytest.mark.parametrize(
     ("row", "badge", "rise"),
     [
-        (0, {}, lambda t: 0.0),
-        (1, {"badge": "量測"}, lambda t: 0.0),
+        (0, {}, None),
+        (1, {"badge": "量測"}, None),
         (0, {"badge": "量測系統"}, lambda t: t.diagram.pill_h / 2),
         (0, {"badge": "1"}, lambda t: DOT_D / 2 - 0.02),
         (0, {"badges": ["1", "2"]}, lambda t: DOT_D / 2 - 0.02),
@@ -684,13 +684,20 @@ def test_unrelated_lines_into_one_box_do_not_share_a_path(build_spec: Build) -> 
     ids=["沒有徽章", "徽章在第二列", "膠囊", "圓形", "幾個圓形"],
 )
 def test_first_row_badge_stays_below_the_column_header(
-    build_spec: Build, theme: Theme, row: int, badge: dict[str, Any], rise: Callable[[Theme], float]
+    build_spec: Build, theme: Theme, row: int, badge: dict[str, Any], rise: Callable[[Theme], float] | None
 ) -> None:
-    """第一列的徽章往上突出，圖就往下讓出同樣的高度，不壓到欄標題的字；沒有這種徽章的圖位置不變。"""
+    """第一列的徽章往上突出，欄標題的字就往上提到不相壓；圖不往下挪，排得滿的頁才不會因此放不下。"""
     nodes = [{**nd, **(badge if nd["row"] == row else {})} for nd in TIERS]
     out = build_spec(_graph(nodes, col_headers=["採計加測", "分類"]))
-    below = (_box(out, "計畫").top - _box(out, "採計加測").top) / Inches(1)
-    assert below == pytest.approx(theme.diagram.header_h + rise(theme), abs=0.001)
+    header, node = _box(out, "採計加測"), _box(out, "計畫")
+    assert (node.top - header.top) / Inches(1) == pytest.approx(theme.diagram.header_h, abs=0.001)
+    if rise is None:
+        assert header.height / Inches(1) == pytest.approx(theme.diagram.header_h, abs=0.001)
+        return
+    text_h = measure.line_height(theme.size("arch-graph", "header"), theme.type.line_em, 1.15)
+    text_bottom = (header.top + header.height / 2) / Inches(1) + text_h / 2  # 字在框裡上下置中
+    assert text_bottom + 0.035 < node.top / Inches(1) - rise(theme)
+    assert header.height / Inches(1) >= text_h
 
 
 @pytest.mark.parametrize(("col", "align"), [(3, PP_ALIGN.LEFT), (4, PP_ALIGN.RIGHT)], ids=["放得下", "最後一欄"])
