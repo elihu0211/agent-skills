@@ -1,6 +1,5 @@
-"""邊界情況：每支測試釘住一個曾經誤報或漏報的寫法，修好之後不再退回去。
+"""邊界情況：每支測試釘住一個容易誤報或漏報的寫法。
 
-這些都不是現有文件會碰到的情況（所以守門一直全綠），而是新寫法、真實資料或新課程才會踩到的：
 巢狀文件庫、上層繼承的 Quarto 設定、程式碼圍欄裡的示範、Quarto 的交叉引用與 {mermaid} 區塊等。
 """
 
@@ -14,7 +13,7 @@ from pathlib import Path
 
 import pytest
 from conftest import DOCLINT, bbox_doc, bbox_page, fake_pdftotext, run_check, write
-from lint import library, pdf, project, settings
+from lint import library, pdf, project, quarto_facts, settings
 from lint.checks import float_adjacency, layout
 
 GOOD = "---\ntitle: x\ntype: spec\n---\n\n## 1. 本篇界定的事\n\n本篇說明一件事。\n"
@@ -209,6 +208,22 @@ def test_quarto_cross_references_need_an_anchor(repo: Path, lib: Path):
     write(lib / "01-a.qmd", body + "\n另見 @sec-nowhere，寫法是 `@sec-demo`。\n")
     r = lint(repo, "section-numbering", doc)
     assert r.returncode == 1 and "sec-nowhere" in r.stderr and "sec-demo" not in r.stderr
+
+
+def test_custom_cross_reference_types_are_not_citations(repo: Path, lib: Path):
+    """crossref.custom 自訂的型別（專案、庫或文件宣告）和內建的一樣：要有錨點，也不是書目鍵。"""
+    write(repo / "_quarto.yml", "project:\n  output-dir: _output\nbibliography: refs.bib\n"
+                                "crossref:\n  custom:\n    - kind: float\n      reference-prefix: 影片\n      key: vid\n")
+    write(repo / "refs.bib", "@book{key,\n title={x}\n}\n")
+    front = "---\ntitle: x\ncrossref:\n  custom:\n    - {kind: float, reference-prefix: 訪談, key: itv}\n---\n\n"
+    body = front + "::: {#vid-demo}\n影片\n:::\n\n::: {#itv-one}\n訪談\n:::\n\n見 @vid-demo 與 @itv-one，依據 [@key]。\n"
+    doc = write(lib / "01-a.qmd", body)
+    for check in ("citations", "section-numbering"):
+        assert lint(repo, check, doc).returncode == 0, lint(repo, check, doc).stderr
+    write(lib / "01-a.qmd", body + "\n另見 @vid-nowhere。\n")
+    r = lint(repo, "section-numbering", doc)
+    assert r.returncode == 1 and "vid-nowhere" in r.stderr
+    assert lint(repo, "citations", doc).returncode == 0
 
 
 def test_anchors_are_shared_within_one_rendered_document(repo: Path, lib: Path):
@@ -487,10 +502,10 @@ def test_inside_quarto_post_render_only_the_rendered_pdfs_are_checked(repo: Path
     monkeypatch.setattr(layout, "_pdftotext", fake_pdftotext)
     monkeypatch.setattr(layout, "_rotated_pages", lambda *_args: {})
     assert layout.run(lib).blocked  # 不是 Quarto 呼叫的：整庫都要有 PDF
-    monkeypatch.setenv(pdf.RENDERED, str(built.relative_to(repo)) + "\n_output/other/x.html")
+    monkeypatch.setenv(quarto_facts.RENDERED_FILES_ENV, str(built.relative_to(repo)) + "\n_output/other/x.html")
     res = layout.run(lib)
     assert not res.blocked and res.summary.startswith("1 份"), res
-    monkeypatch.setenv(pdf.RENDERED, "_output/other/x.pdf")
+    monkeypatch.setenv(quarto_facts.RENDERED_FILES_ENV, "_output/other/x.pdf")
     assert layout.run(lib).skipped
 
 

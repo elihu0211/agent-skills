@@ -6,7 +6,7 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 
 # 圍欄配對照 CommonMark，與 Mermaid 檢查共用同一份實作
 from lint._mermaid_lint import fences
@@ -68,22 +68,19 @@ def cross_refs(text: str) -> set[str]:
     return {a.strip() for g in CROSS_REF.findall(text) for arg in g if arg for a in arg.split(",")}
 
 
-#: Quarto 交叉引用的型別：`@fig-x` 這類寫法是交叉引用，不是文獻。2026-12-02 於 Quarto 1.11.9 核對
-#: share/filters/main.lua 的 valid_ref_types()（定理類、浮動體、callout、證明類，加上 eq 與 sec）。
-QUARTO_REF_TYPES = (
-    "thm", "lem", "cor", "prp", "cnj", "def", "exm", "exr", "alg",
-    "fig", "tbl", "lst", "nte", "wrn", "cau", "tip", "imp", "prf", "rem", "sol",
-    "eq", "sec",
-)  # fmt: skip
-#: 接在 `@` 後面時排除交叉引用（給文獻鍵的樣式用）
-NOT_QUARTO_REF = rf"(?!(?:{'|'.join(QUARTO_REF_TYPES)})-)"
-#: Quarto 交叉引用 `@sec-x`；前面接字母數字的是 email，接 \\ 的是 LaTeX 指令。識別碼只取 ASCII，後面緊接的中文不算進去
-QUARTO_REF = re.compile(rf"(?<![\w\\@])@((?:{'|'.join(QUARTO_REF_TYPES)})-[A-Za-z0-9_][A-Za-z0-9_:.-]*)")
+def not_crossref(types: Iterable[str]) -> str:
+    """接在 `@` 後面、排除交叉引用的樣式片段（給文獻鍵用）；`types` 見 settings.crossref_types。"""
+    return rf"(?!(?:{'|'.join(map(re.escape, types))})-)"
 
 
-def quarto_refs(text: str) -> set[str]:
-    """文字裡的 Quarto 交叉引用（`@fig-x`、`[@sec-a; @sec-b]`）；行內程式碼裡的是寫法示範，不算。"""
-    return {ref.rstrip(".:-") for ref in QUARTO_REF.findall(mask_inline_code(text))}
+def quarto_refs(text: str, types: Iterable[str]) -> set[str]:
+    """文字裡的 Quarto 交叉引用（`@fig-x`、`[@sec-a; @sec-b]`）；行內程式碼裡的是寫法示範，不算。
+
+    前面接字母數字的是 email，接 \\ 的是 LaTeX 指令。識別碼只取 ASCII，後面緊接的中文不算進去。
+    """
+    kinds = "|".join(map(re.escape, types))
+    ref = re.compile(rf"(?<![\w\\@])@((?:{kinds})-[A-Za-z0-9_][A-Za-z0-9_:.-]*)")
+    return {found.rstrip(".:-") for found in ref.findall(mask_inline_code(text))}
 
 
 #: LaTeX 錨點 \label{x}

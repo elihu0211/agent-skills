@@ -18,14 +18,14 @@ from lint.files import Blocked, read_text
 from lint.library import sources
 from lint.project import label
 from lint.result import Finding, Result
-from lint.settings import config, document_bibliography
+from lint.settings import config, crossref_types, document_bibliography
 from lint.text import (
-    NOT_QUARTO_REF,
     blank_fences,
     fences,
     is_raw_latex,
     line_of,
     mask_inline_code,
+    not_crossref,
 )
 
 NAME = "citations"
@@ -39,9 +39,14 @@ BIB_KEY = re.compile(r"^@[A-Za-z]+\{([^,\s]+),", re.MULTILINE)
 #: eprint = {2301.12345}、"2301.12345"、{arXiv:2301.12345v2}：版本號與 arXiv: 前綴都不算在編號裡
 BIB_EPRINT = re.compile(r"eprint\s*=\s*[{\"]\s*(?:arXiv:)?([0-9]{4}\.[0-9]{4,5})(?:v\d+)?\s*[}\"]", re.IGNORECASE)
 IN_TEXT_ARXIV = re.compile(r"arXiv:([0-9]{4}\.[0-9]{4,5})")
-# [@a; @b, p. 3] 之中的每一個鍵，以及正文裡的敘述式引用 @key（「@key 指出」）。
-# Quarto 交叉引用（@fig-x 等）不是文獻；前面接字母數字的是 email，接 \\ 的是 LaTeX 內部指令。
-CITE_KEY = re.compile(rf"(?<![\w\\@])@{NOT_QUARTO_REF}([A-Za-z0-9_][\w:.-]*)")
+
+
+def _cite_key(types: tuple[str, ...]) -> re.Pattern:
+    """[@a; @b, p. 3] 之中的每一個鍵，以及正文裡的敘述式引用 @key（「@key 指出」）。
+
+    Quarto 交叉引用（@fig-x 等）不是文獻；前面接字母數字的是 email，接 \\ 的是 LaTeX 內部指令。
+    """
+    return re.compile(rf"(?<![\w\\@])@{not_crossref(types)}([A-Za-z0-9_][\w:.-]*)")
 
 
 def _handwritten(author_chars: int) -> re.Pattern:
@@ -86,7 +91,8 @@ def run(root: Path, _args=None) -> Result:
         keys, eprints = bibs.load([*shared, *own[path]])
         # 程式碼不是引用：圍欄與行內程式碼換成等長空白，行號照舊
         body = mask_inline_code(blank_fences(text))
-        cited = {k.rstrip(".:-") for k in CITE_KEY.findall(body)}
+        cite_key = _cite_key(crossref_types(root, text))
+        cited = {k.rstrip(".:-") for k in cite_key.findall(body)}
         used |= cited
         missing = sorted(cited - keys)
         if missing:
@@ -99,7 +105,7 @@ def run(root: Path, _args=None) -> Result:
             if not is_raw_latex(info):
                 continue
             for i in range(start + 1, end):
-                if raw := sorted({k.rstrip(".:-") for k in CITE_KEY.findall(mask_inline_code(lines[i]))} & keys):
+                if raw := sorted({k.rstrip(".:-") for k in cite_key.findall(mask_inline_code(lines[i]))} & keys):
                     res.findings.append(Finding(f"raw LaTeX 區塊裡的引用不會被處理：{', '.join(raw)}", path, i + 1))
         gap = sorted(set(IN_TEXT_ARXIV.findall(body)) - eprints)
         if gap:
