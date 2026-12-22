@@ -25,7 +25,7 @@ from ..design import EDGE_KINDS
 from ..draw import card, card_text_height, outline, text_box
 from ..flowlayout import DIRECTIONS, Edge, Layout, Node, layout
 from ..measure import one_line_w, text_line_h
-from ..ortho import EPS, Point, Rect, Segment, overlaps, strikes
+from ..ortho import EPS, Point, Rect, Segment, overlaps, shares, strikes
 from ..outline import md_table
 from ..schema import INT, STR, STRS
 from ..spec import SpecError, as_lines
@@ -215,20 +215,32 @@ def _floor(t: Theme, kw: Mapping[str, Any], ctx: Context) -> float:
 
 
 def _label_spots(segs: Sequence[Segment], w: float, h: float, g: float, prefer_left: bool) -> list[tuple[Rect, int]]:
-    """標籤的候選位置與它貼著的線段：先第一段（出口旁），再沿路線往後；每段試起點、終點、中間，直段寫在線的兩側，
-    橫段寫在線的上下；`g` 是標籤與線、與出口的距離。"""
+    """標籤的候選位置與它貼著的線段：先第一段，再沿路線往後；直段寫在線的兩側，橫段寫在線的上下。
+
+    第一段依序試起點（出口旁）、終點、中間；後面幾段先試中間，離分岔與轉角最遠。`g` 是標籤與線、與出口的距離。
+    """
     out: list[tuple[Rect, int]] = []
     for j, ((x0, y0), (x1, y1)) in enumerate(segs):
         if abs(x1 - x0) < EPS:  # 直段
             down = y1 > y0
-            ys = [y0 + g if down else y0 - g - h, y1 - g - h if down else y1 + g, (y0 + y1) / 2 - h / 2]
+            ys = [y0 + g if down else y0 - g - h, y1 - g - h if down else y1 + g]
+            ys.insert(0 if j else 2, (y0 + y1) / 2 - h / 2)
             xs = [x0 - g - w, x0 + g] if prefer_left or j else [x0 + g, x0 - g - w]
             out += [((x, yy, w, h), j) for yy in ys for x in xs]
         else:
             right = x1 > x0
-            xs = [x0 + g if right else x0 - g - w, x1 - g - w if right else x1 + g, (x0 + x1) / 2 - w / 2]
+            xs = [x0 + g if right else x0 - g - w, x1 - g - w if right else x1 + g]
+            xs.insert(0 if j else 2, (x0 + x1) / 2 - w / 2)
             out += [((x, yy, w, h), j) for x in xs for yy in (y0 - g - h, y0 + g)]
     return out
+
+
+def _beside(s: Segment, label: Rect) -> Segment:
+    """標籤旁邊那一截線：這一截若與別條邊共線，讀者分不出標籤屬於哪一條，候選就排到後面。"""
+    (x0, y0), (x1, y1) = s
+    if abs(x1 - x0) < EPS:
+        return (x0, max(min(y0, y1), label[1])), (x1, min(max(y0, y1), label[1] + label[3]))
+    return (max(min(x0, x1), label[0]), y0), (min(max(x0, x1), label[0] + label[2]), y1)
 
 
 def _check_routes(
@@ -337,7 +349,10 @@ def draw(
         src = boxes[ed["from"]]
         prefer_left = segs[0][0][0] < src[0] + src[2] / 2 - 0.01
         spot = None
-        for cand, j in _label_spots(segs, lw, lh, t.flowchart.label_gap, prefer_left):
+        others = [s for other in routes if other is not pts for s in pairwise(other)]
+        spots = _label_spots(segs, lw, lh, t.flowchart.label_gap, prefer_left)
+        spots.sort(key=lambda spot: any(shares(_beside(segs[spot[1]], spot[0]), s) for s in others))
+        for cand, j in spots:
             if any(overlaps(cand, r) for r in obstacles + placed_labels):
                 continue
             if strikes([s for s in segments if s != segs[j]] + borders, cand):

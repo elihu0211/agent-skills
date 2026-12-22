@@ -273,6 +273,25 @@ def test_labels_and_lines_stay_off_the_nodes(build_spec: Build) -> None:
             assert not overlap, f"標籤「{lab.text_frame.text}」壓到符號"
 
 
+@pytest.mark.parametrize("direction", ["TB", "LR", "BT", "RL"])
+def test_label_of_a_fork_sits_beside_its_own_branch(build_spec: Build, direction: str) -> None:
+    """同一節點分岔出去的兩條邊共用出口那一截線；標籤寫在分開之後，才看得出屬於哪一條。"""
+    nodes = [{"id": "a", "title": "主檔"}, {"id": "b", "title": "影像"}, {"id": "c", "title": "規則"}]
+    edges = [{"from": "a", "to": "b"}, {"from": "a", "to": "c", "label": "同版本", "kind": "dashed"}]
+    shapes = _shapes(build_spec(_flow(nodes=nodes, edges=edges, direction=direction)))
+    label = next(sh for sh in shapes if sh.has_text_frame and sh.text_frame.text == "同版本")
+    solid = [sh for sh in shapes if sh.shape_type == MSO_SHAPE_TYPE.LINE and sh.line.dash_style is None]
+    assert len(solid) == 1  # 主線一條直線；虛線是分岔出去的那一條
+    near = Inches(0.1)
+    line = solid[0]
+    assert (
+        label.left > line.left + line.width + near
+        or label.left + label.width < line.left - near
+        or label.top > line.top + line.height + near
+        or label.top + label.height < line.top - near
+    )
+
+
 def test_blocked_edge_carries_a_cross_mark(build_spec: Build) -> None:
     shapes = _shapes(build_spec(_flow(nodes=ALL_SHAPES, edges=ALL_EDGES)))
     assert any(sh.has_text_frame and sh.text_frame.text == "✕" for sh in shapes)

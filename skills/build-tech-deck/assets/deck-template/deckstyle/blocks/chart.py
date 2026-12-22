@@ -73,7 +73,9 @@ _LABELED_BARS = ("column", "bar", "waterfall")
 
 
 def _series_color(t: Theme, it: dict[str, Any], k: int) -> Any:
-    """系列色：指定語義 kind 取該色，否則依 SERIES_CYCLE 輪替。"""
+    """系列色：`gray` 是對照用的背景資料，取輔助灰；其他語義 kind 取該色；沒寫就依 `series_cycle` 輪替。"""
+    if it.get("kind") == "gray":
+        return t.muted
     return kind_line(t, it["kind"]) if it.get("kind") else t.series_cycle[k % len(t.series_cycle)]
 
 

@@ -421,6 +421,9 @@ def test_gate_spans_the_graph_and_merges_the_lines_it_passes_on(build_spec: Buil
     assert len(above) == 2 and len(below) == 1
     assert below[0].left == pytest.approx(result.left + result.width / 2, abs=Inches(0.01))
     assert lint.lint_overlap(out) == []
+    text = measure.line_height(theme.size("arch-graph", "title"), theme.type.line_em, 1.0)
+    pad = theme.diagram.node_pad_y  # 箭頭停在橫條上緣，字的上下都留節點內距才不會被箭頭碰到
+    assert bar.height >= Inches(text + 2 * pad)
 
 
 @pytest.mark.parametrize(

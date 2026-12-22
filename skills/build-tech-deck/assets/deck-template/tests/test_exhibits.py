@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from itertools import combinations
 from pathlib import Path
 from typing import Any
 
@@ -12,8 +13,10 @@ from pptx import Presentation
 from pptx.util import Emu
 
 from deckstyle import outline
+from deckstyle.blocks._plot import Plot
 from deckstyle.blocks.chart import waterfall_steps
-from deckstyle.blocks.scatter import nice_max
+from deckstyle.blocks.scatter import label_boxes, nice_max
+from deckstyle.ortho import Rect, overlaps
 from deckstyle.spec import SpecError, validate
 from deckstyle.theme import Theme
 
@@ -99,6 +102,16 @@ def test_highlight_keeps_the_series_color_and_mutes_the_rest(build_spec: Build, 
     assert series.format.fill.fore_color.rgb == theme.tones["blue"].line
 
 
+@pytest.mark.parametrize("kind", ["line", "column"])
+def test_gray_series_recedes_behind_the_highlighted_one(kind: str, build_spec: Build, theme: Theme) -> None:
+    """`kind: gray` 是對照用的系列：畫成退後的灰，不能比有語義色的那一條更搶眼。"""
+    series = [{"name": "對照", "values": [1, 2], "kind": "gray"}, {"name": "本案", "values": [2, 1], "kind": "green"}]
+    path = build_spec(one_slide([("chart", {"type": kind, "categories": ["甲", "乙"], "series": series})]))
+    drawn = next(sh for sh in _slide(path).shapes if sh.has_chart).chart.plots[0].series
+    colors = [(s.format.line.fill if kind == "line" else s.format.fill).fore_color.rgb for s in drawn]
+    assert colors == [theme.muted, theme.tones["green"].line]
+
+
 @pytest.mark.parametrize(
     ("kw", "message"),
     [
@@ -125,6 +138,39 @@ def test_scatter_places_points_by_value(build_spec: Build, theme: Theme) -> None
     dots = [sh for sh in _slide(path).shapes if sh.shape_type == 1 and sh.auto_shape_type == 9]  # 9：橢圓
     xs = sorted(Emu(sh.left + sh.width // 2).inches for sh in dots)
     assert len(dots) == 2 and xs[1] - xs[0] > 3  # 甲（2）與乙（8）相距六成的軸寬
+
+
+def _label_boxes(dots: list[tuple[float, float]], w: float = 0.6) -> list[Rect]:
+    return label_boxes(Plot(0, 0, 6, 3), dots, [w] * len(dots), h=0.2, d=0.16, gap=0.08)
+
+
+def test_scatter_labels_avoid_dots_and_each_other() -> None:
+    """靠在一起的點，名稱各自換邊：兩兩不重疊、不蓋住任何一點，也不超出繪圖區的左右緣。"""
+    dots = [(2.0, 1.5), (2.2, 1.55), (2.1, 1.7), (5.9, 1.0), (0.1, 0.5), (3.0, 2.99)]
+    boxes = _label_boxes(dots)
+    circles = [(x - 0.08, y - 0.08, 0.16, 0.16) for x, y in dots]
+    assert not [1 for a, b in combinations(boxes, 2) if overlaps(a, b)]
+    assert not [1 for box in boxes for dot in circles if overlaps(box, dot)]
+    assert all(0 <= x and x + w <= 6 for x, _, w, _ in boxes)
+
+
+def test_scatter_labels_make_room_for_a_later_one() -> None:
+    """前一個名稱先占了位置、後一個四邊都不空時，前一個要讓開，而不是留下壓疊。"""
+    dots = [(3.92, 4.40), (3.62, 4.665), (4.60, 4.665), (5.02, 4.735)]
+    boxes = label_boxes(Plot(1, 3, 8, 3), dots, [0.66] * 4, h=0.24, d=0.16, gap=0.08)
+    circles = [(x - 0.08, y - 0.08, 0.16, 0.16) for x, y in dots]
+    assert not [1 for a, b in combinations(boxes, 2) if overlaps(a, b)]
+    assert not [1 for box in boxes for dot in circles if overlaps(box, dot)]
+
+
+def test_crowded_scatter_still_places_every_label() -> None:
+    dots = [(3.0 + 0.01 * k, 1.5) for k in range(40)]
+    assert len(_label_boxes(dots)) == 40
+
+
+def test_scatter_labels_stay_on_the_right_when_nothing_is_in_the_way() -> None:
+    dots = [(1.0, 1.0), (3.0, 2.0), (2.0, 3.0)]
+    assert all(box[0] > x for box, (x, _) in zip(_label_boxes(dots), dots, strict=True))
 
 
 def test_scatter_with_split_draws_a_two_by_two(build_spec: Build) -> None:

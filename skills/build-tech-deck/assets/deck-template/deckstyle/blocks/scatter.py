@@ -14,6 +14,7 @@ from pptx.enum.text import PP_ALIGN
 
 from ..draw import badge, line, seg, text_box
 from ..measure import one_line_w
+from ..ortho import Point, Rect, overlaps
 from ..outline import md_table, md_titled
 from ..schema import NUM, STR, STRS
 from ..spec import SpecError
@@ -40,6 +41,7 @@ from ._plot import (
 
 _TICK_H = 0.26  # 橫軸起訖值列（英吋）
 _TICK_W = 1.2  # 橫軸起訖值的字框：各自靠繪圖區的左右緣
+_LABEL_TRIES = 5000  # 名稱擺法最多試幾個位置：點擠成一團時也要很快結束
 
 
 def nice_max(v: float) -> float:
@@ -85,6 +87,54 @@ def _check(where: str, kw: Mapping[str, Any]) -> None:
                 raise SpecError(f"{where}：split 的 {key} 分界 {at} 須在軸的範圍 {lo:g}–{hi:g} 之內")
     if (q := kw.get("quadrants")) is not None and len(q) != 4:
         raise SpecError(f"{where}：quadrants 須為四個，依序是左上、右上、左下、右下")
+
+
+def label_boxes(
+    plot: Plot, dots: Sequence[Point], widths: Sequence[float], h: float, d: float, gap: float
+) -> list[Rect]:
+    """各點名稱的框：依序偏好右、左、上、下，取第一組不超出繪圖區、不壓到任何點、也不互壓的擺法。
+
+    左右兩側與點同高，點在軸上時名稱照樣跨出半行。點擠到找不到這樣的擺法時，逐一取當下空著的位置，
+    剩下的壓疊由建置後的檢查回報。
+    """
+    points = [(x - d / 2, y - d / 2, d, d) for x, y in dots]
+    choices: list[list[Rect]] = []
+    for (x, y), w in zip(dots, widths, strict=True):
+        reach = d / 2 + gap
+        right, left = (x + reach, y - h / 2, w, h), (x - reach - w, y - h / 2, w, h)
+        above, below = (x - w / 2, y - d / 2 - h, w, h), (x - w / 2, y + d / 2, w, h)
+        spots = [
+            right,
+            left,
+            *([above] if above[1] >= plot.y else []),
+            *([below] if below[1] + h <= plot.bottom else []),
+        ]
+        clear = [
+            s for s in spots if s[0] >= plot.x and s[0] + w <= plot.right and not any(overlaps(s, p) for p in points)
+        ]
+        choices.append(clear or [right if right[0] + w <= plot.right else left])
+
+    placed: list[Rect] = []
+    tries = iter(range(_LABEL_TRIES))
+
+    def place(k: int) -> bool:
+        if k == len(choices):
+            return True
+        for spot in choices[k]:
+            if next(tries, None) is None:
+                return False
+            if not any(overlaps(spot, o) for o in placed):
+                placed.append(spot)
+                if place(k + 1):
+                    return True
+                placed.pop()
+        return False
+
+    if not place(0):
+        placed.clear()
+        for options in choices:
+            placed.append(next((s for s in options if not any(overlaps(s, o) for o in placed)), options[0]))
+    return placed
 
 
 def draw(
@@ -144,26 +194,16 @@ def draw(
     else:
         line(t, slide, plot.x, plot.bottom, plot.w)  # 沒有十字時，零軸以外不加格線
 
-    for it in items:
-        cx, cy = plot.px(float(it["x"]), x0, x1), plot.py(float(it["y"]), y0, y1)
-        badge(
-            t,
-            slide,
-            cx,
-            cy,
-            "",
-            d=p.scatter_d,
-            fs=label_fs,
-            fill=color_of(t, it.get("kind") or "blue"),
-            line_color=t.white,
-        )
-        width = text_w(t, str(it["label"]), label_fs, bold=True)
-        reach = p.scatter_d / 2 + p.scatter_gap
-        flip = cx + reach + width > plot.right  # 靠右緣的點，名稱改寫在左邊
-        row_text(
-            t, slide, cx - reach - width if flip else cx + reach, cy, width, str(it["label"]), label_fs,
-            align=PP_ALIGN.RIGHT if flip else PP_ALIGN.LEFT,
-        )  # fmt: skip
+    dots = [(plot.px(vx, x0, x1), plot.py(vy, y0, y1)) for vx, vy in zip(xs, ys, strict=True)]
+    names = [str(it["label"]) for it in items]
+    widths = [text_w(t, name, label_fs, bold=True) for name in names]
+    boxes = label_boxes(plot, dots, widths, line_h(t, label_fs), p.scatter_d, p.scatter_gap)
+    for it, (cx, cy) in zip(items, dots, strict=True):
+        fill = color_of(t, it.get("kind") or "blue")
+        badge(t, slide, cx, cy, "", d=p.scatter_d, fs=label_fs, fill=fill, line_color=t.white)
+    for name, (cx, _), (bx, by, bw, bh) in zip(names, dots, boxes, strict=True):
+        side_of = PP_ALIGN.LEFT if bx > cx else PP_ALIGN.RIGHT if bx + bw < cx else PP_ALIGN.CENTER
+        row_text(t, slide, bx, by + bh / 2, bw, name, label_fs, align=side_of)
     put_side(t, slide, y, box_h, area_w, side_w, side)
     return box_h
 

@@ -499,8 +499,9 @@ def _zone_title_h(t: Theme, z: Mapping[str, Any], grid: Grid) -> float:
 
 
 def gate_h(t: Theme, gate: Mapping[str, Any], w: float, tier: Tier) -> float:
-    """處理層的高：就是一行層名，不另加留白，省下的高度留給各列。"""
-    return card_text_height(t, w, gate["title"], None, tier.title, tier.body, pad_x=t.box.node_pad_x)
+    """處理層的高：一行層名加上下內距（箭頭停在它的上緣，沒有內距就頂到字）；省下的高度留給各列。"""
+    text = card_text_height(t, w, gate["title"], None, tier.title, tier.body, pad_x=t.box.node_pad_x)
+    return text + 2 * t.diagram.node_pad_y
 
 
 def _plan(

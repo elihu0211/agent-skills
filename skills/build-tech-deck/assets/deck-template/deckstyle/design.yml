@@ -103,8 +103,9 @@ type:
   en-spacing: 1.05
   body-spacing: 1.14
   para-gap: 3
-  # PowerPoint 的單倍行高（em）；表格列高與參考文獻依它估高度。Microsoft 文件沒寫單倍行距怎麼算（2026-12-02 查過），
-  # 這是實測值：12.5 pt、1.15 倍行距的儲存格每多一行高 0.24 吋（測量日期與字型沒有紀錄，未重測）
+  # PowerPoint 的單倍行高（em）；凡是依行數估高度的地方都用它。Microsoft 文件沒寫單倍行距怎麼算，這是實測值：
+  # 2026-12-22 以 PowerPoint for Mac 匯出 PDF 量基線距，12.5、14、20 pt 的單倍行距都是 1.20 em（Calibri 配新細明體），
+  # 品牌字型 Noto Sans CJK TC 14 pt、1.15 倍行距是 18.96 pt，即 1.18 em
   line-em: 1.2
 
 # 並排或疊放的項目之間的距離（英吋）
