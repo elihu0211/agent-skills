@@ -7,4 +7,5 @@ cd "$(dirname "$0")/.."
 uvx ruff check scripts
 uv run -q scripts/check.py --help > /dev/null
 uv run -q scripts/hook.py --help > /dev/null
-uv run --isolated --with pytest --with 'pymupdf>=1.24' --with 'shapely>=2' --with 'pyyaml>=6' pytest -q scripts/tests
+uv run --isolated --with pytest --with 'pymupdf>=1.24' --with 'shapely>=2' --with 'pyyaml>=6' --with pytest-xdist \
+  pytest -q -n auto --maxprocesses 4 scripts/tests
