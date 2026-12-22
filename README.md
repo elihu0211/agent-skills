@@ -11,9 +11,9 @@
 | [`build-quarto-docs`](skills/build-quarto-docs) | Quarto＋XeLaTeX 引擎：品牌、TikZ、doclint、環境檢查 |
 | [`build-tech-deck`](skills/build-tech-deck) | 宣告式 YAML 簡報（任何主題，PPTX／可選 PDF）與版面 lint |
 | [`clean-merged-branches`](skills/clean-merged-branches) | 清理遠端已刪、或從未推上已進主幹的本機分支與 worktree（含租約檢查） |
-| [`dispatch-skill-hooks`](skills/dispatch-skill-hooks) | 一個專案一條宿主掛鉤，依各技能宣告分派；遷移逐技能的舊接線 |
+| [`dispatch-skill-hooks`](skills/dispatch-skill-hooks) | 每個事件一條宿主掛鉤，依各技能宣告分派；遷移逐技能的舊接線 |
 | [`draw-layered-diagrams`](skills/draw-layered-diagrams) | YAML 分層架構圖 → 高解析 PNG（品牌、溢位檢查） |
-| [`draw-mermaid-diagrams`](skills/draw-mermaid-diagrams) | 深淺色自動切換的 Mermaid（`look: neo`）與離線 lint |
+| [`draw-mermaid-diagrams`](skills/draw-mermaid-diagrams) | 深淺色自動切換的 Mermaid 圖與離線 lint |
 | [`guard-obsidian-canvas`](skills/guard-obsidian-canvas) | Obsidian Canvas（`.canvas`）版面幾何守門：檢查浮動標題、連線穿框與標籤壓疊 |
 | [`guard-tikz-figures`](skills/guard-tikz-figures) | TikZ 逐圖編譯，檢查重疊／溢字／圖寬 |
 | [`maintain-agent-context`](skills/maintain-agent-context) | 以 `AGENTS.md` 為準，擋廠商檔分裂與誤改技能副本，專案技能隔離更新 |
@@ -31,8 +31,8 @@
 
 | 路徑 | 內容 |
 |------|------|
-| `skills/<name>/` | `SKILL.md`、`references/`、`scripts/`、`assets/` |
-| `lib/` | 執行期共用模組（sync 複製為 `_<名稱>.py`） |
+| `skills/<name>/` | `SKILL.md`、`references/`、`scripts/`、`assets/`；有 hook 的另有 `host-hook.json` |
+| `lib/` | 執行期共用模組與資料（sync 複製為 `_<名稱>.*`）；`hook_runtime.toml` 是宿主清單 |
 | `evals/` | 觸發評估（每技能 ≥3；`_negatives.json` 為對照） |
 | `template/` | 新技能範本 |
 | `scripts/` | `sync`、`validate`、`check_descriptions`、`run_evals` |
@@ -53,7 +53,7 @@
 
 | `-a` | 結果 |
 |------|------|
-| `universal` | `.agents/skills/`（Codex、Grok Build（原 Cursor）、Gemini CLI、GitHub Copilot） |
+| `universal` | `.agents/skills/`（Codex、Grok Build、Gemini CLI、GitHub Copilot） |
 | `claude-code` | `.claude/skills/<name>` symlink；單用時無共用目錄 |
 
 | Claude Code plugin | 指令 |
@@ -61,7 +61,7 @@
 | marketplace | `/plugin marketplace add elihu0211/agent-skills` |
 | 安裝 | `/plugin install <name>@elihu0211-skills` |
 
-Hook 接法：專案裝 `dispatch-skill-hooks` 後執行它的 `scripts/hook.py --install`，一個事件只接一條，之後新增、移除、升級技能不必改宿主設定。逐技能接線（`--user`、單一技能）仍可用以下方式：宿主路徑只改根目錄 `host-hooks.json`，各技能事件在 `skills/<name>/host-hook.json`。在本倉庫執行 `python scripts/host_hooks.py install --skill <name> --root <專案>`，或加 `--all` 一次寫入除 `build-tech-deck` 以外的技能。`build-tech-deck` 用自己的 `scripts/hook.py --install`（含 pre-commit）。細節在各技能 `references/integration.md`（`build-quarto-docs` → `setup.md`）。
+自動檢查（hook）：專案裝 [`dispatch-skill-hooks`](skills/dispatch-skill-hooks) 後執行它的 `scripts/hook.py --install`，每個事件只接一條，之後新增、移除、升級技能不必改宿主設定。各技能檢查什麼、怎麼接 pre-commit 與 CI，見它的 `references/integration.md`（`build-quarto-docs` 是 `references/setup.md`）。
 
 ## 更新
 

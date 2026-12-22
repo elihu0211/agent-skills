@@ -1,29 +1,6 @@
 {
-  "skill": "guard-tikz-figures",
   "hooks": [
-    {
-      "event": "post_tool",
-      "matcher": "Edit|Write|MultiEdit",
-      "matchers": {
-        "gemini": "write_file|replace"
-      },
-      "timeout": {
-        "claude": 600,
-        "grok": 600,
-        "gemini": 600000
-      },
-      "if": {
-        "claude": ["Edit(//**/*.qmd)", "Write(//**/*.qmd)", "Edit(//**/*.tex)", "Write(//**/*.tex)"]
-      }
-    },
-    {
-      "event": "stop",
-      "args": ["--stop"],
-      "timeout": {
-        "claude": 600,
-        "grok": 600,
-        "gemini": 600000
-      }
-    }
+    { "event": "post_tool", "tool": "edit", "files": ["*.qmd", "*.tex"] },
+    { "event": "stop", "args": ["--stop"] }
   ]
 }
