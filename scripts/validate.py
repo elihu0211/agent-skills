@@ -18,6 +18,7 @@ import sys
 import tempfile
 from pathlib import Path
 
+import _eval_setup as eval_setup
 import sync
 from _repo import (
     DISPATCHER,
@@ -55,7 +56,6 @@ README_SUMMARY_MAX = 80
 REFERENCE_TOC_LINES = 100
 EVALS_MIN = 3
 CASE_KEYS = {"id", "query", "expected_behavior", "setup", "trigger"}
-SETUP_KEYS = {"files", "dirty", "branches", "worktrees", "checkout"}
 TEXT_SUFFIXES = {".md", ".py", ".sh", ".yml", ".yaml", ".json", ".toml", ".lua", ".tex"}
 README = ROOT / "README.md"
 # 給人複製的指令：寫著 repo 名稱，但名稱以 scripts/_repo.py 的宣告為準
@@ -246,9 +246,12 @@ def check_evals(skill: Path) -> None:
     for dup in sorted({i for i in ids if ids.count(i) > 1}):
         errors.append(f"{rel(path)}: 情境 id {dup!r} 重複")
     for c in cases:
-        bad = sorted(set(c) - CASE_KEYS) + sorted(set(c.get("setup") or {}) - SETUP_KEYS)
+        bad = sorted(set(c) - CASE_KEYS) + sorted(set(c.get("setup") or {}) - eval_setup.KEYS)
         if bad:
             errors.append(f"{rel(path)}: 情境 {c.get('id')!r} 有未知欄位 {', '.join(bad)}")
+        commands = (c.get("setup") or {}).get("commands", [])
+        if not isinstance(commands, list) or not all(isinstance(line, str) and line.strip() for line in commands):
+            errors.append(f"{rel(path)}: 情境 {c.get('id')!r} 的 setup.commands 須為非空字串的清單")
     triggering = [c for c in cases if c.get("trigger") is not False and c.get("query") and c.get("expected_behavior")]
     if len(triggering) < EVALS_MIN:
         errors.append(
