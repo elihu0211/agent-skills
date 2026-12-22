@@ -16,7 +16,7 @@ from deckstyle import outline
 from deckstyle.blocks._plot import Plot
 from deckstyle.blocks.chart import waterfall_steps
 from deckstyle.blocks.scatter import label_boxes, nice_max
-from deckstyle.ortho import Rect, overlaps
+from deckstyle.flowlayout import Rect, overlaps
 from deckstyle.spec import SpecError, validate
 from deckstyle.theme import Theme
 

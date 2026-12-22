@@ -18,7 +18,7 @@ from ..spec import SpecError
 from ..theme import Theme
 from ._base import TXT, Block, Context
 
-_HEAD_GAP = 0.12  # 標題到第一則註記（英吋）
+_HEAD_GAP = 0.12  # 標題到第一則註記
 _AIR = 0.40  # 內容高度之外最多再多給的高度：註記之間鬆一點，不拉成大方塊
 
 
@@ -72,15 +72,22 @@ def draw(
     h = min(height, need + _AIR)
     head = _head_h(t)
     for (x, w), p in zip(_widths(t, panels), panels, strict=True):
-        kind = p.get("kind", "gray")
         size = t.size("panel", "title")
         require_fit(p["title"], size * (1 + t.lint.bold_extra), (w - 2 * t.box.panel_pad) * t.lint.safety, "面板標題")
         rect(t, slide, x, y, w, h, fill=t.white, line_color=t.rule, weight=t.line_hair)
-        line(t, slide, x, y, w, color=kind_line(t, kind), weight=t.design.geometry.accent_pt)
+        line(t, slide, x, y, w, color=kind_line(t, p.get("kind", "gray")), weight=t.design.geometry.accent_pt)
         text_box(
-            t, slide, x + t.box.panel_pad, y + 0.08, w - 2 * t.box.panel_pad, head - 0.08, p["title"],
-            size=t.size("panel", "title"), color=t.ink, bold=True,
-        )  # fmt: skip
+            t,
+            slide,
+            x + t.box.panel_pad,
+            y + 0.08,
+            w - 2 * t.box.panel_pad,
+            head - 0.08,
+            p["title"],
+            size=size,
+            color=t.ink,
+            bold=True,
+        )
         top = y + head + _HEAD_GAP
         card_stack(
             t,

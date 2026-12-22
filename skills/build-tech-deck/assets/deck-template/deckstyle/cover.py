@@ -16,8 +16,8 @@
 `mapping` 是左右兩欄的欄位對照：每列左右各一格、中間一支箭頭（預設向右），`headers` 是兩欄的欄名，
 `style: focus` 的列墨色實底反白。
 
-整張圖在頁高內垂直置中。放不下時先縮間距、再往上移讓出圖說，仍放不下就停在建置時。排版的尺寸取 `design.yml` 的 `cover`，
-面板寬度與邊距取 `frame.cover-split`、`frame.cover-margin`。
+整張圖在頁高內垂直置中。放不下時先縮間距、再往上移讓出圖說，仍放不下就停在建置時。排版的尺寸是本檔的局部常數
+（同其他區塊的局部字級），面板寬度與邊距取 `design.yml` 的 `frame.cover-split`、`frame.cover-margin`。
 """
 
 from __future__ import annotations
@@ -72,6 +72,7 @@ MAPPING_FIELDS = {
 TEXT_FIELDS = ("caption", "title", "sub", "tag", "note", "left", "right", "left_sub", "right_sub")
 MIN_LAYERS = 2
 MIN_ROWS = 2
+
 
 _MONO_EM = 0.6  # 等寬字型的半形字寬（em）：JetBrains Mono、IBM Plex Mono 都是 600/1000
 _ARROWS = {"right": "→", "left": "←", "both": "↔", "none": "—"}
@@ -188,10 +189,9 @@ def _label(
     tracking: float | None = None, align: PP_ALIGN = PP_ALIGN.LEFT,
 ) -> Any:  # fmt: skip
     size = _size(t, "tag") if size is None else size
-    tracking = t.cover.tracking if tracking is None else tracking
     tb = text_box(t, slide, x, y, w, h, text, size=size, color=color, anchor=MSO_ANCHOR.MIDDLE, align=align)
     tb.text_frame.word_wrap = False  # 代號與圖說一律單行：框寬只用來對齊，不讓它折行
-    _mono(t, tb, size, tracking)
+    _mono(t, tb, size, t.cover.tracking if tracking is None else tracking)
     return tb
 
 
@@ -253,6 +253,19 @@ def _height(t: Theme, layer: Mapping[str, Any], inner: float) -> float:
             return t.cover.head_h + t.cover.body_h + (t.cover.sub_line_h if _sub_wraps(t, layer, inner) else 0.0)
 
 
+def _bold(
+    t: Theme, slide: Any, x: float, y: float, w: float, h: float, text: str, size: str,
+    color: RGBColor | None = None, align: PP_ALIGN = PP_ALIGN.LEFT,
+) -> None:  # fmt: skip
+    """框裡的粗體標題，垂直置中；`size` 是 `blocks.cover-figure` 的字級名稱。"""
+    look: dict[str, Any] = {"color": color or t.ink, "bold": True, "align": align, "anchor": MSO_ANCHOR.MIDDLE}
+    text_box(t, slide, x, y, w, h, text, size=_size(t, size), **look)
+
+
+def _frame(t: Theme, slide: Any, x: float, y: float, w: float, h: float, fill: RGBColor | None) -> Any:
+    return rect(t, slide, x, y, w, h, fill=fill, line_color=t.muted, weight=t.line_hair)
+
+
 def _header(t: Theme, slide: Any, x: float, y: float, w: float, layer: Mapping[str, Any], ink: RGBColor) -> None:
     if layer.get("tag"):
         _label(t, slide, x + t.cover.pad, y, w / 2, t.cover.head_h, layer["tag"], ink)
@@ -262,8 +275,7 @@ def _header(t: Theme, slide: Any, x: float, y: float, w: float, layer: Mapping[s
 
 def _boundary(t: Theme, slide: Any, x: float, y: float, w: float, h: float, layer: Mapping[str, Any]) -> None:
     hatch(t, slide, x, y, w, h)
-    box = rect(t, slide, x, y, w, h, fill=None, line_color=t.muted, weight=t.line_hair)
-    box.line.dash_style = MSO_LINE.DASH
+    _frame(t, slide, x, y, w, h, None).line.dash_style = MSO_LINE.DASH
     lw = _mono_width(layer["title"], _size(t, "boundary"), t.cover.tracking) + 2 * t.cover.pad
     rect(t, slide, x + (w - lw) / 2, y + h / 2 - 0.13, lw, 0.26, fill=t.gray_fill)
     _label(t, slide, x, y, w, h, layer["title"], t.gray, size=_size(t, "boundary"), align=PP_ALIGN.CENTER)
@@ -278,12 +290,8 @@ def _boundary(t: Theme, slide: Any, x: float, y: float, w: float, h: float, laye
 def _items(t: Theme, slide: Any, x: float, y: float, w: float, items: Sequence[Mapping[str, Any]]) -> list[float]:
     """焦點層的子方塊，回傳往下一層連線的 x：並排時一格一支，直排時只有中央一支。"""
 
-    def box(bx: float, by: float, bw: float, bh: float) -> None:
-        rect(t, slide, bx, by, bw, bh, fill=t.row_alt, line_color=t.muted, weight=t.line_hair)
-
     def title(bx: float, by: float, bw: float, bh: float, text: str, align: PP_ALIGN = PP_ALIGN.CENTER) -> None:
-        text_box(t, slide, bx, by, bw, bh, text, size=_size(t, "item"), color=t.ink, bold=True, align=align,
-                 anchor=MSO_ANCHOR.MIDDLE)  # fmt: skip
+        _bold(t, slide, bx, by, bw, bh, text, "item", align=align)
 
     def sub(bx: float, by: float, bw: float, bh: float, text: str, align: PP_ALIGN = PP_ALIGN.CENTER) -> None:
         _label(t, slide, bx, by, bw, bh, text, t.muted, size=_size(t, "item_sub"), align=align)
@@ -296,7 +304,7 @@ def _items(t: Theme, slide: Any, x: float, y: float, w: float, items: Sequence[M
     if _fits_side_by_side(t, items, inner):
         xs = []
         for (ix, iw), it in zip(split(x + t.cover.pad, inner, len(items), t.cover.item_gap), items, strict=True):
-            box(ix, y, iw, t.cover.item_h)
+            _frame(t, slide, ix, y, iw, t.cover.item_h, t.row_alt)
             if "sub" in it:
                 two_lines(ix, y, iw, it, 0.10)
             else:
@@ -306,7 +314,7 @@ def _items(t: Theme, slide: Any, x: float, y: float, w: float, items: Sequence[M
     ix, tx, tw = x + t.cover.pad, x + t.cover.pad + t.cover.item_pad, inner - 2 * t.cover.item_pad
     for it in items:
         h = _stack_row(t, it, inner)
-        box(ix, y, inner, h)
+        _frame(t, slide, ix, y, inner, h, t.row_alt)
         if "sub" not in it:
             title(ix, y, inner, h, it["title"])
         elif h == t.cover.stack_h:
@@ -325,7 +333,7 @@ def _node(t: Theme, slide: Any, x: float, y: float, w: float, h: float, layer: M
         _boundary(t, slide, x, y, w, h, layer)
         return [x + w / 2]
     if kind == "one-row":
-        rect(t, slide, x, y, w, h, fill=t.white, line_color=t.muted, weight=t.line_hair)
+        _frame(t, slide, x, y, w, h, t.white)
         tx = x + t.cover.pad
         if layer.get("tag"):
             tw = _mono_width(layer["tag"], _size(t, "tag"), t.cover.tracking)
@@ -333,46 +341,29 @@ def _node(t: Theme, slide: Any, x: float, y: float, w: float, h: float, layer: M
             sep = tx + tw + t.cover.pad / 2
             seg(t, slide, sep, y + 0.15, sep, y + h - 0.15, color=t.rule, weight=t.line_hair, arrow=False)
             tx = sep + t.cover.pad / 2 + 0.04
-        text_box(t, slide, tx, y, x + w - t.cover.pad - tx, h, layer["title"], size=_size(t, "one_row_title"), color=t.ink, bold=True,
-                 anchor=MSO_ANCHOR.MIDDLE)  # fmt: skip
+        _bold(t, slide, tx, y, x + w - t.cover.pad - tx, h, layer["title"], "one_row_title")
         return [x + w / 2]
-    focus = kind == "focus"
-    rect(t, slide, x, y, w, h, fill=t.white, line_color=t.gray if focus else t.muted,
-         weight=t.line_normal if focus else t.line_hair)  # fmt: skip
-    if focus:
+    by = y + t.cover.head_h
+    if kind == "focus":
+        rect(t, slide, x, y, w, h, fill=t.white, line_color=t.gray, weight=t.line_normal)
         rect(t, slide, x, y, w, t.cover.head_h, fill=t.ink, line_color=t.ink, weight=t.line_normal)
         _header(t, slide, x, y, w, layer, t.white)
-    else:
-        _header(t, slide, x, y, w, layer, t.muted)
-        seg(
-            t,
-            slide,
-            x,
-            y + t.cover.head_h,
-            x + w,
-            y + t.cover.head_h,
-            color=t.gray_fill,
-            weight=t.line_hair,
-            arrow=False,
-        )
-    by = y + t.cover.head_h
-    if focus:
-        text_box(t, slide, x + t.cover.pad, by, inner, t.cover.focus_title_h, layer["title"], size=_size(t, "title"), color=t.ink, bold=True,
-                 anchor=MSO_ANCHOR.MIDDLE)  # fmt: skip
-        if items := layer.get("items"):
-            return _items(t, slide, x, by + t.cover.focus_title_h, w, items)
-        return [x + w / 2]
+        _bold(t, slide, x + t.cover.pad, by, inner, t.cover.focus_title_h, layer["title"], "title")
+        items = layer.get("items")
+        return _items(t, slide, x, by + t.cover.focus_title_h, w, items) if items else [x + w / 2]
+    _frame(t, slide, x, y, w, h, t.white)
+    _header(t, slide, x, y, w, layer, t.muted)
+    seg(t, slide, x, by, x + w, by, color=t.gray_fill, weight=t.line_hair, arrow=False)
     wraps = _sub_wraps(t, layer, inner)
-    title_h = t.cover.body_h if not wraps else t.cover.body_h - 0.12
-    text_box(t, slide, x + t.cover.pad, by, inner, title_h, layer["title"], size=_size(t, "title"), color=t.ink, bold=True,
-             anchor=MSO_ANCHOR.MIDDLE)  # fmt: skip
+    title_h = t.cover.body_h - 0.12 if wraps else t.cover.body_h
+    _bold(t, slide, x + t.cover.pad, by, inner, title_h, layer["title"], "title")
     if sub := layer.get("sub"):
+        look: dict[str, Any] = {"size": _size(t, "sub"), "color": t.gray}
         if wraps:
-            text_box(t, slide, x + t.cover.pad, by + title_h - 0.06, inner, t.cover.sub_line_h + 0.12, sub, size=_size(t, "sub"), color=t.gray,
-                     anchor=MSO_ANCHOR.TOP)  # fmt: skip
+            text_box(t, slide, x + t.cover.pad, by + title_h - 0.06, inner, t.cover.sub_line_h + 0.12, sub, **look)
         else:
-            text_box(t, slide, x + t.cover.pad, by, inner, t.cover.body_h, sub, size=_size(t, "sub"), color=t.gray, align=PP_ALIGN.RIGHT,
-                     anchor=MSO_ANCHOR.MIDDLE)  # fmt: skip
+            look |= {"align": PP_ALIGN.RIGHT, "anchor": MSO_ANCHOR.MIDDLE}
+            text_box(t, slide, x + t.cover.pad, by, inner, t.cover.body_h, sub, **look)
     return [x + w / 2]
 
 
@@ -401,38 +392,37 @@ def _place(
     return y, gap
 
 
+def _link(t: Theme, slide: Any, x1: float, y1: float, x2: float, y2: float, ahead: bool, back: bool) -> None:
+    seg(t, slide, x1, y1, x2, y2, color=t.gray, weight=t.line_hair, arrow=ahead, start_arrow=back)
+
+
 def _layers(t: Theme, slide: Any, x: float, w: float, fig: Mapping[str, Any]) -> None:
     layers: Sequence[Mapping[str, Any]] = fig["layers"]
     hs = [_height(t, layer, w - 2 * t.cover.pad) for layer in layers]
     y, gap = _place(t, fig, hs, t.cover.gap, t.cover.gap_min)
-    tops, downs = [], []
+    drawn = []
     for layer, h in zip(layers, hs, strict=True):
-        tops.append(y)
-        downs.append(_node(t, slide, x, y, w, h, layer))
+        drawn.append((layer.get("link", fig.get("link", "both")), y, h, _node(t, slide, x, y, w, h, layer)))
         y += h + gap
-    for a, b in pairwise(range(len(layers))):
-        link = layers[a].get("link", fig.get("link", "both"))
-        if link == "none":
-            continue
-        y1, y2 = tops[a] + hs[a] + 0.03, tops[b] - 0.03
-        for ax in downs[a]:
-            seg(t, slide, ax, y1, ax, y2, color=t.gray, weight=t.line_hair, arrow=link in ("down", "both"),
-                start_arrow=link in ("up", "both"))  # fmt: skip
+    for (link, top, h, downs), (_, below, _, _) in pairwise(drawn):
+        for ax in downs if link != "none" else ():
+            _link(t, slide, ax, top + h + 0.03, ax, below - 0.03, link in ("down", "both"), link in ("up", "both"))
 
 
 def _cell(
     t: Theme, slide: Any, x: float, y: float, w: float, h: float, title: str, sub: str | None, focus: bool
 ) -> None:
     """對照的一格。列高是含補充的高時，沒有補充的一格標題仍排在上排，左右兩格的標題才對齊。"""
-    rect(t, slide, x, y, w, h, fill=t.ink if focus else t.white, line_color=t.ink if focus else t.muted,
-         weight=t.line_normal if focus else t.line_hair)  # fmt: skip
+    if focus:
+        rect(t, slide, x, y, w, h, fill=t.ink, line_color=t.ink, weight=t.line_normal)
+    else:
+        _frame(t, slide, x, y, w, h, t.white)
+    ink, sub_ink = (t.white, t.white) if focus else (t.ink, t.muted)
     tx, tw = x + t.cover.item_pad, w - 2 * t.cover.item_pad
     ty, th = (y + (h - 0.44) / 2, 0.26) if h > t.cover.map_row_h else (y, h)
-    text_box(t, slide, tx, ty, tw, th, title, size=_size(t, "one_row_title"), color=t.white if focus else t.ink, bold=True,
-             align=PP_ALIGN.CENTER, anchor=MSO_ANCHOR.MIDDLE)  # fmt: skip
+    _bold(t, slide, tx, ty, tw, th, title, "one_row_title", ink, PP_ALIGN.CENTER)
     if sub:
-        _label(t, slide, tx, ty + 0.26, tw, 0.18, sub, t.white if focus else t.muted, size=_size(t, "item_sub"),
-               align=PP_ALIGN.CENTER)  # fmt: skip
+        _label(t, slide, tx, ty + 0.26, tw, 0.18, sub, sub_ink, size=_size(t, "item_sub"), align=PP_ALIGN.CENTER)
 
 
 def _mapping(t: Theme, slide: Any, x: float, w: float, fig: Mapping[str, Any]) -> None:
@@ -454,8 +444,8 @@ def _mapping(t: Theme, slide: Any, x: float, w: float, fig: Mapping[str, Any]) -
             _cell(t, slide, cx, y, cw, h, row[key], row.get(f"{key}_sub"), focus)
         link = row.get("link", fig.get("link", "right"))
         if link != "none":
-            seg(t, slide, x + cw + 0.04, y + h / 2, x + w - cw - 0.04, y + h / 2, color=t.gray, weight=t.line_hair,
-                arrow=link in ("right", "both"), start_arrow=link in ("left", "both"))  # fmt: skip
+            mid, ends = y + h / 2, (link in ("right", "both"), link in ("left", "both"))
+            _link(t, slide, x + cw + 0.04, mid, x + w - cw - 0.04, mid, *ends)
         y += h + gap
 
 

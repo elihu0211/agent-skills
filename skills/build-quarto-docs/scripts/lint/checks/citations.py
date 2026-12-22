@@ -15,17 +15,17 @@ from pathlib import Path
 
 from lint import thresholds
 from lint.files import Blocked, read_text
-from lint.library import sources
+from lint.library import printed_in, sources
 from lint.project import label
 from lint.result import Finding, Result
-from lint.settings import config, document_bibliography
+from lint.settings import config, crossref_types, document_bibliography
 from lint.text import (
-    NOT_QUARTO_REF,
     blank_fences,
     fences,
     is_raw_latex,
     line_of,
     mask_inline_code,
+    not_crossref,
 )
 
 NAME = "citations"
@@ -39,9 +39,14 @@ BIB_KEY = re.compile(r"^@[A-Za-z]+\{([^,\s]+),", re.MULTILINE)
 #: eprint = {2301.12345}、"2301.12345"、{arXiv:2301.12345v2}：版本號與 arXiv: 前綴都不算在編號裡
 BIB_EPRINT = re.compile(r"eprint\s*=\s*[{\"]\s*(?:arXiv:)?([0-9]{4}\.[0-9]{4,5})(?:v\d+)?\s*[}\"]", re.IGNORECASE)
 IN_TEXT_ARXIV = re.compile(r"arXiv:([0-9]{4}\.[0-9]{4,5})")
-# [@a; @b, p. 3] 之中的每一個鍵，以及正文裡的敘述式引用 @key（「@key 指出」）。
-# Quarto 交叉引用（@fig-x 等）不是文獻；前面接字母數字的是 email，接 \\ 的是 LaTeX 內部指令。
-CITE_KEY = re.compile(rf"(?<![\w\\@])@{NOT_QUARTO_REF}([A-Za-z0-9_][\w:.-]*)")
+
+
+def _cite_key(types: tuple[str, ...]) -> re.Pattern:
+    """[@a; @b, p. 3] 之中的每一個鍵，以及正文裡的敘述式引用 @key（「@key 指出」）。
+
+    Quarto 交叉引用（@fig-x 等）不是文獻；前面接字母數字的是 email，接 \\ 的是 LaTeX 內部指令。
+    """
+    return re.compile(rf"(?<![\w\\@])@{not_crossref(types)}([A-Za-z0-9_][\w:.-]*)")
 
 
 def _handwritten(author_chars: int) -> re.Pattern:
@@ -82,28 +87,40 @@ def run(root: Path, _args=None) -> Result:
     handwritten = _handwritten(thresholds.of(root, NAME)["handwritten-author-chars"])
 
     used: set[str] = set()
+    hosts = printed_in(root)
     for path, text in texts.items():
-        keys, eprints = bibs.load([*shared, *own[path]])
         # 程式碼不是引用：圍欄與行內程式碼換成等長空白，行號照舊
         body = mask_inline_code(blank_fences(text))
-        cited = {k.rstrip(".:-") for k in CITE_KEY.findall(body)}
-        used |= cited
-        missing = sorted(cited - keys)
+        lines = text.split("\n")
+        raw_lines = [
+            (i, mask_inline_code(lines[i]))
+            for start, end, info in fences(lines)
+            if is_raw_latex(info)
+            for i in range(start + 1, end)
+        ]
+        missing: set[str] = set()
+        gap: set[str] = set()
+        raw: dict[int, set[str]] = {}
+        # include 進來的片段用主檔的書目與交叉引用型別；印在幾份文件裡，就要在每一份都查得到
+        for doc in hosts[path] or [path]:
+            keys, eprints = bibs.load([*shared, *own[path], *own[doc]])
+            cite_key = _cite_key(crossref_types(root, text, texts[doc]))
+            cited = {k.rstrip(".:-") for k in cite_key.findall(body)}
+            used |= cited
+            missing |= cited - keys
+            gap |= set(IN_TEXT_ARXIV.findall(body)) - eprints
+            for i, line in raw_lines:
+                raw.setdefault(i, set()).update({k.rstrip(".:-") for k in cite_key.findall(line)} & keys)
         if missing:
-            res.findings.append(Finding(f"引用了書目沒有的鍵：{', '.join(missing)}", path))
+            res.findings.append(Finding(f"引用了書目沒有的鍵：{', '.join(sorted(missing))}", path))
         for m in handwritten.finditer(body):
             line = line_of(body, m.start())
             res.findings.append(Finding(f"手寫作者年份引用「{m.group(0)}」，應改為 [@key]", path, line))
-        lines = text.split("\n")
-        for start, end, info in fences(lines):
-            if not is_raw_latex(info):
-                continue
-            for i in range(start + 1, end):
-                if raw := sorted({k.rstrip(".:-") for k in CITE_KEY.findall(mask_inline_code(lines[i]))} & keys):
-                    res.findings.append(Finding(f"raw LaTeX 區塊裡的引用不會被處理：{', '.join(raw)}", path, i + 1))
-        gap = sorted(set(IN_TEXT_ARXIV.findall(body)) - eprints)
+        for i, found in raw.items():
+            if found:
+                res.findings.append(Finding(f"raw LaTeX 區塊裡的引用不會被處理：{', '.join(sorted(found))}", path, i + 1))
         if gap:
-            res.findings.append(Finding(f"引用了書目沒有的 arXiv 編號：{', '.join(gap)}", path))
+            res.findings.append(Finding(f"引用了書目沒有的 arXiv 編號：{', '.join(sorted(gap))}", path))
 
     orphan = set().union(*bibs.keys.values()) - used
     # 未被引用的條目只提醒不擋：書目可先於正文累積。

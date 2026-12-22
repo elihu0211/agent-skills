@@ -14,39 +14,36 @@ from typing import Any
 from pptx.enum.text import MSO_ANCHOR, PP_ALIGN
 
 from ..draw import rect, seg, text_box
-from ..outline import md_table, md_titled
-from ..schema import NUM, STR
+from ..outline import md_parts, md_refs, md_table
+from ..schema import NUM
 from ..spec import SpecError
 from ..theme import Theme
-from ._base import TXT, Block, Context, side_need
+from ._base import TXT, Context
 from ._plot import (
+    REFS,
     Plot,
     axis_title,
     box_of,
+    chart_block,
     check_numbers,
     color_of,
     floor_of,
     frame,
     head_of,
-    height_of,
     line_h,
     need_height,
     nice_range,
     nice_step,
     plot_min_h,
     put_side,
-    refs_outline,
     text_w,
     tick_label_w,
-    tick_mark,
-    value_text,
+    ticks_h,
     x_axis,
-    x_axis_h,
     x_axis_title,
+    x_ticks,
     y_axis,
 )
-
-_Y_FMT = "#,##0"  # 縱軸是筆數
 
 
 def bins_of(values: Sequence[float], bins: int | None) -> tuple[list[float], list[int]]:
@@ -127,14 +124,13 @@ def draw(
     label_fs = t.size("stat", "label")
     lh = line_h(t, label_fs)
     ylo, yhi, ystep = nice_range(0.0, max(counts_) * 1.08)
-    ylab_w = tick_label_w(t, [ylo, yhi], _Y_FMT)
+    ylab_w = tick_label_w(t, [ylo, yhi], "#,##0")
     plot_x = t.layout.left + ylab_w + t.plot.pad
     plot_w = area_w - ylab_w - t.plot.pad
     x0, x1 = edges_[0], edges_[-1]
     spans, rows_used = _mark_rows(t, marks, plot_x, plot_w, x0, x1, label_fs)
-    marks_y = y + t.plot.title_h
-    top = marks_y + rows_used * lh
-    plot = Plot(plot_x, top, plot_w, box_h - (top - y) - x_axis_h(t, x_title))
+    top = y + t.plot.title_h + rows_used * lh
+    plot = Plot(plot_x, top, plot_w, box_h - (top - y) - ticks_h(t, x_title))
     need_height("直方圖", plot.h, plot_min_h(t, ylo, yhi, ystep))
     axis_title(t, slide, t.layout.left, y, area_w, y_title)
     frame(
@@ -144,7 +140,7 @@ def draw(
         f"直方圖（{x0:g}–{x1:g}，{len(counts_)} 組）："
         + "；".join(f"{a:g}–{b:g}：{c}" for a, b, c in zip(edges_, edges_[1:], counts_, strict=False)),
     )
-    y_axis(t, slide, plot, ylo, yhi, ystep, _Y_FMT, ylab_w)
+    y_axis(t, slide, plot, ylo, yhi, ystep, "#,##0", ylab_w)
     col = color_of(t, kind)
     for a, b, c in zip(edges_, edges_[1:], counts_, strict=False):
         if c <= 0:
@@ -153,43 +149,19 @@ def draw(
         by = plot.py(c, ylo, yhi)
         rect(t, slide, bx0, by, bx1 - bx0, plot.bottom - by, fill=col)
     for m, cx, left, w, row in spans:
-        mk = m.get("kind") or "red"
+        mk, line_top = m.get("kind") or "red", y + t.plot.title_h + (row + 1) * lh - 0.02
         seg(
-            t,
-            slide,
-            cx,
-            marks_y + (row + 1) * lh - 0.02,
-            cx,
-            plot.bottom,
-            color=color_of(t, mk),
-            weight=t.plot.ref_pt,
-            dash=True,
-            arrow=False,
+            t, slide, cx, line_top, cx, plot.bottom, color=color_of(t, mk), weight=t.plot.ref_pt, dash=True, arrow=False
         )
         text_box(
-            t,
-            slide,
-            left,
-            marks_y + row * lh,
-            w,
-            lh,
-            m["label"],
-            size=label_fs,
-            color=head_of(t, mk),
-            bold=True,
-            align=PP_ALIGN.CENTER,
-            anchor=MSO_ANCHOR.BOTTOM,
-        )
-    # 橫軸刻度：組界太多時隔幾個印一個
-    if len(edges_) > 8:
-        step = max(nice_step((x1 - x0) / 6), nice_step(edges_[1] - edges_[0]))
-        tick_bottom = x_axis(t, slide, plot, x0, x1, step, fmt)
-    else:
-        for e in edges_:
-            tick_mark(t, slide, plot, plot.px(e, x0, x1), value_text(e, fmt))
-        tick_bottom = plot.bottom + x_axis_h(t)
-    if x_title:
-        x_axis_title(t, slide, plot, tick_bottom, x_title, t.layout.left, t.layout.left + area_w)
+            t, slide, left, y + t.plot.title_h + row * lh, w, lh, m["label"],
+            size=label_fs, color=head_of(t, mk), bold=True, align=PP_ALIGN.CENTER, anchor=MSO_ANCHOR.BOTTOM,
+        )  # fmt: skip
+    if len(edges_) <= 8:
+        x_ticks(t, slide, plot, edges_, x0, x1, fmt)
+    else:  # 組界太多時隔幾個印一個
+        x_axis(t, slide, plot, x0, x1, max(nice_step((x1 - x0) / 6), nice_step(edges_[1] - edges_[0])), fmt)
+    x_axis_title(t, slide, plot, x_title, area_w)
     put_side(t, slide, y, box_h, area_w, side_w, side)
     return box_h
 
@@ -197,12 +169,7 @@ def draw(
 def _outline(kw: Mapping[str, Any]) -> str:
     edges, counts = kw["edges"], kw["counts"]
     rows = [["組", "筆數"]] + [[f"{a:g}–{b:g}", str(c)] for a, b, c in zip(edges, edges[1:], counts, strict=False)]
-    out = [md_table(rows)]
-    if kw.get("marks"):
-        out.append(refs_outline(kw["marks"], "標線"))
-    if kw.get("side"):
-        out.append(md_titled(kw["side"]))
-    return "\n\n".join(out)
+    return md_parts(md_table(rows), md_refs(kw.get("marks"), "標線"), side=kw.get("side"))
 
 
 def _floor(t: Theme, kw: Mapping[str, Any], ctx: Context) -> float:
@@ -210,35 +177,27 @@ def _floor(t: Theme, kw: Mapping[str, Any], ctx: Context) -> float:
     _, area_w, _ = box_of(t, 0.0, ctx, kw.get("side"))
     edges = [float(e) for e in kw["edges"]]
     ylo, yhi, ystep = nice_range(0.0, max(float(c) for c in kw["counts"]) * 1.08)
-    plot_x = t.layout.left + tick_label_w(t, [ylo, yhi], _Y_FMT) + t.plot.pad
+    plot_x = t.layout.left + tick_label_w(t, [ylo, yhi], "#,##0") + t.plot.pad
     plot_w = area_w - (plot_x - t.layout.left)
     _, rows = _mark_rows(t, kw.get("marks"), plot_x, plot_w, edges[0], edges[-1], label_fs)
     top = t.plot.title_h + rows * line_h(t, label_fs)
-    return floor_of(t, kw, ctx, top + plot_min_h(t, ylo, yhi, ystep) + x_axis_h(t, kw.get("x_title")))
+    return floor_of(t, kw, ctx, top + plot_min_h(t, ylo, yhi, ystep) + ticks_h(t, kw.get("x_title")))
 
 
-BLOCK = Block(
+BLOCK = chart_block(
     name="histogram",
     fields={
         "req": ("edges", "counts"),
         "opt": ("x_title", "y_title", "fmt", "kind", "marks", "side"),
-        "lists": {"marks": {"req": ("at", "label"), "opt": ("kind",), "kinds": ("kind",)}, "side": TXT},
+        "lists": {"marks": REFS, "side": TXT},
         "kinds": ("kind",),
     },
     types={
         "edges": {"type": "array", "items": NUM, "minItems": 2},
         "counts": {"type": "array", "items": NUM, "minItems": 1},
-        "x_title": STR,
-        "y_title": STR,
-        "fmt": STR,
-        "at": NUM,
     },
     draw=draw,
     outline=_outline,
     check=_check,
-    height=height_of,
-    side=side_need,
     floor=_floor,
-    data=True,
-    exhibit=True,
 )

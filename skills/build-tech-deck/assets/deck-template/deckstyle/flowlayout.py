@@ -15,17 +15,22 @@
 
 from __future__ import annotations
 
-from collections import Counter
+from collections import Counter, defaultdict
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from itertools import pairwise
 
 from .design import Flowchart
-from .ortho import EPS, TOL, Point, Rect, crosses, overlaps, shares, simplify, strikes
 from .spec import SpecError
+
+Point = tuple[float, float]
+Segment = tuple[Point, Point]
+Rect = tuple[float, float, float, float]  # x, y, 寬, 高
 
 DIRECTIONS = ("TB", "BT", "LR", "RL")
 
+_EPS = 1e-6
+_TOL = 0.01  # 邊界相貼不算重疊（英吋）
 _SWEEPS = 12  # 重心法來回掃的次數
 _PLACE_ITERS = 24  # 座標回歸的輪數
 
@@ -229,7 +234,7 @@ def _pav(desired: Sequence[float], weights: Sequence[float], seps: Sequence[floa
     blocks: list[list[float]] = []  # [值, 權重, 個數]
     for d, w, c in zip(desired, weights, offset, strict=True):
         blocks.append([d - c, w, 1.0])
-        while len(blocks) > 1 and blocks[-2][0] > blocks[-1][0] + EPS:
+        while len(blocks) > 1 and blocks[-2][0] > blocks[-1][0] + _EPS:
             v2, w2, n2 = blocks.pop()
             v1, w1, n1 = blocks.pop()
             blocks.append([(v1 * w1 + v2 * w2) / (w1 + w2), w1 + w2, n1 + n2])
@@ -238,6 +243,67 @@ def _pav(desired: Sequence[float], weights: Sequence[float], seps: Sequence[floa
 
 
 # ---- 繞線輔助 ----
+
+
+def simplify(points: Sequence[Point]) -> list[Point]:
+    """去掉重複點與同一直線上的中間點（含折返：折返後再檢查相交，會被擋下）。"""
+    out: list[Point] = []
+    for p in points:
+        if out and abs(out[-1][0] - p[0]) < _EPS and abs(out[-1][1] - p[1]) < _EPS:
+            continue
+        if len(out) >= 2:
+            (ax, ay), (bx, by) = out[-2], out[-1]
+            if (abs(ax - bx) < _EPS and abs(bx - p[0]) < _EPS) or (abs(ay - by) < _EPS and abs(by - p[1]) < _EPS):
+                out[-1] = p
+                continue
+        out.append(p)
+    return out
+
+
+def overlaps(a: Rect, b: Rect) -> bool:
+    """兩個方框有沒有重疊；邊界相貼不算。"""
+    return (
+        a[0] < b[0] + b[2] - _TOL
+        and b[0] < a[0] + a[2] - _TOL
+        and a[1] < b[1] + b[3] - _TOL
+        and b[1] < a[1] + a[3] - _TOL
+    )
+
+
+def segment_rect(p: Point, q: Point) -> Rect:
+    """線段當成以線為中心、厚 `_TOL` 的細長方形：沿著方框邊線走不算穿過，四個方向一致。"""
+    half = _TOL / 2
+    return min(p[0], q[0]) - half, min(p[1], q[1]) - half, abs(q[0] - p[0]) + _TOL, abs(q[1] - p[1]) + _TOL
+
+
+def shares(s: Segment, other: Segment, near: float = _TOL) -> bool:
+    """兩段平行、相距不到 `near`，而且重疊超過 `near`：看起來像同一條線。"""
+    flat = abs(s[0][1] - s[1][1]) < _EPS
+    if flat != (abs(other[0][1] - other[1][1]) < _EPS):
+        return False
+    run = 0 if flat else 1  # 沿著線走的那一軸
+    lo = max(min(p[run] for p in s), min(p[run] for p in other))
+    hi = min(max(p[run] for p in s), max(p[run] for p in other))
+    return abs(s[0][1 - run] - other[0][1 - run]) < near and hi - lo > near
+
+
+def _crosses(a: Point, b: Point, c: Point, d: Point) -> bool:
+    """兩段正交線段是否交叉（端點相接不算）或共線重疊。"""
+    a_u = abs(a[0] - b[0]) < _EPS  # u 固定、沿 v 走
+    c_u = abs(c[0] - d[0]) < _EPS
+    if a_u != c_u:
+        (p, q), (r, s) = ((a, b), (c, d)) if a_u else ((c, d), (a, b))
+        u, v = p[0], r[1]
+        return (
+            min(r[0], s[0]) + _TOL < u < max(r[0], s[0]) - _TOL and min(p[1], q[1]) + _TOL < v < max(p[1], q[1]) - _TOL
+        )
+    axis = 0 if a_u else 1  # 固定的那一軸
+    if abs(a[axis] - c[axis]) > _TOL:
+        return False
+    run = 1 - axis
+    lo = max(min(a[run], b[run]), min(c[run], d[run]))
+    hi = min(max(a[run], b[run]), max(c[run], d[run]))
+    return hi - lo > _TOL
 
 
 class _Plan:
@@ -281,19 +347,10 @@ class _Plan:
         n = self.nodes[nid]
         return n.w if self.vertical else n.h
 
-    def label_u(self, k: int) -> float:
-        """邊的標籤沿 u 佔多長（標籤貼在沿 u 的第一段旁）。"""
-        lab = self.edges[k].label
-        if lab is None:
-            return 0.0
-        return lab[1] if self.vertical else lab[0]
-
-    def label_v(self, k: int) -> float:
-        """邊的標籤沿 v 佔多寬（標籤貼在沿 v 的第一段旁：菱形側出口、回頭邊）。"""
-        lab = self.edges[k].label
-        if lab is None:
-            return 0.0
-        return lab[0] if self.vertical else lab[1]
+    def label_size(self, k: int) -> tuple[float, float]:
+        """邊的標籤沿 u、沿 v 各佔多長；沒有標籤是 0。"""
+        w, h = self.edges[k].label or (0.0, 0.0)
+        return (h, w) if self.vertical else (w, h)
 
     def _build_items(self) -> None:
         for nid, n in self.nodes.items():
@@ -318,18 +375,13 @@ class _Plan:
         for k in sorted(self.chains):
             chain = self.chains[k]
             src = self.items[chain[0]]
-            if src.main_succ is None:
+            main = src.main_succ is None
+            if main:
                 src.main_succ = chain[1]
-                for a, b in pairwise(chain[1:]):
-                    self.items[a].main_succ = b
-                for a, b in pairwise(chain):
-                    if self.items[b].main_pred is None:
-                        self.items[b].main_pred = a
-            else:
-                for a, b in pairwise(chain[1:]):
-                    self.items[a].main_succ = b
-                for a, b in pairwise(chain[:-1]):
-                    self.items[b].main_pred = a
+            for a, b in pairwise(chain[1:]):
+                self.items[a].main_succ = b
+            for a, b in pairwise(chain if main else chain[:-1]):
+                self.items[b].main_pred = self.items[b].main_pred or a
 
     def _center_fans(self) -> None:
         """三條以上（奇數條）的分岔與匯流改由中間那條當主線：父節點對齊中間的子節點，匯流點對齊中間的來源。
@@ -376,21 +428,20 @@ class _Plan:
             return self.pos[it.main_succ], 10.0
         return None
 
+    def _settle(self, layer: Sequence[str], wants: Sequence[tuple[float, float]]) -> None:
+        """依層內各格想去的（位置, 權重）排出最接近、又不重疊的位置。"""
+        seps = [self._sep(a, b) for a, b in pairwise(layer)]
+        for key, x in zip(layer, _pav([d for d, _ in wants], [w for _, w in wants], seps), strict=True):
+            self.pos[key] = x
+
     def _relax(self, r: int, use: str) -> None:
         layer = self.layers[r]
-        desired, weights = [], []
-        for key in layer:
-            want = self._desired(key, use)
-            desired.append(self.pos[key] if want is None else want[0])
-            weights.append(0.05 if want is None else want[1])
-        seps = [self._sep(a, b) for a, b in pairwise(layer)]
-        for key, x in zip(layer, _pav(desired, weights, seps), strict=True):
-            self.pos[key] = x
+        self._settle(layer, [self._desired(key, use) or (self.pos[key], 0.05) for key in layer])
 
     def _straighten(self, r: int, down: bool) -> None:
         """最後拉直：主線上的節點與虛擬節點對齊主線鄰居（權重壓倒性），其他格只守住目前位置。"""
         layer = self.layers[r]
-        desired, weights = [], []
+        wants = []
         for key in layer:
             it = self.items[key]
             anchor = None
@@ -405,15 +456,8 @@ class _Plan:
                 anchor = it.main_pred
             elif not down and it.main_succ is not None and self._mutual(key, it.main_succ) and not it.preds:
                 anchor = it.main_succ
-            if anchor is not None and anchor in self.pos:
-                desired.append(self.pos[anchor])
-                weights.append(1000.0)
-            else:
-                desired.append(self.pos[key])
-                weights.append(1.0)
-        seps = [self._sep(a, b) for a, b in pairwise(layer)]
-        for key, x in zip(layer, _pav(desired, weights, seps), strict=True):
-            self.pos[key] = x
+            wants.append((self.pos[key], 1.0) if anchor is None else (self.pos[anchor], 1000.0))
+        self._settle(layer, wants)
 
     def _place(self) -> None:
         for layer in self.layers:
@@ -480,8 +524,6 @@ class _Router:
         self.edge_chans = (False, False)  # 第一層之前、最後一層之後的通道有沒有留
 
     # -- 出口分配 --
-    def _first_target(self, k: int) -> str:
-        return self.p.chains[k][1]
 
     def _exits(self) -> dict[int, str]:
         """每條一般邊從起點哪裡出：down（u+ 那一邊的中點，非菱形的多條出邊共用）、minus、plus（菱形的兩個側頂點）。"""
@@ -496,25 +538,14 @@ class _Router:
                 continue
             if len(ks) > 3:
                 raise SpecError(f"判斷節點「{src}」最多三條出邊（兩側頂點與下方頂點）")
-            delta = {k: self.p.pos[self._first_target(k)] - self.p.pos[src] for k in ks}
-            if len(ks) == 1:
-                exits[ks[0]] = "down"
-            elif len(ks) == 2:
-                a, b = ks
-                if abs(delta[a]) < 0.05 or abs(delta[b]) < 0.05:
-                    straight, other = (a, b) if abs(delta[a]) <= abs(delta[b]) else (b, a)
-                    exits[straight] = "down"
-                    exits[other] = "minus" if delta[other] < 0 else "plus"
-                elif delta[a] * delta[b] < 0:
-                    exits[a] = "minus" if delta[a] < 0 else "plus"
-                    exits[b] = "minus" if delta[b] < 0 else "plus"
-                else:
-                    straight, other = (a, b) if abs(delta[a]) <= abs(delta[b]) else (b, a)
-                    exits[straight] = "down"
-                    exits[other] = "minus" if delta[other] < 0 else "plus"
-            else:
-                for k, side in zip(sorted(ks, key=lambda k: delta[k]), ("minus", "down", "plus"), strict=True):
-                    exits[k] = side
+            delta = {k: self.p.pos[self.p.chains[k][1]] - self.p.pos[src] for k in ks}
+            if len(ks) == 3:
+                exits.update(zip(sorted(ks, key=lambda k: delta[k]), ("minus", "down", "plus"), strict=True))
+                continue
+            straight = min(ks, key=lambda k: abs(delta[k]))  # 最靠近正前方的那條直走
+            split = min(delta.values()) < 0 < max(delta.values()) and abs(delta[straight]) >= 0.05
+            for k in ks:  # 兩條分在兩側、都不在正前方時，各走一側的頂點
+                exits[k] = "down" if k == straight and not split else "minus" if delta[k] < 0 else "plus"
         return exits
 
     def run(self) -> Layout:
@@ -528,9 +559,9 @@ class _Router:
             e = p.edges[k]
             if side == "down" and e.label:
                 r = p.rank[e.src]
-                straight = downs[e.src] == 1 and abs(p.pos[self._first_target(k)] - p.pos[e.src]) < TOL
+                straight = downs[e.src] == 1 and abs(p.pos[p.chains[k][1]] - p.pos[e.src]) < _TOL
                 room = sp.rank if straight else sp.rank / 2
-                label_ext[r] = max(label_ext[r], p.label_u(k) + 2 * sp.label_gap - room)
+                label_ext[r] = max(label_ext[r], p.label_size(k)[0] + 2 * sp.label_gap - room)
         length = [max((p.length(k) for k in layer if not p.items[k].virtual), default=0.0) for layer in p.layers]
         # 分組在 u 方向的額外間距：組頭在組的第一層之前、組尾在最後一層之後（標籤區與通道之前，出組的標籤落在組外）。
         # 直向流程的標題列在組頭（BT 時在組尾，因為畫面上方是 u 的尾端）
@@ -596,7 +627,7 @@ class _Router:
                 used[c] = (max(shift) - min(shift)) if shift else 0.0
             return starts, total_u, routes, offsets, used
 
-        has_back = any(k in p.back for k in range(len(p.edges)))
+        has_back = bool(p.back)
         need = one_pass({}, has_back, has_back)[4]
         lead_on, trail_on = 0 in need, self.nranks in need
         starts, total_u, routes, offsets, _ = one_pass(need, lead_on, trail_on)
@@ -616,11 +647,12 @@ class _Router:
         return (u0, self.p.pos[nid] - B / 2, L, B)
 
     def _blocked(self, a: Point, b: Point, starts: Sequence[float], skip: Sequence[str]) -> bool:
+        seg = segment_rect(a, b)
         for nid in self.p.nodes:
             if nid in skip:
                 continue
             u0, v0, L, B = self._box(nid, starts)
-            if strikes([(a, b)], (u0, v0, L, B)):
+            if overlaps(seg, (u0, v0, L, B)):
                 return True
         return False
 
@@ -638,11 +670,9 @@ class _Router:
             t_in = (tu0 - sp.inset, t_v)
             way = [p.pos[key] for key in chain[1:-1]]  # 虛擬節點的 v
             side = exits[k]
-            pts: list[Point] = []
             if side == "down":
                 pv = p.pos[e.src]  # 同一節點的多條出邊共用下緣中點，在通道裡分岔（主幹）
                 pts = [(su0 + sL + sp.inset, pv), (chans[sr + 1], pv)]
-                next_v = [*way, t_v]
             else:
                 sign = -1.0 if side == "minus" else 1.0
                 uc = su0 + sL / 2
@@ -658,15 +688,9 @@ class _Router:
                 else:
                     sv = vertex[1] + sign * sp.stub
                     pts = [vertex, (uc, sv), (chans[sr + 1], sv)]
-                next_v = [*way, t_v]
-            for i, v in enumerate(next_v):
-                c = sr + 1 + i  # 目前所在通道
-                pts.append((chans[c], v))
-                if i < len(way):
-                    pts.append((chans[c + 1], v))
-                else:
-                    pts.append(t_in)
-            routes[k] = simplify(pts)
+            for c, v in enumerate(way, sr + 1):  # c 是目前所在的通道
+                pts += [(chans[c], v), (chans[c + 1], v)]
+            routes[k] = simplify([*pts, (chans[sr + 1 + len(way)], t_v), t_in])
         self._back_routes(routes, exits, starts, chans)
         for k, pts in enumerate(routes):
             for a, b in pairwise(pts):
@@ -682,12 +706,12 @@ class _Router:
         for k, pts in enumerate(routes):
             e = p.edges[k]
             tu0 = self._box(e.dst, starts)[0]
-            enters_top = abs(pts[-1][1] - p.pos[e.dst]) < EPS and abs(pts[-1][0] - (tu0 - sp.inset)) < EPS
+            enters_top = abs(pts[-1][1] - p.pos[e.dst]) < _EPS and abs(pts[-1][0] - (tu0 - sp.inset)) < _EPS
             found = []
             for idx, (a, b) in enumerate(pairwise(pts)):
-                if abs(a[0] - b[0]) < EPS and abs(a[1] - b[1]) > EPS:
+                if abs(a[0] - b[0]) < _EPS and abs(a[1] - b[1]) > _EPS:
                     for c, cu in enumerate(chans):
-                        if abs(a[0] - cu) < EPS:
+                        if abs(a[0] - cu) < _EPS:
                             found.append((c, idx, (a[1], b[1])))
                             break
             for n, (c, idx, span) in enumerate(found):
@@ -709,11 +733,11 @@ class _Router:
         p, sp = self.p, self.sp
         lead_ok, trail_ok = self.edge_chans
         last = len(chans) - 1
-        used: dict[str, set[str]] = {}
+        used: defaultdict[str, set[str]] = defaultdict(set)  # 節點哪幾側已經有線進出
         for k, side in exits.items():
             if side in ("minus", "plus"):
-                used.setdefault(p.edges[k].src, set()).add(side)
-        back_ks = sorted((k for k in p.back), key=lambda k: p.rank[p.edges[k].src] - p.rank[p.edges[k].dst])
+                used[p.edges[k].src].add(side)
+        back_ks = sorted(p.back, key=lambda k: p.rank[p.edges[k].src] - p.rank[p.edges[k].dst])
         lane_count = {"minus": 0, "plus": 0}
         for k in back_ks:
             e = p.edges[k]
@@ -722,16 +746,14 @@ class _Router:
             others = [(j, r) for j, r in enumerate(routes) if r and j != k]
             best: tuple[float, list[Point], str, bool] | None = None
             for side in ("minus", "plus"):
-                if side in used.get(e.src, set()):
+                if side in used[e.src]:
                     continue
                 sign = -1.0 if side == "minus" else 1.0
                 lo, hi = sorted((p.rank[e.src], p.rank[e.dst]))
-                extent = 0.0
-                for r in range(lo, hi + 1):
-                    for key in p.layers[r]:
-                        it = p.items[key]
-                        extent = max(extent, sign * (p.pos[key] + (it.hi if sign > 0 else -it.lo)))
-                room = max(sp.lane, p.label_v(k) + 2 * sp.label_gap) + lane_count[side] * sp.lane
+                beside = [key for layer in p.layers[lo : hi + 1] for key in layer]
+                reach = (sign * (p.pos[k_] + (p.items[k_].hi if sign > 0 else -p.items[k_].lo)) for k_ in beside)
+                extent = max(0.0, *reach)
+                room = max(sp.lane, p.label_size(k)[1] + 2 * sp.label_gap) + lane_count[side] * sp.lane
                 lane_v = sign * (extent + room)
                 su0, _, sL, sB = self._box(e.src, starts)
                 tu0, _, tL, tB = self._box(e.dst, starts)
@@ -743,7 +765,7 @@ class _Router:
                     sv = s_port[1] + sign * sp.stub
                     outs.append([s_port, (s_port[0], sv), (chans[c_after], sv), (chans[c_after], lane_v)])
                 ins: list[tuple[list[Point], bool]] = []
-                if side not in used.get(e.dst, set()):
+                if side not in used[e.dst]:
                     ins.append(([(t_port[0], lane_v), t_port], True))
                     if c_before > 0 or lead_ok:
                         tv = t_port[1] + sign * sp.stub
@@ -759,7 +781,7 @@ class _Router:
                         score = sum(abs(a[0] - b[0]) + abs(a[1] - b[1]) for a, b in pairwise(pts))
                         score += 0.1 * (len(pts) - 2)
                         edge_chan = any(
-                            abs(a[0] - chans[c]) < EPS and abs(b[0] - chans[c]) < EPS
+                            abs(a[0] - chans[c]) < _EPS and abs(b[0] - chans[c]) < _EPS
                             for c in (0, last)
                             for a, b in pairwise(pts)
                         )
@@ -768,19 +790,19 @@ class _Router:
                             merge = p.edges[j].dst == e.dst
                             for a, b in pairwise(pts):
                                 for c, d in pairwise(other):
-                                    if (crosses((a, b), (c, d)) or shares((a, b), (c, d))) and not (
-                                        merge and abs(b[0] - d[0]) + abs(b[1] - d[1]) < EPS
+                                    if _crosses(a, b, c, d) and not (
+                                        merge and abs(b[0] - d[0]) + abs(b[1] - d[1]) < _EPS
                                     ):
                                         score += 1.0
-                        if best is None or score < best[0] - EPS:
+                        if best is None or score < best[0] - _EPS:
                             best = (score, pts, side, side_in)
             if best is None:
                 raise SpecError(f"回頭邊 {e.src}→{e.dst} 找不到不穿過節點的路線：把回頭邊接到別的節點或調整邊的順序")
             _, pts, side, side_in = best
             lane_count[side] += 1
-            used.setdefault(e.src, set()).add(side)
+            used[e.src].add(side)
             if side_in:
-                used.setdefault(e.dst, set()).add(side)
+                used[e.dst].add(side)
             routes[k] = pts
 
     # -- 換成投影片座標 --
@@ -796,7 +818,7 @@ class _Router:
         boxes = {nid: self._box(nid, starts) for nid in p.nodes}
         # 分組框（抽象座標）
         gboxes: list[tuple[float, float, float, float]] = []
-        gtitles: list[tuple[float, float, float, float]] = []
+
         for members in p.groups:
             u_lo = min(boxes[m][0] for m in members) - sp.group_pad
             u_hi = max(boxes[m][0] + boxes[m][2] for m in members) + sp.group_pad
@@ -835,15 +857,8 @@ class _Router:
 
         node_rects = {nid: rect(b) for nid, b in boxes.items()}
         group_rects = [rect(g) for g in gboxes]
-        for g in group_rects:
-            gtitles.append(
-                (
-                    g[0] + sp.group_pad,
-                    g[1] + sp.group_pad / 2,
-                    g[2] - 2 * sp.group_pad,
-                    sp.group_title - sp.group_pad / 2,
-                )
-            )
+        pad = sp.group_pad
+        group_titles = [(x + pad, y + pad / 2, w - 2 * pad, sp.group_title - pad / 2) for x, y, w, _ in group_rects]
         for gi, (members, g) in enumerate(zip(p.groups, group_rects, strict=True)):
             for nid, r in node_rects.items():
                 if nid not in members and overlaps(g, r):
@@ -859,5 +874,5 @@ class _Router:
             routes=slide_routes,
             back=[k in p.back for k in range(len(p.edges))],
             groups=group_rects,
-            group_titles=gtitles,
+            group_titles=group_titles,
         )

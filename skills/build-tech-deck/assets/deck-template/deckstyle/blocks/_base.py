@@ -1,13 +1,13 @@
 """區塊的登記格式（`Block`）、Deck 帶給區塊的同頁值（`Context`），與幾個區塊共用的尺寸與排版輔助。
 
 一個區塊在自己的模組裡宣告一次 `BLOCK = Block(...)`：欄位表（驗證與 JSON Schema 都讀它）、繪圖函式、大綱文字，
-需要時再加欄位表以外的驗證、排版前的高度估算、右側卡片欄寬與類別標籤欄寬。版面、字級、間距、內距與高度上限在
-設計參數（`design.yml`），模組裡只留對齊用的微調、演算法的成本與容差。"""
+需要時再加欄位表以外的驗證、排版前的高度估算、右側卡片欄寬與類別標籤欄寬。區塊內的局部尺寸（卡片內距、圖內間距）
+留在各模組，跨區塊共用的版面、字級與高度上限在設計參數（`design.yml`）。"""
 
 from __future__ import annotations
 
 import math
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal
@@ -15,6 +15,7 @@ from typing import Any, Literal
 from pptx.enum.text import PP_ALIGN
 
 from ..draw import badge_reserve, card_text_height, stack_need, stack_too_tall
+from ..flowlayout import Point, Rect, overlaps
 from ..measure import text_em, text_line_h, wrap_count
 from ..spec import SpecError, as_lines
 from ..theme import Theme
@@ -68,6 +69,13 @@ class Block:
     links: bool = False
 
 
+def check_unique(what: str, names: Sequence[Any]) -> None:
+    """名稱或代號不重複；`what` 是錯誤訊息開頭的「哪一塊的什麼」。"""
+    seen = [str(n) for n in names]
+    if dup := sorted({n for n in seen if seen.count(n) > 1}):
+        raise SpecError(f"{what}重複：{'、'.join(dup)}")
+
+
 #: 帶標題的卡片（右側論證欄、泳道圖下方的論證卡片）；`badge` 是標題右側的判定徽章（如「未達標」），顏色跟著 `kind`
 TXT = {"req": ("title",), "opt": ("kind", "body", "badge"), "kinds": ("kind",)}
 #: 圖框區塊（流程、拓撲、時序圖）方框內文字的水平對齊
@@ -75,13 +83,6 @@ NODE_ALIGNS = ("left", "center")
 
 
 ALIGN = {"left": PP_ALIGN.LEFT, "center": PP_ALIGN.CENTER, "right": PP_ALIGN.RIGHT}
-
-
-def check_unique(where: str, what: str, names: Sequence[Any]) -> None:
-    """同一張圖裡的名稱（列、組、折線、點）不可重複：讀者分不出是哪一個，標註也指不到。"""
-    seen = [str(n) for n in names]
-    if dup := sorted({n for n in seen if seen.count(n) > 1}):
-        raise SpecError(f"{where}：{what}名稱重複：{'、'.join(dup)}")
 
 
 def pad_top_below_badge(
@@ -103,6 +104,18 @@ def pad_top_below_badge(
     return None if gap >= clear else pad_y + 2 * (clear - gap)
 
 
+def stop_at_pill(points: Sequence[Point], start: Rect | None, end: Rect | None, gap: float) -> list[Point]:
+    """直向的線從上緣進出帶膠囊徽章的節點時，端點退到膠囊上方：箭頭不刺進徽章，線也不壓在字上。
+    `start`、`end` 是起點與終點那個節點的膠囊（沒有就是 None），`gap` 是端點與膠囊之間的距離。"""
+    out = list(points)
+    for i, inner, box in ((0, 1, start), (-1, -2, end)):
+        (x, y), (nx, ny) = out[i], out[inner]
+        near = (x - gap, y - gap, 2 * gap, 2 * gap)  # 線旁也要留白，擦邊也算碰到
+        if box is not None and abs(x - nx) < 1e-6 and ny < box[1] and overlaps(near, box):
+            out[i] = (x, box[1] - gap)
+    return out
+
+
 def content_box_h(
     t: Theme, items: Sequence[dict[str, Any]], w: float, tfs: float, bfs: float, air: float, **text: Any
 ) -> float:
@@ -116,14 +129,11 @@ def content_box_h(
     return need + 2 * air
 
 
-def lists_h(t: Theme, cells: Sequence[Any], size: float, width: float, space: float, bullet: str = "") -> float:
-    """並排幾欄條列裡最高那一欄的文字高（英吋）：折行照 `width` 估，`space` 是段距（pt），`bullet` 是每條前面的符號。"""
+def text_need(t: Theme, cols: Iterable[Sequence[str]], size: float, w: float, space: float) -> float:
+    """等寬並排的幾欄文字放得下行數最多的那一欄所需的高（英吋）：折行與段距 `space`（pt）照 `text_box` 的排法估。"""
     lh = text_line_h(t, size)
-    columns = [as_lines(c) for c in cells]
-    return max(
-        (sum(wrap_count(bullet + s, size, width) for s in c) * lh + max(0, len(c) - 1) * space / 72 for c in columns),
-        default=0.0,
-    )
+    heights = (sum(wrap_count(p, size, w) for p in ps) * lh + max(0, len(ps) - 1) * space / 72.0 for ps in cols)
+    return max(heights, default=0.0)
 
 
 def side_col(
@@ -206,8 +216,8 @@ def side_width(
     return max(t.box.side_min, max(widths, default=0.0) / t.lint.safety + 0.05)
 
 
-def side_need(t: Theme, kw: Mapping[str, Any]) -> float:
-    """帶 `side` 欄位的區塊要多寬的卡片欄（`Block.side`）；沒寫 `side` 回 0。"""
+def side_of(t: Theme, kw: Mapping[str, Any]) -> float:
+    """`Block.side`：`side` 欄的卡片欄寬，沒寫就沒有卡片欄。"""
     return side_width(t, kw["side"]) if kw.get("side") else 0.0
 
 

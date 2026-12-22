@@ -6,44 +6,46 @@
 
 from __future__ import annotations
 
+import itertools
 from collections.abc import Mapping, Sequence
+from functools import partial
 from typing import Any
 
 from pptx.enum.text import MSO_ANCHOR, PP_ALIGN
 
 from ..draw import badge, line, rect, seg, text_box
-from ..outline import md_table, md_titled
+from ..outline import md_parts, md_table
 from ..schema import BOOL, NUM, STR
 from ..spec import SpecError
 from ..theme import Theme
-from ._base import TXT, Block, Context, check_unique, side_need
+from ._base import TXT, Context, check_unique
 from ._plot import (
     Plot,
     box_of,
+    chart_block,
     check_axis_args,
     check_numbers,
     color_of,
     floor_of,
     frame,
     head_of,
-    height_of,
     line_h,
     need_height,
     put_side,
     resolve_axis,
     row_text,
     text_w,
+    ticks_h,
     tint_of,
     value_text,
     x_axis,
-    x_axis_h,
     x_axis_title,
 )
 
 
 def _check(where: str, kw: Mapping[str, Any]) -> None:
     items = kw["items"]
-    check_unique(where, "列的", [it["label"] for it in items])
+    check_unique(f"{where}：列的名稱", [it["label"] for it in items])
     for it in items:
         check_numbers(f"{where} 的「{it['label']}」", "est、lo、hi", [it["est"], it["lo"], it["hi"]])
         if not it["lo"] <= it["est"] <= it["hi"]:
@@ -56,14 +58,14 @@ def _check(where: str, kw: Mapping[str, Any]) -> None:
 
 
 def _metrics(t: Theme, kw: Mapping[str, Any]) -> tuple[float, float, float, float, float, int]:
-    """回傳 `(參考線名稱列高, 方向提示列高, 橫軸高, 每列最矮, 分區標題列高, 分區數)`；`draw` 與 `_floor` 共用同一份高度估算。"""
+    """回傳 `(bl_h, dir_h, bottom_h, min_row_h, sec_h, n_sec)`；`draw` 與 `_floor` 共用同一份高度估算。"""
     items = kw["items"]
     label_fs, tick_fs = t.size("stat", "label"), t.size("stat", "tick")
     bl_h = line_h(t, label_fs) + 0.06 if kw.get("baseline_label") else 0.0
     dir_h = line_h(t, tick_fs) + 0.04 if (kw.get("dir_left") or kw.get("dir_right")) else 0.0
-    bottom_h = x_axis_h(t, kw.get("x_title"))
+    bottom_h = ticks_h(t, kw.get("x_title"))
     has_sub = any(it.get("sub") for it in items)
-    min_row_h = max(t.plot.row_min_h, line_h(t, label_fs) + line_h(t, tick_fs) + 0.06 if has_sub else 0.0)
+    min_row_h = max(t.plot.row_min_h, line_h(t, label_fs) + line_h(t, tick_fs) + 0.06) if has_sub else t.plot.row_min_h
     sec_h = line_h(t, tick_fs) + 0.08
     n_sec = sum(1 for it in items if it.get("section"))
     return bl_h, dir_h, bottom_h, min_row_h, sec_h, n_sec
@@ -157,7 +159,7 @@ def draw(
     )
     if dir_left or dir_right:
         _draw_dirs(t, slide, plot, y + bl_h, tick_fs, dir_left, dir_right)
-    desc = alt_summary_items(items, fmt)
+    desc = "；".join(f"{it['label']} {_text(it, fmt)}" for it in items)
     frame(
         t, slide, plot, f"區間圖（{lo:g}–{hi:g}）：{desc}" + (f"；參考線 {baseline:g}" if baseline is not None else "")
     )
@@ -175,8 +177,8 @@ def draw(
             ry = row_ys[k]
             kind = it.get("kind") or "blue"
             rect(t, slide, t.layout.left, ry, area_w, row_h, fill=tint_of(t, kind), line_color=None)
-            seg(t, slide, plot.x, ry, plot.x, ry + row_h, color=t.rule, weight=t.line_hair, arrow=False)
-            seg(t, slide, plot.right, ry, plot.right, ry + row_h, color=t.rule, weight=t.line_hair, arrow=False)
+            for edge in (plot.x, plot.right):
+                line(t, slide, edge, ry, 0, vertical=True, h=row_h)
     for k in range(1, len(items)):
         if not items[k].get("section"):
             line(t, slide, t.layout.left, row_ys[k], area_w)
@@ -184,87 +186,64 @@ def draw(
         if draw_top:
             line(t, slide, t.layout.left, sy, area_w)
         text_box(
-            t,
-            slide,
-            t.layout.left,
-            sy,
-            area_w,
-            sec_h,
-            title,
-            size=tick_fs,
-            color=t.gray,
-            bold=True,
-            anchor=MSO_ANCHOR.MIDDLE,
-        )
+            t, slide, t.layout.left, sy, area_w, sec_h, title,
+            size=tick_fs, color=t.gray, bold=True, anchor=MSO_ANCHOR.MIDDLE,
+        )  # fmt: skip
         line(t, slide, t.layout.left, sy + sec_h, area_w)
     if baseline is not None:
         rx = plot.px(float(baseline), lo, hi)
-        # 依連續的資料列分段畫：有分區標題列時，線不切過分區標題
-        spans: list[list[float]] = []
-        for it, ry in zip(items, row_ys, strict=True):
-            if not spans or it.get("section"):
-                spans.append([ry, ry])
-            spans[-1][1] = ry + row_h
-        for start, end in spans:
-            seg(t, slide, rx, start, rx, end, color=t.ink, weight=t.line_normal, dash=True, arrow=False)
+        spans = [(plot.y, plot.bottom)]
+        if sec_ys:  # 有分區標題列時依連續資料列分段畫，不切過標題
+            starts = [0, *(k for k in range(1, len(items)) if items[k].get("section")), len(items)]
+            spans = [(row_ys[a], row_ys[b - 1] + row_h) for a, b in itertools.pairwise(starts)]
+        for top, bottom in spans:
+            seg(t, slide, rx, top, rx, bottom, color=t.ink, weight=t.line_normal, dash=True, arrow=False)
         if baseline_label:
             w = text_w(t, baseline_label, label_fs, bold=True)
             text_box(
-                t,
-                slide,
-                min(max(rx - w / 2, plot.x), plot.right - w),
-                y,
-                w,
-                line_h(t, label_fs),
-                baseline_label,
-                size=label_fs,
-                color=t.ink,
-                bold=True,
-                align=PP_ALIGN.CENTER,
-                anchor=MSO_ANCHOR.BOTTOM,
-            )
-    p = t.plot
+                t, slide, min(max(rx - w / 2, plot.x), plot.right - w), y, w, line_h(t, label_fs), baseline_label,
+                size=label_fs, color=t.ink, bold=True, align=PP_ALIGN.CENTER, anchor=MSO_ANCHOR.BOTTOM,
+            )  # fmt: skip
     for k, it in enumerate(items):
         cy = row_ys[k] + row_h / 2
         kind = it.get("kind") or "blue"
         col = color_of(t, kind)
         hi_row = bool(it.get("highlight"))
         bold = is_bold(it)
-        dot_d, whisker_pt = p.estimate_d, p.whisker_pt
-        if has_hi:
-            dot_d = p.estimate_focus_d if hi_row else p.estimate_muted_d
-            whisker_pt = p.whisker_focus_pt if hi_row else p.whisker_muted_pt
+        dot_d = (t.plot.estimate_focus_d if hi_row else t.plot.estimate_muted_d) if has_hi else t.plot.estimate_d
+        whisker_pt = (t.plot.whisker_focus_pt if hi_row else t.plot.whisker_muted_pt) if has_hi else t.plot.whisker_pt
         x0, x1, xe = (plot.px(float(it[key]), lo, hi) for key in ("lo", "hi", "est"))
-        seg(t, slide, x0, cy, x1, cy, color=col, weight=whisker_pt, arrow=False)
+        whisker = partial(seg, t, slide, color=col, weight=whisker_pt, arrow=False)
+        whisker(x0, cy, x1, cy)
         for xc in (x0, x1):
-            seg(
-                t,
-                slide,
-                xc,
-                cy - p.whisker_cap / 2,
-                xc,
-                cy + p.whisker_cap / 2,
-                color=col,
-                weight=whisker_pt,
-                arrow=False,
-            )
+            whisker(xc, cy - t.plot.whisker_cap / 2, xc, cy + t.plot.whisker_cap / 2)
         badge(t, slide, xe, cy, "", d=dot_d, fs=label_fs, fill=col, line_color=t.white)
-        if it.get("sub"):
-            lh, sh = line_h(t, label_fs), line_h(t, tick_fs)
-            row_text(t, slide, t.layout.left, cy - sh / 2, name_w, str(it["label"]), label_fs, bold=bold)
-            row_text(t, slide, t.layout.left, cy + lh / 2, name_w, str(it["sub"]), tick_fs, color=t.gray, bold=False)
-        else:
-            row_text(t, slide, t.layout.left, cy, name_w, str(it["label"]), label_fs, bold=bold)
-        row_text(t, slide, plot.right + p.gap_x, cy, num_w, _text(it, fmt), value_fs, color=head_of(t, kind), bold=bold)
-    tick_bottom = x_axis(t, slide, plot, lo, hi, step, fmt)
-    if x_title:
-        x_axis_title(t, slide, plot, tick_bottom, x_title, t.layout.left, t.layout.left + area_w)
+        # 名稱與副標兩行合起來垂直置中
+        lh, sh = line_h(t, label_fs), line_h(t, tick_fs) if it.get("sub") else 0.0
+        name_y = cy - (lh + sh) / 2
+        for text, top, h, size, color, strong in (
+            (it["label"], name_y, lh, label_fs, t.ink, bold),
+            (it.get("sub"), name_y + lh, sh, tick_fs, t.gray, False),
+        ):
+            if text:
+                text_box(
+                    t,
+                    slide,
+                    t.layout.left,
+                    top,
+                    name_w,
+                    h,
+                    str(text),
+                    size=size,
+                    color=color,
+                    bold=strong,
+                    anchor=MSO_ANCHOR.MIDDLE,
+                )
+        row_text(t, slide, plot.right + t.plot.gap_x, cy, num_w, _text(it, fmt), value_fs, head_of(t, kind), bold=bold)
+    x_axis(t, slide, plot, lo, hi, step, fmt)
+    x_axis_title(t, slide, plot, x_title, area_w)
     put_side(t, slide, y, box_h, area_w, side_w, side)
     return box_h
-
-
-def alt_summary_items(items: Sequence[Mapping[str, Any]], fmt: str) -> str:
-    return "；".join(f"{it['label']} {_text(it, fmt)}" for it in items)
 
 
 def _outline(kw: Mapping[str, Any]) -> str:
@@ -274,12 +253,9 @@ def _outline(kw: Mapping[str, Any]) -> str:
     rows = [["項目", "估計", "下限", "上限"]] + [
         [_name(it), str(it["est"]), str(it["lo"]), str(it["hi"])] for it in kw["items"]
     ]
-    out = [md_table(rows)]
-    if kw.get("baseline") is not None:
-        out.append(f"參考線：{kw['baseline']}" + (f"（{kw['baseline_label']}）" if kw.get("baseline_label") else ""))
-    if kw.get("side"):
-        out.append(md_titled(kw["side"]))
-    return "\n\n".join(out)
+    line_name = f"（{kw['baseline_label']}）" if kw.get("baseline_label") else ""
+    baseline = f"參考線：{kw['baseline']}{line_name}" if kw.get("baseline") is not None else ""
+    return md_parts(md_table(rows), baseline, side=kw.get("side"))
 
 
 def _floor(t: Theme, kw: Mapping[str, Any], ctx: Context) -> float:
@@ -288,7 +264,7 @@ def _floor(t: Theme, kw: Mapping[str, Any], ctx: Context) -> float:
     return floor_of(t, kw, ctx, own)
 
 
-BLOCK = Block(
+BLOCK = chart_block(
     name="interval_chart",
     fields={
         "req": ("items",),
@@ -303,10 +279,6 @@ BLOCK = Block(
         },
     },
     types={
-        "x_title": STR,
-        "fmt": STR,
-        "vmin": NUM,
-        "vmax": NUM,
         "baseline": NUM,
         "baseline_label": STR,
         "dir_left": STR,
@@ -321,9 +293,5 @@ BLOCK = Block(
     draw=draw,
     outline=_outline,
     check=_check,
-    height=height_of,
-    side=side_need,
     floor=_floor,
-    data=True,
-    exhibit=True,
 )

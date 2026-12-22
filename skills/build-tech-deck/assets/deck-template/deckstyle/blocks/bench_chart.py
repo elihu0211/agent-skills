@@ -11,12 +11,12 @@ from dataclasses import replace
 from typing import Any
 
 from ..draw import card_stack, split
-from ..outline import md_table, md_titled
-from ..schema import NUM, STR, STRS
+from ..outline import md_parts, md_table
+from ..schema import NUM, STRS
 from ..spec import SpecError
 from ..theme import Theme
 from ._base import TXT, Block, Context, side_col, side_floor, side_width
-from ._plot import label_text
+from ._plot import format_value
 from .chart import bar_label_need, plot
 
 
@@ -49,23 +49,9 @@ def draw(
     area_w = t.layout.width - side_w - t.layout.side_gap
     shared = replace(ctx, label_min=max(ctx.label_min, _label_need(t, groups)))
     for (gy, gh), g in zip(split(y, height, len(groups), t.gaps.bench), groups, strict=True):
-        plot(
-            t,
-            slide,
-            t.layout.left,
-            gy,
-            area_w,
-            gh,
-            shared,
-            categories=g["categories"],
-            series=[{"name": g["title"], "values": g["values"], "kind": g.get("kind")}],
-            type="bar",
-            title=g["title"],
-            fmt=g.get("fmt", "General"),
-            legend=False,
-            vmin=0,
-            highlight=g.get("highlight"),
-        )
+        series = [{"name": g["title"], "values": g["values"], "kind": g.get("kind")}]
+        bars = {k: g[k] for k in ("categories", "title", "fmt", "highlight") if k in g}
+        plot(t, slide, t.layout.left, gy, area_w, gh, shared, type="bar", series=series, legend=False, vmin=0, **bars)
     card_stack(t, slide, t.layout.left + area_w + t.layout.side_gap, y, side_w, height, thesis, bullet=True)
     return height
 
@@ -76,13 +62,12 @@ def _label_need(t: Theme, groups: Sequence[Mapping[str, Any]]) -> float:
 
 
 def _outline(kw: Mapping[str, Any]) -> str:
-    out = []
+    tables = []
     for g in kw["groups"]:
         fmt = g.get("fmt", "General")
-        rows = [[c, label_text(float(v), fmt)] for c, v in zip(g["categories"], g["values"], strict=True)]
-        out.append(md_table([[g["title"], "數值"], *rows]))
-    out.append(md_titled(kw["thesis"]))
-    return "\n\n".join(out)
+        rows = [[c, format_value(float(v), fmt)] for c, v in zip(g["categories"], g["values"], strict=True)]
+        tables.append(md_table([[g["title"], "數值"], *rows]))
+    return md_parts(*tables, side=kw["thesis"])
 
 
 BLOCK = Block(
@@ -99,7 +84,6 @@ BLOCK = Block(
         },
     },
     types={
-        "fmt": STR,
         **dict.fromkeys(("categories", "highlight"), STRS),
         "values": {"type": "array", "items": NUM},
     },

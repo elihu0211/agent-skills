@@ -1,6 +1,6 @@
 """`formula`：把一條算式畫成置中的大字，附代入數字與逐項符號說明；高度依內容。
 
-一塊淡底面板，由上而下：公式名稱（語義字色）、算式（粗體墨色大字）、代入數字（一般字）、符號說明列
+一塊淡底面板，由上而下：公式名稱（粗體小字）、算式（粗體墨色大字）、代入數字（一般字）、符號說明列
 （每項是粗體符號加灰字白話）。每個區塊都選填，只留 `expr`；面板寬等於版心，算式不折行，放不下就縮短或拆成兩行，
 不調字級。面板只包住這些字：它是主圖下面的輔助，不做成和第二張主圖一樣高的方塊。
 """
@@ -13,8 +13,8 @@ from typing import Any
 from pptx.enum.shapes import MSO_SHAPE
 from pptx.enum.text import PP_ALIGN
 
-from ..draw import note_colors, outline, text_box
-from ..measure import text_line_h
+from ..draw import outline, text_box
+from ..measure import line_height
 from ..schema import STR, TEXT
 from ..spec import SpecError, as_lines
 from ..theme import Theme
@@ -25,8 +25,12 @@ MAX_EXPR_LINES = 2  # 算式最多幾行（分段式、左右兩式並列用）
 MAX_PLUG_LINES = 2  # 代入數字最多幾行
 MAX_MEANS_LINES = 2  # 每項符號的白話最多幾行
 
-_GAP_SYM = 0.03  # 符號到白話（英吋）
+_GAP_SYM = 0.03  # 符號到白話
 _TERM_COLS = 3  # 項數少於它時，每項仍占 1/3 版寬，整排置中，不把兩三項拉到滿版
+
+
+def _lh(t: Theme, size: float) -> float:
+    return line_height(size, t.type.line_em, t.type.line_spacing)
 
 
 def _sizes(t: Theme) -> tuple[float, float, float, float, float]:
@@ -36,18 +40,18 @@ def _sizes(t: Theme) -> tuple[float, float, float, float, float]:
 
 def _term_h(t: Theme, term: Mapping[str, Any]) -> float:
     _, _, _, sym, means = _sizes(t)
-    return text_line_h(t, sym) + _GAP_SYM + len(as_lines(term.get("means"))) * text_line_h(t, means)
+    return _lh(t, sym) + _GAP_SYM + len(as_lines(term.get("means"))) * _lh(t, means)
 
 
 def formula_box_h(t: Theme, kw: Mapping[str, Any], pad: float | None = None) -> float:
-    """面板高度：各段文字高度加上段距與上下各 `pad` 的內距（預設 `formula.pad-y`，頁面擠的時候用 `pad-y-min`）；沒寫的段落不占高度。"""
+    """面板高度：各段文字高度加上段距與上下各 `pad` 的內距（預設 `formula.pad-y`，擠的時候取 `pad-y-min`）；沒寫的段落不占高度。"""
     title, expr, plug, _, _ = _sizes(t)
     h = 2 * (t.formula.pad_y if pad is None else pad)
     if kw.get("title"):
-        h += text_line_h(t, title) + t.formula.title_gap
-    h += len(as_lines(kw["expr"])) * text_line_h(t, expr)
+        h += _lh(t, title) + t.formula.title_gap
+    h += len(as_lines(kw["expr"])) * _lh(t, expr)
     if kw.get("plug"):
-        h += t.formula.plug_gap + len(as_lines(kw["plug"])) * text_line_h(t, plug)
+        h += t.formula.plug_gap + len(as_lines(kw["plug"])) * _lh(t, plug)
     if kw.get("terms"):
         h += t.formula.terms_gap + max(_term_h(t, term) for term in kw["terms"])
     return h
@@ -76,22 +80,22 @@ def draw(
     panel = outline(t, slide, MSO_SHAPE.ROUNDED_RECTANGLE, x, y, w, box_h, kind)
     panel.adjustments[0] = min(0.5, t.radius_pt / 72.0 / box_h)  # 圓角同卡片：半徑取 geometry.radius-pt
     inner_x, inner_w = x + t.formula.pad_x, w - 2 * t.formula.pad_x
-    _, head = note_colors(t, kind)
+
     cy = y + pad
 
     def put(
         lines: str | Sequence[str], size: float, color: Any, bold: bool, left: float, width: float, top: float
     ) -> float:
         rows = as_lines(lines)
-        height_ = len(rows) * text_line_h(t, size)
+        height_ = len(rows) * _lh(t, size)
         text_box(
             t, slide, left, top, width, height_, rows, size=size, color=color, bold=bold,
-            align=PP_ALIGN.CENTER, space=0,
+            align=PP_ALIGN.CENTER, space=0, line_spacing=t.type.line_spacing,
         )  # fmt: skip
         return height_
 
     if title:
-        cy += put(title, t_size, head, True, inner_x, inner_w, cy) + t.formula.title_gap
+        cy += put(title, t_size, t.ink, True, inner_x, inner_w, cy) + t.formula.title_gap
     cy += put(expr, e_size, t.ink, True, inner_x, inner_w, cy)
     if plug:
         cy += t.formula.plug_gap + put(plug, p_size, t.ink, False, inner_x, inner_w, cy + t.formula.plug_gap)

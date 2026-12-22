@@ -22,16 +22,39 @@ from pptx.enum.shapes import MSO_SHAPE
 from pptx.enum.text import MSO_ANCHOR, PP_ALIGN
 
 from ..design import EDGE_KINDS
-from ..draw import card, card_text_height, outline, text_box
-from ..flowlayout import DIRECTIONS, Edge, Layout, Node, layout
-from ..measure import one_line_w, text_line_h
-from ..ortho import EPS, Point, Rect, Segment, overlaps, shares, strikes
-from ..outline import md_table
+from ..draw import (
+    badge,
+    badge_fill,
+    card,
+    card_text_height,
+    edge_label_color,
+    edge_style,
+    outline,
+    pill,
+    pill_kind,
+    pill_w,
+    seg,
+    text_box,
+)
+from ..flowlayout import (
+    DIRECTIONS,
+    Edge,
+    Layout,
+    Node,
+    Point,
+    Rect,
+    Segment,
+    layout,
+    overlaps,
+    segment_rect,
+    shares,
+)
+from ..measure import text_em, text_line_h
+from ..outline import md_edges, md_parts, md_table
 from ..schema import INT, STR, STRS
 from ..spec import SpecError, as_lines
 from ..theme import Theme
-from ._base import Block, Context
-from ._diagram import badge_text, draw_dot, draw_label, draw_pill, draw_route, pill_box, stop_at_pill
+from ._base import Block, Context, check_unique, stop_at_pill
 
 #: 節點符號 → PowerPoint 圖案（process 用品牌的圓角卡片）
 SHAPES: dict[str, Any] = {
@@ -76,15 +99,20 @@ def _text(t: Theme, nd: Mapping[str, Any]) -> _Text:
     return _Text(nd["title"], as_lines(nd.get("sub")), t.size("flowchart", "title"), t.size("flowchart", "body"))
 
 
+def _line_w(t: Theme, text: str, size: float, bold: bool) -> float:
+    """一行字不折行需要的寬（英吋），照零折行檢查的估寬與安全係數。"""
+    return text_em(text) * size * ((1 + t.lint.bold_extra) if bold else 1) / 72 / t.lint.safety
+
+
 def _text_w(t: Theme, tx: _Text) -> float:
     return max(
-        [one_line_w(t, line, tx.tfs, True) for line in tx.title.split("\n")]
-        + [one_line_w(t, b, tx.bfs) for b in tx.body]
+        [_line_w(t, line, tx.tfs, True) for line in tx.title.split("\n")]
+        + [_line_w(t, b, tx.bfs, False) for b in tx.body]
     )
 
 
 def _text_h(t: Theme, tx: _Text, w: float) -> float:
-    return card_text_height(t, w, tx.title, tx.body or None, tx.tfs, tx.bfs, pad_x=0.0)
+    return card_text_height(t, w, tx.title, tx.body, tx.tfs, tx.bfs, pad_x=0.0)
 
 
 def _inner(t: Theme, shape: str, x: float, y: float, w: float, h: float) -> Rect:
@@ -120,42 +148,24 @@ def _need_h(t: Theme, shape: str, tx: _Text, w: float) -> float:
 
 
 def _label_size(t: Theme, label: str) -> tuple[float, float]:
-    w = one_line_w(t, label, t.type.label, True) + 0.04
+    w = _line_w(t, label, t.type.label, True) + 0.04
     return w, text_line_h(t, t.type.label)
 
 
 def _sizes(t: Theme, nodes: Sequence[Mapping[str, Any]]) -> dict[str, tuple[float, float]]:
-    """節點大小：寬依各自最長一行（至少 `flowchart.min-w`），一般方框類同高；判斷、文件、資料庫依自己的字取高。"""
-    sizes: dict[str, tuple[float, float]] = {}
-    texts = {nd["id"]: _text(t, nd) for nd in nodes}
-    widths: dict[str, float] = {}
+    """節點大小：寬依各自最長一行（至少 `t.flowchart.min_w`），一般方框類同高；判斷、文件、資料庫依自己的字取高。"""
+    needs: dict[str, tuple[float, float]] = {}  # 各自放得下字的寬與高
+    shapes = {nd["id"]: nd.get("shape", "process") for nd in nodes}
     for nd in nodes:
-        shape = nd.get("shape", "process")
+        shape, tx = shapes[nd["id"]], _text(t, nd)
         if shape == "connector":
-            widths[nd["id"]] = t.flowchart.connector_d
-        else:
-            widths[nd["id"]] = max(
-                t.flowchart.min_w * (1.25 if shape == "decision" else 1.0), _need_w(t, shape, texts[nd["id"]])
-            )
-    common = ("process", "terminal", "io", "subprocess", "manual", "preparation")
-    box_h = max(
-        (
-            _need_h(t, nd.get("shape", "process"), texts[nd["id"]], widths[nd["id"]])
-            for nd in nodes
-            if nd.get("shape", "process") in common
-        ),
-        default=0.0,
-    )
-    for nd in nodes:
-        shape = nd.get("shape", "process")
-        w = widths[nd["id"]]
-        if shape == "connector":
-            sizes[nd["id"]] = (t.flowchart.connector_d, t.flowchart.connector_d)
-        elif shape in common:
-            sizes[nd["id"]] = (w, box_h)
-        else:
-            sizes[nd["id"]] = (w, max(box_h, _need_h(t, shape, texts[nd["id"]], w)))
-    return sizes
+            needs[nd["id"]] = t.flowchart.connector_d, t.flowchart.connector_d
+            continue
+        w = max(t.flowchart.min_w * (1.25 if shape == "decision" else 1.0), _need_w(t, shape, tx))
+        needs[nd["id"]] = w, _need_h(t, shape, tx, w)
+    own = ("connector", "decision", "document", "database")
+    box_h = max((h for i, (_, h) in needs.items() if shapes[i] not in own), default=0.0)
+    return {i: (w, h if shapes[i] == "connector" else max(box_h, h)) for i, (w, h) in needs.items()}
 
 
 def _plan(t: Theme, kw: Mapping[str, Any]) -> Layout:
@@ -165,19 +175,17 @@ def _plan(t: Theme, kw: Mapping[str, Any]) -> Layout:
     sizes = _sizes(t, nodes)
     labels = {i: _label_size(t, ed["label"]) for i, ed in enumerate(edges) if ed.get("label")}
     vertical = direction in ("TB", "BT")
-    room: dict[str, float] = {}
-    for i, ed in enumerate(edges):
-        src = next(nd for nd in nodes if nd["id"] == ed["from"])
-        if src.get("shape") == "decision" and i in labels:
-            lw, lh = labels[i]
-            room[ed["from"]] = max(room.get(ed["from"], 0.0), (lw if vertical else lh) + 2 * t.flowchart.label_gap)
+    room: dict[str, float] = {}  # 判斷兩側的出口要留給標籤的空間
+    for i, (lw, lh) in labels.items():
+        src = edges[i]["from"]
+        room[src] = max(room.get(src, 0.0), (lw if vertical else lh) + 2 * t.flowchart.label_gap)
     lay_nodes = [
         Node(
             nd["id"],
             *sizes[nd["id"]],
             decision=nd.get("shape") == "decision",
             rank=nd.get("rank"),
-            side_room=room.get(nd["id"], 0.0),
+            side_room=room.get(nd["id"], 0.0) if nd.get("shape") == "decision" else 0.0,
         )
         for nd in nodes
     ]
@@ -221,7 +229,7 @@ def _label_spots(segs: Sequence[Segment], w: float, h: float, g: float, prefer_l
     """
     out: list[tuple[Rect, int]] = []
     for j, ((x0, y0), (x1, y1)) in enumerate(segs):
-        if abs(x1 - x0) < EPS:  # 直段
+        if abs(x1 - x0) < 1e-6:  # 直段
             down = y1 > y0
             ys = [y0 + g if down else y0 - g - h, y1 - g - h if down else y1 + g]
             ys.insert(0 if j else 2, (y0 + y1) / 2 - h / 2)
@@ -238,7 +246,7 @@ def _label_spots(segs: Sequence[Segment], w: float, h: float, g: float, prefer_l
 def _beside(s: Segment, label: Rect) -> Segment:
     """標籤旁邊那一截線：這一截若與別條邊共線，讀者分不出標籤屬於哪一條，候選就排到後面。"""
     (x0, y0), (x1, y1) = s
-    if abs(x1 - x0) < EPS:
+    if abs(x1 - x0) < 1e-6:
         return (x0, max(min(y0, y1), label[1])), (x1, min(max(y0, y1), label[1] + label[3]))
     return (max(min(x0, x1), label[0]), y0), (min(max(x0, x1), label[0] + label[2]), y1)
 
@@ -251,9 +259,10 @@ def _check_routes(
 ) -> None:
     """連線不能穿過兩端以外的節點（排版已避開，這裡再守一次）。"""
     for ed, pts in zip(edges, routes, strict=True):
-        for nid, box in boxes.items():
-            if nid not in (ed["from"], ed["to"]) and strikes(pairwise(pts), box):
-                raise SpecError(f"邊 {ed['from']}→{ed['to']} 的連線穿過節點「{titles[nid]}」：調整邊的順序或分組")
+        for a, b in pairwise(pts):
+            for nid, box in boxes.items():
+                if nid not in (ed["from"], ed["to"]) and overlaps(segment_rect(a, b), box):
+                    raise SpecError(f"邊 {ed['from']}→{ed['to']} 的連線穿過節點「{titles[nid]}」：調整邊的順序或分組")
 
 
 def draw(
@@ -274,97 +283,78 @@ def draw(
     lay = _plan(t, kw)
     _check_fit(t, lay, direction, height)
     ox = t.layout.left + (t.layout.width - lay.width) / 2
-    oy = y
 
     def shift(r: Rect) -> Rect:
-        return (r[0] + ox, r[1] + oy, r[2], r[3])
+        return (r[0] + ox, r[1] + y, r[2], r[3])
 
     boxes = {nid: shift(r) for nid, r in lay.nodes.items()}
-    routes = [[(px + ox, py + oy) for px, py in pts] for pts in lay.routes]
-    pills = {nd["id"]: box for nd in nodes if (box := pill_box(t, nd, *boxes[nd["id"]][:3]))}
+    routes = [[(px + ox, py + y) for px, py in pts] for pts in lay.routes]
     titles = {nd["id"]: nd["title"].replace("\n", "") for nd in nodes}
     _check_routes(boxes, routes, edges, titles)
 
     # 1. 分組框與標題
-    obstacles: list[Rect] = [*boxes.values(), *pills.values()]
+    obstacles: list[Rect] = list(boxes.values())
     segments = [seg_ for pts in routes for seg_ in pairwise(pts)]
-    borders: list[Segment] = []
+    borders: list[tuple[Point, Point]] = []
+    size = t.size("flowchart", "group")
     for g, box, title_box in zip(groups or [], lay.groups, lay.group_titles, strict=True):
         gx, gy, gw, gh = shift(box)
         g_kind = g.get("kind", "gray")
-        card(
-            t,
-            slide,
-            gx,
-            gy,
-            gw,
-            gh,
-            g_kind,
-            "",
-            tfs=t.size("flowchart", "group"),
-            bfs=t.size("flowchart", "body"),
-            dash=True,
-            line_color=t.muted if g_kind == "gray" else None,
-        )
-        borders += [((gx, gy), (gx + gw, gy)), ((gx, gy + gh), (gx + gw, gy + gh)), ((gx, gy), (gx, gy + gh))]
-        borders.append(((gx + gw, gy), (gx + gw, gy + gh)))
+        border = t.muted if g_kind == "gray" else None
+        card(t, slide, gx, gy, gw, gh, g_kind, "", tfs=size, bfs=size, dash=True, line_color=border)
+        corners = [(gx, gy), (gx + gw, gy), (gx + gw, gy + gh), (gx, gy + gh)]
+        borders += pairwise([*corners, corners[0]])
         tx, ty, tw, th = shift(title_box)
-        need = one_line_w(t, g["title"], t.size("flowchart", "group"), True)
+        need = _line_w(t, g["title"], size, True)
         if need > tw + 0.01:
             raise SpecError(f"分組「{g['title']}」的標題比框寬：縮短標題")
         # 標題先靠左；被連線穿過就改靠右、再改置中
         spots = [(tx, ty, need, th), (tx + tw - need, ty, need, th), (tx + (tw - need) / 2, ty, need, th)]
-        title_rect = next(
-            (r for r in spots if not strikes(segments, r)),
-            None,
-        )
+        title_rect = next((r for r in spots if not any(overlaps(segment_rect(*s), r) for s in segments)), None)
         if title_rect is None:
             raise SpecError(f"分組「{g['title']}」的標題被連線穿過：縮短標題或調整組內節點")
         align = (PP_ALIGN.LEFT, PP_ALIGN.RIGHT, PP_ALIGN.CENTER)[spots.index(title_rect)]
-        text_box(
-            t,
-            slide,
-            tx,
-            ty,
-            tw,
-            th,
-            g["title"],
-            size=t.size("flowchart", "group"),
-            color=t.muted,
-            bold=True,
-            anchor=MSO_ANCHOR.MIDDLE,
-            align=align,
-        )
+        look = {"size": size, "color": t.muted, "bold": True, "anchor": MSO_ANCHOR.MIDDLE, "align": align}
+        text_box(t, slide, tx, ty, tw, th, g["title"], **look)
         obstacles.append(title_rect)
 
+    pills: dict[str, Rect] = {}  # 三字以上的徽章：膠囊騎在節點上緣
+    for nd in nodes:
+        if len(b_str := str(nd.get("badge", ""))) > 2:
+            x, yy, _, _ = boxes[nd["id"]]
+            pills[nd["id"]] = x, yy - t.diagram.pill_h / 2, pill_w(t, b_str), t.diagram.pill_h
+
     # 2. 連線
-    placed_labels: list[Rect] = []
     for ed, pts in zip(edges, routes, strict=True):
+        color, dash = edge_style(t, ed.get("kind"))
+        arrow = ed.get("arrow", "forward")
         segs = list(pairwise(pts))
-        ends = stop_at_pill(pts, pills.get(ed["from"]), pills.get(ed["to"]), t.diagram.edge_inset)
-        draw_route(t, slide, ends, ed.get("kind"), ed.get("arrow", "forward"))
+        drawn = stop_at_pill(pts, pills.get(ed["from"]), pills.get(ed["to"]), t.diagram.edge_inset)
+        for j, (a, b) in enumerate(pairwise(drawn)):
+            end, start = arrow != "none" and j == len(segs) - 1, arrow == "both" and j == 0
+            seg(t, slide, *a, *b, color=color, dash=dash, arrow=end, start_arrow=start)
+        if ed.get("kind") == "blocked":
+            (mx1, my1), (mx2, my2) = max(segs, key=lambda s: abs(s[1][0] - s[0][0]) + abs(s[1][1] - s[0][1]))
+            look = {"fill": t.tones["red"].line, "ink": t.white, "d": t.diagram.blocked_mark_d}
+            badge(t, slide, (mx1 + mx2) / 2, (my1 + my2) / 2, "✕", fs=t.type.label, **look)
         if not ed.get("label"):
             continue
         lw, lh = _label_size(t, ed["label"])
         src = boxes[ed["from"]]
         prefer_left = segs[0][0][0] < src[0] + src[2] / 2 - 0.01
-        spot = None
         others = [s for other in routes if other is not pts for s in pairwise(other)]
         spots = _label_spots(segs, lw, lh, t.flowchart.label_gap, prefer_left)
         spots.sort(key=lambda spot: any(shares(_beside(segs[spot[1]], spot[0]), s) for s in others))
-        for cand, j in spots:
-            if any(overlaps(cand, r) for r in obstacles + placed_labels):
-                continue
-            if strikes([s for s in segments if s != segs[j]] + borders, cand):
-                continue
-            spot = (cand, j)
-            break
-        if spot is None:
+        for rect, j in spots:
+            lines = [segment_rect(*s) for s in [s for s in segments if s != segs[j]] + borders]
+            if not any(overlaps(rect, r) for r in obstacles + lines):
+                break
+        else:
             raise SpecError(f"邊 {ed['from']}→{ed['to']} 的標籤「{ed['label']}」放不下：縮短標籤或調整邊的順序")
-        rect, j = spot
-        placed_labels.append(rect)
+        obstacles.append(rect)
         align = PP_ALIGN.RIGHT if rect[0] + rect[2] <= min(segs[j][0][0], segs[j][1][0]) + 1e-6 else PP_ALIGN.LEFT
-        draw_label(t, slide, rect, ed["label"], ed.get("kind"), align)
+        color = edge_label_color(t, ed.get("kind"))
+        text_box(t, slide, *rect, ed["label"], size=t.type.label, color=color, bold=True, align=align)
 
     # 3. 節點（畫在連線之上；連線端點離邊框一小段，不會被蓋住）
     for nd in nodes:
@@ -372,59 +362,36 @@ def draw(
         shape = nd.get("shape", "process")
         kind = nd.get("kind", "white")
         tx = _text(t, nd)
-        ix, iy, iw, ih = _inner(t, shape, x, yy, w, h)
+        look = {"tfs": tx.tfs, "bfs": tx.bfs, "valign": MSO_ANCHOR.MIDDLE, "align": PP_ALIGN.CENTER, "pad_y": 0.0}
         if shape == "process":
-            card(
-                t,
-                slide,
-                x,
-                yy,
-                w,
-                h,
-                kind,
-                tx.title,
-                tx.body or None,
-                tfs=tx.tfs,
-                bfs=tx.bfs,
-                valign=MSO_ANCHOR.MIDDLE,
-                pad_x=t.box.node_pad_x,
-                pad_y=0.0,
-                align=PP_ALIGN.CENTER,
-            )
+            card(t, slide, x, yy, w, h, kind, tx.title, tx.body, pad_x=t.box.node_pad_x, **look)
         else:
             outline(t, slide, SHAPES[shape], x, yy, w, h, kind)
-            card(
+            card(t, slide, *_inner(t, shape, x, yy, w, h), kind, tx.title, tx.body, pad_x=0.0, bare=True, **look)
+        b_str = str(nd.get("badge", ""))
+        if not b_str:
+            continue
+        if len(b_str) <= 2:
+            badge(
                 t,
                 slide,
-                ix,
-                iy,
-                iw,
-                ih,
-                kind,
-                tx.title,
-                tx.body or None,
-                tfs=tx.tfs,
-                bfs=tx.bfs,
-                valign=MSO_ANCHOR.MIDDLE,
-                pad_x=0.0,
-                pad_y=0.0,
-                align=PP_ALIGN.CENTER,
-                bare=True,
+                x + t.box.badge_d / 2,
+                yy,
+                b_str,
+                fill=badge_fill(t, kind),
+                ink=t.white,
+                d=t.box.badge_d,
+                fs=t.type.label,
             )
-        if nd["id"] in pills:
-            draw_pill(t, slide, pills[nd["id"]], {**nd, "kind": kind})
-        elif text := badge_text(nd):
-            draw_dot(t, slide, x + t.box.badge_d / 2, yy, text, kind)
+        else:
+            pill(t, slide, *pills[nd["id"]], b_str, kind=pill_kind(kind), fs=t.type.label)
     return lay.height
 
 
 def _check(where: str, kw: Mapping[str, Any]) -> None:
     """節點代號不重複、邊與分組指到存在的節點、一個節點只屬於一個分組、接點只寫一兩個字。"""
-    ids = [nd["id"] for nd in kw["nodes"]]
-    dup = sorted({i for i in ids if ids.count(i) > 1})
-    if dup:
-        raise SpecError(f"{where}：節點代號重複：{'、'.join(dup)}")
-    known = set(ids)
+    known = {nd["id"] for nd in kw["nodes"]}
+    check_unique(f"{where}：節點代號", [nd["id"] for nd in kw["nodes"]])
     for i, ed in enumerate(kw.get("edges") or []):
         for end in ("from", "to"):
             if ed[end] not in known:
@@ -452,17 +419,8 @@ def _outline(kw: Mapping[str, Any]) -> str:
     names = {n["id"]: n["title"].replace("\n", "") for n in kw["nodes"]}
     rows = [["節點", "符號", "說明"]]
     rows += [[names[n["id"]], n.get("shape", "process"), "；".join(as_lines(n.get("sub")))] for n in kw["nodes"]]
-    out = [md_table(rows)]
-    if kw.get("edges"):
-        out.append(
-            "\n".join(
-                f"- {names[e['from']]} → {names[e['to']]}" + (f"（{e['label']}）" if e.get("label") else "")
-                for e in kw["edges"]
-            )
-        )
-    for g in kw.get("groups") or []:
-        out.append(f"- 分組「{g['title']}」：{'、'.join(names[n] for n in g['members'])}")
-    return "\n\n".join(out)
+    groups = [f"- 分組「{g['title']}」：{'、'.join(names[n] for n in g['members'])}" for g in kw.get("groups") or ()]
+    return md_parts(md_table(rows), md_edges(names, kw.get("edges")), *groups)
 
 
 BLOCK = Block(
@@ -486,11 +444,7 @@ BLOCK = Block(
             "groups": {"req": ("title", "members"), "opt": ("kind",), "kinds": ("kind",)},
         },
     },
-    types={
-        **dict.fromkeys(("id", "from", "to", "label", "badge"), STR),
-        "rank": INT,
-        "members": STRS,
-    },
+    types={**dict.fromkeys(("id", "from", "to", "label", "badge"), STR), "rank": INT, "members": STRS},
     draw=draw,
     outline=_outline,
     check=_check,

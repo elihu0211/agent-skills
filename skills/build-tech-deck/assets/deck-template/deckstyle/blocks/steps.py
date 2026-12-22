@@ -9,18 +9,17 @@ from ..draw import line, split, text_box
 from ..schema import SCALAR
 from ..spec import as_lines
 from ..theme import Theme
-from ._base import Block, Context, lists_h
+from ._base import Block, Context, text_need
 
-_BODY_TOP = 1.50  # 序號與標題占的高度（英吋）：說明從這裡起
+_BODY_TOP = 1.50  # 序號與標題占的高度：說明從這裡起
 _SPACE = 8  # 說明的段距（pt）
 
 
 def _need(t: Theme, kw: Mapping[str, Any]) -> float:
-    """說明放得下不截字所需的高度：序號與標題區加上最多行那一格的說明高（折行與段距照 `draw` 的排法估）。"""
+    """說明放得下不截字所需的高度：序號與標題區加上最多行那一格的說明高。"""
     items = kw["items"]
-    size = t.size("steps", "body")
     width = (t.layout.width - t.gaps.steps * (len(items) - 1)) / len(items)
-    return _BODY_TOP + lists_h(t, [it.get("body") for it in items], size, width, _SPACE)
+    return _BODY_TOP + text_need(t, [as_lines(it.get("body")) for it in items], t.size("steps", "body"), width, _SPACE)
 
 
 def draw(
@@ -38,32 +37,12 @@ def draw(
         zip(split(t.layout.left, t.layout.width, len(items), t.gaps.steps), items, strict=True)
     ):
         line(t, slide, x, y, cw, color=t.accent, weight=t.line_strong)
-        text_box(
-            t,
-            slide,
-            x,
-            y + 0.15,
-            cw,
-            0.70,
-            str(it.get("num", i + 1)),
-            size=t.size("steps", "num"),
-            color=t.accent_text,
-            bold=True,
-        )
+        num, size = str(it.get("num", i + 1)), t.size("steps", "num")
+        text_box(t, slide, x, y + 0.15, cw, 0.70, num, size=size, color=t.accent_text, bold=True)
         text_box(t, slide, x, y + 0.92, cw, 0.45, it["title"], size=t.size("steps", "title"), color=t.ink, bold=True)
         if body := as_lines(it.get("body")):
-            text_box(
-                t,
-                slide,
-                x,
-                y + _BODY_TOP,
-                cw,
-                h - _BODY_TOP,
-                body,
-                size=t.size("steps", "body"),
-                color=t.gray,
-                space=_SPACE,
-            )
+            size = t.size("steps", "body")
+            text_box(t, slide, x, y + _BODY_TOP, cw, h - _BODY_TOP, body, size=size, color=t.gray, space=_SPACE)
     return h
 
 

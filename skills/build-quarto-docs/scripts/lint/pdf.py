@@ -12,6 +12,7 @@ from pathlib import Path
 from lint.files import frontmatter, read_text
 from lint.library import printed_in
 from lint.project import output_dir, project_root
+from lint.quarto_facts import RENDERED_FILES_ENV
 from lint.result import Finding, Result
 from lint.settings import config
 from lint.tools import locate, missing_tool
@@ -45,16 +46,13 @@ def stale_outputs(printed: dict[Path, list[Path]]) -> list[Finding]:
     return out
 
 
-#: Quarto 在 post-render 時把這次編出的檔案（相對專案根、一行一個）放在這個環境變數
-#: （2026-12-02 核對 https://quarto.org/docs/projects/scripts.html，並於 Quarto 1.11.9 實測）
-RENDERED = "QUARTO_PROJECT_OUTPUT_FILES"
 #: 這些檢查適用的 PDF 引擎：Unicode 的 TeX 引擎（門檻以 xelatex 編的文件校準）
 ENGINES = ("xelatex", "lualatex")
 
 
 def rendered_pdfs(project: Path) -> set[Path] | None:
     """在 Quarto 的 post-render 裡：這次編出的 PDF；不是由 Quarto 呼叫時回 None（驗全部）。"""
-    listed = os.environ.get(RENDERED)
+    listed = os.environ.get(RENDERED_FILES_ENV)
     if listed is None:
         return None
     return {(project / line).resolve() for line in listed.splitlines() if line.strip().endswith(".pdf")}

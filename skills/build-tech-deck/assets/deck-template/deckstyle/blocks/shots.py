@@ -13,15 +13,15 @@ from pptx.util import Inches
 
 from ..draw import alt_text, card_stack, rect, split, stack_need, text_box
 from ..measure import text_line_h
-from ..outline import md_titled
+from ..outline import md_parts
 from ..schema import BOOL, NUM, STR
 from ..spec import SpecError
 from ..theme import Theme
-from ._base import TXT, Block, Context, side_col, side_floor, side_width
+from ._base import TXT, Block, Context, side_col, side_floor, side_of, side_width
 
 
 def _image_aspect(path: Path) -> float:
-    """高／寬。圖片只收路徑，不內嵌進引擎；缺檔就在建置時停下，不留空框。"""
+    """圖檔的高／寬。"""
     from PIL import Image
 
     with Image.open(path) as im:
@@ -79,6 +79,25 @@ def _shot_picture(
     rect(t, slide, x, y, w, h, line_color=t.rule, weight=t.line_hair)
 
 
+def _caption_below(
+    t: Theme, slide: Any, it: dict[str, Any], x: float, y: float, w: float, cap: float, align: PP_ALIGN
+) -> None:
+    """圖說寫在圖的正下方；`y` 是圖的下緣，`cap` 是圖說列的高（含與圖的距離）。"""
+    size = t.size("shots", "caption")
+    text_box(
+        t,
+        slide,
+        x,
+        y + t.shots.caption_gap,
+        w,
+        cap - t.shots.caption_gap,
+        _shot_label(it),
+        size=size,
+        color=t.gray,
+        align=align,
+    )
+
+
 def draw(
     t: Theme,
     slide: Any,
@@ -108,37 +127,28 @@ def draw(
         if len(items) != 1:
             raise SpecError(f"shots 的 figure 只放一張圖，這裡有 {len(items)} 張；多張圖並排拿掉 figure")
         return _figure(t, slide, y, items[0], side, cap_h, height, ctx.assets, cap_below)
-    has_side = bool(side)
     side_w = side_col(t, side, ctx.side_min)  # 卡片欄取文字所需與同頁最寬者，截圖拿走其餘
-    gap_side = t.layout.side_gap if has_side else 0.0
-    area_w = t.layout.width - (side_w + gap_side if has_side else 0.0)
-    cap = cap_h or (t.shots.caption_h_dense if len(items) >= 3 else t.shots.caption_h)
+    area_w = t.layout.width - (side_w + t.layout.side_gap if side else 0.0)
+    cap = cap_h if cap_h is not None else (t.shots.caption_h_dense if len(items) >= 3 else t.shots.caption_h)
     used = 0.0
     for (ix, cw), it in zip(split(t.layout.left, area_w, len(items), t.gaps.shots), items, strict=True):
         path = _asset(ctx.assets, it["image"])
         full, aspect = _shot_aspect(path, it)
-        iw = cw
-        ih = iw * aspect
+        iw, ih = cw, cw * aspect
         if ih + cap > height:
             ih = height - cap
             iw = ih / aspect
         _shot_picture(t, slide, path, it, (ix, y, iw, ih), aspect, full)
-        text_box(
-            t,
-            slide,
-            ix,
-            y + ih + t.shots.caption_gap,
-            iw,
-            cap - t.shots.caption_gap,
-            _shot_label(it),
-            size=t.size("shots", "caption"),
-            color=t.gray,
-        )
+        _caption_below(t, slide, it, ix, y + ih, iw, cap, PP_ALIGN.LEFT)
         used = max(used, ih + cap)
-    if has_side:
+    if side:
         used = max(used, stack_need(t, side_w, side, False))  # 圖比卡片矮時，區塊畫到卡片疊完
-        card_stack(t, slide, t.layout.left + area_w + gap_side, y, side_w, used, side, bullet=False)
+        card_stack(t, slide, t.layout.left + area_w + t.layout.side_gap, y, side_w, used, side, bullet=False)
     return used
+
+
+def _cap_line_h(t: Theme) -> float:
+    return text_line_h(t, t.size("shots", "caption"))
 
 
 def _figure_caption_lines(it: dict[str, Any]) -> list[str]:
@@ -150,14 +160,12 @@ def _figure_cap_h(t: Theme, it: dict[str, Any], cap_h: float | None) -> float:
     if cap_h is not None:
         return cap_h
     n = len(_figure_caption_lines(it))
-    return n * text_line_h(t, t.size("shots", "caption")) + (n - 1) * 4.0 / 72.0
+    return n * _cap_line_h(t) + (n - 1) * 4.0 / 72.0
 
 
 def figure_caption_h(t: Theme, cap_h: float | None = None) -> float:
-    """沒有側欄的大圖，圖說占的高度：與圖的距離加一行圖說。`cap_h` 有寫就用它。"""
-    if cap_h is not None:
-        return cap_h
-    return t.shots.caption_gap + text_line_h(t, t.size("shots", "caption"))
+    """圖下的一行圖說占的高度：與圖的距離再加一行字。`cap_h` 有寫就用它。"""
+    return cap_h if cap_h is not None else t.shots.caption_gap + _cap_line_h(t)
 
 
 def figure_slot(
@@ -183,7 +191,7 @@ def _figure_cap_gap(t: Theme) -> float:
 
     圖說沒有上緣線，只隔一個卡片間距會被讀成最後一張卡片的內文；多留一行才看得出它是圖的說明。
     """
-    return t.layout.stack_gap + text_line_h(t, t.size("shots", "caption"))
+    return t.layout.stack_gap + _cap_line_h(t)
 
 
 def _floor(t: Theme, kw: Mapping[str, Any], ctx: Context) -> float:
@@ -192,16 +200,11 @@ def _floor(t: Theme, kw: Mapping[str, Any], ctx: Context) -> float:
     if not side:
         return 0.0
     if kw.get("figure"):
-        it = kw["items"][0]
+        it, cap_h = kw["items"][0], kw.get("cap_h")
         if kw.get("cap_below"):  # 圖說在圖下，卡片欄不必讓位給它，只是圖少一行高
-            return side_floor(t, side, side_width(t, side), extra=figure_caption_h(t, kw.get("cap_h")), avail=ctx.avail)
-        return side_floor(
-            t,
-            side,
-            side_width(t, side, it),
-            extra=_figure_cap_h(t, it, kw.get("cap_h")) + _figure_cap_gap(t),
-            avail=ctx.avail,
-        )
+            return side_floor(t, side, side_width(t, side), extra=figure_caption_h(t, cap_h), avail=ctx.avail)
+        extra = _figure_cap_h(t, it, cap_h) + _figure_cap_gap(t)
+        return side_floor(t, side, side_width(t, side, it), extra=extra, avail=ctx.avail)
     return side_floor(t, side, side_col(t, side, ctx.side_min), avail=ctx.avail)
 
 
@@ -226,85 +229,32 @@ def _figure(
     lay = t.layout
     path = _asset(assets, it["image"])
     full, aspect = _shot_aspect(path, it)
-    if side and cap_below:
-        cap = figure_caption_h(t, cap_h)
-        iw = min((height - cap) / aspect, lay.width - lay.side_gap - side_width(t, side))
-        ih = iw * aspect
-        _shot_picture(t, slide, path, it, (lay.left, y, iw, ih), aspect, full)
-        text_box(
-            t,
-            slide,
-            lay.left,
-            y + ih + t.shots.caption_gap,
-            iw,
-            cap - t.shots.caption_gap,
-            _shot_label(it),
-            size=t.size("shots", "caption"),
-            color=t.gray,
-            align=PP_ALIGN.CENTER,
-        )
-        sx = lay.left + iw + lay.side_gap
-        card_stack(t, slide, sx, y, lay.right - sx, ih, side, bullet=False)
-        return ih + cap
-    if side:
-        # 卡片欄依字數取最小寬度，大圖拿走其餘；寬圖因此能放大
-        need = side_width(t, side, it)
-        iw = min(height / aspect, lay.width - lay.side_gap - need)
-        ih = iw * aspect
-        _shot_picture(t, slide, path, it, (lay.left, y, iw, ih), aspect, full)
-        sx = lay.left + iw + lay.side_gap
-        sw = lay.right - sx
-        lines = _figure_caption_lines(it)
-        cap = _figure_cap_h(t, it, cap_h)
-        text_box(
-            t,
-            slide,
-            sx,
-            y + ih - cap,
-            sw,
-            cap,
-            lines,
-            size=t.size("shots", "caption"),
-            color=t.gray,
-            anchor=MSO_ANCHOR.BOTTOM,
-        )
-        card_stack(t, slide, sx, y, sw, ih - cap - _figure_cap_gap(t), side, bullet=False)
-        return ih
-    cap = figure_caption_h(t, cap_h)
-    iw = min((height - cap) / aspect, lay.width)
+    below = cap_below or not side
+    cap = figure_caption_h(t, cap_h) if below else _figure_cap_h(t, it, cap_h)
+    # 卡片欄依字數取最小寬度，大圖拿走其餘；寬圖因此能放大
+    room = lay.width - lay.side_gap - side_width(t, side, None if below else it) if side else lay.width
+    iw = min((height - cap if below else height) / aspect, room)
     ih = iw * aspect
-    ix = lay.left + (lay.width - iw) / 2
+    ix = lay.left if side else lay.left + (lay.width - iw) / 2
     _shot_picture(t, slide, path, it, (ix, y, iw, ih), aspect, full)
-    text_box(
-        t,
-        slide,
-        ix,
-        y + ih + t.shots.caption_gap,
-        iw,
-        cap - t.shots.caption_gap,
-        _shot_label(it),
-        size=t.size("shots", "caption"),
-        color=t.gray,
-        align=PP_ALIGN.CENTER,
-    )
-    return ih + cap
-
-
-def _side(t: Theme, kw: Mapping[str, Any]) -> float:
-    """一般截圖列的卡片欄寬；大圖的卡片欄另依圖的長寬比算，不參與同頁對齊。"""
-    return side_width(t, kw["side"]) if kw.get("side") and not kw.get("figure") else 0.0
+    sx = lay.left + iw + lay.side_gap
+    sw = lay.right - sx
+    if below:
+        _caption_below(t, slide, it, ix, y + ih, iw, cap, PP_ALIGN.CENTER)
+    else:
+        lines, size = _figure_caption_lines(it), t.size("shots", "caption")
+        text_box(t, slide, sx, y + ih - cap, sw, cap, lines, size=size, color=t.gray, anchor=MSO_ANCHOR.BOTTOM)
+    if side:
+        card_stack(t, slide, sx, y, sw, ih if below else ih - cap - _figure_cap_gap(t), side, bullet=False)
+    return ih + cap if below else ih
 
 
 def _outline(kw: Mapping[str, Any]) -> str:
-    out = [
-        "\n".join(
-            f"- 畫面：**{it['title']}**" + (f"　{it['body']}" if it.get("body") else "") + f"（{it['image']}）"
-            for it in kw["items"]
-        )
-    ]
-    if kw.get("side"):
-        out.append(md_titled(kw["side"]))
-    return "\n\n".join(out)
+    shots = "\n".join(
+        f"- 畫面：**{it['title']}**" + (f"　{it['body']}" if it.get("body") else "") + f"（{it['image']}）"
+        for it in kw["items"]
+    )
+    return md_parts(shots, side=kw.get("side"))
 
 
 BLOCK = Block(
@@ -328,7 +278,8 @@ BLOCK = Block(
     },
     draw=draw,
     outline=_outline,
-    side=_side,
+    # 大圖的卡片欄另依圖的長寬比算，不參與同頁對齊
+    side=lambda t, kw: 0.0 if kw.get("figure") else side_of(t, kw),
     floor=_floor,
     exhibit=True,
 )

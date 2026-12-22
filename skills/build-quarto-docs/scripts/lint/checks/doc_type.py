@@ -15,8 +15,8 @@ from lint.files import body_start, frontmatter, read_text
 from lint.library import sources
 from lint.project import label
 from lint.result import Finding, Result
-from lint.settings import config
-from lint.text import NOT_QUARTO_REF, NUMBERED_SECTION
+from lint.settings import config, crossref_types
+from lint.text import NUMBERED_SECTION, not_crossref
 
 NAME = "doc-type"
 STAGE = "source"
@@ -31,9 +31,14 @@ MONTHS = (
 CITE = re.compile(
     rf"(?!(?:{MONTHS})\b)[A-Z][A-Za-zé'-]+(?:\s+(?:et\s+al\.|&|\\&)\s*[A-Za-zé'-]*)*,?\s*\(?(?:19|20)\d{{2}}"
 )
-# pandoc 引用鍵：[@key]、[@a; @b]、@key。只認純文字作者年份會把走 bibliography 的文件判成零引用；
-# Quarto 交叉引用（@fig-x 等）不算文獻。
-PANDOC_CITE = re.compile(rf"(?<![\w.])@{NOT_QUARTO_REF}[A-Za-z][\w:-]*")
+
+
+def _pandoc_cite(types: tuple[str, ...]) -> re.Pattern:
+    """pandoc 引用鍵：[@key]、[@a; @b]、@key；Quarto 交叉引用（@fig-x 等）不算文獻。
+
+    只認純文字作者年份的話，走 bibliography 的文件會被判成零引用。
+    """
+    return re.compile(rf"(?<![\w.])@{not_crossref(types)}[A-Za-z][\w:-]*")
 
 
 def run(root: Path, _args=None) -> Result:
@@ -60,7 +65,7 @@ def run(root: Path, _args=None) -> Result:
         if t != cfg.paper_type:
             continue
         body = text[body_start(text) :]  # frontmatter 的 nocite 等不是正文引用
-        cites = CITE.findall(body) + PANDOC_CITE.findall(body)
+        cites = CITE.findall(body) + _pandoc_cite(crossref_types(root, text)).findall(body)
         if len(cites) < limits["min-citations"]:
             res.findings.append(Finding(f"宣稱為 {t} 但文獻引用僅 {len(cites)} 處（至少 {limits['min-citations']}）", path))
         if not NUMBERED_SECTION.search(body):

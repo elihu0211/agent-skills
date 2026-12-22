@@ -12,28 +12,23 @@ from ..spec import as_lines
 from ..theme import Theme
 from ._base import Block, Context
 
-_TOP = 0.14  # 語義色粗線到大數字（英吋）
-_VALUE_EM = 1.3  # 大數字那一行的高（字級的倍數）
-_VALUE_GAP = 0.10  # 大數字到標題
-_LABEL_H = 0.40  # 標題一行，含與副說明的間距
-_SUB_SPACE = 4.0  # 副說明的段距（pt）
+_KPI_TOP = 0.14  # 語義色粗線到大數字
+
+_KPI_LABEL = 0.40  # 標題一行（含與副說明的間距）
+
+_KPI_SUB_GAP = 4.0  # 副說明的段距（pt）
 
 
 def _kpi_value_size(t: Theme, n: int) -> float:
     return t.type.kpi_value * (1.0 if n <= 3 else 0.85 if n == 4 else 0.70)
 
 
-def _label_y(vsize: float) -> float:
-    """標題離上緣線多遠（英吋）。"""
-    return _TOP + vsize / 72 * _VALUE_EM + _VALUE_GAP
-
-
 def kpi_box_h(t: Theme, items: Sequence[dict[str, Any]], air: bool = True) -> float:
     """大數字列依內容取高度：粗線、大數字、標題，加上最多行的副說明；文字畫多高就配多高，不設上限截斷。
     `air` 是副說明下方的留白；頁面擠的時候不留（下限）。"""
-    head = _label_y(_kpi_value_size(t, len(items))) + _LABEL_H
+    head = _KPI_TOP + _kpi_value_size(t, len(items)) / 72 * 1.3 + 0.10 + _KPI_LABEL
     subs = max((len(as_lines(it.get("sub"))) for it in items), default=0)
-    sub_h = subs * text_line_h(t, t.size("kpi", "sub")) + max(0, subs - 1) * _SUB_SPACE / 72
+    sub_h = subs * text_line_h(t, t.size("kpi", "sub")) + max(0, subs - 1) * _KPI_SUB_GAP / 72
     return head + sub_h + (t.box.air / 2 if subs and air else 0.0)
 
 
@@ -57,34 +52,13 @@ def draw(
     for (x, cw), it in zip(split(t.layout.left, t.layout.width, n, t.gaps.kpi), items, strict=True):
         kind = it.get("kind")
         line(t, slide, x, y, cw, color=kind_line(t, kind), weight=t.design.geometry.accent_pt)
-        text_box(
-            t,
-            slide,
-            x,
-            y + _TOP,
-            cw,
-            vsize / 72 * _VALUE_EM,
-            it["value"],
-            size=vsize,
-            color=kind_head(t, kind),
-            bold=True,
-            line_spacing=1.0,
-        )
-        ty = y + _label_y(vsize)
+        vy, vh, color = y + _KPI_TOP, vsize / 72 * 1.3, kind_head(t, kind)
+        text_box(t, slide, x, vy, cw, vh, it["value"], size=vsize, color=color, bold=True, line_spacing=1.0)
+        ty = vy + vh + 0.10
         text_box(t, slide, x, ty, cw, 0.36, it["label"], size=t.size("kpi", "label"), color=t.ink, bold=True)
         if it.get("sub"):
-            text_box(
-                t,
-                slide,
-                x,
-                ty + _LABEL_H,
-                cw,
-                max(0.3, box_h - (ty - y) - _LABEL_H),
-                as_lines(it["sub"]),
-                size=t.size("kpi", "sub"),
-                color=t.gray,
-                space=_SUB_SPACE,
-            )
+            sub, size, sh = as_lines(it["sub"]), t.size("kpi", "sub"), max(0.3, box_h - (ty - y) - _KPI_LABEL)
+            text_box(t, slide, x, ty + _KPI_LABEL, cw, sh, sub, size=size, color=t.gray, space=_KPI_SUB_GAP)
     return box_h
 
 

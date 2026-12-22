@@ -5,7 +5,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from itertools import combinations, pairwise
 from pathlib import Path
 from typing import Any
@@ -18,8 +18,8 @@ from pptx.enum.shapes import MSO_SHAPE_TYPE
 from pptx.enum.text import MSO_ANCHOR, PP_ALIGN
 
 from deckstyle.draw import edge_style
+from deckstyle.flowlayout import Rect, Segment, overlaps, segment_rect, shares, simplify
 from deckstyle.measure import text_width_in
-from deckstyle.ortho import Rect, Segment, crosses, longest_middle, overlaps, shares, simplify, strikes
 from deckstyle.theme import Theme
 
 Build = Callable[..., Path]
@@ -62,6 +62,11 @@ class Drawing:
 
     def segments(self, color: RGBColor | None = None) -> list[Segment]:
         return [seg for seg, c in self.lines if color is None or c == color]
+
+
+def strikes(segments: Iterable[Segment], box: Rect) -> bool:
+    """有沒有任何一段線經過矩形內部。"""
+    return any(overlaps(segment_rect(*s), box) for s in segments)
 
 
 def _mid(box: Rect) -> float:
@@ -255,17 +260,12 @@ def test_a_line_strikes_only_boxes_it_enters() -> None:
     assert not strikes([((0, 1.5), (1.0, 1.5))], box)  # 停在邊上
 
 
-def test_crossing_and_sharing_are_different_relations() -> None:
-    across, down = ((0, 1), (2, 1)), ((1, 0), (1, 2))
-    assert crosses(across, down) and crosses(down, across) and not shares(across, down)
-    assert not crosses(across, ((1, 1), (1, 2)))  # 接在線上是匯流，不是交叉
+def test_lines_share_a_path_only_when_they_run_together() -> None:
+    across = ((0, 1), (2, 1))
+    assert not shares(across, ((1, 0), (1, 2)))  # 交叉不是共線
     assert shares(across, ((1, 1), (3, 1))) and not shares(across, ((2, 1), (3, 1)))
     assert shares(across, ((0, 1.04), (2, 1.04)), near=0.05) and not shares(across, ((0, 1.04), (2, 1.04)))
 
 
 def test_simplify_drops_points_that_do_not_turn() -> None:
     assert simplify([(0, 0), (1, 0), (2, 0), (2, 0), (2, 3)]) == [(0, 0), (2, 0), (2, 3)]
-
-
-def test_longest_middle_marks_the_longest_run() -> None:
-    assert longest_middle([((0, 0), (1, 0)), ((1, 0), (1, 4))]) == (1, 2)

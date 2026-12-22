@@ -23,10 +23,7 @@ def cards_box_h(t: Theme, items: Sequence[dict[str, Any]], bullet: bool = True, 
     n = len(items)
     tfs, bfs = _cards_fonts(t, n, small=small)
     cw = split(t.layout.left, t.layout.width, n, t.gaps.cards)[0][1]
-    need = max(
-        note_height(t, cw, it["title"], it.get("body"), tfs, bfs, bullet=bullet, badge=it.get("badge")) for it in items
-    )
-    return min(t.limits.card_max_h, need)
+    return min(t.limits.card_max_h, max(note_height(t, cw, it, tfs, bfs, bullet=bullet) for it in items))
 
 
 def draw(
@@ -41,26 +38,12 @@ def draw(
 ) -> float:
     n = len(items)
     need = cards_box_h(t, items, bullet)  # 依內容取高度；配到的高度比內容需要的還矮才改小字
-    small = height < need - 1e-6
-    tfs, bfs = _cards_fonts(t, n, small)
-    used = 0.0
-    for (x, cw), it in zip(split(t.layout.left, t.layout.width, n, t.gaps.cards), items, strict=True):
-        h = note(
-            t,
-            slide,
-            x,
-            y,
-            cw,
-            it.get("kind", "gray"),
-            it["title"],
-            it.get("body"),
-            tfs=tfs,
-            bfs=bfs,
-            bullet=bullet,
-            badge=it.get("badge"),
-        )
-        used = max(used, h)
-    return min(height, used)
+    tfs, bfs = _cards_fonts(t, n, small=height < need - 1e-6)
+    cols = split(t.layout.left, t.layout.width, n, t.gaps.cards)
+    used = [
+        note(t, slide, x, y, w, it, tfs=tfs, bfs=bfs, bullet=bullet) for (x, w), it in zip(cols, items, strict=True)
+    ]
+    return min(height, max(used))
 
 
 def _height(t: Theme, kw: Mapping[str, Any], share: float) -> float:

@@ -18,9 +18,7 @@ from ..spec import as_lines
 from ..theme import Theme
 from ._base import ALIGN, NODE_ALIGNS, Block, Context
 
-_TRACK_HEAD = 0.42  # 軌道的上緣線與標題占的高度（英吋）
-_TRACK_PAD = 0.12  # 階段方框與下一軌之間，軌距之外再留的空白
-_TAG_H, _TAG_GAP = 0.28, 0.06  # 階段的時間標籤列，與它下面的方框
+_TAG_H = 0.28  # 時序標籤列的高（英吋）
 
 
 def draw(
@@ -37,69 +35,31 @@ def draw(
     for (ty, th), tr in zip(split(y, height, len(tracks), t.gaps.tracks), tracks, strict=True):
         # 軌道：上緣細線與標題，不加底色與外框
         line(t, slide, t.layout.left, ty, t.layout.width, color=t.rule, weight=t.line_hair)
-        text_box(
-            t,
-            slide,
-            t.layout.left,
-            ty + 0.08,
-            t.layout.width,
-            0.28,
-            tr["title"],
-            size=t.size("timeline-diagram", "track"),
-            color=t.ink,
-            bold=True,
-        )
+        size = t.size("timeline-diagram", "track")
+        text_box(t, slide, t.layout.left, ty + 0.08, t.layout.width, 0.28, tr["title"], size=size, bold=True)
 
         phases = tr["phases"]
-        py = ty + _TRACK_HEAD
-        ph = th - _TRACK_HEAD - _TRACK_PAD
-        p_gap = t.gaps.phases
-        for pi, ((px, pw), ph_info) in enumerate(
-            zip(split(t.layout.left, t.layout.width, len(phases), p_gap), phases, strict=True)
-        ):
+        cols = split(t.layout.left, t.layout.width, len(phases), t.gaps.phases)
+        py, card_y = ty + 0.42, ty + 0.42 + _TAG_H + 0.06
+        card_h = th - 0.54 - _TAG_H - 0.06
+        for pi, ((px, pw), phase) in enumerate(zip(cols, phases, strict=True)):
             # 時序標籤：語義色的粗體小字（中性的用輔助灰），對齊方框
-            tag_h = _TAG_H
-            base = (ph_info.get("kind") or "").removesuffix("_fill")
+            base = (phase.get("kind") or "").removesuffix("_fill")
             text_box(
-                t,
-                slide,
-                px,
-                py,
-                pw,
-                tag_h,
-                ph_info["time"],
-                size=t.size("timeline-diagram", "time"),
+                t, slide, px, py, pw, _TAG_H, phase["time"], size=t.size("timeline-diagram", "time"),
                 color=t.tones[base].text if base in t.tones else t.gray,
-                bold=True,
-                align=ALIGN[align],
-                anchor=MSO_ANCHOR.BOTTOM,
-            )
-
-            # 下方階段卡片
-            card_y = py + tag_h + _TAG_GAP
-            card_h = ph - tag_h - _TAG_GAP
+                bold=True, align=ALIGN[align], anchor=MSO_ANCHOR.BOTTOM,
+            )  # fmt: skip
             card(
-                t,
-                slide,
-                px,
-                card_y,
-                pw,
-                card_h,
-                ph_info.get("kind", "white"),
-                ph_info["title"],
-                ph_info.get("body"),
-                tfs=t.size("timeline-diagram", "title"),
-                bfs=t.size("timeline-diagram", "body"),
-                valign=MSO_ANCHOR.MIDDLE,
-                pad_x=t.box.node_pad_x,
-                pad_y=t.box.node_pad_y,
-                align=ALIGN[align],
-            )
+                t, slide, px, card_y, pw, card_h, phase.get("kind", "white"), phase["title"], phase.get("body"),
+                tfs=t.size("timeline-diagram", "title"), bfs=t.size("timeline-diagram", "body"),
+                valign=MSO_ANCHOR.MIDDLE, pad_x=t.box.node_pad_x, pad_y=t.box.node_pad_y, align=ALIGN[align],
+            )  # fmt: skip
 
             # 階段間推進箭頭
             if pi < len(phases) - 1:
                 ay = card_y + card_h / 2
-                seg(t, slide, px + pw + t.diagram.edge_inset, ay, px + pw + p_gap - t.diagram.edge_inset, ay)
+                seg(t, slide, px + pw + t.diagram.edge_inset, ay, px + pw + t.gaps.phases - t.diagram.edge_inset, ay)
 
     return height
 

@@ -1,6 +1,7 @@
 """`table`：細線表格；表頭粗體墨字加下緣線，內容列只以細橫線分隔，數字欄靠右，儲存格可寫 `[文字, kind]` 做語義高亮。
 
-不畫直線、不填底色與斑馬紋，數字與它的表頭靠右、文字靠左（英國政府 Analysis Function 的表格指引；出處見技能的 style.md）。
+寫法依 Schwabish〈Ten Guidelines for Better Tables〉（2020）、英國政府 Analysis Function 表格指引與 IBCS SI 3.2：
+不畫直線、不填底色與斑馬紋，數字與它的表頭靠右、文字靠左。
 
 列高依內容估算（見 `table_rows`），總高照實際列高加總，頁面的置中與溢出檢查都算得準。"""
 
@@ -15,7 +16,7 @@ from pptx.oxml.ns import qn
 from pptx.util import Inches, Pt
 
 from ..draw import alt_text, kind_head, runs
-from ..measure import text_line_h, wrap_count
+from ..measure import line_height, wrap_count
 from ..outline import md_table
 from ..schema import INT, NUM, STR
 from ..spec import KINDS, SpecError, check_table
@@ -33,7 +34,7 @@ def _row_need(t: Theme, row: Sequence[Any], widths: Sequence[float], size: float
         wrap_count(_cell_text(c), size * (1 + t.lint.bold_extra if bold or isinstance(c, list) else 1.0), w)
         for c, w in zip(row, widths, strict=True)
     )
-    return lines * text_line_h(t, size) + 2 * t.table.cell_pad_y
+    return lines * line_height(size, t.type.line_em, t.type.line_spacing) + 2 * t.table.cell_pad_y
 
 
 def table_rows(
@@ -45,9 +46,9 @@ def table_rows(
 ) -> tuple[float, list[float]]:
     """回傳（內文字級, 每列高度）。
 
-    首列（欄名）緊湊：只留字高加 `table.head-extra` 的上下空白，不跟內容列一起被拉高。內容列的基準列高照列數均分
+    首列（欄名）緊湊：只留字高加 `t.table.head_extra` 的上下空白，不跟內容列一起被拉高。內容列的基準列高照列數均分
     剩下的高度（至多 t.limits.row_max_h）；放不下內容的列（儲存格有兩三行）撐高到剛好放得下。撐高後總高超過
-    `height` 時壓低基準列高，讓整張表仍在 `height` 內；基準列高低於 `table.big-row-h` 時內文改用第二階字級重算。
+    `height` 時壓低基準列高，讓整張表仍在 `height` 內；基準列高低於 `t.table.big_row_h` 時內文改用第二階字級重算。
     連每列都只留內容所需還放不下，就照所需高度回傳，由頁面的溢出檢查回報。
     """
     scale = t.layout.width / sum(col_w)
@@ -124,19 +125,10 @@ def draw(
             p = tf.paragraphs[0]
             p.alignment = ALIGN[aligns[j]]
             p.line_spacing = t.type.line_spacing
-            head = i == 0
-            hl = bool(highlight and i in highlight)
+            head, hl = i == 0, bool(highlight and i in highlight)
             text, tone = rows[i][j] if isinstance(rows[i][j], list) else (rows[i][j], None)
-            text_color = t.ink if head else kind_head(t, tone)
-            runs(
-                t,
-                p,
-                text,
-                t.size("table", "head") if head else size,
-                text_color,
-                bold=head or hl or tone is not None,
-                keep=tone is not None,
-            )
+            fs, color = (t.size("table", "head"), t.ink) if head else (size, kind_head(t, tone))
+            runs(t, p, text, fs, color, bold=head or hl or tone is not None, keep=tone is not None)
             if hl:
                 c.fill.solid()
                 c.fill.fore_color.rgb = t.gray_fill
@@ -174,10 +166,6 @@ def _rules(cell: Any, top: tuple[Any, float] | None, bottom: tuple[Any, float]) 
         tc_pr.insert(i, ln)
 
 
-#: 儲存格的水平對齊
-ALIGNS = ("left", "center", "right")
-
-
 def _check(where: str, kw: Mapping[str, Any]) -> None:
     """表格形狀：至少一列、每列欄數等於欄寬數；儲存格是字串或 [文字, kind]；aligns 只用三種對齊。"""
     try:
@@ -192,25 +180,18 @@ def _check(where: str, kw: Mapping[str, Any]) -> None:
             elif not isinstance(cell, str):
                 raise SpecError(f"{where}：表格第 {i + 1} 列第 {j + 1} 欄須為字串或 [文字, kind]：{cell!r}")
     for a in kw.get("aligns") or ():
-        if a not in ALIGNS:
-            raise SpecError(f"{where}：aligns 只能是 {', '.join(ALIGNS)}：{a!r}")
+        if a not in ALIGN:
+            raise SpecError(f"{where}：aligns 只能是 {', '.join(ALIGN)}：{a!r}")
 
 
 def _height(t: Theme, kw: Mapping[str, Any], share: float) -> float:
-    """列高依內容估算，配到的高度是上限。"""
+    """列高依內容估算，配到的高度是上限；`share` 是 0 時，就是每列只留內容所需（內文用第二階字級）的下限。"""
     if not kw.get("rows") or not kw.get("col_w"):
         return share  # 空表格由 draw 回報
     return sum(table_rows(t, kw["rows"], kw["col_w"], share, set(kw.get("highlight") or ()))[1])
 
 
 _CELL = {"oneOf": [STR, {"type": "array", "prefixItems": [STR, {"enum": list(KINDS)}], "items": False, "minItems": 2}]}
-
-
-def _floor(t: Theme, kw: Mapping[str, Any], ctx: Context) -> float:
-    """每列都只留內容所需（內文用第二階字級）的總高；再矮字就放不下。空表格交給 draw 報出來。"""
-    if not kw.get("rows") or not kw.get("col_w"):
-        return 0.0
-    return sum(table_rows(t, kw["rows"], kw["col_w"], 0.0, set(kw.get("highlight") or ()))[1])
 
 
 BLOCK = Block(
@@ -220,12 +201,12 @@ BLOCK = Block(
         "rows": {"type": "array", "minItems": 1, "items": {"type": "array", "items": _CELL}},
         "col_w": {"type": "array", "items": NUM, "minItems": 1},
         "highlight": {"type": "array", "items": INT},
-        "aligns": {"type": "array", "items": {"enum": list(ALIGNS)}},
+        "aligns": {"type": "array", "items": {"enum": list(ALIGN)}},
     },
     draw=draw,
     outline=lambda kw: md_table(kw["rows"]),
     check=_check,
     height=_height,
-    floor=_floor,
+    floor=lambda t, kw, ctx: _height(t, kw, 0.0),
     exhibit=True,
 )

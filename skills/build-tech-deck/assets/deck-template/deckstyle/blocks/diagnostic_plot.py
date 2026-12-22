@@ -12,22 +12,22 @@ from typing import Any
 from pptx.enum.text import MSO_ANCHOR, PP_ALIGN
 
 from ..draw import badge, seg, text_box
-from ..outline import md_table, md_titled
+from ..outline import md_parts, md_table
 from ..schema import STR
 from ..spec import SEMANTIC, SpecError
 from ..theme import Theme
-from ._base import TXT, Block, Context, side_need
+from ._base import TXT, Context
 from ._plot import (
     AXIS,
     Plot,
     axis_title,
     box_of,
+    chart_block,
     check_axis,
     check_numbers,
     color_of,
     floor_of,
     frame,
-    height_of,
     line_h,
     need_height,
     nice_range,
@@ -36,7 +36,7 @@ from ._plot import (
     resolve_axis,
     text_w,
     tick_label_w,
-    x_axis_h,
+    ticks_h,
     x_axis_title,
 )
 from ._plot import x_axis as draw_x_axis
@@ -44,6 +44,7 @@ from ._plot import y_axis as draw_y_axis
 
 _MAX_POINTS = 600
 _MIN_POINTS = 3
+_NAMES = {"parity": "預測對實際", "residual": "殘差對預測"}
 _REF_DEFAULT = {"parity": "完美預測 y = x", "residual": "零誤差"}
 
 
@@ -81,7 +82,7 @@ def _check(where: str, kw: Mapping[str, Any]) -> None:
         if len(p) == 3 and p[2] not in (*SEMANTIC, "gray"):
             raise SpecError(f"{where}：點的 kind 須是 gray 或語義色（{'、'.join(SEMANTIC)}）：{p[2]!r}")
     for key in ("x_axis", "y_axis"):
-        check_axis(where, kw, key)
+        check_axis(where, key, kw[key])
     (x0, x1, _), (y0, y1, _) = _axes(kw)
     for p in points:
         if not (x0 <= p[0] <= x1 and y0 <= p[1] <= y1):
@@ -110,20 +111,17 @@ def draw(
     box_h, area_w, side_w = box_of(t, height, ctx, side)
     label_fs = t.size("stat", "label")
     ylab_w = tick_label_w(t, [y0, y1], fmt)
-    left, head = ylab_w + t.plot.pad, t.plot.title_h
-    plot = Plot(t.layout.left + left, y + head, area_w - left, box_h - head - x_axis_h(t, True))
-    need_height("診斷散佈圖", plot.h, _plot_min(t, kw))
-    name = "預測對實際" if type == "parity" else "殘差對預測"
-    frame(
-        t,
-        slide,
-        plot,
-        f"{name}散佈圖：橫軸 {x_axis['title']}（{x0:g}–{x1:g}），縱軸 {y_axis['title']}（{y0:g}–{y1:g}），{len(points)} 個點",
+    top = y + t.plot.title_h
+    plot = Plot(
+        t.layout.left + ylab_w + t.plot.pad, top, area_w - ylab_w - t.plot.pad, box_h - t.plot.title_h - ticks_h(t)
     )
+    need_height("診斷散佈圖", plot.h, _plot_min(t, kw))
+    axes = f"橫軸 {x_axis['title']}（{x0:g}–{x1:g}），縱軸 {y_axis['title']}（{y0:g}–{y1:g}）"
+    frame(t, slide, plot, f"{_NAMES[type]}散佈圖：{axes}，{len(points)} 個點")
     axis_title(t, slide, t.layout.left, y, area_w, y_axis["title"])
     draw_y_axis(t, slide, plot, y0, y1, ystep, fmt, ylab_w)
-    tick_bottom = draw_x_axis(t, slide, plot, x0, x1, xstep, fmt)
-    x_axis_title(t, slide, plot, tick_bottom, x_axis["title"], t.layout.left, t.layout.left + area_w)
+    draw_x_axis(t, slide, plot, x0, x1, xstep, fmt)
+    x_axis_title(t, slide, plot, x_axis["title"], area_w)
     # 基準線：parity 取兩軸範圍的交集畫對角線，residual 畫 y = 0
     if type == "parity":
         a, b = max(x0, y0), min(x1, y1)
@@ -132,18 +130,8 @@ def draw(
         p0, p1 = (plot.x, plot.py(0.0, y0, y1)), (plot.right, plot.py(0.0, y0, y1))
     seg(t, slide, *p0, *p1, color=t.ink, weight=t.plot.ref_pt, dash=True, arrow=False)
     for p in points:
-        k = p[2] if len(p) == 3 else kind
-        badge(
-            t,
-            slide,
-            plot.px(float(p[0]), x0, x1),
-            plot.py(float(p[1]), y0, y1),
-            "",
-            d=t.plot.point_d,
-            fs=label_fs,
-            fill=color_of(t, k),
-            line_color=t.white,
-        )
+        cx, cy, fill = plot.px(float(p[0]), x0, x1), plot.py(float(p[1]), y0, y1), color_of(t, [*p, kind][2])
+        badge(t, slide, cx, cy, "", d=t.plot.point_d, fs=label_fs, fill=fill, line_color=t.white)
     text = baseline_label or _REF_DEFAULT[type]
     w = text_w(t, text, label_fs, bold=True)
     lh = line_h(t, label_fs)
@@ -152,43 +140,28 @@ def draw(
     else:  # 零線的右端上方
         lx, ly, align = plot.right - w - 0.06, p1[1] - lh - 0.02, PP_ALIGN.RIGHT
     text_box(
-        t,
-        slide,
-        max(lx, plot.x),
-        max(ly, plot.y),
-        w,
-        lh,
-        text,
-        size=label_fs,
-        color=t.ink,
-        bold=True,
-        align=align,
-        anchor=MSO_ANCHOR.BOTTOM,
-    )
+        t, slide, max(lx, plot.x), max(ly, plot.y), w, lh, text,
+        size=label_fs, color=t.ink, bold=True, align=align, anchor=MSO_ANCHOR.BOTTOM,
+    )  # fmt: skip
     put_side(t, slide, y, box_h, area_w, side_w, side)
     return box_h
 
 
 def _outline(kw: Mapping[str, Any]) -> str:
-    name = "預測對實際" if kw["type"] == "parity" else "殘差對預測"
-    out = [f"{name}：{len(kw['points'])} 個點；橫軸 {kw['x_axis']['title']}，縱軸 {kw['y_axis']['title']}"]
-    out.append(
-        md_table(
-            [[kw["x_axis"]["title"], kw["y_axis"]["title"]], *([f"{p[0]:g}", f"{p[1]:g}"] for p in kw["points"][:10])]
-        )
+    x_name, y_name, points = kw["x_axis"]["title"], kw["y_axis"]["title"], kw["points"]
+    return md_parts(
+        f"{_NAMES[kw['type']]}：{len(points)} 個點；橫軸 {x_name}，縱軸 {y_name}",
+        md_table([[x_name, y_name], *([f"{p[0]:g}", f"{p[1]:g}"] for p in points[:10])]),
+        f"（其餘 {len(points) - 10} 點略）" if len(points) > 10 else "",
+        side=kw.get("side"),
     )
-    if len(kw["points"]) > 10:
-        out.append(f"（其餘 {len(kw['points']) - 10} 點略）")
-    if kw.get("side"):
-        out.append(md_titled(kw["side"]))
-    return "\n\n".join(out)
 
 
 def _floor(t: Theme, kw: Mapping[str, Any], ctx: Context) -> float:
-    return floor_of(t, kw, ctx, t.plot.title_h + x_axis_h(t, True) + _plot_min(t, kw))
+    return floor_of(t, kw, ctx, t.plot.title_h + ticks_h(t) + _plot_min(t, kw))
 
 
-BLOCK = Block(
+BLOCK = chart_block(
     name="diagnostic_plot",
     fields={
         "req": ("type", "x_axis", "y_axis", "points"),
@@ -204,15 +177,10 @@ BLOCK = Block(
             "items": {"type": "array", "minItems": 2, "maxItems": 3, "items": {"type": ["number", "string"]}},
             "minItems": 1,
         },
-        "fmt": STR,
         "baseline_label": STR,
     },
     draw=draw,
     outline=_outline,
     check=_check,
-    height=height_of,
-    side=side_need,
     floor=_floor,
-    data=True,
-    exhibit=True,
 )

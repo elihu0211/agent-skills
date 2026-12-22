@@ -33,19 +33,6 @@ _FAMILIES = ("blue", "indigo", "green", "amber", "rose")
 # 淡化資料（slate-dim）對投影片底色的最低對比：投影時看得見，亮度又和強調色拉得開。不取 3:1：那樣的灰與綠、紅等
 # 強調色亮度相近（約 1.1–1.4:1），強調就不跳；淡化的長條都有數值標籤，資訊不只靠長條的顏色（WCAG 1.4.11）
 DIM_CONTRAST = 2.0
-REQUIRED_COLORS = (
-    "foreground",
-    "background",
-    "primary",
-    "secondary",
-    "tertiary",
-    "success",
-    "warning",
-    "danger",
-    "light",
-    "dark",
-    "link",
-)
 _COLOR_DEFAULTS = {
     "foreground": "ink",
     "background": "white",
@@ -129,11 +116,12 @@ def _stack(value: Any) -> Typeface | None:
 def _derive_missing_palette(palette: dict[str, str]) -> dict[str, str]:
     """補齊引擎讀的色階：寫了的保留，沒寫的由基準色混色推導；缺基準色就丟 `BrandError`。"""
     out = dict(palette)
-    if "amber" not in out:
-        for alt in ("orange", "yellow"):
-            if alt in out:
-                out["amber"] = out[alt]
-                break
+
+    def borrow(name: str, *others: str) -> None:
+        if found := next((n for n in (name, *others) if n in out), None):
+            out[name] = out[found]
+
+    borrow("amber", "orange", "yellow")
     missing = [n for n in CORE_PALETTE if n not in out]
     if missing:
         raise BrandError(f"color.palette 缺引擎必要的色票：{', '.join(missing)}")
@@ -141,11 +129,7 @@ def _derive_missing_palette(palette: dict[str, str]) -> dict[str, str]:
     # indigo（認證／安全）不在七個基準色之內：沒寫時依序借用 purple、blue——與 build-quarto-docs
     # 的 tikz-styles.tex 同一套退用順序（該技能缺 indigo 退用 purple），blue 是本引擎才有的最終備援，
     # 確保只寫七色的極簡跨技能 _brand.yml 仍可用（見 test_minimal_brand_derives_lite_text_and_semantic_colors）。
-    if "indigo" not in out:
-        for alt in ("purple", "blue"):
-            if alt in out:
-                out["indigo"] = out[alt]
-                break
+    borrow("indigo", "purple", "blue")
 
     white = f"#{out['white']}"
     ink = f"#{out['ink']}"
@@ -201,11 +185,8 @@ def parse(data: Any, path: Path | None = None) -> Brand:
     raw_palette = {str(k): _hex(v, f"color.palette.{k}") for k, v in color["palette"].items()}
     palette = _derive_missing_palette(raw_palette)
     semantic: dict[str, str] = {}
-    for key in REQUIRED_COLORS:
-        if key not in color:
-            semantic[key] = palette[_COLOR_DEFAULTS[key]]
-            continue
-        ref = color[key]
+    for key, default in _COLOR_DEFAULTS.items():
+        ref = color.get(key, default)
         semantic[key] = palette[ref] if isinstance(ref, str) and ref in palette else _hex(ref, f"color.{key}")
     typography = data.get("typography")
     typography = typography if isinstance(typography, Mapping) else {}

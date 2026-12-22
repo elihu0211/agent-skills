@@ -6,7 +6,7 @@ SKILL="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$SKILL"
 
 uvx ruff check scripts
-uv run --isolated --with pytest --with pyyaml --with fonttools pytest -q tests
+uv run --isolated --with pytest --with pyyaml --with fonttools --with pytest-xdist pytest -q -n auto --maxprocesses 4 tests
 uv run --quiet scripts/doclint.py --help > /dev/null
 uv run --quiet scripts/doctor.py --help > /dev/null
 uv run --quiet scripts/hook.py --help > /dev/null

@@ -6,10 +6,9 @@
 %
 % NAMING RULES — 新增節點/邊樣式時請遵守，避免與 TikZ 內建衝突：
 %
-% 1. 禁用 TikZ 內建關鍵字當樣式名（直接命名會造成無限遞迴 / parse error）：
-%    - shape 名：cloud / db / rectangle / ellipse / diamond / circle / star
-%    - 動作 keyword：step / loop / above / below / left / right / fill / draw
-%    - 已知曾踩坑：cloud（內建 shape）、db（看起來是 alias）、step（pgfkeys 動作）
+% 1. 禁用 TikZ 內建的鍵當樣式名（樣式裡再用同名的 shape 會無限遞迴；蓋掉鍵則讓它失去原意）：
+%    - shape 名：cloud / rectangle / ellipse / diamond / circle / star
+%    - 鍵：step / loop / above / below / left / right / fill / draw
 %    若需此類語意，加 -node / -step / -box 後綴：cloud-node / db-node / runbook-step
 %
 % 2. 多字組樣式用 hyphen 分隔（CSS-style）：box-system / flow-async / runbook-step

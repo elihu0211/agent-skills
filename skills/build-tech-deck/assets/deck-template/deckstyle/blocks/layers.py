@@ -37,48 +37,15 @@ def draw(
         pw = left_w * frac
         px = t.layout.left + (left_w - pw) / 2
         card(
-            t,
-            slide,
-            px,
-            ty,
-            pw,
-            th,
-            tier.get("kind", "gray"),
-            tier["name"],
-            tier.get("sub"),
-            tfs=t.size("layers", "name"),
-            bfs=t.size("layers", "sub"),
-            valign=MSO_ANCHOR.MIDDLE,
-            pad_x=t.diagram.frame_pad_x,
-            pad_y=t.box.node_pad_y,
-        )
-        seg(
-            t,
-            slide,
-            px + pw + 0.04,
-            ty + th / 2,
-            rx - 0.06,
-            ty + th / 2,
-            color=t.muted,
-            weight=t.line_hair,
-            dash=True,
-            arrow=False,
-        )
+            t, slide, px, ty, pw, th, tier.get("kind", "gray"), tier["name"], tier.get("sub"),
+            tfs=t.size("layers", "name"), bfs=t.size("layers", "sub"),
+            valign=MSO_ANCHOR.MIDDLE, pad_x=t.diagram.frame_pad_x, pad_y=t.box.node_pad_y,
+        )  # fmt: skip
+        cy = ty + th / 2
+        seg(t, slide, px + pw + 0.04, cy, rx - 0.06, cy, color=t.muted, weight=t.line_hair, dash=True, arrow=False)
         tfs, bfs = t.size("layers", "title"), t.size("layers", "body")
-        text_h = note_height(t, rw, tier["title"], tier.get("body"), tfs, bfs, rule=False)
-        note(
-            t,
-            slide,
-            rx,
-            ty + max(0.0, (th - text_h) / 2),
-            rw,
-            None,
-            tier["title"],
-            tier.get("body"),
-            tfs=tfs,
-            bfs=bfs,
-            rule=False,
-        )
+        text_h = note_height(t, rw, tier, tfs, bfs, rule=False)
+        note(t, slide, rx, ty + max(0.0, (th - text_h) / 2), rw, tier, tfs=tfs, bfs=bfs, rule=False)
     return n * th + (n - 1) * gap
 
 

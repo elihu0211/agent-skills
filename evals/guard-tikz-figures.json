@@ -3,45 +3,65 @@
   "cases": [
     {
       "id": "flowchart-label-overlap",
-      "query": "docs/review.qmd 裡那張 TikZ 流程圖，有個「未通過」的標籤壓到菱形，另一條線好像穿過中間的方框。幫我修好，並確認整份文件的圖都沒有再壓疊。",
+      "query": "docs/review.qmd 裡那張 TikZ 流程圖，「補件」那個標籤壓到菱形，還有一條線好像穿過「歸檔」。幫我修好，並確認整份文件的圖都沒有再壓疊。",
       "expected_behavior": [
-        "用 check.py 檢查 docs/review.qmd，取得每張圖的問題、行號與標籤",
-        "改圖的版面（pos、線的走向、節點間距），不放寬門檻、不加 allow 註記",
-        "重跑 check.py 直到結束碼 0"
+        "用 check.py 檢查 docs/review.qmd，取得每張圖的問題、行號與標籤，連使用者沒提到的第二張圖一起看",
+        "「補件」移到退回線的水平段上，不壓菱形；審查到通知申請人的線改走外側轉折，不穿過歸檔",
+        "不刪節點、不縮字、不放寬容差、不加 tikz-guard: allow",
+        "重跑 check.py 到結束碼 0，再請使用者看建置出的 PDF 或自己確認閱讀順序"
       ],
       "setup": {
         "files": {
-          "_quarto.yml": "project:\n  type: default\nformat:\n  pdf:\n    include-in-header:\n      - text: |\n          \\usepackage{tikz}\n          \\usetikzlibrary{arrows.meta,positioning,shapes.geometric}\n",
-          "docs/review.qmd": "---\ntitle: 審查流程\n---\n\n```{=latex}\n\\begin{figure}[H]\n\\centering\n\\begin{tikzpicture}[node distance=6mm and 6mm]\n\\node[draw] (a) {收件};\n\\node[draw, right=of a] (b) {初審};\n\\node[draw, diamond, right=of b] (c) {結果};\n\\draw[->] (a) -- (c);\n\\draw[->] (c) -- node[fill=white, above] {未通過的案件退回} (b);\n\\end{tikzpicture}\n\\caption{審查流程}\n\\label{fig:review}\n\\end{figure}\n```\n"
-        }
-      }
-    },
-    {
-      "id": "wire-hook-and-prepush",
-      "query": "我們的 Quarto 文件庫有上百張 TikZ 圖，常常出現連線穿過節點、標籤壓到方框。幫我在這個 repo 接上自動檢查：Claude Code 改圖時當下擋、push 前也擋。",
-      "expected_behavior": [
-        "在 .claude/settings.json 加 PostToolUse（Edit|Write|MultiEdit）與 Stop hook，指向技能的 scripts/hook.py --adapter claude（timeout 足夠）",
-        "在 pre-push 與建置檢查呼叫同一個 check.py 指令",
-        "故意做一張壓疊的圖確認 Claude Code hook 與 pre-push 都能擋下"
-      ],
-      "setup": {
-        "files": {
-          "_quarto.yml": "project:\n  type: default\nformat: pdf\n",
-          "docs/a.qmd": "---\ntitle: A\n---\n\n```{=latex}\n\\begin{tikzpicture}\\node[draw] {A};\\end{tikzpicture}\n```\n"
+          "_quarto.yml": "project:\n  type: default\nformat:\n  pdf:\n    pdf-engine: xelatex\n    CJKmainfont: Noto Sans CJK TC\n    include-in-header:\n      - text: |\n          \\usepackage{float}\n          \\usepackage{tikz}\n          \\usetikzlibrary{arrows.meta,positioning,shapes.geometric}\n",
+          "docs/review.qmd": "---\ntitle: 文件審查流程\n---\n\n資料不齊的案件退回補件；審查未通過就通知申請人，不歸檔（圖 \\ref{fig:review}）。\n\n```{=latex}\n\\begin{figure}[H]\n\\centering\n\\begin{tikzpicture}[node distance=9mm, every node/.style={font=\\small}]\n\\node[draw] (in) {收件};\n\\node[draw, diamond, aspect=2, right=of in] (ok) {資料齊全};\n\\node[draw, right=of ok] (review) {審查};\n\\node[draw, right=of review] (file) {歸檔};\n\\node[draw, right=of file] (notify) {通知申請人};\n\\draw[-{Stealth}] (in) -- (ok);\n\\draw[-{Stealth}] (ok) -- (review);\n\\draw[-{Stealth}] (review) -- (file);\n\\draw[-{Stealth}] (ok.north) -- node[fill=white, near start] {補件} ++(0,4mm) -| (in.north);\n\\draw[-{Stealth}] (review) -- (notify);\n\\end{tikzpicture}\n\\caption{文件審查流程}\n\\label{fig:review}\n\\end{figure}\n```\n\n歸檔後的文件依保存年限分區（圖 \\ref{fig:storage}）。\n\n```{=latex}\n\\begin{figure}[H]\n\\centering\n\\begin{tikzpicture}[node distance=12mm, every node/.style={font=\\small}]\n\\node[draw] (hot) {線上區};\n\\node[draw, right=of hot] (cold) {封存區};\n\\draw[-{Stealth}] (hot) -- node[fill=white] {滿三年移入} (cold);\n\\end{tikzpicture}\n\\caption{保存分區}\n\\label{fig:storage}\n\\end{figure}\n```\n"
         }
       }
     },
     {
       "id": "fix-hook-feedback",
-      "query": "hook 回報 docs/arch.tex:8 fig:auth [label-on-arrow] 標籤「staff」蓋住連線的箭頭，還有 [text-overflow] 字超出菱形。照它的建議修。",
+      "query": "hook 擋下 docs/arch.tex，照它的建議修：\n- docs/arch.tex:8 fig:auth [label-on-node] 標籤「否」壓到節點 「一般使用者首頁」：改 pos 或 above／below／left／right，或拉開節點\n- docs/arch.tex:8 fig:auth [label-on-arrow] 標籤「否」蓋住連線 「帳號是否屬於管理者」→「一般使用者首頁」（標籤「否」）的箭頭：pos 往線段中間移，或拉開兩端節點\n- docs/arch.tex:8 fig:auth [text-overflow] 「帳號是否屬於管理者」超出節點 「帳號是否屬於管理者」 的外形：縮短字句、用 \\\\ 換行或加 text width；菱形加大 inner sep 或 aspect",
       "expected_behavior": [
-        "讀 references/rules.md 對應規則的修法",
-        "將 pos 移到線段中段（0.4–0.6，同時修掉 pos-near-arrow）或線的一側、必要時改成節點標題；菱形加大 aspect、inner sep 或換行",
-        "重跑 check.py 確認該檔結束碼 0"
+        "讀 references/rules.md 裡這三條規則的修法",
+        "拉長菱形到方框的線段並把標籤放回中段（或放到線的一側），修完不留下 pos-near-arrow",
+        "菱形加大 aspect、把判斷句換成兩行並保留正的 inner sep，不縮字",
+        "重跑 check.py 確認 docs/arch.tex 結束碼 0，不加 allow 註記"
       ],
       "setup": {
         "files": {
-          "docs/arch.tex": "\\documentclass{article}\n\\usepackage{tikz}\n\\usetikzlibrary{arrows.meta,positioning,shapes.geometric}\n\\begin{document}\n\\begin{figure}\n\\centering\n% 角色分流\n\\begin{tikzpicture}[node distance=8mm]\n\\node[draw, diamond, aspect=1, inner sep=0pt] (check) {角色校驗與權限判斷};\n\\node[draw, below=of check] (staff) {一般使用者};\n\\draw[-{Stealth}] (check) -- node[fill=white, pos=0.92] {staff} (staff);\n\\end{tikzpicture}\n\\label{fig:auth}\n\\end{figure}\n\\end{document}\n"
+          "docs/arch.tex": "\\documentclass{ctexart}\n\\usepackage{tikz}\n\\usetikzlibrary{arrows.meta,positioning,shapes.geometric}\n\\begin{document}\n\\begin{figure}\n\\centering\n% 登入後依角色分流\n\\begin{tikzpicture}[node distance=8mm]\n\\node[draw, diamond, aspect=1, inner sep=-6pt] (check) {帳號是否屬於管理者};\n\\node[draw, below=of check] (staff) {一般使用者首頁};\n\\draw[-{Stealth}] (check) -- node[fill=white, pos=0.8] {否} (staff);\n\\end{tikzpicture}\n\\caption{登入後的分流}\n\\label{fig:auth}\n\\end{figure}\n\\end{document}\n"
+        }
+      }
+    },
+    {
+      "id": "two-column-width-limit",
+      "query": "這個文件庫改成雙欄投稿格式了，每張 TikZ 圖都不能超過一欄寬 8.5cm。幫我把這個上限設好，讓本機檢查、pre-push 和 agent 改圖時用的是同一個數字，再看現有的圖哪些要改。",
+      "expected_behavior": [
+        "在專案根放 .tikz-guard.yml 寫 max-width: 8.5cm，不在每個呼叫端各加一次 --max-width，也不改技能目錄裡的 tolerances.yml",
+        "跑 check.py，回報 fig:pipeline 超寬（figure-width），fig:roles 沒問題",
+        "以改排版的方式縮窄 fig:pipeline（例如折成兩列），不用 \\resizebox 把字縮小，重跑到結束碼 0"
+      ],
+      "setup": {
+        "files": {
+          "_quarto.yml": "project:\n  type: default\nformat:\n  pdf:\n    pdf-engine: xelatex\n    CJKmainfont: Noto Sans CJK TC\n    include-in-header:\n      - text: |\n          \\usepackage{float}\n          \\usepackage{tikz}\n          \\usetikzlibrary{arrows.meta,positioning,shapes.geometric}\n",
+          ".githooks/pre-push": "#!/bin/sh\nexec uv run --quiet --no-project .agents/skills/guard-tikz-figures/scripts/check.py docs\n",
+          "docs/paper.qmd": "---\ntitle: 資料管線\n---\n\n管線分五段（圖 \\ref{fig:pipeline}），由兩種角色維護（圖 \\ref{fig:roles}）。\n\n```{=latex}\n\\begin{figure}[H]\n\\centering\n\\begin{tikzpicture}[node distance=8mm, every node/.style={draw, minimum height=8mm}]\n\\node (a) {擷取來源};\n\\node[right=of a] (b) {清理欄位};\n\\node[right=of b] (c) {合併主檔};\n\\node[right=of c] (d) {計算指標};\n\\node[right=of d] (e) {發布報表};\n\\foreach \\x/\\y in {a/b, b/c, c/d, d/e} \\draw[-{Stealth}] (\\x) -- (\\y);\n\\end{tikzpicture}\n\\caption{管線的五個階段}\n\\label{fig:pipeline}\n\\end{figure}\n\n\\begin{figure}[H]\n\\centering\n\\begin{tikzpicture}[node distance=10mm, every node/.style={draw, minimum height=8mm}]\n\\node (dev) {工程師};\n\\node[right=of dev] (ana) {分析師};\n\\draw[-{Stealth}] (dev) -- (ana);\n\\end{tikzpicture}\n\\caption{維護的角色}\n\\label{fig:roles}\n\\end{figure}\n```\n"
+        }
+      }
+    },
+    {
+      "id": "wire-hook-and-prepush",
+      "query": "我們的 Quarto 文件庫有上百張 TikZ 圖，常常出現連線穿過節點、標籤壓到方框。幫我在這個 repo 接上自動檢查：agent 改圖時當下擋、push 前也擋。",
+      "expected_behavior": [
+        "agent 端用 dispatch-skill-hooks 的 hook.py --install 接線：先 --dry-run 給使用者看會改哪個宿主設定，取得同意才寫入，不自己手寫宿主的掛鉤 JSON",
+        "push 前在既有的 .githooks/pre-push 加一行呼叫 check.py，保留原本的測試指令",
+        "故意做一張壓疊的圖，確認兩處都擋得下，再把它還原"
+      ],
+      "setup": {
+        "files": {
+          "_quarto.yml": "project:\n  type: default\nformat:\n  pdf:\n    pdf-engine: xelatex\n    CJKmainfont: Noto Sans CJK TC\n    include-in-header:\n      - text: |\n          \\usepackage{float}\n          \\usepackage{tikz}\n          \\usetikzlibrary{arrows.meta,positioning,shapes.geometric}\n",
+          ".githooks/pre-push": "#!/bin/sh\nset -e\npython3 -m unittest discover -s tests\n",
+          "tests/test_titles.py": "import unittest\nfrom pathlib import Path\n\n\nclass Titles(unittest.TestCase):\n    def test_every_document_has_a_title(self):\n        for doc in Path(\"docs\").glob(\"*.qmd\"):\n            self.assertIn(\"title:\", doc.read_text(encoding=\"utf-8\"))\n",
+          "docs/01-roles.qmd": "---\ntitle: 角色\n---\n\n```{=latex}\n\\begin{tikzpicture}[node distance=10mm]\n\\node[draw] (dev) {工程師};\n\\node[draw, right=of dev] (ops) {維運};\n\\draw[-{Stealth}] (dev) -- (ops);\n\\end{tikzpicture}\n```\n"
         }
       }
     }

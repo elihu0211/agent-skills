@@ -94,11 +94,6 @@ def text_line_h(t: Theme, size: float) -> float:
     return line_height(size, t.type.line_em, t.type.line_spacing)
 
 
-def one_line_w(t: Theme, text: str, size: float, bold: bool = False) -> float:
-    """一行字不折行需要的框寬（英吋）：照零折行檢查的估寬、粗體加寬與安全係數（`design.yml` 的 `lint`）算。"""
-    return text_width_in(text, size * (1 + t.lint.bold_extra) if bold else size) / t.lint.safety
-
-
 def require_fit(text: str, size: float, avail_in: float, what: str, *, width_in: float | None = None) -> float:
     """`text` 一行放得進 `avail_in` 英吋就回傳它的寬，放不下丟 `FitError`。
 

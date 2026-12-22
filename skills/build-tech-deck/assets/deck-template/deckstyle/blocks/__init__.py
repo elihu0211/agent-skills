@@ -2,7 +2,7 @@
 它的欄位表、繪圖函式、大綱文字，以及需要時的額外驗證、高度估算、卡片欄寬與標籤欄寬（見 `_base.Block`）。
 
 `REGISTRY` 依序收齊所有區塊；驗證（`spec`）、JSON Schema（`schema`）、大綱（`outline`）與版面配置（`engine`）都從它讀，
-新增區塊只要加一個模組、登記進 `REGISTRY`，再在內建範本（`templates/`）加一頁示範。
+新增區塊只要加一個模組、登記進 `REGISTRY`，再在預設範本（`templates/default/deck.yml`）加一頁示範。
 """
 
 from __future__ import annotations

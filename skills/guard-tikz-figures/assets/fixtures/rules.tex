@@ -2,111 +2,339 @@
 \input{styles.tex}
 \begin{document}
 
-% 每張圖只犯一條幾何規則（pos 落在箭頭上的那張另犯靜態規則 pos-near-arrow）；測試比對每張圖回報的規則集合與 expect 是否相同。
+% 每種壓疊一組：先是壓疊的畫法，緊接著同一張圖的修法（expect: none）。
+% 測試比對每張圖回報的規則集合與 expect 是否相同，並確認每條規則都有這樣的一組。
 
+% === node-overlap：兄弟節點各自相對父節點定位，xshift 小於節點寬
 % expect: node-overlap
 \begin{tikzpicture}
-  \node[box] (a) {Alpha};
-  \node[box, right=-3mm of a] (b) {Beta};
+  \node[box] (gateway) {API gateway};
+  \node[box, below=8mm of gateway, xshift=-9mm] (orders) {Orders};
+  \node[box, below=8mm of gateway, xshift=9mm] (billing) {Billing};
+  \draw[flow] (gateway.south) -- (orders.north);
+  \draw[flow] (gateway.south) -- (billing.north);
 \end{tikzpicture}
 
-% 間距不足：兩框幾乎貼在一起
-% expect: node-overlap
-\begin{tikzpicture}
-  \node[box] (a) {Alpha};
-  \node[box, right=0.5pt of a] (b) {Beta};
+% 修法：以父節點的左下、右下定位，間距由 node distance 決定
+% expect: none
+\begin{tikzpicture}[node distance=8mm and 3mm]
+  \node[box] (gateway) {API gateway};
+  \node[box, below left=of gateway.south] (orders) {Orders};
+  \node[box, below right=of gateway.south] (billing) {Billing};
+  \draw[flow] (gateway.south) -- (orders.north);
+  \draw[flow] (gateway.south) -- (billing.north);
 \end{tikzpicture}
 
-% 外框切過不屬於它的節點
+% === node-overlap：沒有重疊，但兩框幾乎貼在一起
 % expect: node-overlap
 \begin{tikzpicture}
-  \node[box] (a) {Inside};
-  \node[box, right=2mm of a] (c) {Half in};
+  \node[box] (draft) {Draft};
+  \node[box, right=0.5pt of draft] (final) {Final};
+\end{tikzpicture}
+
+% 修法：間距交給 node distance
+% expect: none
+\begin{tikzpicture}[node distance=6mm]
+  \node[box] (draft) {Draft};
+  \node[box, right=of draft] (final) {Final};
+\end{tikzpicture}
+
+% === node-overlap：外框的 inner sep 比節點間距大，切過框外的節點
+% expect: node-overlap
+\begin{tikzpicture}[node distance=2mm]
+  \node[box] (worker) {Worker};
+  \node[box, right=of worker] (vendor) {Vendor API};
   \begin{scope}[on background layer]
-    \node[region, fit=(a)] {};
+    \node[region, fit=(worker)] {};
   \end{scope}
 \end{tikzpicture}
 
-% expect: edge-through-node
+% 修法：框外的節點離成員至少「外框 inner sep + 想要的間距」
+% expect: none
 \begin{tikzpicture}[node distance=8mm]
-  \node[box] (a) {A};
-  \node[box, right=of a] (b) {B};
-  \node[box, right=of b] (c) {C};
-  \draw[flow] (a.north east) to[bend left=0] (c.north west);
-  \draw[flow] (a) -- (c);
+  \node[box] (worker) {Worker};
+  \node[box, right=of worker] (vendor) {Vendor API};
+  \begin{scope}[on background layer]
+    \node[region, fit=(worker)] {};
+  \end{scope}
 \end{tikzpicture}
 
-% 白底標籤比兩節點的間隔寬
-% expect: label-on-node
+% === node-overlap：兩個外框共用一個成員，框線交叉，看不出它屬於誰
+% expect: node-overlap
+\begin{tikzpicture}[node distance=8mm]
+  \node[box] (web) {Web};
+  \node[box, right=of web] (auth) {Auth};
+  \node[box, right=of auth] (audit) {Audit};
+  \begin{scope}[on background layer]
+    \node[region, fit=(web)(auth)] {};
+    \node[region, fit=(auth)(audit)] {};
+  \end{scope}
+\end{tikzpicture}
+
+% 修法：成員只屬於一個外框，兩組拉開，關係改用連線表達
+% expect: none
+\begin{tikzpicture}[node distance=8mm]
+  \node[box] (web) {Web};
+  \node[box, right=of web] (auth) {Auth};
+  \node[box, right=16mm of auth] (audit) {Audit};
+  \begin{scope}[on background layer]
+    \node[region, fit=(web)(auth)] {};
+    \node[region, fit=(audit)] {};
+  \end{scope}
+  \draw[flow] (auth) -- (audit);
+\end{tikzpicture}
+
+% === edge-through-node：跨過一步的直線穿過中間的節點
+% expect: edge-through-node
+\begin{tikzpicture}[node distance=10mm]
+  \node[box] (build) {Build};
+  \node[box, right=of build] (test) {Test};
+  \node[box, right=of test] (deploy) {Deploy};
+  \draw[flow] (build) -- (deploy);
+\end{tikzpicture}
+
+% 修法：從節點外側經轉折點繞過
+% expect: none
+\begin{tikzpicture}[node distance=10mm]
+  \node[box] (build) {Build};
+  \node[box, right=of build] (test) {Test};
+  \node[box, right=of test] (deploy) {Deploy};
+  \draw[flow] (build.north) -- ++(0,5mm) -| (deploy.north);
+\end{tikzpicture}
+
+% === edge-through-node：相鄰兩層只隔一段短線，跨層的長線從同一個錨點出發，穿過中間那層
+% expect: edge-through-node
 \begin{tikzpicture}
-  \node[box] (a) {A};
-  \node[box, right=6mm of a] (b) {B};
-  \draw[flow] (a) -- node[lab, above] {a label much wider than the gap} (b);
+  \node[box] (domain) {Domain};
+  \node[box, above=9pt of domain] (api) {API};
+  \node[box, below=30pt of domain] (store) {Storage};
+  \draw[thick] (api) -- (domain);
+  \draw[thick] (api.south) -- (store.north);
 \end{tikzpicture}
 
-% 沒有白底的裸字標籤一樣算
-% expect: label-on-node
-\begin{tikzpicture}
-  \node[box] (a) {A};
-  \node[box, right=6mm of a] (b) {B};
-  \draw[flow] (a) -- node[font=\scriptsize, above] {bare label text here} (b);
-\end{tikzpicture}
-
-% expect: label-on-label
-\begin{tikzpicture}
-  \node[box] (a) {A};
-  \node[box, right=50mm of a] (b) {B};
-  \draw[flow] (a) -- node[lab, pos=0.45] {first} node[lab, pos=0.52] {second} (b);
-\end{tikzpicture}
-
-% expect: label-on-arrow, pos-near-arrow
-\begin{tikzpicture}
-  \node[box] (a) {A};
-  \node[box, right=50mm of a] (b) {B};
-  \draw[flow] (a) -- node[lab, pos=0.94] {late} (b);
-\end{tikzpicture}
-
-% 固定 text width 放不下的長字
-% expect: text-overflow
-\begin{tikzpicture}
-  \node[draw, text width=8mm] {Supercalifragilistic};
-\end{tikzpicture}
-
-% 菱形：字在外框（bounding box）內，但角落伸出斜邊
-% expect: text-overflow
-\begin{tikzpicture}
-  \node[diamond, draw, aspect=2, inner sep=-2pt] {Decide now};
-\end{tikzpicture}
-
-% expect: edge-overlap
-\begin{tikzpicture}
-  \node[box] (a) {A};
-  \node[box, right=40mm of a] (b) {B};
-  \node[box, below=10mm of a] (c) {C};
-  \draw[flow] (a) -- (b);
-  \draw[flow] (c.east) -- ++(10mm,0) |- ([xshift=-12mm]b.west);
-\end{tikzpicture}
-
-% 只有給 --max-width 10cm 時才檢查
-% expect: figure-width
-\begin{tikzpicture}
-  \node[box] (a) {A};
-  \node[box, right=100mm of a] (b) {B};
-  \draw[flow] (a) -- (b);
-\end{tikzpicture}
-
-% 圖本身編不過：只擋這一張，其他圖照常量測
-% expect: compile
-\begin{tikzpicture}
-  \node[box] {\undefinedcommand};
-\end{tikzpicture}
-
-% 刻意的壓疊以註記放行，只對這張圖、只對列出的規則
-% tikz-guard: allow node-overlap  % 角標刻意壓在卡片上
+% 修法：跨層的線改從側邊出入
 % expect: none
 \begin{tikzpicture}
-  \node[box] (a) {Badge};
-  \node[box, right=-3mm of a] (b) {Card};
+  \node[box] (domain) {Domain};
+  \node[box, above=9pt of domain] (api) {API};
+  \node[box, below=30pt of domain] (store) {Storage};
+  \draw[thick] (api) -- (domain);
+  \draw[thick] (api.east) -- ++(6mm,0) |- (store.east);
+\end{tikzpicture}
+
+% === edge-through-node：回饋的弧線角度太小，掃過中間的節點
+% expect: edge-through-node
+\begin{tikzpicture}[node distance=10mm]
+  \node[box] (plan) {Plan};
+  \node[box, right=of plan] (do) {Do};
+  \node[box, right=of do] (check) {Check};
+  \draw[flow] (check) to[bend left=6] (plan);
+\end{tikzpicture}
+
+% 修法：從下緣的錨點出入，弧線整條在節點下方
+% expect: none
+\begin{tikzpicture}[node distance=10mm]
+  \node[box] (plan) {Plan};
+  \node[box, right=of plan] (do) {Do};
+  \node[box, right=of do] (check) {Check};
+  \draw[flow] (check.south) to[out=-150, in=-30] (plan.south);
+\end{tikzpicture}
+
+% === label-on-node：白底標籤比兩節點的空隙寬
+% expect: label-on-node
+\begin{tikzpicture}
+  \node[box] (client) {Client};
+  \node[box, right=12mm of client] (server) {Server};
+  \draw[flow] (client) -- node[lab, above] {signed request} (server);
+\end{tikzpicture}
+
+% 修法：空隙至少是標籤寬 + 箭頭長 + 兩側留白
+% expect: none
+\begin{tikzpicture}
+  \node[box] (client) {Client};
+  \node[box, right=34mm of client] (server) {Server};
+  \draw[flow] (client) -- node[lab] {signed request} (server);
+\end{tikzpicture}
+
+% === label-on-node：垂直堆疊、沒有白底的字，垂直段比兩行字矮
+% expect: label-on-node
+\begin{tikzpicture}
+  \node[box] (queue) {Queue};
+  \node[box, below=4mm of queue] (worker) {Worker};
+  \draw[flow] (queue) -- node[right, font=\scriptsize, align=left] {at most\\100 per second} (worker);
+\end{tikzpicture}
+
+% 修法：標籤仍放線的一側，把垂直段拉長到容得下字
+% expect: none
+\begin{tikzpicture}
+  \node[box] (queue) {Queue};
+  \node[box, below=12mm of queue] (worker) {Worker};
+  \draw[flow] (queue) -- node[right, font=\scriptsize, align=left] {at most\\100 per second} (worker);
+\end{tikzpicture}
+
+% === label-on-label：一來一回兩條平行線，標籤都放中段
+% expect: label-on-label
+\begin{tikzpicture}
+  \node[box] (app) {App};
+  \node[box, right=34mm of app] (cache) {Cache};
+  \draw[flow] ([yshift=1mm]app.east) -- node[lab] {lookup} ([yshift=1mm]cache.west);
+  \draw[flow] ([yshift=-1mm]cache.west) -- node[lab] {value or miss} ([yshift=-1mm]app.east);
+\end{tikzpicture}
+
+% 修法：兩個標籤分別放到線的外側
+% expect: none
+\begin{tikzpicture}
+  \node[box] (app) {App};
+  \node[box, right=34mm of app] (cache) {Cache};
+  \draw[flow] ([yshift=1mm]app.east) -- node[lab, above] {lookup} ([yshift=1mm]cache.west);
+  \draw[flow] ([yshift=-1mm]cache.west) -- node[lab, below] {value or miss} ([yshift=-1mm]app.east);
+\end{tikzpicture}
+
+% === label-on-arrow（連同靜態規則 pos-near-arrow）：pos 太靠線尾
+% expect: label-on-arrow, pos-near-arrow
+\begin{tikzpicture}[node distance=14mm and 20mm]
+  \node[decision] (role) {Role?};
+  \node[box, below right=of role] (staff) {Staff desk};
+  \draw[flow] (role) -| node[lab, pos=0.92] {staff} (staff);
+\end{tikzpicture}
+
+% 修法：-| 的 0.5 是轉角，放在垂直段的中點
+% expect: none
+\begin{tikzpicture}[node distance=14mm and 20mm]
+  \node[decision] (role) {Role?};
+  \node[box, below right=of role] (staff) {Staff desk};
+  \draw[flow] (role) -| node[lab, pos=0.75] {staff} (staff);
+\end{tikzpicture}
+
+% === label-on-arrow：pos 沒有問題，是線太短，標籤蓋住粗線的箭頭
+% expect: label-on-arrow
+\begin{tikzpicture}
+  \node[box] (primary) {Primary};
+  \node[box, right=12mm of primary] (replica) {Replica};
+  \draw[->, ultra thick] (primary) -- node[lab] {WAL log} (replica);
+\end{tikzpicture}
+
+% 修法：拉開節點，線長要放得下標籤和箭頭
+% expect: none
+\begin{tikzpicture}
+  \node[box] (primary) {Primary};
+  \node[box, right=24mm of primary] (replica) {Replica};
+  \draw[->, ultra thick] (primary) -- node[lab] {WAL log} (replica);
+\end{tikzpicture}
+
+% === text-overflow：text width 小於最長的字詞，TeX 讓它凸出框外
+% expect: text-overflow
+\begin{tikzpicture}
+  \node[draw, text width=14mm, align=center] {Reconciliation service};
+\end{tikzpicture}
+
+% 修法：text width 至少放得下最長的字詞
+% expect: none
+\begin{tikzpicture}
+  \node[draw, text width=26mm, align=center] {Reconciliation service};
+\end{tikzpicture}
+
+% === text-overflow：負的 inner sep 讓字的角落伸出菱形斜邊
+% expect: text-overflow
+\begin{tikzpicture}
+  \node[diamond, aspect=2, draw, inner sep=-3pt] {Paid in full?};
+\end{tikzpicture}
+
+% 修法：判斷句換行，inner sep 維持正值
+% expect: none
+\begin{tikzpicture}
+  \node[diamond, aspect=2.4, draw, inner sep=2pt, align=center] {Paid\\in full?};
+\end{tikzpicture}
+
+% === edge-overlap：兩條線起訖都不同，卻在同一個位置轉折，走同一條垂直通道
+% expect: edge-overlap
+\begin{tikzpicture}[node distance=8mm]
+  \node[box] (web) {Web};
+  \node[box, below=of web] (mobile) {Mobile};
+  \node[box, below right=4mm and 30mm of mobile] (cart) {Cart};
+  \node[box, below=of cart] (returns) {Returns};
+  \draw[flow] (web.east) -- ++(15mm,0) |- (cart.west);
+  \draw[flow] (mobile.east) -- ++(15mm,0) |- (returns.west);
+\end{tikzpicture}
+
+% 修法：錯開轉折的位置，走得較遠的那條先轉，兩條線不重疊也不交叉
+% expect: none
+\begin{tikzpicture}[node distance=8mm]
+  \node[box] (web) {Web};
+  \node[box, below=of web] (mobile) {Mobile};
+  \node[box, below right=4mm and 30mm of mobile] (cart) {Cart};
+  \node[box, below=of cart] (returns) {Returns};
+  \draw[flow] (web.east) -- ++(20mm,0) |- (cart.west);
+  \draw[flow] (mobile.east) -- ++(10mm,0) |- (returns.west);
+\end{tikzpicture}
+
+% === figure-width：四步橫排超過版心（測試給 --max-width 10cm）
+% expect: figure-width
+\begin{tikzpicture}[node distance=10mm]
+  \node[box] (collect) {Collect};
+  \node[box, right=of collect] (clean) {Clean};
+  \node[box, right=of clean] (train) {Train};
+  \node[box, right=of train] (serve) {Serve};
+  \draw[flow] (collect) -- (clean);
+  \draw[flow] (clean) -- (train);
+  \draw[flow] (train) -- (serve);
+\end{tikzpicture}
+
+% 修法：改成直向
+% expect: none
+\begin{tikzpicture}[node distance=6mm]
+  \node[box] (collect) {Collect};
+  \node[box, below=of collect] (clean) {Clean};
+  \node[box, below=of clean] (train) {Train};
+  \node[box, below=of train] (serve) {Serve};
+  \draw[flow] (collect) -- (clean);
+  \draw[flow] (clean) -- (train);
+  \draw[flow] (train) -- (serve);
+\end{tikzpicture}
+
+% === compile：巨集定義在正文裡，文件編得過，圖單獨編就缺定義；只擋這一張
+\newcommand{\queuename}{Order queue}
+% expect: compile
+\begin{tikzpicture}
+  \node[box] {\queuename};
+\end{tikzpicture}
+
+% 修法：巨集移進前置檔（這裡的 \storename 定義在 styles.tex）
+% expect: none
+\begin{tikzpicture}
+  \node[box] {\storename};
+\end{tikzpicture}
+
+% === abs-coord：數值座標不隨字長調整，改一個字就要重算全圖
+% expect: abs-coord
+\begin{tikzpicture}
+  \node[box] (inbox) at (0,0) {Inbox};
+  \node[box] (archive) at (4,0) {Archive};
+  \draw[flow] (inbox) -- (archive);
+\end{tikzpicture}
+
+% 修法：positioning 相對定位
+% expect: none
+\begin{tikzpicture}
+  \node[box] (inbox) {Inbox};
+  \node[box, right=18mm of inbox] (archive) {Archive};
+  \draw[flow] (inbox) -- (archive);
+\end{tikzpicture}
+
+% === invalid-allow：規則名拼錯、又沒寫原因，等於沒有放行
+% tikz-guard: allow node-overlaps
+% expect: invalid-allow, node-overlap
+\begin{tikzpicture}
+  \node[box] (card) {Release 2.0};
+  \node[draw, circle, fill=white, inner sep=1pt, font=\scriptsize] at (card.north east) {!};
+\end{tikzpicture}
+
+% 修法：刻意的疊放寫對規則名，並在同一行寫原因
+% tikz-guard: allow node-overlap  % 警示角標刻意壓在卡片右上角
+% expect: none
+\begin{tikzpicture}
+  \node[box] (card) {Release 2.0};
+  \node[draw, circle, fill=white, inner sep=1pt, font=\scriptsize] at (card.north east) {!};
 \end{tikzpicture}
 
 \end{document}
