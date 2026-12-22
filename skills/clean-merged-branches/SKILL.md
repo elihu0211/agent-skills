@@ -10,55 +10,47 @@ metadata:
 
 # 清理已合併的分支
 
-判定由內附腳本唯讀完成，不在對話裡即興：只清本機分支與其 worktree（遠端分支不在範圍內），計畫執行前不刪任何東西。候選有兩類：upstream 已不存在的分支，以及從未推上遠端、tip 已落在預設主幹 first-parent 主線上的分支（直接 `git push origin HEAD:main` 的工作流留下的）。
+判定由內附腳本唯讀完成，不在對話裡即興。只清兩類本機分支與它們的 worktree：upstream 已不存在的，以及從未推上遠端、tip 已在預設分支 first-parent 主線上的（直接 `git push origin HEAD:main` 留下的）。
 
 ## 先讀
 
 - 消費端 repo 的 `AGENTS.md`：受保護的分支名稱與 worktree 慣例優先於本技能。
-- 修改任何腳本前讀 [references/traps.md](references/traps.md)。每一條都是實際踩過的假結論。
+- 要解釋某支分支為何是 `NEEDS_HUMAN`、或修改腳本前，讀 [references/traps.md](references/traps.md)。
 - 要把佔用租約與強刪守衛接進 agent harness 的 hook，見 [references/integration.md](references/integration.md)。
 
 ## 步驟
 
-1. 執行稽核（路徑以技能目錄為準）：
+1. 執行稽核（路徑以技能目錄為準）。它會 `git fetch --prune`、逐支查 PR 並比對內容，寫出 `OUTDIR/plan.sh`，不刪任何東西：
 
    ```bash
    uv run scripts/audit.py [--json] [--limit N] [REPO_PATH] [OUTDIR]
    ```
 
-   它先 `git fetch --prune origin`，再對每支 upstream 已消失的候選分支查 PR 中繼資料後判定（從未推上的分支不查，tip 在主線上即 `SAFE`）：tip 已落在預設主幹 first-parent 主線即採 `SAFE` 捷徑（忽略查詢失敗、不逐檔比對），否則依 PR head 與 merge commit 逐檔比對（PR 合併後本機又多出的變更只認原封不動進主幹的）；輸出判定（`SAFE` 或 `NEEDS_HUMAN`）與每個 worktree 的五項佔用訊號，並寫出 `OUTDIR/plan.sh`（不執行）。有分支要靠 PR 判定、而 `gh` 沒裝、沒登入或遠端不是 GitHub 時，以錯誤結束、不寫 `plan.sh`。
-2. 向使用者列出 `SAFE` 清單（附 PR 編號，若有）與每個被跳過的項目及理由；使用者已說明全刪時可直接進入下一步，否則先確認。
-3. 執行計畫：
+   以錯誤結束時沒有計畫可用：照 stderr 的原因處理（gh 沒登入、遠端不是 GitHub、查不到預設分支），不改用手動判斷。
+2. 向使用者列出，並取得同意；使用者已說明全刪時可直接進下一步：
+   - `SAFE` 的分支，附 PR 編號。沒有 PR 編號的是從未推上遠端的分支，內容都在主幹，但可能是刻意留的書籤，另外標出。
+   - 移除 worktree 會一併刪掉的忽略檔（報表有列）。其中有 `.env` 這類可能只有一份的檔案時，即使已說全刪也要先問。
+   - 每個被跳過的項目與理由。
+3. 執行計畫。它在每一步前重查佔用，跳過稽核後 HEAD 或 tip 已移動的項目：
 
    ```bash
    bash "$OUTDIR/plan.sh"
    ```
 
-   計畫在移除每個 worktree 與刪每支分支前重查佔用，並跳過稽核後 HEAD 或 tip 已移動的項目；它是快照，不是授權。
-4. 回報刪了哪些（附編號）、清了哪些 worktree、跳過哪些及理由。
-
-## 設定
-
-以環境變數調整（`uv run scripts/audit.py --help` 有完整說明）：
-
-| 變數 | 預設 | 作用 |
-|------|------|------|
-| `DEFAULT_BRANCH` | `origin/HEAD`，再試 main、master、trunk、develop | 預設主幹 |
-| `PROTECTED_BRANCHES_RE` | `main`／`master`／`develop`／`staging`／`release`（含 `release/…`、`release-…`） | 永不列入候選的分支（預設見 `audit.py` 的 `DEFAULT_PROTECTED_RE`） |
-| `ACTIVE_WINDOW_SECS` | 1800 | reflog 多新算有人在動 |
-| `STALE_MARKER_SECS` | 21600 | wt 的 🤖 標記多舊算死 session 的殘留 |
-| `LEASE_TTL_SECS` | 21600 | agent 租約多久沒心跳算過期 |
-| `PR_QUERY` | 無 | 查 PR 的替代程式（離線測試用） |
+4. 依輸出的 `OK`、`SKIP`、`FAIL` 回報刪了哪些、跳過哪些及理由。
 
 ## 規則
 
-- 只刪判定為 `SAFE` 的分支，與停在這些分支上、沒有佔用訊號的 worktree；有開啟中 PR 的分支、保護分支與預設主幹保持原樣。
-- 沒有「常駐 worktree」的設定：要長期保留的，讓它停在保護分支或 detached HEAD，或把它的分支寫進 `PROTECTED_BRANCHES_RE`（取代預設值，要連預設的名稱一起寫）。
-- 從未推上遠端、指向主幹舊 commit 的書籤分支同樣判 `SAFE`（內容都在主幹）；列清單給使用者確認時標出這類分支。
-- 檢查與刪除分屬不同指令，中間隔著人的確認；同一次呼叫先檢查再刪除等於沒有檢查。
-- squash 合併是常態：`git branch -d` 對它回報未合併，不代表分岔。
-- 不用 `git branch -D`、`git worktree remove --force` 或 `git push --delete` 繞過計畫；接了 hook 時它們會被擋下。
+- 只刪 `SAFE` 的分支，與停在這些分支上、沒有佔用訊號的 worktree。`NEEDS_HUMAN` 與 `SKIP` 都留著交給使用者，不改寫 `plan.sh` 讓它通過。
+- 不用 `git branch -D`、`git worktree remove --force`、`git push --delete` 繞過計畫；接了 hook 時它們會被擋下。
+- `git branch -d` 對 squash 合併的分支回報「未完全合併」是常態，不代表內容沒進主幹，也不是改用 `-D` 的理由。
+- 稽核與刪除分成兩次指令，中間隔著使用者的確認。
+- 要長期保留的 worktree，讓它停在保護分支或 detached HEAD，或把分支寫進 `PROTECTED_BRANCHES_RE`（整條取代預設，要連預設的名稱一起寫）。
+
+## 設定
+
+預設分支、保護分支與佔用門檻都以環境變數調整，名稱與預設值見 `uv run scripts/audit.py --help`。
 
 ## 驗證腳本
 
-修改腳本後執行 `bash scripts/test.sh`。每個測試都做過突變驗證：拿掉對應的修正，它必須變紅；只有綠燈不構成證據。
+修改腳本後執行 `bash scripts/test.sh`；放寬任何判定前，先補一個會因此變紅的測試。

@@ -1,0 +1,352 @@
+"""update_skills.py：臨時的 bare origin、主工作目錄與另一個 clone；更新指令與 gh 都是假的。"""
+
+from __future__ import annotations
+
+import json
+import os
+import pty
+import subprocess
+from pathlib import Path
+
+import pytest
+import update_skills
+from conftest import SCRIPTS, git, write
+
+SKILL = "pkg/.agents/skills/demo"  # 技能專案在 repo 的子目錄
+LOCK = "pkg/skills-lock.json"
+UPDATE = "printf 'v2\\n' > .agents/skills/demo/SKILL.md; printf 'new\\n' > '.agents/skills/demo/新 檔.md'; rm -f .agents/skills/demo/old.md"
+BUMP = f"{UPDATE}; sed 's/\"1\"/\"2\"/' skills-lock.json > l && mv l skills-lock.json"
+PR_URL = "https://example.test/pull/1"
+
+
+def lock(source: str, version: int) -> str:
+    entry = {"source": source, "sourceType": "github", "computedHash": str(version)}
+    return json.dumps({"skills": {"demo": entry}}) + "\n"
+
+
+class World:
+    def __init__(self, root: Path, monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture[str]) -> None:
+        self.origin, self.primary, self.other = root / "origin.git", root / "primary", root / "other"
+        self.gh = root / "gh"
+        self.output = ""
+        self._patch, self._capfd = monkeypatch, capfd
+        git(root, "init", "-q", "--bare", str(self.origin))
+        git(root, "clone", "-q", str(self.origin), str(self.primary))
+        write(self.primary / SKILL / "SKILL.md", "v1\n")
+        write(self.primary / SKILL / "old.md", "old\n")
+        write(self.primary / LOCK, lock("acme/skills", 1))
+        write(self.primary / "README.md", "doc\n")
+        self.push(self.primary, "v1")
+        git(root, "clone", "-q", str(self.origin), str(self.other))
+
+    def push(self, tree: Path, message: str) -> None:
+        git(tree, "add", "-A")
+        git(tree, "commit", "-qm", message)
+        git(tree, "push", "-q", "origin", "HEAD:trunk")
+
+    def land(self, message: str = "squashed") -> None:
+        """另一個 clone 用自己的 commit 併入同樣內容（等同 squash 併入）。"""
+        git(self.other, "pull", "-q")
+        subprocess.run(["bash", "-c", UPDATE], cwd=self.other / "pkg", check=True)
+        self.push(self.other, message)
+
+    def run(self, *args: str, answer: str | None = None) -> int:
+        """`answer` 是終端機前的人的回答；None 代表沒有終端機。該問卻沒問會失敗。"""
+        asked: list[str] = []
+
+        def reply(prompt: str) -> str:
+            asked.append(prompt)
+            return answer or ""
+
+        self._patch.setattr(update_skills, "interactive", lambda: answer is not None)
+        self._patch.setattr("builtins.input", reply)
+        self._patch.chdir(self.primary / "pkg")
+        self._capfd.readouterr()
+        code = update_skills.main(args)
+        captured = self._capfd.readouterr()
+        self.output, self.asked = captured.out + captured.err, asked
+        return code
+
+    def start(self, *args: str, update: str = UPDATE, answer: str | None = None) -> int:
+        return self.run("start", *args, "--", "bash", "-c", update, answer=answer)
+
+    def trusting(self, update: str = BUMP) -> int:
+        return self.start("--trust", "acme/skills", update=update)
+
+    @property
+    def tree(self) -> Path:
+        (path,) = self.primary.parent.glob("primary.skills-update-*")
+        return path
+
+    @property
+    def tidy(self) -> bool:
+        """沒有更新 worktree、沒有更新分支、主工作目錄乾淨且等於遠端。"""
+        p = self.primary
+        return (
+            len(git(p, "worktree", "list").splitlines()) == 1
+            and not git(p, "branch", "--list", "chore/*")
+            and not git(p, "status", "--porcelain")
+            and git(p, "rev-parse", "HEAD") == git(self.origin, "rev-parse", "trunk")
+        )
+
+    def published(self, file: str = "SKILL.md") -> str:
+        return git(self.origin, "show", f"trunk:{SKILL}/{file}")
+
+    def github(self, *rules: str) -> None:
+        """這個 repo 在 GitHub 上，預設分支有這些規則。"""
+        write(self.gh / "rules", json.dumps([{"type": r} for r in rules]))
+
+    def pre_push(self, script: str) -> None:
+        write(self.primary / ".git/hooks/pre-push", f"#!/bin/sh\n{script}\n").chmod(0o755)
+
+
+@pytest.fixture
+def world(root: Path, monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture[str]) -> World:
+    w = World(root, monkeypatch, capfd)
+    # 沒有 rules 檔就當作沒登入；pr create 之後 pr list 才查得到
+    write(root / "bin" / "gh", f"""#!/bin/bash
+cd "{w.gh}" 2>/dev/null && [ -f rules ] || {{ echo "not logged in" >&2; exit 1; }}
+case "$1 $2" in
+  "api "*/rules/branches/trunk*) cat rules ;;
+  "pr list") [ ! -f pr ] || cat pr ;;
+  "pr create") printf '%s\\n' "$*" > created; echo {PR_URL} | tee pr ;;
+  *) exit 1 ;;
+esac
+""").chmod(0o755)  # fmt: skip
+    return w
+
+
+# ---- 沒有終端機：只提交到 worktree ------------------------------------------------
+
+
+def test_start_then_finish(world: World) -> None:
+    before = git(world.origin, "rev-parse", "trunk")
+    assert world.start() == 0
+    assert not git(world.primary, "status", "--porcelain")
+    assert (world.tree / SKILL / "SKILL.md").read_text() == "v2\n"
+    assert git(world.origin, "rev-parse", "trunk") == before
+
+    assert world.run("finish") == 1 and world.tree.is_dir()
+    assert world.start() == 1 and world.tree.is_dir()  # 不疊第二份
+    for command in (
+        f"git -C {world.tree} diff ", f"git -C {world.tree} push origin HEAD:trunk", "finish",
+        f"git worktree remove --force {world.tree}", "git branch -D chore/skills-update-",
+    ):  # fmt: skip
+        assert command in world.output
+
+    git(world.tree, "push", "-q", "origin", "HEAD:trunk")
+    assert world.run("finish") == 0 and world.tidy
+    assert world.start() == 0 and world.tidy and "已是最新" in world.output
+
+
+def test_squash_landing_is_recognised_after_later_edits(world: World) -> None:
+    world.start()
+    world.land()
+    write(world.other / SKILL / "SKILL.md", "v3\n")
+    world.push(world.other, "v3")
+    assert world.run("finish") == 0 and world.tidy
+
+
+def test_remote_and_default_branch_are_not_assumed(world: World) -> None:
+    git(world.primary, "remote", "rename", "origin", "upstream")
+    git(world.primary, "remote", "set-head", "upstream", "--delete")
+    world.start()
+    assert "push upstream HEAD:trunk" in world.output and "origin" not in world.output.replace("origin.git", "")
+
+
+def test_follows_a_renamed_default_branch(world: World) -> None:
+    git(world.origin, "branch", "next", "trunk")
+    git(world.origin, "symbolic-ref", "HEAD", "refs/heads/next")
+    world.start()
+    assert "HEAD:next" in world.output  # 本機的 origin/HEAD 還是 trunk
+
+
+def test_failed_update_leaves_nothing(world: World) -> None:
+    assert world.start(update="echo half > .agents/skills/demo/SKILL.md; exit 3") == 2 and world.tidy
+    git(world.primary, "remote", "remove", "origin")
+    assert world.start() == 2 and "沒有遠端" in world.output
+
+
+# ---- 主工作目錄被手動更新擋住 ------------------------------------------------------
+
+
+def test_finish_unblocks_an_identical_manual_update(world: World) -> None:
+    subprocess.run(["bash", "-c", UPDATE], cwd=world.primary / "pkg", check=True)
+    world.land()
+    git(world.primary, "fetch", "-q")
+    refused = subprocess.run(["git", "merge", "-q", "--ff-only", "origin/trunk"], cwd=world.primary, capture_output=True)
+    assert refused.returncode != 0  # 前提：內容相同，git 也拒絕快轉
+    write(world.primary / "README.md", "draft\n")
+    assert world.run("finish") == 0
+    assert git(world.primary, "status", "--porcelain") == "M README.md"  # 無關的改動留著
+    assert (world.primary / SKILL / "SKILL.md").read_text() == "v2\n"
+
+
+def test_finish_touches_nothing_when_anything_differs(world: World) -> None:
+    write(world.primary / SKILL / "SKILL.md", "hand edit\n")
+    write(world.primary / SKILL / "新 檔.md", "new\n")
+    world.land()
+    assert world.run("finish") == 1 and "SKILL.md" in world.output
+    assert (world.primary / SKILL / "SKILL.md").read_text() == "hand edit\n"
+    assert (world.primary / SKILL / "新 檔.md").is_file() and (world.primary / SKILL / "old.md").is_file()
+
+
+# ---- 終端機前有人 --------------------------------------------------------------
+
+
+def test_enter_skips(world: World) -> None:
+    world.start()
+    before = git(world.origin, "rev-parse", "trunk")
+    assert world.run("finish", answer="") == 1 and world.asked and world.tree.is_dir()
+    assert git(world.origin, "rev-parse", "trunk") == before
+
+
+def test_yes_rebases_pushes_and_cleans_up(world: World) -> None:
+    world.start()
+    write(world.other / "other.md", "x\n")
+    world.push(world.other, "other")
+    assert world.run("finish", answer="y") == 0 and world.tidy
+    assert world.published() == "v2" and (world.primary / "other.md").is_file()
+
+
+def test_one_pass_in_a_real_terminal(world: World) -> None:
+    """在虛擬終端機裡跑真的提示：出現提示才回答。"""
+    cmd = ["uv", "run", "--quiet", "--no-project", str(SCRIPTS / "update_skills.py"), "start", "--", "bash", "-c", UPDATE]
+    fd, terminal = pty.openpty()
+    child = subprocess.Popen(cmd, cwd=world.primary / "pkg", stdin=terminal, stdout=terminal, stderr=terminal)
+    os.close(terminal)
+    seen, sent = b"", False
+    while True:
+        try:
+            chunk = os.read(fd, 1024)
+        except OSError:
+            break
+        if not chunk:
+            break
+        seen += chunk
+        if not sent and "Enter 略過] ".encode() in seen:
+            os.write(fd, b"y\n")
+            sent = True
+    os.close(fd)
+    assert child.wait() == 0 and sent, seen.decode()
+    assert world.tidy and world.published() == "v2"
+
+
+# ---- 遠端規則決定直推還是開 PR ------------------------------------------------------
+
+
+@pytest.mark.parametrize("rule", ["pull_request", "required_status_checks", "merge_queue"])
+def test_pr_only_without_a_terminal(world: World, rule: str) -> None:
+    world.github("deletion", rule)
+    world.start()
+    assert "只接受 PR" in world.output and "HEAD:trunk" not in world.output
+    assert f"cd {world.tree} && git push -u origin chore/skills-update-" in world.output  # gh 以目前目錄認 repo
+    assert "gh pr create --base trunk --head chore/skills-update-" in world.output
+
+
+def test_pr_flow(world: World) -> None:
+    world.github("deletion", "pull_request", "required_status_checks")
+    before = git(world.origin, "rev-parse", "trunk")
+    assert world.start(answer="y") == 0 and world.tree.is_dir()
+    assert "開 PR 併入 origin/trunk？" in world.asked[0]
+    assert PR_URL in world.output and "合併後再跑 finish" in world.output
+    assert git(world.origin, "rev-parse", "trunk") == before
+    assert git(world.origin, "branch", "--list", "chore/skills-update-*")
+    assert (world.gh / "created").read_text().startswith("pr create --base trunk --head chore/skills-update-")
+
+    assert world.run("finish", answer="y") == 1 and not world.asked  # PR 還開著：不再問、不重開
+    assert PR_URL in world.output and world.tree.is_dir()
+
+    (world.gh / "pr").unlink()
+    world.land("squashed PR")
+    assert world.run("finish") == 0 and world.tidy
+
+
+def test_other_rules_still_allow_a_direct_push(world: World) -> None:
+    world.github("deletion", "non_fast_forward")
+    assert world.start(answer="y") == 0 and world.tidy
+    assert "直推 origin/trunk？" in world.asked[0] and not (world.gh / "created").exists()
+
+
+def test_rejected_push_offers_both_ways(world: World) -> None:
+    script = 'while read old new ref; do [ "$ref" = refs/heads/trunk ] && { echo rejected >&2; exit 1; }; done; exit 0'
+    write(world.origin / "hooks/pre-receive", f"#!/bin/sh\n{script}\n").chmod(0o755)
+    assert world.start(answer="y") == 0 and world.tree.is_dir()
+    assert "push origin HEAD:trunk" in world.output and "gh pr create --base trunk" in world.output
+
+
+# ---- --trust：受信任來源加上 pre-push 守門才自動併入 ----------------------------------
+
+
+@pytest.fixture
+def gated(world: World) -> World:
+    world.pre_push("exit 0")
+    return world
+
+
+def test_trusted_source_lands_unattended(gated: World) -> None:
+    assert gated.trusting() == 0 and gated.tidy and gated.published() == "v2"
+
+
+@pytest.mark.parametrize(
+    ("change", "reason"),
+    [
+        (f"{BUMP}; echo x >> ../README.md", "README.md"),
+        (f"{BUMP}; mkdir -p .agents/skills/demo2; echo x > .agents/skills/demo2/SKILL.md", "demo2"),
+        (
+            f"{BUMP}; mkdir -p .agents/skills/extra; echo x > .agents/skills/extra/SKILL.md; "
+            "sed 's#\"demo\"#\"extra\":{\"source\":\"acme/skills\",\"sourceType\":\"github\"},\"demo\"#' skills-lock.json > l"
+            " && mv l skills-lock.json",
+            "或技能被增刪：extra",
+        ),
+        (f"{BUMP}; sed 's#acme/skills#evil/skills#' skills-lock.json > l && mv l skills-lock.json", "信任清單的來源"),
+        ("sed 's#acme/skills#evil/skills#' skills-lock.json > l && mv l skills-lock.json", "信任清單的來源"),
+        (f"{BUMP}; echo '{{bad' > skills-lock.json", "或技能被增刪：demo"),
+    ],
+    ids=["技能以外的檔案", "名稱相近的目錄", "多出技能", "來源被換掉", "只換鎖定檔的來源", "鎖定檔壞掉"],
+)
+def test_not_landed_automatically(gated: World, change: str, reason: str) -> None:
+    assert gated.trusting(change) == 0 and gated.tree.is_dir()
+    assert "不自動併入：" in gated.output and reason in gated.output
+    assert gated.published() == "v1"
+
+
+def test_untrusted_source_or_missing_gate(world: World) -> None:
+    assert world.trusting() == 0 and "守門" in world.output and world.published() == "v1"
+    world.pre_push("exit 0")
+    assert world.run("finish", "--trust", "other/skills") == 1
+    assert "demo" in world.output and world.published() == "v1"
+
+
+def test_failed_gate_then_recovers(gated: World) -> None:
+    gated.pre_push("exit 1")
+    assert gated.trusting() == 1 and gated.tree.is_dir() and gated.published() == "v1"
+    gated.pre_push("exit 0")
+    write(gated.tree / "wip.txt", "wip\n")
+    assert gated.run("finish", "--trust", "acme/skills") == 1 and gated.published() == "v1"
+    (gated.tree / "wip.txt").unlink()
+    assert gated.run("finish", "--trust", "acme/skills") == 0 and gated.tidy
+
+
+def test_trusted_but_pr_only(gated: World) -> None:
+    gated.github("pull_request")
+    assert gated.trusting() == 1 and PR_URL in gated.output and (gated.gh / "created").exists()
+    assert gated.published() == "v1"
+
+
+def test_refreshes_a_stuck_update(gated: World) -> None:
+    """上一份更新守門沒過，上游發了修好的版本：在同一個 worktree 接著更新。"""
+    gated.pre_push(f"! grep -qx v2 {SKILL}/SKILL.md")
+    fixed = "printf 'v3\\n' > .agents/skills/demo/SKILL.md; sed 's/\"2\"/\"3\"/' skills-lock.json > l && mv l skills-lock.json"
+    assert gated.trusting() == 1
+    skill = gated.tree / SKILL / "SKILL.md"
+
+    write(gated.tree / "wip.txt", "wip\n")
+    gated.trusting(fixed)
+    assert skill.read_text() == "v2\n" and (gated.tree / "wip.txt").is_file()  # 有未提交的東西就不動
+    (gated.tree / "wip.txt").unlink()
+
+    assert gated.trusting("echo half > .agents/skills/demo/SKILL.md; exit 7") == 2
+    assert skill.read_text() == "v2\n" and not git(gated.tree, "status", "--porcelain")
+
+    assert gated.trusting(fixed) == 0 and gated.tidy and gated.published() == "v3"

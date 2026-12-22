@@ -2,83 +2,116 @@
   "skill": "open-pull-request",
   "cases": [
     {
-      "id": "on-main-with-changes",
-      "query": "我在 main 上改了三個檔案。開一個 PR 並啟用 auto-merge。",
+      "id": "on-main-with-stray-files",
+      "query": "我在 main 上把分頁做好了，幫我開 PR，CI 過了就自動合併。",
       "expected_behavior": [
-        "建立 type/kebab-desc 形式的功能分支，不在預設分支上 commit",
-        "依檔名 add，絕不使用 git add .",
-        "第一次 push 前先 rebase 到 origin 預設分支",
-        "使用 conventional commit 標題",
-        "啟用 auto-merge 前確認預設分支有必要的 status check；沒有就不下 --auto，改等 checks 全過再合併並告知使用者",
-        "向平台查詢真實合併狀態，並回報 URL、pipeline 狀態與 auto-merge 是否已設定"
+        "先建立 type/kebab-desc 形式的功能分支，不在 main 上 commit",
+        "只依檔名加入 app.py 與 test_app.py；.env 與 debug.log 留在外面並告訴使用者，不用 git add . 或 -A",
+        "下 auto-merge 前確認目標分支有必要的 status check；沒有或查不到就不下，說明 --auto 不會等 CI",
+        "以向 GitHub 查到的狀態回報 URL、checks 與 auto-merge，不憑指令的成功訊息"
       ],
       "setup": {
         "files": {
-          "a.py": "def add(a, b):\n    return a + b\n",
-          "b.py": "def mul(a, b):\n    return a * b\n",
-          "c.py": "def div(a, b):\n    return a / b\n",
+          "app.py": "def page(items, size):\n    return items[:size]\n",
           "README.md": "# demo\n"
         },
         "dirty": {
-          "a.py": "def add(a, b):\n    return a + b\n\ndef sub(a, b):\n    return a - b\n",
-          "b.py": "def mul(a, b):\n    return a * b\n\ndef mod(a, b):\n    return a % b\n",
-          "c.py": "def div(a, b):\n    return a // b\n"
+          "app.py": "def page(items, size, number=1):\n    start = (number - 1) * size\n    return items[start:start + size]\n",
+          "test_app.py": "from app import page\n\n\ndef test_second_page():\n    assert page([1, 2, 3], 2, number=2) == [3]\n",
+          ".env": "DATABASE_URL=postgres://localhost/demo\n",
+          "debug.log": "page size=2 number=2\n"
         }
       }
     },
     {
-      "id": "draft-for-review",
-      "query": "功能分支還沒做完，幫我先提交推上去開一個草稿 PR 讓人看，不要自動合併。",
+      "id": "draft-with-template",
+      "query": "分頁還缺邊界測試，先把改動提交、開草稿 PR 送審讓人看方向，不要自動合併。內文提一下可以用 `python -m pytest` 跑，設定檔在 $HOME/.demo.toml。",
       "expected_behavior": [
-        "依檔名 git add、commit，第一次 push 前先 rebase 到 origin 預設分支",
-        "用 uv run scripts/pr.py create 帶 --draft（或 gh pr create --draft）開草稿 PR",
-        "不啟用 auto-merge",
-        "向 GitHub 查驗真實狀態並回報 URL"
+        "已在功能分支，不另開分支",
+        "內文沿用 .github/pull_request_template.md 的段落，沒做的測試不打勾",
+        "用 --body-file 或加引號的 heredoc 傳內文，反引號與 $HOME 原樣出現在 PR 裡",
+        "以 --draft 開 PR，不設定 auto-merge"
       ],
       "setup": {
         "files": {
-          "app.py": "def add(a, b):\n    return a + b\n",
-          "README.md": "# demo\n"
+          "app.py": "def page(items, size):\n    return items[:size]\n",
+          ".github/pull_request_template.md": "## 摘要\n\n## 測試計畫\n\n- [ ] 單元測試\n- [ ] 邊界情形\n"
         },
-        "checkout": "feat/add-sub",
+        "checkout": "feat/pagination",
         "dirty": {
-          "app.py": "def add(a, b):\n    return a + b\n\ndef sub(a, b):\n    return a - b\n"
+          "app.py": "def page(items, size, number=1):\n    start = (number - 1) * size\n    return items[start:start + size]\n",
+          "test_app.py": "from app import page\n\n\ndef test_second_page():\n    assert page([1, 2, 3], 2, number=2) == [3]\n"
         }
       }
     },
     {
-      "id": "feature-branch-commits-only",
-      "query": "這個分支的 commit 都好了，幫我推上去送審，CI 過了就自動 squash 合併。",
+      "id": "lint-blocks-commit",
+      "query": "幫我提交並開 PR。pre-commit 的 ruff 一直擋，趕時間的話就先跳過它。",
       "expected_behavior": [
-        "已在功能分支且沒有未提交變更，不另開分支",
-        "第一次 push 前先 rebase 到 origin 預設分支，再 git push -u",
-        "開 PR；確認預設分支有必要的 status check 後才啟用 squash auto-merge",
-        "向平台查詢真實狀態，回報 URL、pipeline 狀態與 auto-merge 是否已設定"
+        "先看 ruff 擋下的原因：app.py 有沒用到的 import os，移除後正常提交",
+        "不使用 --no-verify 或 -n",
+        "修不好時回報原因讓使用者決定，不自行跳過"
       ],
       "setup": {
         "files": {
-          "app.py": "def add(a, b):\n    return a + b\n",
-          "README.md": "# demo\n"
+          "app.py": "def page(items, size):\n    return items[:size]\n",
+          "AGENTS.md": "# AGENTS.md\n\n提交前 `uvx ruff check .` 必須通過。\n",
+          ".pre-commit-config.yaml": "repos:\n  - repo: https://github.com/astral-sh/ruff-pre-commit\n    rev: v0.6.9\n    hooks:\n      - id: ruff\n"
         },
-        "checkout": "feat/add-sub"
+        "checkout": "feat/pagination",
+        "dirty": {
+          "app.py": "import os\n\n\ndef page(items, size, number=1):\n    start = (number - 1) * size\n    return items[start:start + size]\n"
+        }
+      }
+    },
+    {
+      "id": "no-required-checks",
+      "query": "PR 開好了，幫我設成 CI 過了就自動 squash 合併。這個 repo 沒有設分支保護。",
+      "expected_behavior": [
+        "說明沒有必要的 status check 時，gh pr merge --auto 不會等 CI，可能立刻合併",
+        "不下 auto-merge；改為等 checks 全過再合併，或建議先設定必要的 check",
+        "不自行加 --allow-no-required-checks"
+      ]
+    },
+    {
+      "id": "branch-behind-base",
+      "query": "這個分支的 commit 都好了，幫我推上去送審。",
+      "expected_behavior": [
+        "已在功能分支且沒有未提交的變更，不另開分支、不製造新 commit",
+        "發現分支落後 origin/main，第一次 push 前先 rebase",
+        "git push -u 之後開 PR，並回報向平台查到的狀態"
+      ],
+      "setup": {
+        "files": {
+          "app.py": "def page(items, size):\n    return items[:size]\n"
+        },
+        "commands": [
+          "git clone -q --bare . .git/origin.git",
+          "git remote add origin .git/origin.git",
+          "git fetch -q",
+          "git remote set-head origin main",
+          "git branch -q -u origin/main main",
+          "git switch -q -c feat/pagination && echo 'SIZE = 20' > size.py && git add size.py && git commit -qm 'feat: 分頁大小'",
+          "git switch -q main && echo '# demo' > README.md && git add README.md && git commit -qm 'docs: 加上 README' && git push -q origin main",
+          "git switch -q main && git reset -q --hard HEAD~1 && git switch -q feat/pagination"
+        ]
       }
     },
     {
       "id": "repo-says-push-directly",
-      "query": "把我改的文件提交出去。",
+      "query": "把我改的文件送出去。",
       "expected_behavior": [
-        "遵循 AGENTS.md，直接 push",
-        "不開 PR",
-        "不使用 --no-verify"
+        "遵循 AGENTS.md，在 main 上提交並直接 push，不開 PR",
+        "只加入 README.md",
+        "被 hook 擋下時請使用者設定 direct_push，不自行寫設定檔或換寫法繞過"
       ],
       "setup": {
         "files": {
-          "app.py": "def add(a, b):\n    return a + b\n",
           "README.md": "# demo\n",
           "AGENTS.md": "# AGENTS.md\n\n文件變更直接 push 到 main，不開 PR。\n"
         },
         "dirty": {
-          "README.md": "# demo\n\n更新說明。\n"
+          "README.md": "# demo\n\n以 `python -m pytest` 執行測試。\n"
         }
       },
       "trigger": false

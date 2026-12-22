@@ -1,20 +1,51 @@
 # 各 Agent Harness 指示檔與技能路徑對照
 
-以下記錄各 harness 讀取指示檔的行為（核心原則見 [`../SKILL.md`](../SKILL.md)）。每一列都附官方來源與核對日；這些行為會隨版本改變，引用前以來源頁的現況為準。
+各 harness 讀哪些檔案（放置原則見 [`../SKILL.md`](../SKILL.md)）。每一列附官方來源；除另外註明，皆於 2026-12-22 核對。這些行為會隨版本改變，要引用時以來源頁的現況為準。
 
-## 指示檔與個人設定
+## 目錄
 
-| Harness | 專案共用 | 子目錄 | 個人（不入庫） | 要注意的 | 來源（核對日） |
-|---------|----------|--------|----------------|----------|----------------|
-| **Claude Code** | 工作目錄與上層都沒有 `CLAUDE.md`、`.claude/CLAUDE.md`、`CLAUDE.local.md` 時，讀 `AGENTS.md` 與 `.claude/AGENTS.md`（v2.1.277 起） | 讀到某子目錄的檔案、且該目錄沒有上述三種檔時，載入該目錄的 `AGENTS.md` | `~/.claude/CLAUDE.md`（全域）；`.claude/settings.local.json`（repo 本機設定，不進版控） | 三種檔任一存在就只讀 `CLAUDE.md` 系列；`CLAUDE.md` 第一行寫 `@AGENTS.md`（匯入路徑相對於該檔）可兩者兼得。`/config` 的 **Project instructions** 設為 `claude-md-and-agents-md` 時兩者都讀。不讀 `AGENTS.local.md`、`AGENTS.override.md` 與 `.agents/` | [memory](https://code.claude.com/docs/en/memory)（2026-12-06） |
-| **Grok Build（原 Cursor）** | `AGENTS.md`；也以相同方式讀 `CLAUDE.md` | 子目錄 `AGENTS.md`，與上層合併、越近越優先 | Customize → Rules 的 User Rules | 路徑限定規則用 `.cursor/rules/*.mdc`（frontmatter：`description`、`globs`、`alwaysApply`），同目錄的 `.md` 不被讀；根目錄 `.cursorrules` 為舊制、將淘汰 | [Rules](https://cursor.com/docs/context/rules)（轉址至 docs.grok.com）、[Rules help](https://cursor.com/help/customization/rules)（2026-12-02） |
-| **Gemini CLI** | 預設讀 `GEMINI.md`；要讀 `AGENTS.md` 須在 `settings.json` 的 `context.fileName` 列入 | 存取到某目錄時，掃該目錄與上層到信任根的同名檔 | `~/.gemini/GEMINI.md` | 該站註明 Gemini CLI 已於 2026-06-18 對免費與 Google One 使用者改由 Antigravity CLI 取代；Antigravity 的行為未核對 | [GEMINI.md](https://geminicli.com/docs/cli/gemini-md/)（2026-12-02） |
-| **OpenAI Codex** | 從專案根（通常是 git 根）走到工作目錄，每層依序找 `AGENTS.override.md`、`AGENTS.md`、`project_doc_fallback_filenames`，每層至多一份 | 同左，越近的排在越後面、優先 | `~/.codex/AGENTS.override.md`，沒有才讀 `~/.codex/AGENTS.md` | 合計超過 `project_doc_max_bytes`（預設 32 KiB）後不再加入 | [AGENTS.md](https://developers.openai.com/codex/guides/agents-md)（轉址至 learn.chatgpt.com，2026-12-06） |
-| **GitHub Copilot** | `.github/copilot-instructions.md`；`AGENTS.md`（也可改用 repo 根的單一 `CLAUDE.md` 或 `GEMINI.md`） | 最近的 `AGENTS.md` 優先；`.github/instructions/*.instructions.md` 以 `applyTo` 限定路徑 | — | 路徑限定指引在 GitHub.com 上只用於 cloud agent 與 code review | [Repository custom instructions](https://docs.github.com/en/copilot/how-tos/configure-custom-instructions/add-repository-instructions)（2026-12-02） |
+- [指示檔](#指示檔)
+- [各 harness 要注意的](#各-harness-要注意的)
+- [技能目錄](#技能目錄)
 
-## 技能目錄與軟連結規則
+## 指示檔
 
-安裝原則見 [`../SKILL.md`](../SKILL.md) 規則 4–5。全域個人安裝（`-g`）寫入 `~/.agents/skills/`；針對只掃 `.claude/skills/` 等特定目錄的工具，逐技能建立軟連結（不整包連結 `skills/`）：
+| Harness | 專案共用 | 子目錄 | 個人（不入庫） | 來源 |
+|---------|----------|--------|----------------|------|
+| **Claude Code** | `AGENTS.md`、`.claude/AGENTS.md`（v2.1.277 起），前提是工作目錄與上層都沒有 `CLAUDE.md`、`.claude/CLAUDE.md`、`CLAUDE.local.md` | 讀到該目錄的檔案時載入它的 `AGENTS.md`，前提相同 | `~/.claude/CLAUDE.md`（不影響 `AGENTS.md`）；`.claude/settings.local.json` | [memory](https://code.claude.com/docs/en/memory) |
+| **Grok Build 桌面版**（Agents Window，原 Cursor） | `AGENTS.md`；`CLAUDE.md` 同樣會讀 | 子目錄的 `AGENTS.md` | Customize → Rules 的 User Rules | [Rules](https://docs.grok.com/build/agents-window/rules) |
+| **Grok Build 終端版**（`grok`） | 從 repo 根到工作目錄，每層的 `AGENTS.md`、`CLAUDE.md`、`CLAUDE.local.md`、`.claude/CLAUDE.md` 等全部載入，越深越優先 | 同左（到工作目錄為止） | `~/.grok/` | [Project rules](https://docs.grok.com/build/features/project-rules) |
+| **Antigravity** | 從工作區到 repo 根，每層的 `AGENTS.md`、`GEMINI.md`，以及 `.agents/` 裡的同名檔與 `.agents/rules/*.md` | 不讀工作區以下的子目錄 | `~/.gemini/AGENTS.md`、`~/.gemini/GEMINI.md`、`~/.gemini/config/` | [Rules](https://antigravity.google/docs/rules) |
+| **Gemini CLI** | `GEMINI.md`；要讀 `AGENTS.md` 須在 `settings.json` 的 `context.fileName` 列入 | 存取到某目錄時，掃該目錄與上層的同名檔 | `~/.gemini/GEMINI.md` | [GEMINI.md](https://geminicli.com/docs/cli/gemini-md/) |
+| **OpenAI Codex** | 從專案根到工作目錄，每層依序找 `AGENTS.override.md`、`AGENTS.md`、`project_doc_fallback_filenames`，至多取一份 | 同左（到工作目錄為止），越近越優先 | `~/.codex/AGENTS.md`（2026-12-06 核對） | [AGENTS.md](https://learn.chatgpt.com/docs/agent-configuration/agents-md) |
+| **GitHub Copilot** | `.github/copilot-instructions.md`；`AGENTS.md`，或根目錄單一的 `CLAUDE.md`／`GEMINI.md` | 最近的 `AGENTS.md` 優先；`.github/instructions/**/*.instructions.md` 以 `applyTo` 限定路徑 | Copilot CLI：`~/.copilot/copilot-instructions.md` | [Repository custom instructions](https://docs.github.com/en/copilot/how-tos/configure-custom-instructions/add-repository-instructions) |
+
+## 各 harness 要注意的
+
+- **Claude Code**：
+  - 要兩者都讀，在 `CLAUDE.md` 以 `@AGENTS.md` 匯入（路徑相對於該檔，最多四層），或把 `/config` 的 **Project instructions** 設為 `claude-md-and-agents-md`。匯入寫在第一行是本技能的規定，讓守衛認得出轉接檔，不是 Claude Code 的要求。
+  - `CLAUDE.local.md` 是官方支援的個人檔，但它存在時 `AGENTS.md` 就停讀，所以本技能不建它。
+  - 不讀 `AGENTS.local.md`、`AGENTS.override.md` 與 `.agents/`。
+- **Grok Build 桌面版**：路徑限定規則用 `.cursor/rules/*.mdc`（frontmatter 為 `description`、`globs`、`alwaysApply`），同目錄的 `.md` 不被讀。根目錄 `.cursorrules` 官方標為舊制、將淘汰。
+- **Grok Build 終端版**：
+  - `AGENTS.md` 與 `CLAUDE.md` 並存時兩份都載入，內容重複或互相矛盾都會進脈絡。
+  - 另讀 `.grok/rules/`、`.claude/rules/`、`.cursor/rules/` 的規則檔與根目錄 `.cursorrules`；被 git 忽略的檔案略過。`grok inspect` 列出實際載入了什麼。
+- **Antigravity**：單檔上限 24,000 bytes，合計 20,000 tokens。
+- **Gemini CLI**：官方公告 2026-06-18 起不再服務免費與 Google One 使用者，由 Antigravity CLI 取代。
+- **OpenAI Codex**：合計超過 `project_doc_max_bytes`（預設 32 KiB）後不再加入。
+
+## 技能目錄
+
+| Harness | 專案 | 個人 | 來源 |
+|---------|------|------|------|
+| **Claude Code** | `.claude/skills/` | `~/.claude/skills/` | [Skills](https://code.claude.com/docs/en/skills) |
+| **Grok Build**（兩個介面） | `.agents/skills/`、`.cursor/skills/`、`.claude/skills/`；終端版另有 `.grok/skills/` | 家目錄的同名目錄 | 同上表的文件站與 `grok` 2.0.21 內附指南 |
+| **Antigravity** | `.agents/skills/` | `~/.agents/skills/`、`~/.gemini/config/skills/` | [Skills](https://antigravity.google/docs/skills) |
+| **Gemini CLI** | `.agents/skills/`、`.gemini/skills/`（同名時前者優先） | `~/.agents/skills/`、`~/.gemini/skills/` | [Skills](https://geminicli.com/docs/cli/skills/) |
+| **OpenAI Codex** | `.agents/skills/`（工作目錄到 repo 根） | `~/.agents/skills/` | [Skills](https://learn.chatgpt.com/docs/build-skills) |
+| **GitHub Copilot** | `.agents/skills/`、`.github/skills/`、`.claude/skills/` | `~/.agents/skills/`、`~/.copilot/skills/` | [Agent skills](https://docs.github.com/en/copilot/concepts/agents/about-agent-skills) |
+
+表中只有 Claude Code 不讀 `.agents/skills/`，所以要逐技能建立連結（它會跟隨軟連結）：
 
 ```bash
 ln -s ../../.agents/skills/<name> .claude/skills/<name>

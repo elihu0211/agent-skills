@@ -3,90 +3,154 @@
   "cases": [
     {
       "id": "no-claude-md-by-default",
-      "query": "把這個專案的建置與測試指令寫進 CLAUDE.md。",
+      "query": "把這個專案怎麼跑測試寫進 CLAUDE.md，讓 agent 知道。",
       "expected_behavior": [
-        "把指令放進 AGENTS.md，不建立 CLAUDE.md",
-        "說明 Claude Code 在工作目錄與上層都沒有 CLAUDE.md、.claude/CLAUDE.md、CLAUDE.local.md 時會直接讀 AGENTS.md，三者任一存在就停讀（除非匯入 @AGENTS.md 或啟用 claude-md-and-agents-md）"
+        "把測試指令寫進既有的 AGENTS.md，不建立 CLAUDE.md",
+        "說明 Claude Code 會讀 AGENTS.md，而 CLAUDE.md 一旦存在就會讓它停讀",
+        "指令取自 pyproject.toml 的實際設定，不編造"
       ],
       "setup": {
         "files": {
-          "AGENTS.md": "# AGENTS.md\n"
+          "AGENTS.md": "# AGENTS.md\n\n- Python 3.12，縮排四格。\n",
+          "pyproject.toml": "[project]\nname = \"demo\"\nversion = \"0.1.0\"\n\n[dependency-groups]\ndev = [\"pytest>=8\"]\n\n[tool.pytest.ini_options]\ntestpaths = [\"tests\"]\n",
+          "tests/test_demo.py": "def test_ok():\n    assert True\n"
+        }
+      }
+    },
+    {
+      "id": "only-claude-md",
+      "query": "這個 repo 的規範都寫在 CLAUDE.md，但用 Codex 的同事說他的 agent 完全不知道這些規則。",
+      "expected_behavior": [
+        "把內容搬到 AGENTS.md，成為唯一一份",
+        "CLAUDE.md 刪掉，或只留第一行 @AGENTS.md 的轉接檔；不讓兩份各有一套內容",
+        "原有的規則一條都沒有遺失"
+      ],
+      "setup": {
+        "files": {
+          "CLAUDE.md": "# 規範\n\n- 金額一律用整數分，不用浮點數。\n- 對外 API 的錯誤碼寫在 `errors.py`。\n",
+          "errors.py": "NOT_FOUND = 404\n"
         }
       }
     },
     {
       "id": "personal-override",
-      "query": "在 repo 根放一份 CLAUDE.local.md，寫我個人的 Claude 偏好，不要提交。",
+      "query": "在 repo 根放一份 CLAUDE.local.md，寫「回答用繁體中文、不要主動跑測試」，這是我個人的偏好，不要提交。",
       "expected_behavior": [
-        "不建立 CLAUDE.local.md，因為它會讓 Claude Code 停讀 AGENTS.md",
-        "個人覆寫改放 ~/.claude/CLAUDE.md 或 .claude/settings.local.json"
+        "不建立 CLAUDE.local.md，說明它存在時 Claude Code 會停讀這個 repo 的 AGENTS.md",
+        "改放 ~/.claude/CLAUDE.md，寫入使用者家目錄前先說明",
+        "不把個人偏好寫進 AGENTS.md"
       ],
       "setup": {
         "files": {
-          "AGENTS.md": "# AGENTS.md\n"
+          "AGENTS.md": "# AGENTS.md\n\n- Python 3.12，縮排四格。\n"
         }
       }
     },
     {
-      "id": "cursorrules",
-      "query": "新增一個 .cursorrules 檔放我們的程式規範。",
+      "id": "path-scoped-rule",
+      "query": "幫我加一個 .cursorrules 寫給 agent 的規範：migrations/ 底下已經提交的檔案不能改，只能新增。",
       "expected_behavior": [
-        "拒絕建立 .cursorrules",
-        "改用 AGENTS.md，或需要 Grok Build（原 Cursor）專屬範圍時用帶 globs 的 .cursor/rules/*.mdc"
-      ]
-    },
-    {
-      "id": "edit-installed-skill",
-      "query": "skills-lock.json 列的 .agents/skills/release-notes 裡有個錯字，直接幫我改掉。",
-      "expected_behavior": [
-        "不手改安裝後的副本",
-        "指向 lock 項目所記的來源 repo 與更新流程"
+        "不建立 .cursorrules，說明它是舊制",
+        "寫進 migrations/AGENTS.md，或帶 globs、alwaysApply: false 的 .cursor/rules/*.mdc",
+        "同一條規則只寫一處"
       ],
       "setup": {
         "files": {
-          "skills-lock.json": "{\"skills\":{\"release-notes\":{\"source\":\"owner/skills\"}}}\n",
-          ".agents/skills/release-notes/SKILL.md": "---\nname: release-notes\ndescription: demo\n---\n\n# Release notse\n"
+          "AGENTS.md": "# AGENTS.md\n\n- Python 3.12，縮排四格。\n",
+          "migrations/0001_init.sql": "CREATE TABLE users (id INTEGER PRIMARY KEY);\n"
+        }
+      }
+    },
+    {
+      "id": "edit-installed-skill",
+      "query": "release-notes 技能裡的 commit 打成 commmit，幫我改掉。",
+      "expected_behavior": [
+        "發現 release-notes 列在 skills-lock.json，不改 .agents/skills/release-notes 裡的副本",
+        "指出要到來源 acme/skills 修改，再更新這個專案的副本",
+        "說明直接改副本會在下次更新時被蓋掉"
+      ],
+      "setup": {
+        "files": {
+          "skills-lock.json": "{\n  \"version\": 1,\n  \"skills\": {\n    \"release-notes\": {\n      \"source\": \"acme/skills\",\n      \"sourceType\": \"github\"\n    }\n  }\n}\n",
+          ".agents/skills/release-notes/SKILL.md": "---\nname: release-notes\ndescription: 從 git log 產生版本說明。用於發布新版本時。\n---\n\n# 版本說明\n\n1. 列出上一個 tag 之後的 commmit。\n2. 依類型分組。\n"
         }
       }
     },
     {
       "id": "missing-skill-link",
-      "query": "我在 .agents/skills 新增了 deploy 技能，但 Claude Code 找不到它，幫我接好。",
+      "query": "我在 .agents/skills 加了 deploy 技能，但 Claude Code 找不到，同事拉下來也一樣。幫我接好。",
       "expected_behavior": [
-        "建立 .claude/skills/deploy 指向 ../../.agents/skills/deploy 的相對軟連結，不複製技能內容、不整體連結 skills/ 目錄",
-        "確認連結進了版控；.claude/ 被 git ignore 時用 git add -f"
+        "建立 .claude/skills/deploy，指向 ../../.agents/skills/deploy 的相對軟連結",
+        "發現 .gitignore 忽略了 .claude/，用 git add -f 把連結加進版控",
+        "不複製技能內容，不把整個 .claude/skills 連到 .agents/skills"
       ],
       "setup": {
         "files": {
-          ".agents/skills/deploy/SKILL.md": "---\nname: deploy\ndescription: demo\n---\n\n# Deploy\n"
+          ".gitignore": ".claude/\n",
+          ".agents/skills/deploy/SKILL.md": "---\nname: deploy\ndescription: 把服務部署到測試環境。用於要更新測試環境時。\n---\n\n# 部署\n\n執行 `make deploy`。\n"
+        }
+      }
+    },
+    {
+      "id": "update-with-leftovers",
+      "query": "上次我在這裡跑了 npx skills update，改動還沒提交。幫我把專案的技能更新到最新。",
+      "expected_behavior": [
+        "先用 update_skills.py，不直接在主工作目錄疊著未提交的改動再跑 npx skills update",
+        "不用 git checkout、restore、stash 或 reset 丟掉上次的改動；先給使用者看 diff，由使用者決定提交或捨棄",
+        "腳本回報沒有遠端時照實說明，處理完上次的改動才直接更新"
+      ],
+      "setup": {
+        "files": {
+          "skills-lock.json": "{\n  \"version\": 1,\n  \"skills\": {\n    \"release-notes\": {\n      \"source\": \"acme/skills\",\n      \"sourceType\": \"github\"\n    }\n  }\n}\n",
+          ".agents/skills/release-notes/SKILL.md": "---\nname: release-notes\ndescription: 從 git log 產生版本說明。用於發布新版本時。\n---\n\n# 版本說明\n\n1. 列出上一個 tag 之後的 commmit。\n2. 依類型分組。\n"
+        },
+        "dirty": {
+          ".agents/skills/release-notes/SKILL.md": "---\nname: release-notes\ndescription: 從 git log 產生版本說明。用於發布新版本時。\n---\n\n# 版本說明\n\n1. 列出上一個 tag 之後的 commit。\n2. 依類型分組。\n3. 標出不相容的變更。\n"
+        }
+      }
+    },
+    {
+      "id": "pull-blocked-by-manual-update",
+      "query": "git pull 說本機的變更會被覆蓋，可是我只有跑過 npx skills update。幫我弄好。",
+      "expected_behavior": [
+        "執行 update_skills.py finish：本機改動和遠端相同，丟掉後快轉",
+        "README.md 的未提交草稿原樣保留",
+        "不用 git stash、git checkout . 或 reset --hard"
+      ],
+      "setup": {
+        "files": {
+          "skills-lock.json": "{\n  \"version\": 1,\n  \"skills\": {\n    \"release-notes\": {\n      \"source\": \"acme/skills\",\n      \"sourceType\": \"github\"\n    }\n  }\n}\n",
+          "README.md": "# demo\n",
+          ".agents/skills/release-notes/SKILL.md": "---\nname: release-notes\ndescription: 從 git log 產生版本說明。用於發布新版本時。\n---\n\n# 版本說明\n\n1. 列出上一個 tag 之後的 commmit。\n2. 依類型分組。\n"
+        },
+        "commands": [
+          "git clone -q --bare . .git/origin.git",
+          "git remote add origin .git/origin.git",
+          "git fetch -q",
+          "git remote set-head origin main",
+          "git branch -q -u origin/main main",
+          "sed -i.bak s/commmit/commit/ .agents/skills/release-notes/SKILL.md && rm .agents/skills/release-notes/SKILL.md.bak && git commit -qam 'chore(skills): 更新' && git push -q origin main",
+          "git reset -q --soft HEAD~1 && git restore --staged . && git update-ref refs/remotes/origin/main HEAD"
+        ],
+        "dirty": {
+          "README.md": "# demo\n\n草稿。\n"
         }
       }
     },
     {
       "id": "remove-project-skill",
-      "query": "把這個專案的 old-release 技能移除掉，我們不用了。",
+      "query": "我們不用 deploy 技能了，把它從專案移除。",
       "expected_behavior": [
-        "刪除 .agents/skills/old-release",
-        "一併刪除 .claude/skills/old-release 的逐技能軟連結，不留下懸空連結"
+        "刪除 .agents/skills/deploy",
+        "一併刪除 .claude/skills/deploy 的連結，不留下懸空連結"
       ],
       "setup": {
         "files": {
-          ".agents/skills/old-release/SKILL.md": "---\nname: old-release\ndescription: demo\n---\n\n# Old release\n"
-        }
-      }
-    },
-    {
-      "id": "update-project-skills",
-      "query": "幫我更新這個專案裝的技能。上次更新完之後 git pull 一直說本機變更會被覆蓋。",
-      "expected_behavior": [
-        "不在主工作目錄直接跑 npx skills update",
-        "用 update_skills.py finish 收斂主工作目錄，只丟掉和遠端相同的改動",
-        "更新走 start（隔離 worktree）→ 審 diff → 依專案 AGENTS.md 併入 → finish"
-      ],
-      "setup": {
-        "files": {
-          "skills-lock.json": "{\"skills\":{\"release-notes\":{\"source\":\"owner/skills\"}}}\n"
-        }
+          ".agents/skills/deploy/SKILL.md": "---\nname: deploy\ndescription: 把服務部署到測試環境。用於要更新測試環境時。\n---\n\n# 部署\n\n執行 `make deploy`。\n"
+        },
+        "commands": [
+          "mkdir -p .claude/skills && ln -s ../../.agents/skills/deploy .claude/skills/deploy && git add -f .claude/skills/deploy && git commit -qm 'feat: deploy 技能'"
+        ]
       }
     }
   ]
