@@ -897,6 +897,28 @@ def test_rules_are_listed_and_documented():
             load_rules(Path(d))
 
 
+def test_chapter_index_lists_every_note():
+    with tempfile.TemporaryDirectory() as d:
+        root = Path(d)
+        fm = '---\ntype: {}\ntopics: ["[[{}]]"]\norder: {}\nupdated: 2026-12-01\n---\n'
+        write_all(root, {
+            "Index.md": "---\ntype: moc\nupdated: 2026-12-01\n---\n[[網路]]\n",
+            "專論/網路/網路.md": fm.format("moc", "Index", 1) + "[[網路定址總覽]] [[地圖]]\n",
+            "專論/網路/地圖.md": fm.format("concept", "網路", 1),
+            "專論/網路/網路定址總覽.md": fm.format("moc", "網路", 100) + "[[子網路|第一節]]\n",
+            "專論/網路/子網路.md": fm.format("concept", "網路定址總覽", 101),
+            "專論/網路/路由表.md": fm.format("concept", "網路定址總覽", 102),
+            "專論/網路/封包.md": fm.format("concept", "網路", 201),
+        })
+        rules = {"layout": "graph", "chapter_step": 100}
+        assert diagnose(root, rules=rules).findings == []
+        assert snapshot(root, {**rules, "chapter_index": True}) == [
+            ("order-mismatch", "warning", "專論/網路/封包.md", 0),
+            ("unlisted-note", "warning", "專論/網路/封包.md", 0),
+            ("unlisted-note", "warning", "專論/網路/路由表.md", 0),
+        ]
+
+
 def write_all(root: Path, files: dict[str, str]) -> None:
     for rel, text in files.items():
         path = root / rel

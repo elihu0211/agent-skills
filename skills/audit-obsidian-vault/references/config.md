@@ -70,6 +70,7 @@
 | `order_key` | 字串 | 閱讀順序欄位，預設 `"order"` |
 | `chapter_step` | 整數或 `null` | 章號步長，如 `100`；`null` 與 `0` 不查，負數是用法錯誤 |
 | `chapter_name_pattern` | 字串 | 章入口檔名（不含 `.md`）的正規式，完整比對；`{topic}` 代入主題資料夾名。需要同時設 `chapter_step` |
+| `chapter_index` | 布林 | 父 MOC 連到每一篇子筆記；同時設 `chapter_step` 時，帶章內序號的筆記不直接掛在主題 MOC 下 |
 
 ## 範例
 
@@ -103,6 +104,7 @@ graph 版面，章號以 100 為步長：
   "forbid_topic_tag": true,
   "tail_sections": ["待確認事項", "參考來源"],
   "chapter_step": 100,
-  "chapter_name_pattern": "{topic} .+總覽"
+  "chapter_name_pattern": "{topic} .+總覽",
+  "chapter_index": true
 }
 ```

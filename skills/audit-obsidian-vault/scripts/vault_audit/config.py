@@ -58,6 +58,7 @@ OPTIONS: dict[str, tuple[str | tuple[str, ...], Any]] = {
     "order_key": ("str", "order"),
     "chapter_step": ("int|null", None),
     "chapter_name_pattern": ("str", ""),
+    "chapter_index": ("bool", False),
 }
 CONFIG_SCHEMA = {key: kind for key, (kind, _) in OPTIONS.items()}
 DEFAULTS = {key: default for key, (_, default) in OPTIONS.items()}

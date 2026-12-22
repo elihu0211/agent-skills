@@ -79,8 +79,11 @@ def graph_findings(vault: Vault, rule: dict[str, Any]) -> tuple[list[AuditFindin
             banned = {note.path.parts[-2].casefold(), "moc"}
             if repeated := [t for t in note.values("tags") if t.casefold() in banned]:
                 findings.append(warning("topic-tag", note.rel, f"tags 重複主題名或 moc：{'、'.join(repeated)}"))
+    children = _children_by_moc(graph)
+    if rule["chapter_index"]:
+        findings.extend(_unlisted_findings(graph, children))
     if rule["chapter_step"]:
-        findings.extend(_order_findings(graph))
+        findings.extend(_order_findings(graph, children))
     return findings, {"mocs": len(graph.mocs)}
 
 
@@ -159,23 +162,41 @@ def _lead_findings(graph: Graph, note: Note) -> Iterator[AuditFinding]:
     yield warning("lead-link", note.rel, f"首段{got}，應先連回 topics 第一項 [[{first.target}]]", line)
 
 
-def _order_findings(graph: Graph) -> Iterator[AuditFinding]:
-    """以 topics 第一項歸到父 MOC：章入口的順序是步長倍數、子筆記落在章號區間、同一父 MOC 下不重號。"""
+def _children_by_moc(graph: Graph) -> dict[str, list[str]]:
+    """以 topics 第一項把筆記歸到父 MOC；總入口底下的主題各自獨立，不算。"""
     children: dict[str, list[str]] = defaultdict(list)
     for note in graph.members:
         first = next(iter(graph.topics[note.rel]), None)
-        if first and first.hits and len(first.hits) == 1 and first.hits[0] in graph.mocs:
+        if first and first.hits and len(first.hits) == 1 and first.hits[0] in graph.mocs - {graph.index}:
             children[first.hits[0]].append(note.rel)
-    key = graph.rule["order_key"]
+    return {parent: sorted(kids) for parent, kids in sorted(children.items())}
+
+
+def _unlisted_findings(graph: Graph, children: dict[str, list[str]]) -> Iterator[AuditFinding]:
+    """父 MOC 要連到每一篇子筆記：Bases 查詢結果不算連結，圖譜與反向連結都看不到。"""
+    for parent, kids in children.items():
+        moc = graph.vault.by_rel[parent]
+        listed = {graph.vault.only_note(target, parent) for _, target in moc.links}
+        for kid in kids:
+            if kid not in listed:
+                yield warning("unlisted-note", kid, f"所屬 MOC {moc.path.stem} 沒有連到這篇")
+
+
+def _order_findings(graph: Graph, children: dict[str, list[str]]) -> Iterator[AuditFinding]:
+    """章入口的順序是步長倍數、子筆記落在章號區間、同一父 MOC 下不重號。"""
+    key, step = graph.rule["order_key"], graph.rule["chapter_step"]
     orders = {note.rel: int(text) for note in graph.vault.notes if INTEGER.match(text := note.scalar(key))}
-    for parent, kids in sorted(children.items()):
-        if parent == graph.index:
-            continue
+    for parent, kids in children.items():
         if not graph.is_topic_moc(parent):
-            yield from _chapter_findings(graph, parent, sorted(kids), orders)
+            yield from _chapter_findings(graph, parent, kids, orders)
+        elif graph.rule["chapter_index"]:
+            for kid in kids:
+                if (order := orders.get(kid, 0)) > step and order % step:
+                    opener = order // step * step
+                    yield warning("order-mismatch", kid, f"{key}: {order} 屬於第 {opener} 號章，topics 第一項須為那一章的入口")
         name = graph.vault.by_rel[parent].path.stem
         seen: dict[int, str] = {}
-        for kid in sorted(kids):
+        for kid in kids:
             order = orders.get(kid)
             if order in seen:
                 yield warning("order-mismatch", kid, f"{key}: {order} 與 {seen[order]} 重複（同屬 {name}）")

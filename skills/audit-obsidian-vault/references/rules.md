@@ -78,6 +78,7 @@ Index.md                    總入口
 | `lead-link` | 警告 | H1 後第一段的第一個 wikilink 指向 `topics` 第一項；H1 後緊接標題或程式碼區塊視為沒有首段 | `lead_links_topic` |
 | `topic-tag` | 警告 | `tags` 不重複主題資料夾名或 `moc` | `forbid_topic_tag` |
 | `order-mismatch` | 警告 | 閱讀順序與章號一致（見下） | `chapter_step` |
+| `unlisted-note` | 警告 | 所屬 MOC 的內文連到這篇；Bases 的查詢結果不算連結 | `chapter_index` |
 | `chapter-name` | 警告 | 章入口的檔名符合規則 | `chapter_name_pattern` |
 
 主題 MOC 是檔名與所在資料夾同名的 MOC：`<分區>/[分類/]<主題>/<主題>.md`。
@@ -86,7 +87,7 @@ Index.md                    總入口
 
 - 總入口與主題 MOC 以外的父 MOC 是章入口，順序值是步長的倍數；子筆記落在 `章號+1` 到 `章號+步長−1`。
 - 同一父 MOC 的子筆記不重號；總入口底下不比。
-- 直接掛在主題 MOC 下的筆記只比重號，不比區間。
+- 直接掛在主題 MOC 下的筆記只比重號；設了 `chapter_index` 時，順序值大於步長的還須是步長倍數，否則就是缺了那一章的入口。
 
 ## 連結怎麼解析
 

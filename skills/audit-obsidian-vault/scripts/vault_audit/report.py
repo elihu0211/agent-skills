@@ -66,6 +66,7 @@ RULES = (
     Rule("missing-section", "缺必有章節", None, ("required_sections",)),
     Rule("section-order", "結尾章節順序不符", None, ("tail_sections",)),
     Rule("order-mismatch", "閱讀順序與章入口不符", GRAPH, ("chapter_step",)),
+    Rule("unlisted-note", "所屬 MOC 沒有列出的筆記", GRAPH, ("chapter_index",)),
     Rule("chapter-name", "章入口檔名不符", GRAPH, ("chapter_name_pattern",)),
 )
 COUNT_LABELS = {"mocs": "MOC {} 篇", "themes": "主題 {} 個", "areas": "分區 {} 個"}
