@@ -26,7 +26,6 @@ from typing import Any
 from pptx.dml.color import RGBColor
 from pptx.enum.shapes import MSO_SHAPE
 from pptx.enum.text import MSO_ANCHOR, PP_ALIGN
-from pptx.util import Pt
 
 from ..design import EDGE_KINDS
 from ..draw import (
@@ -48,6 +47,7 @@ from ..outline import md_edges, md_parts, md_table
 from ..schema import BOOL, INT, NUM, SCALAR, STR, STRS
 from ..spec import KINDS, SEMANTIC, SpecError, as_lines
 from ..theme import Theme
+from ..units import Pt, adjustment
 from . import _fields
 from ._arch_edges import SIDES, draw_wire, through, wires
 from ._arch_layout import (
@@ -228,13 +228,13 @@ def _draw_silhouette(t: Theme, slide: Any, nd: Mapping[str, Any], box: Rect, tex
     text_w, left, head = silhouette_frame(t, nd, nw, nh)
     if shape == "roof":
         sh = outline(t, slide, MSO_SHAPE.TRAPEZOID, nx, ny, nw, nh, kind)
-        sh.adjustments[0] = left / min(nw, nh)  # 梯形的斜邊內縮 = 調整值 × 短邊
+        sh.adjustments[0] = adjustment(left / min(nw, nh))  # 梯形的斜邊內縮 = 調整值 × 短邊
         ty, th = ny, nh
     else:
         down = shape == "arrow-down"
         sh = outline(t, slide, MSO_SHAPE.DOWN_ARROW if down else MSO_SHAPE.UP_ARROW, nx, ny, nw, nh, kind)
-        sh.adjustments[0] = t.diagram.arrow_shaft
-        sh.adjustments[1] = head / min(nw, nh)  # 頭部長度 = 調整值 × 短邊
+        sh.adjustments[0] = adjustment(t.diagram.arrow_shaft)
+        sh.adjustments[1] = adjustment(head / min(nw, nh))  # 頭部長度 = 調整值 × 短邊
         ty, th = (ny, nh - head) if down else (ny + head, nh - head)
     need = card_text_height(t, text_w, pad_x=t.diagram.shape_pad, **text)
     if need > th + _OVERLAP_TOL:

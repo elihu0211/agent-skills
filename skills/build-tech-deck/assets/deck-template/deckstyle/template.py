@@ -29,10 +29,10 @@ from lxml import etree
 from pptx import Presentation
 from pptx.opc.constants import RELATIONSHIP_TYPE as RT
 from pptx.presentation import Presentation as PresentationType
-from pptx.util import Inches
 
 from .brand import Typeface
 from .theme import Theme
+from .units import Inches, Pt
 
 NS = {
     "a": "http://schemas.openxmlformats.org/drawingml/2006/main",
@@ -58,10 +58,6 @@ IDX_BODY = 1  # 「標題與內容」版面的內文
 IDX_FTR, IDX_SLDNUM = 11, 12  # 頁尾文字與頁碼（版面上的 placeholder idx，頁面上沿用）
 
 
-def _emu(inches: float) -> int:
-    return round(inches * 914400)
-
-
 def _fill(color: str | None) -> str:
     """純色填滿；文字色寫 None 就用主題的 tx1（＝品牌 foreground）。"""
     clr = f'<a:srgbClr val="{color}"/>' if color else '<a:schemeClr val="tx1"/>'
@@ -83,14 +79,14 @@ def _lvl(
     spc: float = 0,
 ) -> str:
     """一個層級的段落與字元預設（`a:lvlNpPr`）。bullet 是項目符號字元，None 表示無符號。"""
-    lnspc = f'<a:lnSpc><a:spcPct val="{int(line * 1000)}"/></a:lnSpc>' if line else ""
+    lnspc = f'<a:lnSpc><a:spcPct val="{round(line * 1000)}"/></a:lnSpc>' if line else ""
     bu = f'<a:buFont typeface="+mj-lt"/><a:buChar char="{bullet}"/>' if bullet else "<a:buNone/>"
-    marl = _emu(indent_in) if bullet else 0
-    extra = f' spc="{int(spc * 100)}"' if spc else ""
+    marl = Inches(indent_in) if bullet else 0
+    extra = f' spc="{round(spc * 100)}"' if spc else ""
     return (
         f'<a:lvl{n}pPr marL="{marl}" indent="{-marl}" algn="{algn}">{lnspc}'
-        f'<a:spcBef><a:spcPts val="{int(before_pt * 100)}"/></a:spcBef>{bu}'
-        f'<a:defRPr sz="{int(sz * 100)}" b="{int(bold)}" kern="1200"{extra}>{_fill(color)}'
+        f'<a:spcBef><a:spcPts val="{round(before_pt * 100)}"/></a:spcBef>{bu}'
+        f'<a:defRPr sz="{round(sz * 100)}" b="{int(bold)}" kern="1200"{extra}>{_fill(color)}'
         f'<a:latin typeface="+{font}-lt"/><a:ea typeface="+{font}-ea"/><a:cs typeface="+{font}-cs"/></a:defRPr></a:lvl{n}pPr>'
     )
 
@@ -101,7 +97,7 @@ def _pct(t: Theme, line_height: float) -> int:
 
 
 def _xfrm(x: float, y: float, w: float, h: float) -> str:
-    return f'<a:xfrm><a:off x="{_emu(x)}" y="{_emu(y)}"/><a:ext cx="{_emu(w)}" cy="{_emu(h)}"/></a:xfrm>'
+    return f'<a:xfrm><a:off x="{Inches(x)}" y="{Inches(y)}"/><a:ext cx="{Inches(w)}" cy="{Inches(h)}"/></a:xfrm>'
 
 
 _BODY_PR = (
@@ -182,7 +178,7 @@ def _fmt_scheme(t: Theme, name: str) -> str:
     """
     solid = '<a:solidFill><a:schemeClr val="phClr"/></a:solidFill>'
     lines = "".join(
-        f'<a:ln w="{int(w * 12700)}" cap="flat" cmpd="sng" algn="ctr">{solid}<a:prstDash val="solid"/></a:ln>'
+        f'<a:ln w="{Pt(w)}" cap="flat" cmpd="sng" algn="ctr">{solid}<a:prstDash val="solid"/></a:ln>'
         for w in (t.line_hair, t.line_normal, t.line_strong)
     )
     flat = "<a:effectStyle><a:effectLst/></a:effectStyle>"

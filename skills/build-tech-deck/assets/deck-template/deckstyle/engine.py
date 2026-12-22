@@ -17,7 +17,6 @@ from xml.sax.saxutils import escape
 
 from lxml import etree
 from pptx.oxml import parse_xml
-from pptx.util import Inches
 
 from . import config, mathfont, template
 from . import cover as cover_figure
@@ -26,6 +25,7 @@ from .blocks import REGISTRY, Context, floor_height, planned_height
 from .draw import text_box
 from .spec import SpecError, slides_of, validate
 from .theme import Theme
+from .units import Inches
 
 __all__ = ["Deck", "SpecError", "build", "render"]
 

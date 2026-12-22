@@ -23,10 +23,11 @@ from typing import Any
 from pptx import Presentation
 from pptx.enum.shapes import MSO_SHAPE_TYPE, PP_PLACEHOLDER
 from pptx.enum.text import MSO_ANCHOR, PP_ALIGN
-from pptx.util import Emu, Inches
+from pptx.util import Emu
 
 from . import design
 from .measure import FIELDS, REFLOW, char_em
+from .units import Inches
 
 DEFAULT_PT = 18.0  # run 沒指定字級時的預設
 _DEFAULT_MARGIN = Emu(91440)  # 文字框沒指定邊距時，PowerPoint 的預設 0.1 英吋

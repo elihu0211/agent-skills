@@ -6,13 +6,13 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 from pptx.enum.text import PP_ALIGN
-from pptx.util import Inches, Pt
 
 from ..draw import plain_box, runs
 from ..measure import REFLOW, line_height, wrap_count
 from ..schema import NUM, STRS
 from ..spec import SpecError, as_lines
 from ..theme import Theme
+from ..units import Inches, Pt
 from ._base import Block, Context
 
 _REF_HANG = 0.40  # 懸掛縮排（英吋）：續行比首行內縮這麼多

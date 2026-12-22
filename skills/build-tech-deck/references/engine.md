@@ -20,6 +20,7 @@
 | `design.py`、`design.yml` | 設計參數與它的型別；加一節就是加一個 dataclass、`Design` 的欄位與 yml 的內容 |
 | `theme.py` | 品牌加設計參數組成不可變的 `Theme` |
 | `draw.py`、`measure.py` | 繪圖原語；估算與實量字寬 |
+| `units.py` | 英吋、點與形狀調整值換成檔案裡的整數，四捨五入；引擎不用 `pptx.util` 的 `Inches`、`Pt`，它們會截斷，算式重排就差 1 EMU，交付檔被判過期 |
 | `flowlayout.py` | 流程圖的分層、排序、座標與繞線，不碰 PPTX；方框與線段重疊的判斷也在這裡，圖解與散佈圖共用 |
 | `blocks/` | 每種區塊一個模組；`REGISTRY` 收齊。`_base.py` 是 `Block`、`Context`、卡片欄與徽章避讓，`_plot.py` 是統計圖共用的版面與軸，`_arch_layout.py`、`_arch_edges.py`、`_fields.py` 屬於 `arch-graph` |
 | `template.py`、`cover.py`、`legend.py` | PPTX 範本；分割封面的架構縮影；每頁的圖例 |

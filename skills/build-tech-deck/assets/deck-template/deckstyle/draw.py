@@ -15,12 +15,12 @@ from pptx.enum.dml import MSO_LINE
 from pptx.enum.shapes import MSO_CONNECTOR, MSO_SHAPE
 from pptx.enum.text import MSO_ANCHOR, PP_ALIGN
 from pptx.oxml.ns import qn
-from pptx.util import Inches, Pt
 
 from ._brand_common import contrast_ratio
 from .measure import line_height, text_em, wrap_count
 from .spec import SEMANTIC, SpecError, as_lines
 from .theme import Theme
+from .units import Inches, Pt, adjustment
 
 # ---- 文字 ----
 
@@ -225,7 +225,7 @@ def _rounded(
 ) -> Any:
     """圓角矩形：半徑取自設計參數（design.yml 的 geometry.radius-pt）。"""
     sh = _shape(slide, MSO_SHAPE.ROUNDED_RECTANGLE, x, y, w, h, fill, line_color, weight, dash=dash)
-    sh.adjustments[0] = min(0.5, t.radius_pt / 72.0 / max(0.01, min(w, h)))
+    sh.adjustments[0] = adjustment(min(0.5, t.radius_pt / 72.0 / max(0.01, min(w, h))))
     return sh
 
 
@@ -481,7 +481,7 @@ def note(
     p0.line_spacing = t.type.title_spacing
     bw, bh, cut = badge_reserve(t, badge, tfs) if badge else (0.0, 0.0, 0.0)
     if badge:
-        p0._p.get_or_add_pPr().set("marR", str(int(Inches(cut))))  # 標題段右側讓出徽章，內文段不受影響
+        p0._p.get_or_add_pPr().set("marR", str(Inches(cut)))  # 標題段右側讓出徽章，內文段不受影響
     runs(t, p0, it["title"], tfs, t.ink, bold=True)
     for i, item in enumerate(items):
         p = tf.add_paragraph()
