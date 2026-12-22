@@ -66,11 +66,13 @@ def _has_direct_push(root: Path) -> bool:
 
 
 def _allow_direct_push(repo: Path, project_root: Path) -> bool:
-    """repo 自己的設定；指令指到別的 repo（`git -C`、`cd`）時，不套用目前專案的設定。"""
+    """目前專案宣告了才放行；指令指到別的 repo（`git -C`、`cd`）時，那個 repo 也要宣告。"""
     if os.environ.get("PR_ALLOW_DIRECT_PUSH") == "1":
         return True
+    if not _has_direct_push(project_root):
+        return False
     common = ("rev-parse", "--path-format=absolute", "--git-common-dir")
-    if _has_direct_push(project_root) and _git(repo, *common) == _git(project_root, *common):
+    if _git(repo, *common) == _git(project_root, *common):
         return True
     top = _git(repo, "rev-parse", "--show-toplevel")
     return bool(top) and _has_direct_push(Path(top))
