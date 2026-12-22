@@ -16,10 +16,6 @@ tags: []
 ## 怎麼運作
 
 ```mermaid
----
-config:
-  look: neo
----
 flowchart LR
   %% 填：換成實際機制；互動改用 sequenceDiagram、狀態改用 stateDiagram-v2、資料關係改用 erDiagram
   given["已知什麼"] --> decide["怎麼判斷或轉換"] --> outcome["得到什麼"]

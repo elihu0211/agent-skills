@@ -17,10 +17,6 @@ tags: []
 ## 全貌
 
 ```mermaid
----
-config:
-  look: neo
----
 flowchart LR
   %% 填：換成本主題的主要部分與實際關係
   source["從哪裡來"] --> topic["本主題處理什麼"] --> result["交出什麼"]

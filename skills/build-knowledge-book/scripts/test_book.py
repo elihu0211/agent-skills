@@ -153,7 +153,7 @@ def test_scaffolded_vault_passes_every_checker():
 
         lint = run(LINT, d, "--all")
         assert lint.returncode == 0, lint.stdout
-        mermaid = run(MERMAID, d, "--require-frontmatter")
+        mermaid = run(MERMAID, d)
         assert mermaid.returncode == 0 and "4 個 Mermaid 區塊" in mermaid.stdout, mermaid.stdout
         audit = run(AUDIT, d, "--strict", "--json", runner=("uv", "run", "--quiet"))
         assert audit.returncode == 0 and json.loads(audit.stdout)["notes"] == 9, audit.stdout + audit.stderr

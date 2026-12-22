@@ -17,7 +17,7 @@
 | 完成一件事 | `guide.md` | `guide` | 操作指南（how-to）：給已有基礎的人，只寫動作與確認方法；不講原理 |
 | 查一個事實 | `reference.md` | `reference` | 參考：中立描述，結構跟著對象本身走；不寫步驟與意見 |
 | 查一個詞 | `glossary.md` | `reference` | 參考的一種：每個術語一句定義，完整說明用連結 |
-| 弄懂為什麼 | `concept.md` | `concept` | 解釋（explanation）：背景、原因與取捨，可以有觀點；不寫步驟 |
+| 弄懂為什麼 | `concept.md` | `concept` | 說明（explanation）：背景、原因與取捨，可以有觀點；不寫步驟 |
 | 從頭讀、找一章 | `moc.md`、`chapter-moc.md` | `moc` | 導覽，Diátaxis 之外的延伸：範圍、順序與連結；不重寫筆記內容 |
 | 知道出過什麼事 | `postmortem.md` | `postmortem` | 事件紀錄，也是延伸：欄位取自 Google SRE 的[事後檢討範例](https://sre.google/sre-book/example-postmortem/)；對事不對人 |
 

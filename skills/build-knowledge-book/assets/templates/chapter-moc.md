@@ -16,10 +16,6 @@ tags: []
 ## 本章流程
 
 ```mermaid
----
-config:
-  look: neo
----
 flowchart LR
   %% 填：換成本章的實際步驟或元件
   input["前一章交來什麼"] --> work["本章處理什麼"] --> output["交給下一章什麼"]
