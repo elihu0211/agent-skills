@@ -1,13 +1,12 @@
 """文件檢查器共用的 Markdown 掃描、設定檔讀取與命令列輸出合約（只用標準函式庫）。
 
-由 repo 的 `scripts/sync.py` 複製成 audit-obsidian-vault、draw-mermaid-diagrams、name-files、
-structure-docs 的 `scripts/_doc_checker.py`；技能執行期只匯入自己目錄內的副本。
+技能裡的 `scripts/_doc_checker.py` 是它的副本，由 repo 的 `scripts/sync.py` 覆寫；技能執行期只匯入自己目錄內的副本。
 
 - 掃描：`fences` 找程式碼圍欄（``` 與 ~~~），`prose_lines` 給出圍欄以外、去掉行內程式碼的行，
   連結檢查才不會把程式碼裡的 `[[ -t 1 ]]` 或範例連結當真。
 - 設定：`load_json_config` 依鍵名與型別驗證 JSON 設定檔；格式錯、鍵名打錯或型別不對都丟 `UsageError`，
   不默默改用預設值。
-- 輸出合約（四支檢查器一致）：文字模式逐筆印到 stdout，`--limit` 只截斷文字；`--json` 印
+- 輸出合約（各檢查器一致）：文字模式逐筆印到 stdout，`--limit` 只截斷文字；`--json` 印
   `{"ok", "count", "findings": [{"rule", "file", "line", "message"}]}`，列出全部；
   結束碼 0 無問題、1 有問題、2 用法或環境錯誤（路徑不存在、設定檔格式錯誤）。
 """
