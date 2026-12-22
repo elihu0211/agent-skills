@@ -1,6 +1,6 @@
 # 示範：層帶模式的多欄對照。兩欄共用同一組層，比較兩套系統的同一個功能各由誰負責。
 # 事實：以 RFC Editor 的標準原文核對（2026-12-22）：HTTP 語意 RFC 9110；HTTP/2 RFC 9113（§9.2 要求 TLS 1.2 以上，
-# §1 說明不處理 TCP 的隊頭阻塞）；HTTP/3 RFC 9114（§2 每組請求回應用一條 QUIC 串流、以 QPACK 取代 HPACK）；
+# §1 說明不處理 TCP 的隊頭阻塞）；HTTP/3 RFC 9114（§4.1 一條串流只送一個請求與它的回應、§2 以 QPACK 取代 HPACK）；
 # HPACK RFC 7541；QPACK RFC 9204；QUIC RFC 9000、9001（TLS 1.3）、9002（遺失偵測與壅塞控制）；TCP RFC 9293；UDP RFC 768。
 title: HTTP/2 與 HTTP/3 的分工
 subtitle: （同一套 HTTP 語意，往下每一層由誰負責）
@@ -28,7 +28,7 @@ bands:
     en: Multiplexing
     cells:
       - [[HTTP/2 串流, 多個請求共用一條 TCP 連線, RFC 9113]]
-      - [[QUIC 串流, 每組請求與回應各用一條, RFC 9000]]
+      - [[QUIC 串流, 每組請求與回應各用一條, RFC 9114]]
   - color: yellow
     name: 加密
     en: Encryption

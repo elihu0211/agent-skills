@@ -23,7 +23,7 @@ metadata:
 ## 步驟
 
 1. **決定圖表類型與閱讀方向**：依訊息結構選型（系統分層用 `flowchart`、呼叫流程用 `sequenceDiagram`、資料表關聯用 `erDiagram`、生命週期用 `stateDiagram-v2`、物件關係用 `classDiagram`），從 patterns.md 最接近的範本改起。完成：每張圖的類型與主軸方向已定。
-2. **顏色與外觀交給閱讀器**：不寫 `theme`、`themeVariables` 與 `look`；只有間距要調時才在頂端加 `---`／`config:` 的 YAML frontmatter。完成：圖裡沒有主題設定，也沒有填色與字色。
+2. **顏色與外觀交給閱讀器**：不寫 `theme`、`themeVariables` 與 `look`；只有間距要調時才在頂端加 `---`／`config:` 的 YAML frontmatter。既有 `.qmd` 裡的 `look: neo` 要拿掉：Quarto 1.11.9 內建的 Mermaid 11.12.0 會把線畫得碰不到箭頭（2026-12-22 編譯確認），lint 不擋這一項。完成：圖裡沒有主題設定，也沒有填色與字色。
 3. **每個 `subgraph` 加上 ID、透明底與語意邊框**：寫成 `subgraph <id>["標題"]`，並配對 `style <id> fill:transparent,stroke:<語意色>,stroke-width:1.5px`。完成：每個 `subgraph` 都能用 ID 指名，且底色透明。
 4. **執行離線驗證腳本**：`python3 <技能目錄>/scripts/lint_mermaid.py <檔案或目錄>`（亦可用 `uv run`）；有 `mmdc` 就加 `--check-mmdc --check-layout` 確認畫得出來、大小讀得了。完成：結束碼 `0`。
 5. **Obsidian 知識庫改用 Pele 驗證**：加 `--check-pele <版本>`，`mmdc` 或 GitHub 畫得出來不代表 Obsidian 畫得出來。版本寫進專案的守門設定，升級 Obsidian 後一併改。完成：沒有 `pele-syntax`。
