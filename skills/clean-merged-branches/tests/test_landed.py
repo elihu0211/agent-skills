@@ -1,0 +1,208 @@
+"""逐檔判定：什麼情形可以當成「貢獻已完整進預設分支」，什麼情形一定要交給人。"""
+
+from __future__ import annotations
+
+import pytest
+from _git_forge import RemoteBranch
+from conftest import Repo
+from landed import NEEDS_HUMAN, SAFE, PullRequest, judge
+
+DEFAULT = RemoteBranch("origin", "main")
+
+
+def verdict(repo: Repo, branch: str, merge: str, head: str | None = None, **pr: str) -> tuple[str, str]:
+    tip = repo.sha(f"refs/heads/{branch}")
+    mainline = set(repo.git("rev-list", "--first-parent", DEFAULT.ref).split())
+    fields = {"number": "7", "state": "merged", "merge_sha": merge, "head_sha": tip if head is None else head, **pr}
+    return judge(repo.path, tip, PullRequest(**fields), DEFAULT, mainline)
+
+
+def two_parent(repo: Repo, base: str, second: str) -> str:
+    """把 main 現在的內容改成雙親 merge commit 的形狀。"""
+    sha = repo.git("commit-tree", "HEAD^{tree}", "-p", base, "-p", second, "-m", "Merge")
+    repo.git("reset", "-q", "--hard", sha)
+    repo.git("update-ref", DEFAULT.ref, sha)
+    return sha
+
+
+def rename_data(repo: Repo) -> None:
+    (repo.path / "new").mkdir()
+    repo.git("mv", "old/data.yaml", "new/data.yaml")
+
+
+# ---- 可以刪 -----------------------------------------------------------------
+
+
+def test_squash_with_rename_after_main_advanced(repo: Repo) -> None:
+    repo.branch("feat/x")
+    rename_data(repo)
+    repo.commit("rename + change", code_dot_txt="l1\nl2\nl3\n")
+    base = repo.advance(other_dot_txt="unrelated\n")
+    repo.squash("feat/x")
+    assert verdict(repo, "feat/x", two_parent(repo, base, "feat/x"))[0] == SAFE
+
+
+def test_merge_may_bring_more_than_the_branch(repo: Repo) -> None:
+    repo.branch("feat/x")
+    repo.commit("工作", case_dot_txt="a\n")
+    assert verdict(repo, "feat/x", repo.squash("feat/x", case_dot_txt="B\na\n"))[0] == SAFE
+
+
+def test_branch_synced_with_main_after_merge(repo: Repo) -> None:
+    repo.branch("feat/x")
+    head = repo.commit("自己的工作", x_dot_txt="x\n")
+    merge = repo.squash("feat/x")
+    repo.advance(later_dot_txt="別人\n")
+    repo.git("switch", "-q", "feat/x")
+    repo.git("merge", "-q", "main", "-m", "sync")
+    assert verdict(repo, "feat/x", merge, head)[0] == SAFE
+
+
+def test_tip_on_mainline_needs_no_pr(repo: Repo) -> None:
+    repo.advance(other_dot_txt="v1\n")
+    repo.git("branch", "feat/x", "main")
+    repo.advance(other_dot_txt="v2\n")  # 現在的主幹已和 tip 不同，仍然只是主幹的過去
+    assert verdict(repo, "feat/x", "", error="gh 沒登入")[0] == SAFE
+
+
+def test_stacked_branch_after_lower_landed_and_changed(repo: Repo) -> None:
+    repo.branch("feat/lower")
+    repo.commit("下層", lower_dot_txt="lower\n")
+    repo.branch("feat/upper", "feat/lower")
+    repo.commit("上層", upper_dot_txt="upper\n")
+    repo.squash("feat/lower")
+    merge = repo.squash("feat/upper")
+    repo.branch("feat/lost", "feat/upper")
+    repo.commit("從沒進過主幹", lost_dot_txt="lost\n")
+    repo.advance(lower_dot_txt="lower v2\n")
+    assert verdict(repo, "feat/upper", merge)[0] == SAFE
+    # 同樣的形狀，只多一個沒帶進去的檔案：放行條件不能連它一起吃掉
+    got, note = verdict(repo, "feat/lost", merge)
+    assert got == NEEDS_HUMAN and "lost.txt" in note
+
+
+def test_binary_that_landed(repo: Repo) -> None:
+    repo.branch("feat/x")
+    repo.commit("logo", logo_dot_bin=b"\0\1logo")
+    assert verdict(repo, "feat/x", repo.squash("feat/x"))[0] == SAFE
+
+
+# ---- 內容沒有全部進去 ---------------------------------------------------------
+
+
+@pytest.mark.parametrize("content", ["never merged\n", b"\0\1lost", ""])
+def test_work_that_never_landed(repo: Repo, content: str | bytes) -> None:
+    """PR 號稱合併、merge commit 也真的在主幹裡：只有逐檔比對擋得下來。文字、binary、空檔都要認得。"""
+    repo.branch("feat/x")
+    repo.commit("沒進主幹", ghost_dot_txt=content)
+    got, note = verdict(repo, "feat/x", repo.advance(other_dot_txt="別的\n"))
+    assert got == NEEDS_HUMAN and "ghost.txt" in note
+
+
+def test_rename_landed_only_half(repo: Repo) -> None:
+    repo.branch("feat/x")
+    rename_data(repo)
+    repo.commit("rename")
+    moved = (repo.path / "new/data.yaml").read_text()
+    got, note = verdict(repo, "feat/x", repo.advance("只加了新檔，舊檔沒刪", new__data_dot_yaml=moved))
+    assert got == NEEDS_HUMAN and "old/data.yaml" in note
+
+
+def test_ours_merge_makes_tip_an_ancestor_without_its_content(repo: Repo) -> None:
+    repo.branch("feat/x")
+    repo.commit("被丟掉的工作", x_dot_txt="x\n")
+    repo.git("switch", "-q", "main")
+    repo.git("merge", "-q", "-s", "ours", "feat/x", "-m", "ours")
+    repo.git("update-ref", DEFAULT.ref, "main")
+    assert repo.git("merge-base", "--is-ancestor", "feat/x", "main") == ""
+    assert verdict(repo, "feat/x", repo.sha("main"))[0] == NEEDS_HUMAN
+
+
+# ---- 合併之後本機又多了工作 ----------------------------------------------------
+
+
+@pytest.fixture
+def merged(repo: Repo) -> tuple[Repo, str, str]:
+    """feat/x 已 squash 進主幹，目前停在 feat/x；回傳 (repo, merge commit, PR head)。"""
+    repo.branch("feat/x")
+    head = repo.commit("加兩行", code_dot_txt="l1\nl2\nADD-A\nADD-B\n")
+    merge = repo.squash("feat/x")
+    repo.git("switch", "-q", "feat/x")
+    assert verdict(repo, "feat/x", merge, head)[0] == SAFE
+    return repo, merge, head
+
+
+@pytest.mark.parametrize(
+    "files",
+    [
+        {"shot_dot_png": b"\211PNG\0\1"},
+        {"marker_dot_empty": ""},
+        {"code_dot_txt": "l1\nl2\nADD-A\n"},  # 拿掉一行：剩下的增刪行仍是合併內容的子集合
+        {"docs__a_dot_txt": None},
+        {"notes_dot_md": "只在本機\n"},
+    ],
+    ids=["binary", "空檔", "拿掉已合併的一行", "刪檔", "新檔"],
+)
+def test_local_work_after_merge(merged: tuple[Repo, str, str], files: dict) -> None:
+    repo, merge, head = merged
+    repo.commit("只在本機", **files)
+    assert verdict(repo, "feat/x", merge, head)[0] == NEEDS_HUMAN
+
+
+def test_mode_change_after_merge(merged: tuple[Repo, str, str]) -> None:
+    repo, merge, head = merged
+    repo.git("update-index", "--chmod=+x", "docs/a.txt")
+    repo.git("commit", "-qm", "只改權限")
+    assert verdict(repo, "feat/x", merge, head)[0] == NEEDS_HUMAN
+
+
+# ---- PR 資料不足或查不到 -------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("fields", "reason"),
+    [
+        ({"error": "gh auth login"}, "查 PR 失敗：gh auth login"),
+        ({"state": ""}, "查無 PR"),
+        ({"state": "open"}, "open"),
+        ({"state": "closed"}, "closed"),
+        ({"merge_sha": ""}, "merge commit"),
+        ({"head_sha": ""}, "沒有回報 head commit"),
+        ({"head_sha": "f" * 40}, "refs/pull/7/head"),
+        ({"merge_sha": "f" * 40}, "歷史內"),
+    ],
+)
+def test_incomplete_pr_data(merged: tuple[Repo, str, str], fields: dict[str, str], reason: str) -> None:
+    repo, merge, head = merged
+    pr = {"number": "7", "state": "merged", "merge_sha": merge, "head_sha": head, **fields}
+    got, note = judge(repo.path, head, PullRequest(**pr), DEFAULT, set())
+    assert got == NEEDS_HUMAN and reason in note
+
+
+def test_merge_commit_outside_default_branch(repo: Repo) -> None:
+    """合併進別的分支（例如疊層 PR 的下層）不算進預設分支。"""
+    repo.branch("feat/lower")
+    repo.branch("feat/x", "feat/lower")
+    head = repo.commit("工作", x_dot_txt="x\n")
+    repo.git("switch", "-q", "feat/lower")
+    repo.git("merge", "-q", "--squash", "feat/x")
+    got, note = verdict(repo, "feat/x", repo.commit("squash 進 feat/lower"), head)
+    assert got == NEEDS_HUMAN and "歷史內" in note
+
+
+def test_git_failure_is_not_an_empty_diff(merged: tuple[Repo, str, str]) -> None:
+    repo, merge, head = merged
+    blob = repo.sha("refs/heads/feat/x:code.txt")
+    (repo.path / ".git/objects" / blob[:2] / blob[2:]).unlink()
+    got, note = verdict(repo, "feat/x", merge, head)
+    assert got == NEEDS_HUMAN and "git diff 失敗" in note
+
+
+def test_user_diff_settings_do_not_change_the_verdict(merged: tuple[Repo, str, str]) -> None:
+    repo, merge, head = merged
+    repo.git("config", "diff.external", "/usr/bin/true")
+    repo.git("config", "color.ui", "always")
+    repo.git("config", "diff.renames", "copies")
+    assert verdict(repo, "feat/x", merge, head)[0] == SAFE
+    repo.commit("只在本機", code_dot_txt="l1\nl2\nADD-A\nADD-C\n")
+    assert verdict(repo, "feat/x", merge, head)[0] == NEEDS_HUMAN

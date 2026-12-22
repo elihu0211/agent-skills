@@ -1,4 +1,4 @@
-"""shell_cmd 的分段與拆前綴：每一條都是 git 守衛曾經放過、或該放行卻擋下的寫法。"""
+"""shell_cmd 的分段與拆前綴：看得到會執行的指令，而且不把資料當成指令。"""
 
 from __future__ import annotations
 
@@ -77,6 +77,11 @@ def test_segments(line: str, expected: list[Command]) -> None:
         "echo $(( $(git add .) << 1 ))",
         # `((a); b)` 是巢狀子 shell，不是算術
         "x=\"$( ((cat <<'EOF'\na) it's\nEOF\n); true) )\"; git add .",
+        # `$'…'` 可以跳脫單引號，`$"…"` 是雙引號
+        "echo $'it\\'s'; git add .",
+        "$'git' add .",
+        'echo $"$(git add .)"',
+        "git status\r\ngit add .\r\n",
     ],
 )
 def test_unwraps_to_git_add(line: str) -> None:
@@ -86,7 +91,62 @@ def test_unwraps_to_git_add(line: str) -> None:
 @pytest.mark.parametrize(
     "line",
     [
+        "sudo git add .",
+        "sudo -u root -E git add .",
+        "doas -u root git add .",
+        "timeout 5 git add .",
+        "timeout -k 1 --signal KILL 5 git add .",
+        "gtimeout --kill-after=1 5 git add .",
+        "nice -n 5 git add .",
+        "nice -n5 git add .",
+        "stdbuf -oL git add .",
+        "caffeinate -t 5 git add .",
+        "setsid git add .",
+        "builtin command git add .",
+        "command -- git add .",
+        "exec -a name git add .",
+        "/usr/bin/env -u HOME git add .",
+        "env -S 'git add .'",
+        "env -i -S 'FOO=1 git add' .",
+        "env --split-string='git add .'",
+        "rtk git add .",
+        "rtk bypass git add .",
+        "git.exe add .",
+        "echo x | xargs git add .",
+        "echo x | xargs -0 -n 1 -I{} git add .",
+        "find . -name x -exec git add . ;",
+        "find . -execdir git status ';' -exec git add . +",
+        "coproc git add .",
+        "function f { git add .; }",
+        "f() { git add .; }",
+        "trap 'git add .' EXIT",
+        "bash --rcfile f -c 'git add .'",
+        "bash -x -c 'git add .'",
+        "diff <(git add .) y",
+        "tee >(git add .)",
+        # 餵給 shell 的標準輸入
+        "bash <<< 'git add .'",
+        "echo 'git add .' | bash",
+        "echo 'git add .' | sudo sh -s",
+        "if true; then printf 'git add .' | sh; fi",
+        "cat <<'EOF' | bash\ngit add .\nEOF",
+    ],
+)
+def test_unwraps_programs_that_run_another_command(line: str) -> None:
+    assert git("add", ".") in commands(line), commands(line)
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
         "command -v git",
+        "command -pv git add .",
+        "echo x | xargs echo git add .",
+        "echo 'git add .' | grep add",
+        "cat <<< 'git add .'",
+        "bash script.sh 'git add .'",
+        "timeout 5 echo git add .",
+        "find . -name 'git add .'",
         "echo 'git add .'",
         "echo '$(git add .)'",
         "# git add .",
@@ -196,6 +256,14 @@ def test_split_options_clusters() -> None:
         "bash <<EOF\necho '$(git add .)'\nEOF",
         'x="$(cat <<EOF\n$(git add .)\nEOF\n)"',
         "cat <<A <<'B'\n$(git add .)\nA\nliteral\nB",
+        # 結束字只有數字時分不出是不是位移：寧可把內文當成指令
+        "echo a[1<<2\ngit add .\n2",
+        # 漏寫結束行：shell 照樣執行內文裡的命令替換
+        "cat <<EOF\nit's $(git add .)",
+        # 樣式後面的 `)` 不是命令替換的結尾
+        "x=$(case a in a) git add .;; esac)",
+        "x=$(case a in (a) echo;; esac; git add .)",
+        "echo case $(echo in case) && git add .",
     ],
 )
 def test_command_is_seen(line: str) -> None:
@@ -209,9 +277,6 @@ def test_command_is_seen(line: str) -> None:
         "cat <<'EOF'\n$(git add .)\nEOF",
         "cat <<\\EOF\n`git add .`\nEOF",
         "cat <<EOF\ngit add .\n$HOME ${x} $((1 + 2))\nEOF",
-        # 參數位置的 `a[…]` 與 declare 之後的 `<<` 仍是 heredoc
-        "echo a[1<<2\ngit add .\n2",
-        "declare a[1<<2\ngit add .\n2",
     ],
 )
 def test_heredoc_data_stays_data(line: str) -> None:
@@ -276,3 +341,45 @@ def test_has_option_accepts_long_abbreviations() -> None:
     assert has_option(opts, "--force") and has_option(opts, "-d")
     assert not has_option(opts, "--format", "-D")
     assert not has_option([("--force-with-lease", None)], "--force")
+
+
+def test_split_options_abbreviated_long_value_takes_next_argument() -> None:
+    opts, operands = split_options(["--push-opt", "ci.skip", "--dry-run", "origin", "main"], long_values=["--push-option"])
+    assert opts == [("--push-opt", "ci.skip"), ("--dry-run", None)]
+    assert operands == ["origin", "main"]
+
+
+@pytest.mark.parametrize(
+    ("line", "expected"),
+    [
+        ("git bd x", git("branch", "-D", "x")),
+        ("git -C repo bd x", git("branch", "-D", "x", cwd="repo")),
+        ("git again x", git("branch", "-D", "x")),  # 別名指向別名
+        ("git sh x", git("branch", "-D", "y", "x")),
+        ("git outer", git("push", cwd="sub")),
+        ("git -C repo outer", git("push", cwd="repo/sub")),
+        ("env git bd x", git("branch", "-D", "x")),
+    ],
+)
+def test_git_aliases(line: str, expected: Command) -> None:
+    aliases = {"bd": "branch -D", "again": "bd", "sh": "!git status && git branch -D y", "outer": "-C sub push", "loop": "loop"}
+    found = commands(line, aliases=aliases)
+    assert expected in found, found
+    assert found[0].args[0] in line.split()  # 原指令仍在
+
+
+def test_alias_never_hides_or_vouches_for_the_original() -> None:
+    assert git("branch", "-D", "x") in commands("git branch -D x", aliases={"branch": "status"})
+    assert not any(c.plain for c in commands("git new x", aliases={"new": "switch -c"}) if c.args[0] == "switch")
+    assert commands("git loop", aliases={"loop": "loop"})  # 指向自己的別名不會無限展開
+    # 展開成兩個指令的那一段，不能拿來證明後面的 commit 落在哪條分支
+    (commit,) = [c for c in commands("git new x && git commit", aliases={"new": "switch -c"}) if c.args[0] == "commit"]
+    assert commit.after == (None,)
+
+
+def test_pathological_nesting_terminates() -> None:
+    line = "git add ."
+    for _ in range(40):
+        line = f"echo $({line})"
+    assert commands(line)[0].program == "echo"
+    assert commands("(" * 5000) == [] and commands("`" * 5001) is not None
