@@ -1,0 +1,31 @@
+# 示範：節點圖模式的回饋連線。往下的動作畫實線，往回的量測畫虛線，讀者看得出迴圈在哪裡閉合。
+# 事實：依 Kubernetes 文件〈Horizontal Pod Autoscaling〉與〈Resource metrics pipeline〉
+#（https://kubernetes.io/docs/concepts/workloads/autoscaling/horizontal-pod-autoscale/、
+#  https://kubernetes.io/docs/tasks/debug/debug-cluster/resource-metrics-pipeline/，2026-12-22 核對）：
+# 控制迴圈預設每 15 秒跑一次；副本數 = ceil(目前副本數 × 目前值 ÷ 目標值)。
+title: Kubernetes 自動擴縮的回饋迴圈
+subtitle: （HorizontalPodAutoscaler：依實際用量調整 Pod 數量）
+footer: 量測的時間差決定反應速度，調目標值之前先看指標多久更新一次
+labels: top
+bands:
+  - color: blue
+    name: 控制平面
+    rows:
+      - - {id: note, at: [1, 13], callout: true, text: [預設每 15 秒比較一次, 目前用量與目標用量]}
+        - {id: hpa, at: [17, 12], strong: true, text: [HPA 控制器, 算出需要幾個副本]}
+        - {id: deploy, at: [35, 12], text: [Deployment, 維持指定的副本數]}
+  - color: purple
+    name: 量測
+    rows:
+      - - {id: metrics, at: [17, 12], text: [Metrics Server, 彙整各節點用量]}
+  - color: green
+    name: 工作節點
+    rows:
+      - - {id: kubelet, at: [17, 12], text: [kubelet, 提供容器用量]}
+        - {id: pods, at: [35, 12], text: [Pod, 執行應用程式]}
+edges:
+  - {from: hpa, to: deploy, label: 改副本數}
+  - {from: deploy, to: pods, label: 增減 Pod}
+  - {from: pods, to: kubelet, style: dashed, color: purple, label: CPU、記憶體}
+  - {from: kubelet, to: metrics, style: dashed, color: purple, label: 節點用量}
+  - {from: metrics, to: hpa, style: dashed, color: purple, label: 平均用量}

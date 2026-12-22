@@ -22,7 +22,7 @@ on:
       skills-cli-version:
         description: skills CLI 的版本（npm 套件 "skills"）
         type: string
-        default: "1.10.0"
+        default: "1.11.0"
       branch:
         description: 更新要推送到的分支
         type: string

@@ -1,0 +1,33 @@
+# 判斷圖形與壓疊的容差，只在這裡宣告；程式、訊息與 references/rules.md 都以鍵名引用，不重複數字。
+# 專案要覆寫就在來源檔的上層目錄放 .tikz-guard.yml，只寫要改的鍵；--min-gap 與 --max-width 再優先於它。
+# 長度寫成帶單位的字串（pt、bp、mm、cm、in），面積是平方 PDF 點，比例與角度是純數字。
+# 註明「實測」的值：2026-12-22 以 TeX Live 2026 的 XeLaTeX 編譯，用同一套量測程式讀 PDF。
+
+# 版面要求
+min-gap: 2pt              # 節點框線外緣之間的最小間距：再近就看不出是兩個框
+max-width: null           # 圖寬上限，通常填版心寬（如 16cm）；null 不檢查
+width-slack: 0.5pt        # 圖寬超過上限這麼多才算：吸收框線粗細
+pos-near-arrow: 0.85      # pos 到這裡以上，標籤中心落在線尾：5cm 的線剩 7.5mm，放不下半個標籤加箭頭
+
+# 圖形分類
+rect-like: 0.9            # 面積占外框的比例達到它就以外框當外形：圓角矩形、膠囊在上，橢圓（π/4）、菱形（1/2）在下
+tip-size: 14pt            # 封閉小圖形不超過它、裡面又沒有字，就是箭頭或圓點：實測 Stealth[length=3mm] 7.3pt，留近兩倍
+stub-size: 10pt           # 接在線端的開放筆畫不超過它就是箭頭：實測 ultra thick 的 -> 9.1pt、Straight Barb 9.4pt
+tip-reach: 2pt            # 箭頭離線端這麼近才算那條線的
+edge-end: 4pt             # 線端（含箭頭）離節點外形這麼近就算接到它：涵蓋 shorten >=2pt 加框線與箭頭的半寬
+label-reach: 3pt          # 標籤離線這麼近，訊息裡就用它稱呼那條線
+frame-slack: 1pt          # 外框容許成員超出這麼多仍算包住：fit 的 inner sep 可以是 0，框線中心線會差半個線寬
+
+# 壓疊
+node-overlap-area: 1      # 兩個節點、或外框與外人重疊超過這個面積才算；以下就是框線相貼，由 min-gap 管
+node-inset: 2pt           # 線碰到節點內縮這麼多之後的範圍才算穿過：接在邊界上、擦過圓角都不算
+label-inset: 0.5pt        # 標籤框內縮這麼多再比對：貼邊不算
+label-node-area: 2        # 標籤壓進節點超過這個面積才算：角落擦過一點不算
+label-label-area: 0.5     # 兩個標籤重疊超過這個面積就算：白底會蓋掉另一個標籤的字
+tip-cover: 0.25           # 標籤蓋住箭頭的面積比例超過它才算：標籤貼著自己的線、只擦過翼尖多半在 0.17 以下
+tip-cover-area: 1         # 而且蓋住的面積要超過它：極小的箭頭不靠比例判斷
+text-slack: 0.5pt         # 字的墨跡可以壓進框線這麼多
+overlap-length: 6pt       # 兩條線共線超過這個長度才算疊在一起；短於它的線段不拿來比
+collinear-gap: 0.8pt      # 平行線段相距這麼近就算共線：約兩條預設線寬（0.4pt）
+collinear-angle: 1        # 夾角在這個度數以內算平行
+same-port: 1.5pt          # 兩條線的端點這麼近算同一個接點：分岔與匯流共用線段是刻意的

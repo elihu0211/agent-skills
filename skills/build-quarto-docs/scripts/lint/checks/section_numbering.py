@@ -19,6 +19,7 @@ from lint.files import read_text
 from lint.library import documents, libraries_in, sources
 from lint.project import label, project_config, project_root
 from lint.result import Finding, Result
+from lint.settings import crossref_types
 from lint.text import (
     NUMBERED_SECTION,
     anchors,
@@ -145,13 +146,11 @@ def run(root: Path, _args=None) -> Result:
                 by_short[short] = by_path.get(path.resolve()) or _sections(blank_fences(read_text(path), is_raw_latex))
 
     own = {path: anchors(text) for path, text in texts.items()}
-    printed = [(members, set().union(*(own[m] for m in members))) for members in documents(root).values()]
+    printed = [(doc, members, set().union(*(own[m] for m in members))) for doc, members in documents(root).items()]
     # 一份來源可能印在幾份 PDF 裡（沒人 include 的片段則只看它自己）：在每一份裡都要找得到錨點
-    pools_of = {path: [pool for members, pool in printed if path in members] or [own[path]] for path in texts}
+    pools_of = {path: [(doc, pool) for doc, members, pool in printed if path in members] or [(path, own[path])] for path in texts}
 
-    n = 0
-    for path in texts:
-        n += 1
+    for path, text in texts.items():
         nums = [int(m) for m in NUMBERED_SECTION.findall(headings[path])]
         if nums:
             seen = sorted(set(nums))
@@ -164,12 +163,15 @@ def run(root: Path, _args=None) -> Result:
             if not missing and not dup and nums != seen:
                 res.findings.append(Finding(f"章節順序錯亂（現有：{nums}）", path))
         body_for_refs = headings[path]
-        refs = cross_refs(body_for_refs) | quarto_refs(body_for_refs)
-        dangling = sorted({ref for pool in pools_of[path] for ref in refs - pool})
+        dangling = sorted({
+            ref
+            for doc, pool in pools_of[path]
+            for ref in (cross_refs(body_for_refs) | quarto_refs(body_for_refs, crossref_types(root, text, texts[doc]))) - pool
+        })
         if dangling:
             res.findings.append(Finding(f"交叉引用指向不存在的錨點：{', '.join(dangling)}", path))
         res.findings.extend(_prose_refs(path, body_for_refs, by_path, by_short, patterns, limits["self-context"]))
-    res.summary = f"{n} 份編號連續、錨點與散文 §引用皆不懸空"
+    res.summary = f"{len(texts)} 份編號連續、錨點與散文 §引用皆不懸空"
     return res
 
 

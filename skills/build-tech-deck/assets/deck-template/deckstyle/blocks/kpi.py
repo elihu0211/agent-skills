@@ -52,34 +52,13 @@ def draw(
     for (x, cw), it in zip(split(t.layout.left, t.layout.width, n, 0.30), items, strict=True):
         kind = it.get("kind")
         line(t, slide, x, y, cw, color=kind_line(t, kind), weight=2.0)
-        text_box(
-            t,
-            slide,
-            x,
-            y + 0.14,
-            cw,
-            vsize / 72 * 1.3,
-            it["value"],
-            size=vsize,
-            color=kind_head(t, kind),
-            bold=True,
-            line_spacing=1.0,
-        )
-        ty = y + 0.14 + vsize / 72 * 1.3 + 0.10
+        vy, vh, color = y + _KPI_TOP, vsize / 72 * 1.3, kind_head(t, kind)
+        text_box(t, slide, x, vy, cw, vh, it["value"], size=vsize, color=color, bold=True, line_spacing=1.0)
+        ty = vy + vh + 0.10
         text_box(t, slide, x, ty, cw, 0.36, it["label"], size=t.size("kpi", "label"), color=t.ink, bold=True)
         if it.get("sub"):
-            text_box(
-                t,
-                slide,
-                x,
-                ty + _KPI_LABEL,
-                cw,
-                max(0.3, box_h - (ty - y) - _KPI_LABEL),
-                as_lines(it["sub"]),
-                size=t.size("kpi", "sub"),
-                color=t.gray,
-                space=_KPI_SUB_GAP,
-            )
+            sub, size, sh = as_lines(it["sub"]), t.size("kpi", "sub"), max(0.3, box_h - (ty - y) - _KPI_LABEL)
+            text_box(t, slide, x, ty + _KPI_LABEL, cw, sh, sub, size=size, color=t.gray, space=_KPI_SUB_GAP)
     return box_h
 
 

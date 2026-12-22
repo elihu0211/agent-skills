@@ -16,7 +16,7 @@ metadata:
 
 - 消費端 repo 的 `AGENTS.md`：它的指令、結構與慣例優先於本技能。
 - 條件成立時讀 [references/REFERENCE.md](references/REFERENCE.md)。技能不需要參考檔時，刪掉這一行。
-- 若提供自動檢查 hook（建議以 `_hook_runtime.py` 實作跨宿主 `scripts/hook.py`），在 `references/integration.md` 說明各宿主接線與停用方式；不需要時刪掉這一行。
+- 要接上自動檢查時讀 [references/integration.md](references/integration.md)。技能沒有 `scripts/hook.py` 與 `host-hook.json` 時，刪掉這一行。
 
 ## 步驟
 

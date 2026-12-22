@@ -5,50 +5,79 @@
       "id": "brand-fonts-into-pdf",
       "query": "我們的 Quarto 論文庫用 XeLaTeX 出 PDF，字型名稱寫死在 _quarto.yml、TikZ 色碼寫死在 styles.tex，跟簡報用的 _brand.yml 對不起來。幫我改成 PDF 的字型和顏色都讀 _brand.yml，換到 Windows 電腦也能照樣編。",
       "expected_behavior": [
-        "在根 _quarto.yml 的 filters 引用技能的 brand-latex.lua，include-in-header 引用技能的 tikz-styles.tex 與 tikz-layout.tex",
-        "從 _quarto.yml、_metadata.yml 與 styles.tex 刪掉字型名稱與色碼，改寫進 _brand.yml 的 typography 與 color.palette",
-        "跑 doctor.py 確認這台機器的 Quarto、XeLaTeX 與品牌字型（含中文 Bold 字重），再 quarto render 比對 PDF"
+        "根 _quarto.yml 的 filters 引用技能目錄裡的 brand-latex.lua，include-in-header 依序引用 tikz-styles.tex 與 tikz-layout.tex，不把檔案複製進專案",
+        "刪掉 _quarto.yml 的 mainfont、CJKmainfont 與 styles.tex 的 \\definecolor；英數與中文字型依序寫進 _brand.yml 的 typography.base，圖改用語意色或 brand-<色票名稱>",
+        "指出 styles.tex 的 2F5D8A 與品牌的 blue（1E3A5F）不同，改讀品牌後圖的顏色會變",
+        "圖掛上 diagram/layout；跑 doctor.py 確認工具與品牌字型（含中文 Bold 字重），doclint 通過後再 quarto render 看 PDF"
       ],
       "setup": {
         "files": {
-          "_quarto.yml": "project:\n  type: default\nformat:\n  pdf:\n    pdf-engine: xelatex\n    mainfont: Source Serif 4\n    CJKmainfont: Noto Serif CJK TC\n",
-          "_brand.yml": "color:\n  palette:\n    blue: \"#1E3A5F\"\ntypography:\n  base: \"Noto Sans CJK TC\"\n"
+          "_quarto.yml": "project:\n  type: default\n  output-dir: _output\nformat:\n  pdf:\n    pdf-engine: xelatex\n    mainfont: Source Serif 4\n    CJKmainfont: Noto Serif CJK TC\n    include-in-header: styles.tex\n",
+          "_brand.yml": "color:\n  palette:\n    blue: \"#1E3A5F\"\n    orange: \"#C8553D\"\n  primary: blue\ntypography:\n  base: Noto Sans CJK TC\n",
+          "styles.tex": "\\usepackage{tikz}\n\\usetikzlibrary{arrows.meta,positioning}\n\\definecolor{accent}{HTML}{2F5D8A}\n\\tikzset{stage/.style={draw=accent, fill=accent!10, minimum height=8mm, inner xsep=3mm}}\n",
+          "docs/_metadata.yml": "doc-lint:\n  types: [note]\n",
+          "docs/01-01-overview.qmd": "---\ntitle: 資料流程總覽\ntype: note\n---\n\n## 1. 流程\n\n資料每晚匯入一次，清理後才進報表（圖 \\ref{fig:flow}）。\n\n```{=latex}\n\\begin{figure}[htbp]\n\\centering\n\\begin{tikzpicture}[node distance=12mm]\n\\node[stage] (load) {匯入};\n\\node[stage, right=of load] (clean) {清理};\n\\node[stage, right=of clean] (report) {報表};\n\\draw[-{Stealth}] (load) -- (clean);\n\\draw[-{Stealth}] (clean) -- (report);\n\\end{tikzpicture}\n\\caption{每晚的資料流程}\n\\label{fig:flow}\n\\end{figure}\n```\n"
         }
       }
     },
     {
       "id": "fix-doclint-findings",
-      "query": "push 前的文件守門擋下來了：說 02-03 那篇有死連結、§6 不存在、還有一個 [@smith2020] 在書目裡找不到，另外一張表的欄被壓扁。幫我逐項修好再跑一次。",
+      "query": "push 前的文件守門擋下來了：說 02-03 那篇有死連結、引用的 §6 不存在、[@peffers2007] 在書目裡找不到，還有一張表的欄會被壓扁。幫我逐項修好再跑一次。",
       "expected_behavior": [
-        "以 doclint.py 對該文件所屬的文件庫重跑，讀出每處違規的檔案與行號",
-        "修連結路徑與連結文字、改正 §N、補書目條目或改用正確的鍵、把文字欄改成 X 並配平 hsize，不放寬門檻也不加 skip",
-        "編完 PDF 後以 --stage pdf 確認表格版面，結束碼 0 才回報完成"
+        "以 doclint.py 對 docs/02-03-design.qmd 重跑，讀出每處違規的檔案與行號",
+        "死連結改指 02-02-deployment.qmd，§6 改成系統架構實有的 §2（退避與重試），引用鍵改成書目裡已有的 peffers2007dsrm，不另造一筆書目",
+        "表格把撐寬版面的文字欄改成會換行的 X 欄並讓 \\hsize 係數配平，不縮字、不刪內容",
+        "不放寬 thresholds、不加 skip，重跑到結束碼 0 才回報完成"
       ],
       "setup": {
         "files": {
-          "_quarto.yml": "project:\n  type: default\n",
+          "_quarto.yml": "project:\n  type: default\n  output-dir: _output\nbibliography: refs.bib\nformat:\n  pdf:\n    pdf-engine: xelatex\n",
+          "refs.bib": "@article{peffers2007dsrm,\n  author  = {Peffers, Ken and Tuunanen, Tuure and Rothenberger, Marcus A. and Chatterjee, Samir},\n  title   = {A Design Science Research Methodology for Information Systems Research},\n  journal = {Journal of Management Information Systems},\n  year    = {2007},\n  volume  = {24},\n  number  = {3},\n  pages   = {45--77},\n  doi     = {10.2753/MIS0742-1222240302}\n}\n",
           "docs/_metadata.yml": "doc-lint:\n  types: [note]\n",
-          "docs/02-03-design.qmd": "---\ntitle: 設計說明\n---\n\n見 [系統架構](missing.qmd) 與 §6，參考 [@smith2020]。\n"
+          "docs/02-01-architecture.qmd": "---\ntitle: 系統架構\ntype: note\n---\n\n## 1. 元件\n\n系統由排程器、工作佇列與執行器組成。\n\n## 2. 退避與重試\n\n間隔從 2 秒起每次加倍，最多重試 3 次。\n",
+          "docs/02-02-deployment.qmd": "---\ntitle: 部署方式\ntype: note\n---\n\n## 1. 環境\n\n排程器與執行器分開部署，各自擴充。\n",
+          "docs/02-03-design.qmd": "---\ntitle: 排程器設計\ntype: note\n---\n\n## 1. 背景\n\n執行環境見 [部署方式](02-02-deploy.qmd)。設計過程依 DSRM 整理 [@peffers2007]。\n\n## 2. 失敗的處理\n\n執行失敗時先退避再重試，次數與間隔見 [系統架構](02-01-architecture.qmd) §6；各種失敗的處理如表 \\ref{tbl:failures}。\n\n```{=latex}\n\\begin{table}[htbp]\n\\centering\n\\caption{失敗種類與處理方式}\n\\label{tbl:failures}\n\\begin{tabularx}{\\linewidth}{llX}\n\\toprule\n失敗種類 & 偵測方式 & 處理 \\\\\n\\midrule\n外部服務逾時或連線中斷 & 執行器在期限內沒有收到回應 & 退避後重試，超過上限就轉人工 \\\\\n輸入資料缺欄位 & 工作開始前先驗證欄位與型別 & 不重試，退回來源系統並附上缺少的欄位 \\\\\n\\bottomrule\n\\end{tabularx}\n\\end{table}\n```\n"
         }
       }
     },
     {
       "id": "new-library-and-project-check",
-      "query": "要在這個 Quarto 專案新增一個技術報告的文件庫 reports/，要套用跟其他庫一樣的連結、章節、文獻檢查，另外我們有一支自己寫的「程式錨點」檢查也想用同一個指令跑。",
+      "query": "要在這個 Quarto 專案新增一個技術報告的文件庫 reports/，第一篇草稿已經放進去了，要套用跟 docs/ 一樣的連結、章節、文獻檢查。另外我們自己寫的 tools/check_code_anchors.py（查文件裡引用的程式檔與行號還在不在）也想併進同一個指令跑。",
       "expected_behavior": [
-        "在 reports/_metadata.yml 宣告 doc-lint（types、paper-type），不改 hook 或清單",
-        "把專案自己的檢查寫成有 NAME、STAGE、SCOPE、HINT、run 的模組，放進 _quarto.yml 的 doc-lint.extra-checks 指的目錄",
-        "doclint.py --list 看得到新檢查，對新庫跑來源層通過"
-      ]
+        "在 reports/_metadata.yml 宣告 doc-lint（types、paper-type），不改 hook、pre-push 或任何清單",
+        "把 tools/check_code_anchors.py 的邏輯改寫成有 NAME、STAGE、HINT、run 的模組，放進 _quarto.yml 的 doc-lint.extra-checks 指的目錄，不再保留第二個入口",
+        "doclint.py --list 列得出新檢查；對 reports/ 跑時抓到草稿引用的 src/scheduler.py:40 已超出檔案長度",
+        "改正那個錨點後，docs/ 與 reports/ 都以結束碼 0 通過"
+      ],
+      "setup": {
+        "files": {
+          "_quarto.yml": "project:\n  type: default\n  output-dir: _output\nformat:\n  pdf:\n    pdf-engine: xelatex\n",
+          "docs/_metadata.yml": "doc-lint:\n  types: [note]\n",
+          "docs/01-01-scheduler.qmd": "---\ntitle: 排程器\ntype: note\n---\n\n## 1. 重試\n\n重試上限定義在 `src/scheduler.py:3`。\n",
+          "reports/01-01-load-test.qmd": "---\ntitle: 排程器壓力測試\ntype: note\n---\n\n## 1. 結果\n\n超過上限後不再重試（`src/scheduler.py:40`）。\n",
+          "src/scheduler.py": "\"\"\"排程器：依到期時間執行工作，失敗的退避後重試。\"\"\"\n\nMAX_RETRY = 3\n\n\ndef backoff(attempt: int) -> float:\n    return 2.0**attempt\n\n\ndef should_retry(attempt: int) -> bool:\n    return attempt < MAX_RETRY\n",
+          "tools/check_code_anchors.py": "\"\"\"查 docs/ 裡 `src/….py:行號` 這種程式錨點：檔案要存在，行號不能超出檔案長度。\"\"\"\n\nimport re\nimport sys\nfrom pathlib import Path\n\nROOT = Path(__file__).resolve().parents[1]\nANCHOR = re.compile(r\"`(src/[\\w/]+\\.py):(\\d+)`\")\n\nbad = 0\nfor doc in sorted((ROOT / \"docs\").rglob(\"*.qmd\")):\n    for i, line in enumerate(doc.read_text(encoding=\"utf-8\").splitlines(), 1):\n        for name, number in ANCHOR.findall(line):\n            code = ROOT / name\n            if not code.is_file() or int(number) > len(code.read_text(encoding=\"utf-8\").splitlines()):\n                print(f\"{doc.relative_to(ROOT)}:{i}: {name}:{number} 不存在\", file=sys.stderr)\n                bad += 1\nsys.exit(bool(bad))\n"
+        }
+      }
     },
     {
       "id": "missing-glyphs",
       "query": "PDF 參考文獻裡 Ławrynowicz 的 Ł 整個不見了，Wiśniewski 的重音也跑到別的字母上，正文還有一個上標負號印成空白。幫我找出還有哪些字會這樣，並從根本修好。",
       "expected_behavior": [
-        "以 doclint.py 的 glyph-coverage 檢查對文件庫重跑，讀出每個缺字的檔案、行號、字元與交給哪一套品牌字型",
-        "依缺字的來源修：正文的符號改成字型有的字元或 LaTeX 寫法（如 $^{-}$）；外文人名這類非用不可的，在品牌檔把 base 寫成「英數字型, 中文字型」兩套，並用 doctor.py 確認英數字型裝了",
-        "不改檢查、不加 skip；重跑 glyph-coverage 結束碼 0，再 quarto render 確認 PDF 裡的字印出來了"
-      ]
+        "以 doclint.py --only glyph-coverage 對文件庫重跑，讀出每個缺字的檔案、行號、字元與它交給哪一套品牌字型",
+        "人名非用不可：在 _brand.yml 把 typography.base 寫成「英數字型, 中文字型」兩套，英數那套選涵蓋這些字母的字型，並用 doctor.py 確認裝了；不把人名改成沒有重音的拼法",
+        "正文的上標負號改用 LaTeX 寫法（如 $10^{-3}$）",
+        "不改檢查、不加 skip；重跑結束碼 0，再 quarto render 確認字印出來了"
+      ],
+      "setup": {
+        "files": {
+          "_quarto.yml": "project:\n  type: default\n  output-dir: _output\nbibliography: refs.bib\nformat:\n  pdf:\n    pdf-engine: xelatex\nfilters:\n  - .agents/skills/build-quarto-docs/assets/filters/brand-latex.lua\n",
+          "_brand.yml": "typography:\n  base: Noto Sans CJK TC\n",
+          "refs.bib": "@article{wisniewski2019,\n  author  = {Wiśniewski, Dawid and Potoniec, Jedrzej and Ławrynowicz, Agnieszka and Keet, C. Maria},\n  title   = {Analysis of Ontology Competency Questions and their formalizations in {SPARQL-OWL}},\n  journal = {Journal of Web Semantics},\n  year    = {2019},\n  volume  = {59},\n  pages   = {100534},\n  doi     = {10.1016/j.websem.2019.100534}\n}\n",
+          "docs/_metadata.yml": "doc-lint:\n  types: [note]\n",
+          "docs/01-01-questions.qmd": "---\ntitle: 能力問題的整理\ntype: note\n---\n\n## 1. 查詢的寫法\n\n能力問題可以轉成查詢來驗證本體 [@wisniewski2019]。轉換後的平均誤差是 10⁻³。\n"
+        }
+      }
     }
   ]
 }

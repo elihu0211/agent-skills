@@ -49,7 +49,7 @@
     },
     {
       "name": "dispatch-skill-hooks",
-      "description": "一個事件只接一條宿主掛鉤，由派發器讀各 host-hook.json 分派檢查，掛鉤有增減時宿主設定不用跟著改。用於把逐條接的舊掛鉤遷移或整併成單一派發器、用派發器停用某事件的掛鉤，或掛鉤重複觸發、沒有觸發時。",
+      "description": "一個事件只接一條宿主掛鉤，由派發器讀各技能的 host-hook.json 分派，技能增減時宿主設定不用跟著改。用於替專案或所有專案接上派發器、把逐條接的舊掛鉤遷移或整併成單一派發器、用派發器停用某個技能或事件的掛鉤，或掛鉤重複觸發、沒有觸發時。",
       "source": "./",
       "skills": [
         "./skills/dispatch-skill-hooks"
@@ -57,7 +57,7 @@
     },
     {
       "name": "draw-layered-diagrams",
-      "description": "以 YAML 規格畫分層圖並直接輸出兩倍解析度 PNG 圖檔：淡色層帶、圓角方塊、跨層直角接線與說明框由引擎排版，顏色與字型讀專案的 _brand.yml，整個系列風格一致，文字溢出或版面壓疊就停。用於把分層架構圖、要畫出跨層或回饋連線的系統圖、協定堆疊（如 OSI 七層）、多套系統的分層對照或願景藍圖輸出成 PNG，把風格不一的示意圖重畫成同一系列，換品牌色或字型後重畫，或修正 draw.py 回報的 overflow、layout、brand 後重新出圖時。",
+      "description": "以 YAML 規格畫分層圖並直接輸出兩倍解析度 PNG 圖檔：淡色層帶、圓角方塊、跨層直角接線與說明框由引擎排版，顏色與字型讀專案的 _brand.yml，整個系列風格一致，文字溢出或版面壓疊就停。用於把分層架構圖、要畫出跨層或回饋連線的系統圖、協定堆疊（如 OSI 七層）、多套系統的分層對照或願景藍圖輸出成 PNG，把風格不一的示意圖重畫成同一系列，換品牌色或字型後重畫，或修正 draw.py 回報的 overflow（字放不下）、layout（連線穿過方塊、版面壓疊）、brand（缺色票）後重新出圖時。",
       "source": "./",
       "skills": [
         "./skills/draw-layered-diagrams"
@@ -65,7 +65,7 @@
     },
     {
       "name": "draw-mermaid-diagrams",
-      "description": "在 Markdown／Quarto 文件裡撰寫與優化 Mermaid 圖表程式碼，顏色交給閱讀器主題、隨深／淺色自動切換，版面控制在閱讀欄讀得清楚的大小，並以離線 lint 腳本驗證。用於新增或優化 Mermaid 流程圖、架構圖、時序圖（sequenceDiagram）、ER 圖（erDiagram）、狀態圖或類別圖，圖拉得太長太寬、字太小、連線交錯要重排版面，或修正 Mermaid 在暗黑模式撞色、黑字配黑底看不見與語法錯誤時。",
+      "description": "在 Markdown／Quarto 文件裡撰寫與優化 Mermaid 圖表程式碼，顏色交給閱讀器主題、隨深／淺色自動切換，版面控制在閱讀欄讀得清楚的大小，並以離線 lint 腳本驗證。用於新增或優化 Mermaid 流程圖、架構圖、時序圖（sequenceDiagram）、ER 圖（erDiagram）、狀態圖或類別圖，圖拉得太長太寬、字太小、連線交錯或 subgraph 的 direction 沒有作用要重排版面，或修正 Mermaid 在暗黑模式撞色、黑字配黑底看不見與語法錯誤時。",
       "source": "./",
       "skills": [
         "./skills/draw-mermaid-diagrams"
@@ -73,7 +73,7 @@
     },
     {
       "name": "guard-obsidian-canvas",
-      "description": "以純離線腳本檢查 Obsidian Canvas（.canvas）的 JSON Canvas 1.0 結構與實際渲染幾何邊界，計算 file 卡片上方外部浮動檔名、group 上方標題膠囊、三次貝茲連線與中點邊標籤的碰撞並以非零結束碼擋下；附跨宿主 hook 與 pre-commit 接法。用於建立或修改 .canvas 互動畫布、重排畫布消除卡片重疊、解決浮動檔名或群組標題壓框、修正 check.py 或 hook 回報的 node-overlap、group-overlap、group-containment、edge-through-node、label-on-node、label-on-label、label-wider-than-gap 問題，或替知識庫接上 Obsidian Canvas 版面檢查時。",
+      "description": "以純離線腳本檢查 Obsidian Canvas（.canvas）的 JSON Canvas 1.0 結構與實際渲染幾何邊界，計算 file、link 卡片上方外部浮動標題、group 上方標題膠囊、三次貝茲連線與中點邊標籤的碰撞並以非零結束碼擋下；附跨宿主 hook 與 pre-commit 接法。用於把筆記分組、用箭頭連成一張 .canvas 互動畫布，修改或重排畫布消除卡片重疊、解決浮動檔名或群組標題壓框、修正 check.py 或 hook 回報的 node-overlap、group-overlap、group-containment、edge-through-node、label-on-node、label-on-label、label-wider-than-gap 問題，或替知識庫接上 Obsidian Canvas 版面檢查時。",
       "source": "./",
       "skills": [
         "./skills/guard-obsidian-canvas"
@@ -81,7 +81,7 @@
     },
     {
       "name": "guard-tikz-figures",
-      "description": "把 .qmd／.tex 裡的每張 TikZ 圖單獨編譯（Quarto 專案沿用它的 LaTeX 前置），從 PDF 量出節點、連線與標籤的實際位置，遇到壓疊就列出位置與修法並以非零結束碼擋下；附跨宿主 hook 與建置、pre-push 接法。用於畫或修改 TikZ 的流程圖、狀態與序列圖（標籤壓到菱形或方框、連線穿過方框），修正 check.py 或 hook 回報的 node-overlap、edge-through-node、label-on-node、label-on-arrow、text-overflow 等問題，或替用 TikZ 的 LaTeX／Quarto 文件專案接上圖版面檢查時。",
+      "description": "把 .qmd／.tex 裡的每張 TikZ 圖單獨編譯（Quarto 專案沿用它的 LaTeX 前置），從 PDF 量出節點、連線與標籤的實際位置，遇到壓疊就列出位置與修法並以非零結束碼擋下；附跨宿主 hook 與建置、pre-push 接法。用於畫或修改 TikZ 的流程圖、狀態與序列圖（標籤壓到菱形或方框、連線穿過方框），修正 check.py 或 hook 回報的 node-overlap、edge-through-node、label-on-node、label-on-arrow、text-overflow 等問題，把每張 TikZ 圖的寬度限制在版心或雙欄的一欄之內，或替用 TikZ 的 LaTeX／Quarto 文件專案接上圖版面檢查時。",
       "source": "./",
       "skills": [
         "./skills/guard-tikz-figures"

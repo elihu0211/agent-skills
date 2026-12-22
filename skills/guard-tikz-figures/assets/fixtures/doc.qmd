@@ -1,10 +1,10 @@
 ---
-title: "guard-tikz-figures 的 .qmd fixture"
+title: "從 .qmd 抽圖"
 format: pdf
 ---
 
-只有 `{=latex}` raw block 裡的圖會被抽出來；圖的位置回報成 `\begin{tikzpicture}` 那一行，
-標籤取同一個 figure 環境的 `\label`，沒有時取外層 Quarto 區塊的 `#fig-…`。
+圖要寫在 `{=latex}` raw block 裡才抽得出來。位置回報成 `\begin{tikzpicture}` 那一行；
+標籤取同一個 figure 環境的 `\label`，沒有就取外層 Quarto 區塊的 `#fig-…`。
 
 ```{=latex}
 \begin{figure}[H]

@@ -4,7 +4,7 @@
 # ///
 """Obsidian Canvas（.canvas）離線版面幾何與結構檢查器（純標準函式庫）。
 
-依據 JSON Canvas 1.0 規格與 Obsidian 實際渲染邊界檢查：
+結構依 JSON Canvas 1.0 規格，幾何依 Obsidian 實際的畫法（數值與來源在 assets/canvas-geometry.toml）：
 - 結構規則：invalid-json、schema-error、broken-edge、missing-file
 - 幾何規則：node-overlap、group-overlap、group-containment、
            edge-through-node、label-on-node、label-on-label、label-wider-than-gap
@@ -24,8 +24,11 @@ import math
 import os
 import re
 import sys
+import tomllib
+from collections.abc import Iterable
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import _doc_checker as dc
@@ -35,23 +38,100 @@ CANVAS_SUFFIX = ".canvas"
 SKIP_DIRS = frozenset(
     {".git", ".obsidian", ".venv", "venv", "node_modules", "_output", "__pycache__", ".pytest_cache", ".ruff_cache"}
 )
-VALID_NODE_TYPES = frozenset({"text", "file", "link", "group"})
-VALID_SIDES = frozenset({"top", "right", "bottom", "left"})
-VALID_ENDS = frozenset({"none", "arrow"})
+VALID_NODE_TYPES = ("text", "file", "link", "group")
+VALID_SIDES = ("top", "right", "bottom", "left")
+VALID_ENDS = ("none", "arrow")
 
-DEFAULT_FILE_TITLE_HEIGHT = 40.0
-DEFAULT_GROUP_TITLE_HEIGHT = 56.0
-DEFAULT_MIN_GAP = 20.0
-GROUP_TOP_PAD = 28.0
-GROUP_SIDE_PAD = 20.0
-LABEL_NODE_PAD = 4.0
-LABEL_LABEL_PAD = 8.0
-BEZIER_SAMPLES = 50
-# 標籤寬度的保守估計：以 Obsidian 1.15.1 zoomToFit 實機截圖校準（估計值只會偏大，寧可多報）
-LABEL_GAP_CJK_W = 34.0
-LABEL_GAP_ASCII_W = 16.0
-LABEL_GAP_PAD_W = 40.0
-MAX_BEZIER_HANDLE = 200.0
+Point = tuple[float, float]
+Box = tuple[float, float, float, float]
+
+_CONFIG = tomllib.loads((Path(__file__).resolve().parents[1] / "assets" / "canvas-geometry.toml").read_text(encoding="utf-8"))
+OBSIDIAN, POLICY = _CONFIG["obsidian"], _CONFIG["policy"]
+GLYPH_WIDTHS = {ch: width for chars, width in OBSIDIAN["label_glyphs"].items() for ch in chars}
+CURVE_SAMPLES = 50
+MAX_SPREAD = 1000  # 試算「至少要拉開多少」時最多試到幾 px
+
+
+@dataclass(frozen=True)
+class Geometry:
+    """某個縮放比例下，標題與標籤各占多少畫布。"""
+
+    zoom: float
+    min_gap: float
+    file_title: float
+    group_title: float
+
+    @classmethod
+    def at(
+        cls,
+        zoom: float = POLICY["zoom"],
+        *,
+        min_gap: float = POLICY["min_gap"],
+        file_title: float | None = None,
+        group_title: float | None = None,
+    ) -> Geometry:
+        scale = 1 / math.sqrt(zoom)
+        shown = zoom > OBSIDIAN["file_title_min_zoom"]
+        return cls(
+            zoom,
+            min_gap,
+            (math.ceil(OBSIDIAN["file_title"] * scale) if shown else 0) if file_title is None else file_title,
+            math.ceil(OBSIDIAN["group_title"] * scale) if group_title is None else group_title,
+        )
+
+    def title_height(self, node: dict[str, Any]) -> float:
+        return {"file": self.file_title, "link": self.file_title, "group": self.group_title}.get(node["type"], 0.0)
+
+    def outer_box(self, node: dict[str, Any]) -> Box:
+        """節點外框加上框外上方的標題。"""
+        x0, y0, x1, y1 = _box(node)
+        return (x0, y0 - self.title_height(node), x1, y1)
+
+    def title_box(self, node: dict[str, Any]) -> Box:
+        x0, y0, x1, _ = _box(node)
+        return (x0, y0 - self.title_height(node), x1, y0)
+
+    def label_size(self, label: str) -> Point:
+        """連線標籤的寬與高；超過最大寬度就換行。"""
+        scale = 1 / math.sqrt(self.zoom)
+        padding = 2 * OBSIDIAN["label_padding"]
+        room = OBSIDIAN["label_max_width"] * scale - padding
+        widths = [sum(_glyph_width(ch) for ch in line) for line in label.splitlines()]
+        rows = sum(max(1, math.ceil(width / room)) for width in widths)
+        return ((min(max(widths), room) + padding) * scale, (rows * OBSIDIAN["label_line"] + padding) * scale)
+
+
+def _glyph_width(ch: str) -> float:
+    if ord(ch) > 127:
+        return OBSIDIAN["label_cjk"]
+    return GLYPH_WIDTHS.get(ch) or OBSIDIAN["label_upper" if ch.isupper() else "label_other"]
+
+
+def _overview_zoom(nodes: Iterable[dict[str, Any]]) -> float:
+    """在 policy 的視窗裡把整張畫布縮到全覽（zoomToFit）的比例。"""
+    boxes = [_box(node) for node in nodes]
+    spans = (max(b[2] for b in boxes) - min(b[0] for b in boxes), max(b[3] for b in boxes) - min(b[1] for b in boxes))
+    fit = min(view / (span * OBSIDIAN["fit_margin"]) for view, span in zip(POLICY["viewport"], spans))
+    smallest, largest = OBSIDIAN["fit_zoom"]
+    return min(max(fit, smallest), largest)
+
+
+class _Report:
+    """收集一份畫布的問題；行號取自訊息所指的節點或連線 id。"""
+
+    def __init__(self, shown: str, raw: str) -> None:
+        self.shown = shown
+        self.findings: list[dc.Finding] = []
+        self.keys: list[tuple[Any, ...]] = []
+        self.lines: dict[str, int] = {}
+        for number, line in enumerate(raw.splitlines(), 1):
+            for match in re.finditer(r'"id"\s*:\s*"([^"]+)"', line):
+                self.lines.setdefault(match.group(1), number)
+
+    def add(self, rule: str, message: str, *ids: Any) -> None:
+        line = next((self.lines[i] for i in ids if isinstance(i, str) and i in self.lines), None)
+        self.findings.append(dc.Finding(rule, self.shown, line, message))
+        self.keys.append((rule, *ids))
 
 
 def _is_number(value: Any) -> bool:
@@ -66,119 +146,332 @@ def _find_vault_root(canvas_path: Path) -> Path:
     return resolved.parent
 
 
-def _id_line_map(text: str) -> dict[str, int]:
-    """盡可能對應各 node/edge id 在原始 JSON 文字中的行號（1-based）。"""
-    out: dict[str, int] = {}
-    pat = re.compile(r'"id"\s*:\s*"([^"]+)"')
-    for idx, line in enumerate(text.splitlines(), 1):
-        for m in pat.finditer(line):
-            out.setdefault(m.group(1), idx)
-    return out
-
-
-def _effective_box(node: dict[str, Any], *, file_title_h: float, group_title_h: float) -> tuple[float, float, float, float]:
-    x = float(node["x"])
-    y = float(node["y"])
-    w = float(node["width"])
-    h = float(node["height"])
-    ntype = node["type"]
-    if ntype == "file":
-        return (x, y - file_title_h, x + w, y + h)
-    if ntype == "group":
-        return (x, y - group_title_h, x + w, y + h)
-    return (x, y, x + w, y + h)
-
-
-def _raw_box(node: dict[str, Any]) -> tuple[float, float, float, float]:
-    x = float(node["x"])
-    y = float(node["y"])
+def _box(node: dict[str, Any]) -> Box:
+    x, y = float(node["x"]), float(node["y"])
     return (x, y, x + float(node["width"]), y + float(node["height"]))
 
 
-def _group_title_box(group: dict[str, Any], *, group_title_h: float) -> tuple[float, float, float, float]:
-    x = float(group["x"])
-    y = float(group["y"])
-    return (x, y - group_title_h, x + float(group["width"]), y)
+def _center(box: Box) -> Point:
+    return ((box[0] + box[2]) / 2, (box[1] + box[3]) / 2)
 
 
-def _boxes_overlap(a: tuple[float, float, float, float], b: tuple[float, float, float, float], pad: float = 0.0) -> bool:
-    return not (a[2] + pad <= b[0] or b[2] + pad <= a[0] or a[3] + pad <= b[1] or b[3] + pad <= a[1])
+def _shortfall(a: Box, b: Box, pad: float = 0.0) -> Point:
+    """要隔開 pad，左右、上下各還差多少；任一個不大於 0 就是已經隔開。"""
+    return (min(a[2] - b[0], b[2] - a[0]) + pad, min(a[3] - b[1], b[3] - a[1]) + pad)
 
 
-def _contains(outer: tuple[float, float, float, float], inner: tuple[float, float, float, float]) -> bool:
+def _apart(shortfall: Point) -> str:
+    """較省的那個方向，至少要再拉開多少。"""
+    dx, dy = shortfall
+    return f"{'左右' if dx < dy else '上下'}至少再拉開 {math.ceil(min(dx, dy))}px"
+
+
+def _contains(outer: Box, inner: Box) -> bool:
     return outer[0] <= inner[0] and outer[1] <= inner[1] and outer[2] >= inner[2] and outer[3] >= inner[3]
 
 
-def _node_label(node: dict[str, Any]) -> str:
-    ntype = node.get("type")
+def _name(node: dict[str, Any]) -> str:
+    ntype = node["type"]
     if ntype == "file":
-        return Path(str(node.get("file", ""))).stem or str(node.get("id", ""))
+        return Path(node["file"]).stem or node["id"]
     if ntype == "group":
-        return str(node.get("label") or node.get("id") or "")
+        return str(node.get("label") or node["id"])
     if ntype == "link":
-        return str(node.get("url") or node.get("id") or "")
-    first = str(node.get("text", "")).strip().splitlines()[:1]
-    snippet = first[0].lstrip("# ").strip() if first else str(node.get("id", ""))
+        return node["url"]
+    first = node["text"].strip().splitlines()[:1]
+    snippet = first[0].lstrip("# ").strip() if first else node["id"]
     return snippet[:20] + ("…" if len(snippet) > 20 else "")
 
 
-def _auto_sides(src: dict[str, Any], dst: dict[str, Any]) -> tuple[str, str]:
-    sx = float(src["x"]) + float(src["width"]) / 2.0
-    sy = float(src["y"]) + float(src["height"]) / 2.0
-    dx = float(dst["x"]) + float(dst["width"]) / 2.0
-    dy = float(dst["y"]) + float(dst["height"]) / 2.0
-    vx, vy = dx - sx, dy - sy
-    if abs(vx) >= abs(vy):
-        return ("right", "left") if vx >= 0 else ("left", "right")
-    return ("bottom", "top") if vy >= 0 else ("top", "bottom")
+def _auto_side(node: dict[str, Any], other: dict[str, Any]) -> str:
+    """連線沒寫 side 時 Obsidian 選的那一側：看對方中心落在哪個方位，方位的分界由自己的長寬比決定。"""
+    (x, y), (ox, oy) = _center(_box(node)), _center(_box(other))
+    angle = math.atan2(oy - y, ox - x)
+    corner = math.atan2(float(node["height"]), float(node["width"]))
+    if -corner < angle <= corner:
+        return "right"
+    if corner < angle <= math.pi - corner:
+        return "bottom"
+    if angle > math.pi - corner or angle <= corner - math.pi:
+        return "left"
+    return "top"
 
 
-def _anchor(node: dict[str, Any], side: str) -> tuple[float, float]:
-    x = float(node["x"])
-    y = float(node["y"])
-    w = float(node["width"])
-    h = float(node["height"])
-    if side == "top":
-        return (x + w / 2.0, y)
-    if side == "bottom":
-        return (x + w / 2.0, y + h)
-    if side == "left":
-        return (x, y + h / 2.0)
-    if side == "right":
-        return (x + w, y + h / 2.0)
-    raise ValueError(side)
+SIDE_VECTORS = {"top": (0, -1), "bottom": (0, 1), "left": (-1, 0), "right": (1, 0)}
 
 
-def _side_vec(side: str) -> tuple[float, float]:
-    return {"top": (0.0, -1.0), "bottom": (0.0, 1.0), "left": (-1.0, 0.0), "right": (1.0, 0.0)}[side]
+def _anchor(node: dict[str, Any], side: str) -> Point:
+    """卡片那一側的中點。"""
+    box, (dx, dy) = _box(node), SIDE_VECTORS[side]
+    cx, cy = _center(box)
+    return (cx + dx * (box[2] - box[0]) / 2, cy + dy * (box[3] - box[1]) / 2)
 
 
-def _bezier_point(
-    p0: tuple[float, float],
-    p1: tuple[float, float],
-    p2: tuple[float, float],
-    p3: tuple[float, float],
-    t: float,
-) -> tuple[float, float]:
-    u = 1.0 - t
+def _route(edge: dict[str, Any], src: dict[str, Any], dst: dict[str, Any]) -> tuple[str, str, tuple[Point, ...]]:
+    """連線的兩側與三次貝茲曲線的四個控制點。"""
+
+    def out(point: Point, side: str, distance: float) -> Point:
+        dx, dy = SIDE_VECTORS[side]
+        return (point[0] + dx * distance, point[1] + dy * distance)
+
+    start_side, end_side = edge.get("fromSide") or _auto_side(src, dst), edge.get("toSide") or _auto_side(dst, src)
+    p0 = out(_anchor(src, start_side), start_side, OBSIDIAN["edge_offset"])
+    p3 = out(_anchor(dst, end_side), end_side, OBSIDIAN["edge_offset"])
+    shortest, longest = OBSIDIAN["edge_handle"]
+    handle = min(max(math.dist(p0, p3) / 2, shortest), longest)
+    return start_side, end_side, (p0, out(p0, start_side, handle), out(p3, end_side, handle), p3)
+
+
+def _on_curve(controls: tuple[Point, ...], t: float) -> Point:
+    weights = ((1 - t) ** 3, 3 * (1 - t) ** 2 * t, 3 * (1 - t) * t**2, t**3)
+    return (sum(w * p[0] for w, p in zip(weights, controls)), sum(w * p[1] for w, p in zip(weights, controls)))
+
+
+def _label_box(controls: tuple[Point, ...], size: Point) -> Box:
+    """標籤的中心在曲線中點。"""
+    (x, y), (width, height) = _on_curve(controls, 0.5), size
+    return (x - width / 2, y - height / 2, x + width / 2, y + height / 2)
+
+
+def _clear_of(curve: list[Point], box: Box) -> str:
+    """方框往哪邊移、移多少，曲線就不再經過它（取最省的方向）。"""
+    x0, y0, x1, y1 = box
+    ys = [y for x, y in curve if x0 <= x <= x1]
+    xs = [x for x, y in curve if y0 <= y <= y1]
+    moves = {"上": y1 - min(ys), "下": max(ys) - y0, "左": x1 - min(xs), "右": max(xs) - x0}
+    way = min(moves, key=lambda k: moves[k])
+    return f"往{way}移 {math.floor(moves[way]) + 1}px 以上就避開"
+
+
+def _valid_nodes(raw_nodes: list[Any], seen: set[str], report: _Report, root: Path | None) -> dict[str, dict[str, Any]]:
+    """結構正確的節點（id → 節點）；`root` 是 None 時不查 file 節點的目標。"""
+    nodes: dict[str, dict[str, Any]] = {}
+    for index, node in enumerate(raw_nodes):
+        if not isinstance(node, dict):
+            report.add("schema-error", f"nodes[{index}] 必須為物件")
+            continue
+        nid, ntype = node.get("id"), node.get("type")
+        if not isinstance(nid, str) or not nid.strip():
+            report.add("schema-error", f"nodes[{index}] 缺少非空字串 id", nid)
+            continue
+        if nid in seen:
+            report.add("schema-error", f"節點 id {nid!r} 重複", nid)
+            continue
+        seen.add(nid)
+        if ntype not in VALID_NODE_TYPES:
+            problem = f"節點 {nid!r} 的 type {ntype!r} 不在允許類型內"
+        elif not all(_is_number(node.get(k)) for k in ("x", "y", "width", "height")):
+            problem = f"節點 {nid!r} 的 x/y/width/height 必須為有限數值"
+        elif float(node["width"]) <= 0 or float(node["height"]) <= 0:
+            problem = f"節點 {nid!r} 的 width/height 必須大於 0"
+        elif ntype == "text" and not isinstance(node.get("text"), str):
+            problem = f"text 節點 {nid!r} 缺少字串欄位 text"
+        elif ntype == "link" and not (isinstance(node.get("url"), str) and node["url"].strip()):
+            problem = f"link 節點 {nid!r} 缺少非空字串 url"
+        elif ntype == "file" and not (isinstance(node.get("file"), str) and node["file"].strip()):
+            problem = f"file 節點 {nid!r} 缺少非空字串 file"
+        else:
+            if ntype == "file" and root is not None and not (root / node["file"]).exists():
+                report.add("missing-file", f"file 節點找不到目標檔案：{node['file']}", nid)
+            nodes[nid] = node
+            continue
+        report.add("schema-error", problem, nid)
+    return nodes
+
+
+def _valid_edges(raw_edges: list[Any], nodes: dict[str, dict[str, Any]], seen: set[str], report: _Report) -> list[dict[str, Any]]:
+    edges: list[dict[str, Any]] = []
+    for index, edge in enumerate(raw_edges):
+        if not isinstance(edge, dict):
+            report.add("schema-error", f"edges[{index}] 必須為物件")
+            continue
+        eid, ends = edge.get("id"), (edge.get("fromNode"), edge.get("toNode"))
+        if not isinstance(eid, str) or not eid.strip():
+            report.add("schema-error", f"edges[{index}] 缺少非空字串 id", eid)
+            continue
+        if eid in seen:
+            report.add("schema-error", f"邊 id {eid!r} 與既有節點或邊重複", eid)
+            continue
+        seen.add(eid)
+        allowed = {"fromSide": VALID_SIDES, "toSide": VALID_SIDES, "fromEnd": VALID_ENDS, "toEnd": VALID_ENDS}
+        invalid = next((key for key, values in allowed.items() if key in edge and edge[key] not in values), None)
+        if not all(isinstance(end, str) for end in ends):
+            report.add("schema-error", f"邊 {eid!r} 缺少字串 fromNode/toNode", eid)
+        elif invalid:
+            report.add("schema-error", f"邊 {eid!r} 的 {invalid}={edge[invalid]!r} 無效", eid)
+        elif missing := [end for end in ends if end not in nodes]:
+            report.add("broken-edge", f"邊 {eid!r} 指向不存在的節點：{', '.join(missing)}", eid)
+        else:
+            edges.append(edge)
+    return edges
+
+
+def _holds(group: dict[str, Any], node: dict[str, Any]) -> bool:
+    """節點放在這個群組裡（中心在框內，而且不是包住它的外層群組）。"""
+    box = _box(node)
+    return _contains(_box(group), _center(box) * 2) and not _contains(box, _box(group))
+
+
+def _solid(node: dict[str, Any], geo: Geometry, other_end: dict[str, Any] | None = None) -> Box:
+    """標籤會壓到的範圍：卡片連同上方標題。群組只算標題膠囊，框裡本來就放連線；連線從框外接到它時，整個框都算。"""
+    if node["type"] == "group" and (other_end is None or _holds(node, other_end)):
+        return geo.title_box(node)
+    return geo.outer_box(node)
+
+
+def _covers(label: Box, other: Box) -> Point | None:
+    """標籤壓到對方時，左右、上下各要再拉開多少；沒壓到、或小到在估計誤差內是 None。"""
+    short = _shortfall(label, other, -POLICY["label_slack"])
+    return short if min(short) > 0 else None
+
+
+def _room_for_label(edge: dict[str, Any], src: dict[str, Any], dst: dict[str, Any], size: Point, geo: Geometry) -> str:
+    """終點往遠離起點的方向移多少，標籤就不壓到兩端；曲線跟著變，所以逐 px 試算。左右或上下相對的連線先沿它的方向找。"""
+    away = {
+        axis: 1 if there >= here else -1 for axis, here, there in zip(("x", "y"), _center(_box(src)), _center(_box(dst)))
+    }
+    sides = set(_route(edge, src, dst)[:2])
+    for axes in {"left,right": ("x", "y"), "bottom,top": ("y", "x")}.get(",".join(sorted(sides)), ("xy",)):
+        for distance in range(1, MAX_SPREAD + 1):
+            for axis in axes:
+                moved = {**dst, axis: dst[axis] + away[axis] * distance}
+                here = _label_box(_route(edge, src, moved)[2], size)
+                if not (_covers(here, _solid(src, geo, moved)) or _covers(here, _solid(moved, geo, src))):
+                    return f"兩端{'左右' if axis == 'x' else '上下'}至少再拉開 {distance}px，或縮短標籤"
+    return "換接點或縮短標籤"
+
+
+def _check_boxes(nodes: dict[str, dict[str, Any]], geo: Geometry, report: _Report) -> None:
+    """卡片與群組的外框（含框外標題）有沒有壓到。"""
+    cards = [n for n in nodes.values() if n["type"] != "group"]
+    groups = [n for n in nodes.values() if n["type"] == "group"]
+    for i, a in enumerate(cards):
+        for b in cards[i + 1 :]:
+            if min(short := _shortfall(geo.outer_box(a), geo.outer_box(b), geo.min_gap)) > 0:
+                report.add(
+                    "node-overlap",
+                    f"節點「{_name(a)}」與「{_name(b)}」的外框（file、link 卡片含上方 {geo.file_title:g}px 標題）"
+                    f"間距小於 {geo.min_gap:g}px，{_apart(short)}",
+                    a["id"],
+                    b["id"],
+                )
+    for i, a in enumerate(groups):
+        for b in groups[i + 1 :]:
+            nested = _contains(_box(a), _box(b)) or _contains(_box(b), _box(a))
+            if not nested and min(short := _shortfall(geo.outer_box(a), geo.outer_box(b), geo.min_gap)) > 0:
+                report.add(
+                    "group-overlap",
+                    f"群組「{_name(a)}」與「{_name(b)}」（含上方標題膠囊 {geo.group_title:g}px）間距不足 {geo.min_gap:g}px，{_apart(short)}",
+                    a["id"],
+                    b["id"],
+                )
+    top, side = POLICY["group_top_pad"], POLICY["group_side_pad"]
+    for card in cards:
+        cx, cy = _center(_box(card))
+        owners = [g for g in groups if _contains(_box(g), (cx, cy, cx, cy))]
+        if owners:
+            owner = min(owners, key=lambda g: float(g["width"]) * float(g["height"]))
+            (x0, y0, x1, y1), (cx0, cy0, cx1, cy1) = _box(owner), geo.outer_box(card)
+            lacking = {"頂部": y0 + top - cy0, "底部": cy1 - (y1 - side), "左側": x0 + side - cx0, "右側": cx1 - (x1 - side)}
+            if lacking := {where: math.ceil(px) for where, px in lacking.items() if px > 0}:
+                report.add(
+                    "group-containment",
+                    f"節點「{_name(card)}」的外框超出所屬群組「{_name(owner)}」或留白不足（頂部須留 {top:g}px、其他三邊 {side:g}px）："
+                    + "、".join(f"{where}還差 {px}px" for where, px in lacking.items()),
+                    card["id"],
+                )
+            continue
+        for group in groups:
+            if min(short := _shortfall(geo.outer_box(card), geo.outer_box(group))) > 0:
+                report.add(
+                    "group-containment",
+                    f"群組外節點「{_name(card)}」壓到群組「{_name(group)}」外框或標題膠囊，{_apart(short)}",
+                    card["id"],
+                    group["id"],
+                )
+
+
+def _check_lines(
+    nodes: dict[str, dict[str, Any]], edges: list[dict[str, Any]], geo: Geometry, report: _Report
+) -> None:
+    """連線有沒有穿過別的卡片，標籤有沒有壓到卡片、標題膠囊或其他標籤。"""
+    solids = {nid: _solid(node, geo) for nid, node in nodes.items()}
+    labels: list[tuple[str, str, Box]] = []
+    for edge in edges:
+        eid, src, dst = edge["id"], nodes[edge["fromNode"]], nodes[edge["toNode"]]
+        ends = {src["id"]: src, dst["id"]: dst}
+        from_side, to_side, controls = _route(edge, src, dst)
+        curve = [_on_curve(controls, step / CURVE_SAMPLES) for step in range(CURVE_SAMPLES + 1)]
+        label = edge["label"] if isinstance(edge.get("label"), str) and edge["label"].strip() else None
+
+        for nid, box in solids.items():
+            if nid in ends or nodes[nid]["type"] == "group":
+                continue
+            if any(box[0] <= x <= box[2] and box[1] <= y <= box[3] for x, y in curve):
+                report.add(
+                    "edge-through-node",
+                    f"連線 {f'「{label}」' if label else eid} 穿過節點「{_name(nodes[nid])}」的外框"
+                    f"（該節點{_clear_of(curve, box)}；也可以換接點、走外側走廊）",
+                    eid,
+                    nid,
+                )
+        if label is None:
+            continue
+
+        width, height = geo.label_size(label)
+        size = f"邊線標籤「{label}」（縮放 {geo.zoom:.0%} 時約占 {width:.0f}×{height:.0f}px）"
+        here = _label_box(controls, (width, height))
+        boxes = {**solids, src["id"]: _solid(src, geo, dst), dst["id"]: _solid(dst, geo, src)}
+        hits = {nid: short for nid, box in boxes.items() if (short := _covers(here, box))}
+        if squeezed := [nid for nid in ends if nid in hits]:
+            names = "、".join(f"「{_name(ends[nid])}」" for nid in squeezed)
+            advice = _room_for_label(edge, src, dst, (width, height), geo)
+            corridor = abs(_anchor(dst, to_side)[0] - _anchor(src, from_side)[0])
+            if {from_side, to_side} == {"left", "right"} and width > corridor:
+                report.add("label-wider-than-gap", f"{size}比兩端之間的 {corridor:.0f}px 寬，壓到端點{names}；{advice}", eid)
+            else:
+                report.add("label-on-node", f"{size}壓到端點{names}；{advice}", eid)
+        for nid, short in hits.items():
+            if nid not in ends:
+                what = f"群組「{_name(nodes[nid])}」的標題膠囊" if nodes[nid]["type"] == "group" else f"節點「{_name(nodes[nid])}」"
+                report.add("label-on-node", f"{size}壓到{what}，{_apart(short)}", eid, nid)
+        labels.append((eid, label, here))
+
+    for i, (eid, label, box) in enumerate(labels):
+        for other_id, other, other_box in labels[i + 1 :]:
+            if short := _covers(box, other_box):
+                report.add(
+                    "label-on-label",
+                    f"邊線標籤「{label}」與「{other}」在縮放 {geo.zoom:.0%} 時重疊，兩個標籤{_apart(short)}"
+                    f"（標籤在連線中點，只移一端的節點要移 {2 * math.ceil(min(short))}px；也可以錯開接點）",
+                    eid,
+                    other_id,
+                )
+
+
+class CanvasCheck(NamedTuple):
+    findings: list[dc.Finding]
+    nodes: int = 0
+    edges: int = 0
+    note: str | None = None
+
+
+def _overview_note(nodes: dict[str, dict[str, Any]], edges: list[dict[str, Any]], geo: Geometry, report: _Report) -> str | None:
+    """畫布大到全覽比檢查的比例還小時，那時才會真的壓到的標題與標籤有幾處；不算錯誤。"""
+    zoom = math.floor(_overview_zoom(nodes.values()) * 100) / 100 if nodes else 1
+    if zoom >= geo.zoom:
+        return None
+    wide = _Report(report.shown, "")
+    overview = Geometry.at(zoom, min_gap=0)
+    _check_boxes(nodes, overview, wide)
+    _check_lines(nodes, edges, overview, wide)
+    extra = len(set(wide.keys) - set(report.keys))
+    if not extra:
+        return None
     return (
-        u**3 * p0[0] + 3.0 * u**2 * t * p1[0] + 3.0 * u * t**2 * p2[0] + t**3 * p3[0],
-        u**3 * p0[1] + 3.0 * u**2 * t * p1[1] + 3.0 * u * t**2 * p2[1] + t**3 * p3[1],
+        f"{report.shown}：整張畫布在 {POLICY['viewport'][0]}×{POLICY['viewport'][1]} 的視窗要縮到約 {zoom:.0%} 才看得完，"
+        f"那時群組標題與連線標籤另有 {extra} 處會壓到（不算錯誤；加 --zoom {zoom:g} 列出）"
     )
-
-
-def _estimate_label_box(cx: float, cy: float, label: str) -> tuple[float, float, float, float]:
-    cjk = sum(1 for ch in label if ord(ch) > 127)
-    asc = len(label) - cjk
-    w = 18.0 * cjk + 10.0 * asc + 28.0
-    h = 34.0
-    return (cx - w / 2.0, cy - h / 2.0, cx + w / 2.0, cy + h / 2.0)
-
-
-def _conservative_label_width(label: str) -> float:
-    cjk = sum(1 for ch in label if ord(ch) > 127)
-    asc = len(label) - cjk
-    return LABEL_GAP_CJK_W * cjk + LABEL_GAP_ASCII_W * asc + LABEL_GAP_PAD_W
 
 
 def check_canvas_file(
@@ -187,276 +480,36 @@ def check_canvas_file(
     display_path: str | None = None,
     vault_root: Path | None = None,
     check_files: bool = True,
-    file_title_h: float = DEFAULT_FILE_TITLE_HEIGHT,
-    group_title_h: float = DEFAULT_GROUP_TITLE_HEIGHT,
-    min_gap: float = DEFAULT_MIN_GAP,
-) -> tuple[list[dc.Finding], int, int]:
-    """檢查單一 `.canvas` 檔，回傳 `(findings, node_count, edge_count)`。"""
+    geometry: Geometry | None = None,
+) -> CanvasCheck:
+    """檢查單一 `.canvas` 檔：問題、節點數、連線數，以及全覽時的提示。"""
     shown = display_path or str(path)
     try:
         raw = path.read_text(encoding="utf-8")
-    except (OSError, UnicodeDecodeError) as exc:
-        return ([dc.Finding("invalid-json", shown, None, f"無法以 UTF-8 讀取：{exc}")], 0, 0)
-
-    try:
         data = json.loads(raw)
+    except (OSError, UnicodeDecodeError) as exc:
+        return CanvasCheck([dc.Finding("invalid-json", shown, None, f"無法以 UTF-8 讀取：{exc}")])
     except json.JSONDecodeError as exc:
-        return ([dc.Finding("invalid-json", shown, exc.lineno, f"JSON 語法錯誤（第 {exc.colno} 欄）：{exc.msg}")], 0, 0)
-
+        return CanvasCheck([dc.Finding("invalid-json", shown, exc.lineno, f"JSON 語法錯誤（第 {exc.colno} 欄）：{exc.msg}")])
     if not isinstance(data, dict):
-        return ([dc.Finding("schema-error", shown, 1, "頂層必須為 JSON 物件")], 0, 0)
+        return CanvasCheck([dc.Finding("schema-error", shown, 1, "頂層必須為 JSON 物件")])
 
-    line_map = _id_line_map(raw)
-    findings: list[dc.Finding] = []
-    raw_nodes = data.get("nodes", [])
-    raw_edges = data.get("edges", [])
-    if not isinstance(raw_nodes, list):
-        findings.append(dc.Finding("schema-error", shown, None, "nodes 必須為陣列"))
-        raw_nodes = []
-    if not isinstance(raw_edges, list):
-        findings.append(dc.Finding("schema-error", shown, None, "edges 必須為陣列"))
-        raw_edges = []
+    report = _Report(shown, raw)
+    lists: dict[str, list[Any]] = {}
+    for key in ("nodes", "edges"):
+        lists[key] = data.get(key, [])
+        if not isinstance(lists[key], list):
+            report.add("schema-error", f"{key} 必須為陣列")
+            lists[key] = []
 
-    seen_ids: set[str] = set()
-    valid_nodes: list[dict[str, Any]] = []
-    node_map: dict[str, dict[str, Any]] = {}
-    root = vault_root.resolve() if vault_root is not None else _find_vault_root(path)
-
-    for idx, node in enumerate(raw_nodes):
-        if not isinstance(node, dict):
-            findings.append(dc.Finding("schema-error", shown, None, f"nodes[{idx}] 必須為物件"))
-            continue
-        nid = node.get("id")
-        ln = line_map.get(nid) if isinstance(nid, str) else None
-        if not isinstance(nid, str) or not nid.strip():
-            findings.append(dc.Finding("schema-error", shown, ln, f"nodes[{idx}] 缺少非空字串 id"))
-            continue
-        if nid in seen_ids:
-            findings.append(dc.Finding("schema-error", shown, ln, f"節點 id {nid!r} 重複"))
-            continue
-        seen_ids.add(nid)
-
-        ntype = node.get("type")
-        if ntype not in VALID_NODE_TYPES:
-            findings.append(dc.Finding("schema-error", shown, ln, f"節點 {nid!r} 的 type {ntype!r} 不在允許類型內"))
-            continue
-        if not all(_is_number(node.get(k)) for k in ("x", "y", "width", "height")):
-            findings.append(dc.Finding("schema-error", shown, ln, f"節點 {nid!r} 的 x/y/width/height 必須為有限數值"))
-            continue
-        if float(node["width"]) <= 0 or float(node["height"]) <= 0:
-            findings.append(dc.Finding("schema-error", shown, ln, f"節點 {nid!r} 的 width/height 必須大於 0"))
-            continue
-
-        if ntype == "text" and not isinstance(node.get("text"), str):
-            findings.append(dc.Finding("schema-error", shown, ln, f"text 節點 {nid!r} 缺少字串欄位 text"))
-            continue
-        if ntype == "link" and (not isinstance(node.get("url"), str) or not node["url"].strip()):
-            findings.append(dc.Finding("schema-error", shown, ln, f"link 節點 {nid!r} 缺少非空字串 url"))
-            continue
-        if ntype == "file":
-            fpath = node.get("file")
-            if not isinstance(fpath, str) or not fpath.strip():
-                findings.append(dc.Finding("schema-error", shown, ln, f"file 節點 {nid!r} 缺少非空字串 file"))
-                continue
-            if check_files and not (root / fpath).exists():
-                findings.append(dc.Finding("missing-file", shown, ln, f"file 節點找不到目標檔案：{fpath}"))
-
-        valid_nodes.append(node)
-        node_map[nid] = node
-
-    valid_edges: list[dict[str, Any]] = []
-    for idx, edge in enumerate(raw_edges):
-        if not isinstance(edge, dict):
-            findings.append(dc.Finding("schema-error", shown, None, f"edges[{idx}] 必須為物件"))
-            continue
-        eid = edge.get("id")
-        ln = line_map.get(eid) if isinstance(eid, str) else None
-        if not isinstance(eid, str) or not eid.strip():
-            findings.append(dc.Finding("schema-error", shown, ln, f"edges[{idx}] 缺少非空字串 id"))
-            continue
-        if eid in seen_ids:
-            findings.append(dc.Finding("schema-error", shown, ln, f"邊 id {eid!r} 與既有節點或邊重複"))
-            continue
-        seen_ids.add(eid)
-
-        from_id = edge.get("fromNode")
-        to_id = edge.get("toNode")
-        if not isinstance(from_id, str) or not isinstance(to_id, str):
-            findings.append(dc.Finding("schema-error", shown, ln, f"邊 {eid!r} 缺少字串 fromNode/toNode"))
-            continue
-        for side_key in ("fromSide", "toSide"):
-            if side_key in edge and edge[side_key] not in VALID_SIDES:
-                findings.append(dc.Finding("schema-error", shown, ln, f"邊 {eid!r} 的 {side_key}={edge[side_key]!r} 無效"))
-                break
-        else:
-            for end_key in ("fromEnd", "toEnd"):
-                if end_key in edge and edge[end_key] not in VALID_ENDS:
-                    findings.append(dc.Finding("schema-error", shown, ln, f"邊 {eid!r} 的 {end_key}={edge[end_key]!r} 無效"))
-                    break
-            else:
-                if from_id not in node_map or to_id not in node_map:
-                    missing = [x for x in (from_id, to_id) if x not in node_map]
-                    findings.append(dc.Finding("broken-edge", shown, ln, f"邊 {eid!r} 指向不存在的節點：{', '.join(missing)}"))
-                    continue
-                valid_edges.append(edge)
-
-    # 幾何檢查僅在所有節點有效位置清楚時執行（逐對檢查有效節點）
-    non_groups = [n for n in valid_nodes if n["type"] != "group"]
-    groups = [n for n in valid_nodes if n["type"] == "group"]
-
-    eff_boxes = {n["id"]: _effective_box(n, file_title_h=file_title_h, group_title_h=group_title_h) for n in valid_nodes}
-    raw_boxes = {n["id"]: _raw_box(n) for n in valid_nodes}
-
-    # 1. node-overlap
-    for i, a in enumerate(non_groups):
-        for b in non_groups[i + 1 :]:
-            ba, bb = eff_boxes[a["id"]], eff_boxes[b["id"]]
-            if _boxes_overlap(ba, bb, pad=min_gap):
-                ln = line_map.get(a["id"]) or line_map.get(b["id"])
-                findings.append(
-                    dc.Finding(
-                        "node-overlap",
-                        shown,
-                        ln,
-                        f"節點「{_node_label(a)}」與「{_node_label(b)}」的有效外框（含外部檔名高 {file_title_h:g}px）間距小於 {min_gap:g}px",
-                    )
-                )
-
-    # 2. group-overlap（完全嵌套的子群組不報重疊）
-    for i, g1 in enumerate(groups):
-        for g2 in groups[i + 1 :]:
-            r1, r2 = raw_boxes[g1["id"]], raw_boxes[g2["id"]]
-            if _contains(r1, r2) or _contains(r2, r1):
-                continue
-            if _boxes_overlap(eff_boxes[g1["id"]], eff_boxes[g2["id"]], pad=min_gap):
-                ln = line_map.get(g1["id"]) or line_map.get(g2["id"])
-                findings.append(
-                    dc.Finding(
-                        "group-overlap",
-                        shown,
-                        ln,
-                        f"群組「{_node_label(g1)}」與「{_node_label(g2)}」（含上方標題膠囊 {group_title_h:g}px）間距不足 {min_gap:g}px",
-                    )
-                )
-
-    # 3. group-containment（子節點重心在群組內須完整留白；未歸屬節點不可壓到群組框線）
-    for n in non_groups:
-        nr = raw_boxes[n["id"]]
-        ne = eff_boxes[n["id"]]
-        cx, cy = (nr[0] + nr[2]) / 2.0, (nr[1] + nr[3]) / 2.0
-        containing = [g for g in groups if raw_boxes[g["id"]][0] <= cx <= raw_boxes[g["id"]][2] and raw_boxes[g["id"]][1] <= cy <= raw_boxes[g["id"]][3]]
-        if containing:
-            owner = min(containing, key=lambda g: float(g["width"]) * float(g["height"]))
-            gr = raw_boxes[owner["id"]]
-            inner_ok = (gr[0] + GROUP_SIDE_PAD, gr[1] + GROUP_TOP_PAD, gr[2] - GROUP_SIDE_PAD, gr[3] - GROUP_SIDE_PAD)
-            if not _contains(inner_ok, ne):
-                findings.append(
-                    dc.Finding(
-                        "group-containment",
-                        shown,
-                        line_map.get(n["id"]),
-                        f"節點「{_node_label(n)}」有效外框超出所屬群組「{_node_label(owner)}」或上緣留白不足（頂部須留 {GROUP_TOP_PAD:g}px、四周 {GROUP_SIDE_PAD:g}px）",
-                    )
-                )
-        else:
-            for g in groups:
-                if _boxes_overlap(ne, eff_boxes[g["id"]], pad=0.0):
-                    findings.append(
-                        dc.Finding(
-                            "group-containment",
-                            shown,
-                            line_map.get(n["id"]),
-                            f"群組外節點「{_node_label(n)}」壓到群組「{_node_label(g)}」外框或標題膠囊",
-                        )
-                    )
-
-    # 4, 5, 6: edge-through-node, label-on-node, label-on-label
-    label_boxes: list[tuple[str, str, tuple[float, float, float, float]]] = []
-    for edge in valid_edges:
-        eid = edge["id"]
-        src = node_map[edge["fromNode"]]
-        dst = node_map[edge["toNode"]]
-        auto_from, auto_to = _auto_sides(src, dst)
-        from_side = edge.get("fromSide") or auto_from
-        to_side = edge.get("toSide") or auto_to
-
-        p0 = _anchor(src, from_side)
-        p3 = _anchor(dst, to_side)
-        dist = math.hypot(p3[0] - p0[0], p3[1] - p0[1])
-        off = min(0.5 * dist, MAX_BEZIER_HANDLE)
-        v1, v2 = _side_vec(from_side), _side_vec(to_side)
-        p1 = (p0[0] + v1[0] * off, p0[1] + v1[1] * off)
-        p2 = (p3[0] + v2[0] * off, p3[1] + v2[1] * off)
-        elabel = edge.get("label") if isinstance(edge.get("label"), str) and edge.get("label", "").strip() else None
-        edesc = f"「{elabel}」" if elabel else f"{eid}"
-
-        for n in non_groups:
-            if n["id"] in (src["id"], dst["id"]):
-                continue
-            nb = eff_boxes[n["id"]]
-            for step in range(2, BEZIER_SAMPLES - 1):
-                pt = _bezier_point(p0, p1, p2, p3, step / float(BEZIER_SAMPLES))
-                if nb[0] <= pt[0] <= nb[2] and nb[1] <= pt[1] <= nb[3]:
-                    findings.append(
-                        dc.Finding(
-                            "edge-through-node",
-                            shown,
-                            line_map.get(eid),
-                            f"連線 {edesc} 穿過節點「{_node_label(n)}」的有效外框（請調整走線側邊、繞開走廊或移開該節點）",
-                        )
-                    )
-                    break
-
-        if elabel is not None:
-            horizontal_gap = abs(p3[0] - p0[0])
-            if {from_side, to_side} == {"left", "right"} and from_side != to_side:
-                need = _conservative_label_width(elabel)
-                if need > horizontal_gap:
-                    findings.append(
-                        dc.Finding(
-                            "label-wider-than-gap",
-                            shown,
-                            line_map.get(eid),
-                            f"邊線標籤「{elabel}」估計寬 {need:.0f}px，超過兩端節點間走廊 {horizontal_gap:.0f}px，實機會被卡片或群組框切到（請拉寬間距或縮短標籤）",
-                        )
-                    )
-            mid = _bezier_point(p0, p1, p2, p3, 0.5)
-            lb = _estimate_label_box(mid[0], mid[1], elabel)
-            for n in non_groups:
-                if _boxes_overlap(lb, eff_boxes[n["id"]], pad=LABEL_NODE_PAD):
-                    findings.append(
-                        dc.Finding(
-                            "label-on-node",
-                            shown,
-                            line_map.get(eid),
-                            f"邊線標籤「{elabel}」壓到節點「{_node_label(n)}」（帶標籤連線建議水平間距 >= 200px、垂直 >= 130px）",
-                        )
-                    )
-            for g in groups:
-                if _boxes_overlap(lb, _group_title_box(g, group_title_h=group_title_h), pad=LABEL_NODE_PAD):
-                    findings.append(
-                        dc.Finding(
-                            "label-on-node",
-                            shown,
-                            line_map.get(eid),
-                            f"邊線標籤「{elabel}」壓到群組「{_node_label(g)}」的外部標題膠囊（請拉寬群組間走廊）",
-                        )
-                    )
-            label_boxes.append((eid, elabel, lb))
-
-    for i, (eid1, lbl1, box1) in enumerate(label_boxes):
-        for _eid2, lbl2, box2 in label_boxes[i + 1 :]:
-            if _boxes_overlap(box1, box2, pad=LABEL_LABEL_PAD):
-                findings.append(
-                    dc.Finding(
-                        "label-on-label",
-                        shown,
-                        line_map.get(eid1),
-                        f"邊線標籤「{lbl1}」與「{lbl2}」在中點位置重疊（請錯開連線錨點或分開節點距離）",
-                    )
-                )
-
-    return (findings, len(valid_nodes), len(valid_edges))
+    seen: set[str] = set()
+    root = (vault_root.resolve() if vault_root else _find_vault_root(path)) if check_files else None
+    nodes = _valid_nodes(lists["nodes"], seen, report, root)
+    edges = _valid_edges(lists["edges"], nodes, seen, report)
+    geo = geometry or Geometry.at()
+    _check_boxes(nodes, geo, report)
+    _check_lines(nodes, edges, geo, report)
+    return CanvasCheck(report.findings, len(nodes), len(edges), _overview_note(nodes, edges, geo, report))
 
 
 def collect_canvas_files(paths: list[Path]) -> list[Path]:
@@ -474,66 +527,66 @@ def collect_canvas_files(paths: list[Path]) -> list[Path]:
     return found
 
 
+def add_geometry_args(parser: argparse.ArgumentParser) -> None:
+    """命令列與 hook 共用的幾何覆寫。"""
+    default = Geometry.at()
+    parser.add_argument(
+        "--zoom", type=float, default=default.zoom, help=f"以哪個縮放比例判斷標題與標籤的大小（預設 {default.zoom:g}：還讀得到字的最小比例）"
+    )
+    parser.add_argument(
+        "--file-title-height", type=float, help=f"file、link 卡片上方標題的預留高度 px（不給就由 --zoom 換算，預設 {default.file_title:g}）"
+    )
+    parser.add_argument(
+        "--group-title-height", type=float, help=f"group 上方標題膠囊的預留高度 px（不給就由 --zoom 換算，預設 {default.group_title:g}）"
+    )
+    parser.add_argument("--min-gap", type=float, default=default.min_gap, help=f"外框之間的最小間距 px（預設 {default.min_gap:g}）")
+
+
+def geometry_from(args: argparse.Namespace) -> Geometry:
+    if min(args.file_title_height or 0, args.group_title_height or 0, args.min_gap) < 0:
+        raise dc.UsageError("--file-title-height、--group-title-height 與 --min-gap 不可為負數")
+    if not 0 < args.zoom <= 1:
+        raise dc.UsageError("--zoom 要大於 0、不超過 1")
+    return Geometry.at(args.zoom, min_gap=args.min_gap, file_title=args.file_title_height, group_title=args.group_title_height)
+
+
 def main(argv: list[str] | None = None) -> int:
     hr.utf8_stdio()
     parser = argparse.ArgumentParser(description="檢查 Obsidian Canvas（.canvas）結構與幾何版面是否壓疊。")
     parser.add_argument("paths", nargs="+", type=Path, help="要檢查的 .canvas 檔案或目錄")
     parser.add_argument("--vault-root", type=Path, default=None, help="檢驗 file 節點路徑的知識庫根目錄（預設自動往上找 .obsidian/.git）")
     parser.add_argument("--no-file-check", action="store_true", help="略過 missing-file 檢查（只測純幾何版面）")
-    parser.add_argument(
-        "--file-title-height",
-        type=float,
-        default=DEFAULT_FILE_TITLE_HEIGHT,
-        help=f"file 節點上方浮動檔名預留高度 px（預設 {DEFAULT_FILE_TITLE_HEIGHT:g}）",
-    )
-    parser.add_argument(
-        "--group-title-height",
-        type=float,
-        default=DEFAULT_GROUP_TITLE_HEIGHT,
-        help=f"group 節點上方標題膠囊預留高度 px（預設 {DEFAULT_GROUP_TITLE_HEIGHT:g}）",
-    )
-    parser.add_argument(
-        "--min-gap",
-        type=float,
-        default=DEFAULT_MIN_GAP,
-        help=f"節點有效外框最小間距 px（預設 {DEFAULT_MIN_GAP:g}）",
-    )
+    add_geometry_args(parser)
     parser.add_argument(
         "--json",
         action="store_true",
         dest="as_json",
-        help="印出 JSON：{ok, count, findings: [{rule, file, line, message}], files_checked, nodes_checked, edges_checked}",
+        help="印出 JSON：{ok, count, findings: [{rule, file, line, message}], files_checked, nodes_checked, edges_checked, notes}",
     )
     parser.add_argument("--limit", type=int, default=50, help="文字輸出最多列幾筆（預設 50，0 為全部）")
     args = parser.parse_args(argv)
 
     if args.vault_root is not None and not args.vault_root.is_dir():
         raise dc.UsageError(f"找不到 --vault-root 目錄：{args.vault_root}")
-    if args.file_title_height < 0 or args.group_title_height < 0 or args.min_gap < 0:
-        raise dc.UsageError("--file-title-height、--group-title-height 與 --min-gap 不可為負數")
+    geometry = geometry_from(args)
 
     files = collect_canvas_files(args.paths)
-    findings: list[dc.Finding] = []
-    total_nodes = total_edges = 0
-    for f in files:
-        f_issues, n_cnt, e_cnt = check_canvas_file(
-            f,
-            vault_root=args.vault_root,
-            check_files=not args.no_file_check,
-            file_title_h=args.file_title_height,
-            group_title_h=args.group_title_height,
-            min_gap=args.min_gap,
-        )
-        findings.extend(f_issues)
-        total_nodes += n_cnt
-        total_edges += e_cnt
+    checks = [
+        check_canvas_file(f, vault_root=args.vault_root, check_files=not args.no_file_check, geometry=geometry) for f in files
+    ]
+    findings = [finding for c in checks for finding in c.findings]
+    notes = [c.note for c in checks if c.note]
+    total_nodes, total_edges = sum(c.nodes for c in checks), sum(c.edges for c in checks)
+    if not args.as_json:
+        for note in notes:
+            print(f"提示：{note}", file=sys.stderr)
 
     return dc.emit_report(
         findings,
         as_json=args.as_json,
         limit=args.limit,
         summary=f"檢查 {len(files)} 檔（{total_nodes} 節點、{total_edges} 連線），發現 {len(findings)} 個問題",
-        extra={"files_checked": len(files), "nodes_checked": total_nodes, "edges_checked": total_edges},
+        extra={"files_checked": len(files), "nodes_checked": total_nodes, "edges_checked": total_edges, "notes": notes},
     )
 
 

@@ -1,16 +1,11 @@
-"""把量到的路徑與字分類成節點、外框（容器）、邊標籤、裸字標籤、連線與箭頭；分類規則見 ../../references/rules.md〈量法〉。"""
+"""把量到的路徑與字分類成節點、外框（容器）、邊標籤、裸字標籤、連線與箭頭；分類規則見 ../../references/rules.md〈量法〉，
+容差由 settings 讀進來，以 tol 傳入。"""
 
 from __future__ import annotations
 
 import math
 import re
 from dataclasses import dataclass, field
-
-# 判斷門檻（PDF 點，約等於 TeX pt）
-END_TOL = 4.0     # 線端離節點外形這麼近，就算接到該節點
-TIP_MAX = 14.0    # 箭頭與圓點的最大尺寸
-STUB_MAX = 8.0    # 接在線端、這麼小的開放筆畫是箭頭（-> 的 to 箭頭）
-RECT_LIKE = 0.9   # 面積／外框面積達此比例就以外框判斷（圓角矩形、膠囊）
 
 
 @dataclass
@@ -80,12 +75,12 @@ class Scene:
     texts: list
 
 
-def classify(raw: dict) -> Scene:
+def classify(raw: dict, tol) -> Scene:
     from shapely import make_valid
     from shapely.geometry import LineString, MultiPoint, Point, Polygon, box
     from shapely.ops import unary_union
 
-    def white(c):
+    def white(c):  # 白線用來遮住底下的線（preaction），不是連線；留一點給色彩轉換的誤差
         return c is not None and min(c) >= 0.97
 
     closed, opens = [], []
@@ -103,7 +98,7 @@ def classify(raw: dict) -> Scene:
                     poly = max(getattr(poly, "geoms", [poly]), key=lambda g: g.area)
                     if poly.geom_type != "Polygon":
                         continue
-                if poly.area < 0.5:
+                if poly.area < 0.5:  # 退化成線或點的封閉路徑
                     continue
                 closed.append((p, poly))
             elif p["stroke"] is not None and not white(p["stroke"]):
@@ -112,14 +107,14 @@ def classify(raw: dict) -> Scene:
     # 開放的小筆畫接在別條線的端點上（-> 的 to 箭頭）：是箭頭，不是線
     def small(pts) -> bool:
         xs, ys = [q[0] for q in pts], [q[1] for q in pts]
-        return max(max(xs) - min(xs), max(ys) - min(ys)) <= STUB_MAX
+        return max(max(xs) - min(xs), max(ys) - min(ys)) <= tol.stub_size
 
     long_ends = [pt for _, pts, _ in opens if not small(pts) for pt in (pts[0], pts[-1])]
     tips, kept = [], []
     for item in opens:
         if small(item[1]):
-            hull = MultiPoint(item[1]).convex_hull.buffer(0.3)
-            if any(hull.buffer(2).contains(Point(pt)) for pt in long_ends):
+            hull = MultiPoint(item[1]).convex_hull.buffer(0.3)  # 筆畫沒有面積，撐開才能算重疊
+            if any(hull.buffer(tol.tip_reach).contains(Point(pt)) for pt in long_ends):
                 tips.append(hull)
                 continue
         kept.append(item)
@@ -136,7 +131,7 @@ def classify(raw: dict) -> Scene:
     nodes, boxes = [], []
     for p, poly in closed:
         x0, y0, x1, y1 = poly.bounds
-        if max(x1 - x0, y1 - y0) <= TIP_MAX:
+        if max(x1 - x0, y1 - y0) <= tol.tip_size:
             # 小圖形：字大半落在它裡面才是帶字的小節點（編號圓圈）；否則是箭頭或記號，
             # 標籤壓在上面一樣要擋（線太短時只剩箭頭，也要看得到）
             own = any(poly.intersection(t["box"]).area > 0.5 * t["box"].area for t in texts)
@@ -144,20 +139,20 @@ def classify(raw: dict) -> Scene:
                 tips.append(poly)
                 continue
         if p["stroke"] is not None:
-            outline = box(x0, y0, x1, y1) if poly.area >= RECT_LIKE * (x1 - x0) * (y1 - y0) else poly
+            outline = box(x0, y0, x1, y1) if poly.area >= tol.rect_like * (x1 - x0) * (y1 - y0) else poly
             nodes.append(Shape(poly, outline, p["lw"], p["seq"]))
         else:
             boxes.append((p, poly))  # 只有填色：包住節點就是背景容器，有字是邊標籤，其餘忽略
 
     # 容器：完全包住其他節點的框
     for a in nodes:
-        grown = a.poly.buffer(1)
+        grown = a.poly.buffer(tol.frame_slack)
         a.members = [b for b in nodes if b is not a and b.poly.area < a.poly.area and grown.contains(b.poly)]
         a.container = bool(a.members)
     labels_boxes = []
     containers = [n for n in nodes if n.container]
     for p, poly in boxes:
-        grown = poly.buffer(1)
+        grown = poly.buffer(tol.frame_slack)
         members = [b for b in nodes if grown.contains(b.poly)]
         if members:
             x0, y0, x1, y1 = poly.bounds
@@ -195,19 +190,20 @@ def classify(raw: dict) -> Scene:
     for lab in labels:
         lab.text = lab.text or "（無字）"
 
-    # 線的兩端接到哪個節點：線端加上接在那裡的箭頭，離節點外形 END_TOL 以內就算接到
+    # 線的兩端接到哪個節點：線端加上接在那裡的箭頭，離節點外形 edge-end 以內就算接到。
+    # 兩個相鄰節點之間的短線也會被當成箭頭，同時碰到兩個節點；一樣近時取離線端本身近的，另一個才會照常檢查有沒有被穿過
     for e in edges:
         for pt in (e.pts[0], e.pts[-1]):
-            attached = [t for t in tips if t.buffer(2).contains(Point(pt))]
+            attached = [t for t in tips if t.buffer(tol.tip_reach).contains(Point(pt))]
             e.tips += attached
             probe = unary_union([Point(pt), *attached])
-            near = [(n.poly.distance(probe), n) for n in nodes]
-            near = [x for x in near if x[0] <= END_TOL]
-            e.ends.append(min(near, key=lambda x: x[0])[1] if near else None)
+            near = [(n.poly.distance(probe), n.poly.distance(Point(pt)), n) for n in nodes]
+            near = [x for x in near if x[0] <= tol.edge_end]
+            e.ends.append(min(near, key=lambda x: x[:2])[2] if near else None)
     for lab in labels:
         rect = box(*lab.rect)
         near = [(LineString(e.pts).distance(rect), e) for e in edges]
-        near = [x for x in near if x[0] <= 3]
+        near = [x for x in near if x[0] <= tol.label_reach]
         if near:
             min(near, key=lambda x: x[0])[1].labels.append(lab)
     return Scene(tuple(raw["size"]), nodes, containers, labels, edges, tips, texts)
@@ -228,13 +224,13 @@ def join_text(spans: list) -> str:
 
 
 def _split_runs(spans: list) -> list[list]:
-    """同一行的裸字，水平距離超過一個字寬就拆成不同標籤。"""
+    """同一行的裸字，水平距離超過一個字高（全形字的字寬）就拆成不同標籤。"""
     spans = sorted(spans, key=lambda t: t["rect"][0])
     runs = [[spans[0]]]
     for t in spans[1:]:
         prev = runs[-1][-1]
         height = prev["rect"][3] - prev["rect"][1]
-        if t["rect"][0] - prev["rect"][2] > max(height, 4):
+        if t["rect"][0] - prev["rect"][2] > height:
             runs.append([t])
         else:
             runs[-1].append(t)

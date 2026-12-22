@@ -17,6 +17,7 @@ import yaml
 ROOT = Path(__file__).resolve().parents[1]
 SKILLS = ROOT / "skills"
 LIB = ROOT / "lib"
+DISPATCHER = SKILLS / "dispatch-skill-hooks"  # 掛鉤宣告的格式與宿主接線都由它定義
 EVALS = ROOT / "evals"
 NEGATIVES = EVALS / "_negatives.json"
 MARKETPLACE = ROOT / ".claude-plugin" / "marketplace.json"

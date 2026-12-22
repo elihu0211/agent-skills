@@ -32,7 +32,6 @@ def test_every_block_declares_itself_in_one_place() -> None:
     for name, block in blocks.REGISTRY.items():
         assert block.name == name
         assert block.fields.get("req") and callable(block.draw) and callable(block.outline)
-    assert blocks.BLOCKS == {name: b.draw for name, b in blocks.REGISTRY.items()}
 
 
 @pytest.mark.parametrize("name", ALL_TEMPLATES)
@@ -45,7 +44,7 @@ def test_templates_exercise_every_block() -> None:
     used = {
         block for name in ALL_TEMPLATES for page in slides_of(load_template_spec(name)) for block, _ in page["blocks"]
     }
-    assert used == set(blocks.BLOCKS), f"範本沒涵蓋區塊：{set(blocks.BLOCKS) - used}"
+    assert used == set(blocks.REGISTRY), f"範本沒涵蓋區塊：{set(blocks.REGISTRY) - used}"
 
 
 def test_as_lines() -> None:

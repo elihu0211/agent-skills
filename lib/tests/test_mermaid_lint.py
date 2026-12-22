@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -9,14 +10,17 @@ from pathlib import Path
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import brand_common as bc  # noqa: E402
 import mermaid_lint as ml  # noqa: E402
 
-
-def rules(block: str, **kw) -> list[tuple[str, int]]:
-    return [(i.rule, i.line) for i in ml.lint_block("a.md", 10, block, **kw)]
+PATTERNS = Path(__file__).resolve().parents[2] / "skills" / "draw-mermaid-diagrams" / "references" / "patterns.md"
 
 
-NEO = "---\nconfig:\n  look: neo\n---\n"
+def rules(block: str) -> list[tuple[str, int]]:
+    return [(i.rule, i.line) for i in ml.lint_block("a.md", 10, block)]
+
+
+FRONTMATTER = "---\nconfig:\n  flowchart:\n    nodeSpacing: 28\n---\n"
 
 
 def test_issues_point_at_the_offending_line():
@@ -26,22 +30,7 @@ def test_issues_point_at_the_offending_line():
 
 
 def test_hardcoded_theme_reported_on_its_frontmatter_line():
-    assert rules("---\nconfig:\n  look: neo\n  theme: base\n---\nflowchart LR\n  A\n") == [("hardcoded-theme", 14)]
-
-
-def test_look_neo_must_sit_directly_under_config():
-    assert rules(NEO + "flowchart LR\n  A\n", require_frontmatter=True) == []
-    elsewhere = "---\ntitle: x\nlook: neo\nconfig:\n  flowchart:\n    look: neo\n---\nflowchart LR\n  A\n"
-    assert rules(elsewhere, require_frontmatter=True) == [("missing-frontmatter", 10)]
-    commented = "---\nconfig:\n  # look: neo\n  layout: elk\n---\nflowchart LR\n  A\n"
-    assert rules(commented, require_frontmatter=True) == [("missing-frontmatter", 10)]
-
-
-def test_require_frontmatter_only_for_types_whose_default_look_is_neo():
-    for head in ("flowchart LR", "graph TD", "sequenceDiagram", "erDiagram", "stateDiagram-v2", "classDiagram"):
-        assert rules(f"{head}\n  A\n", require_frontmatter=True) == [("missing-frontmatter", 10)], head
-    for head in ("pie title 分布", "gantt", "mindmap", "timeline", "gitGraph"):
-        assert rules(f"{head}\n  A\n", require_frontmatter=True) == [], head
+    assert rules("---\nconfig:\n  layout: elk\n  theme: base\n---\nflowchart LR\n  A\n") == [("hardcoded-theme", 14)]
 
 
 def test_subgraph_without_an_addressable_id_is_reported():
@@ -60,8 +49,8 @@ def test_subgraph_ids_follow_mermaid():
 
 
 def test_sequence_rect_only_in_sequence_diagrams():
-    assert rules(NEO + "sequenceDiagram\n  rect rgb(1, 2, 3)\n  end\n") == [("sequence-rect", 16)]
-    assert rules(NEO + "flowchart LR\n  rect rgb(1, 2, 3)\n") == []
+    assert rules(FRONTMATTER + "sequenceDiagram\n  rect rgb(1, 2, 3)\n  end\n") == [("sequence-rect", 17)]
+    assert rules(FRONTMATTER + "flowchart LR\n  rect rgb(1, 2, 3)\n") == []
 
 
 def test_example_inside_an_outer_fence_is_not_a_diagram():
@@ -78,11 +67,10 @@ def test_unclosed_fence_keeps_last_line():
 
 def test_quarto_option_lines_before_frontmatter_are_skipped():
     head = "%%| label: fig-a\n%%| fig-cap: 圖\n"
-    themed = head + "---\nconfig:\n  look: neo\n  theme: base\n---\nflowchart LR\n  A\n"
+    themed = head + "---\nconfig:\n  layout: elk\n  theme: base\n---\nflowchart LR\n  A\n"
     assert rules(themed) == [("hardcoded-theme", 16)]
-    assert rules(head + NEO + "flowchart LR\n  A\n", require_frontmatter=True) == []
-    sequence = head + NEO + "sequenceDiagram\n  rect rgb(1, 2, 3)\n  end\n"
-    assert rules(sequence) == [("sequence-rect", 18)]
+    sequence = head + FRONTMATTER + "sequenceDiagram\n  rect rgb(1, 2, 3)\n  end\n"
+    assert rules(sequence) == [("sequence-rect", 19)]
 
 
 @pytest.mark.parametrize(
@@ -97,12 +85,12 @@ def test_quarto_option_lines_before_frontmatter_are_skipped():
 )
 def test_fence_indented_inside_a_list_is_a_diagram(before, indent):
     pad = " " * indent
-    body = ["```mermaid", "---", "config:", "  look: neo", "---", "flowchart LR", "  A", "```"]
+    body = ["```mermaid", "---", "config:", "  layout: elk", "---", "flowchart LR", "  A", "```"]
     text = before + "".join(f"{pad}{ln}\n" for ln in body)
     start = before.count("\n") + 1
-    block = "---\nconfig:\n  look: neo\n---\nflowchart LR\n  A"
+    block = "---\nconfig:\n  layout: elk\n---\nflowchart LR\n  A"
     assert ml.extract_blocks_from_text(text) == [(start, block)]
-    assert ml.lint_block("a.md", start, block, require_frontmatter=True) == []
+    assert ml.lint_block("a.md", start, block) == []
 
 
 def test_fence_on_the_list_marker_line_is_a_diagram():
@@ -140,6 +128,16 @@ def test_mmdc_gets_what_the_renderer_would_see(monkeypatch, name, dropped):
 
     monkeypatch.setattr(ml.subprocess, "run", fake_run)
     options = "%%| label: fig-a\n%%| fig-cap: 圖\n"
-    diagram = NEO + "flowchart LR\n  A"
+    diagram = FRONTMATTER + "flowchart LR\n  A"
     assert ml.check_mmdc(name, 1, options + diagram) == []
     assert seen == [diagram if dropped else options + diagram]
+
+
+def test_pattern_strokes_are_visible_on_light_and_dark():
+    """範本的邊框色都來自色票表，而且對深、淺底色都有 WCAG 2.2 SC 1.4.11 要求的 3:1。"""
+    text = PATTERNS.read_text(encoding="utf-8")
+    table = set(re.findall(r"\| `(#[0-9A-F]{6})` \|", text))
+    assert table and set(re.findall(r"stroke:(#\w+)", text)) <= table
+    for color in table:
+        for background in ("#ffffff", "#0d1117"):
+            assert bc.contrast_ratio(color, background) >= 3, (color, background)

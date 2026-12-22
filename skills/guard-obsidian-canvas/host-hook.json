@@ -1,19 +1,6 @@
 {
-  "skill": "guard-obsidian-canvas",
   "hooks": [
-    {
-      "event": "post_tool",
-      "matcher": "Edit|Write|MultiEdit",
-      "matchers": {
-        "gemini": "write_file|replace"
-      },
-      "if": {
-        "claude": ["Edit(//**/*.canvas)", "Write(//**/*.canvas)"]
-      }
-    },
-    {
-      "event": "stop",
-      "args": ["--stop"]
-    }
+    { "event": "post_tool", "tool": "edit", "files": ["*.canvas"] },
+    { "event": "stop", "args": ["--stop"] }
   ]
 }

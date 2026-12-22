@@ -11,6 +11,9 @@ import sys
 import _brand_common as bc
 import brand
 from conftest import EXAMPLES, SCRIPTS, run_draw, write_spec
+from design import DESIGN
+
+MIX = DESIGN.color
 
 PROJECT_BRAND = """\
 color:
@@ -23,6 +26,7 @@ color:
     blue-text: "#0B2440"
     green: "#00AA55"
     yellow: "#FFD400"
+    orange: "#CC4400"
 typography:
   base: {family: "Body Sans, Body CJK"}
   headings: "Head Serif"
@@ -33,7 +37,7 @@ def _project(tmp_path):
     proj = tmp_path / "outer" / "proj"
     (proj / "docs" / "figs").mkdir(parents=True)
     subprocess.run(["git", "-C", str(proj), "init", "-q"], check=True)
-    shutil.copy(EXAMPLES / "three-tier-web.yml", proj / "docs" / "figs" / "d.yml")
+    shutil.copy(EXAMPLES / "lakehouse-bands.yml", proj / "docs" / "figs" / "d.yml")
     # 專案根之外的品牌不算數
     (tmp_path / "outer" / "_brand.yml").write_text('color:\n  palette: {ink: "#000000"}\n', encoding="utf-8")
     return proj
@@ -56,9 +60,9 @@ def test_fallback_then_project_brand(capsys, tmp_path):
 def test_family_derivation():
     pal = {"white": "#FFFFFF", "ink": "#101010", "yellow": "#FFD400", "blue": "#123456", "blue-lite": "#E0E8F0"}
     y = brand.derive(pal, "yellow")
-    assert y.panel == bc.mix_srgb("#FFD400", "#FFFFFF", brand.PANEL) and y.fill == bc.mix_srgb(y.panel, "#FFFFFF", brand.FILL)
-    assert y.border == bc.mix_srgb("#FFD400", "#FFFFFF", brand.BORDER) and y.line == bc.mix_srgb("#FFD400", "#FFFFFF", brand.LINE)
-    assert y.text != "#FFD400" and bc.contrast_ratio(y.text, y.panel) >= brand.TEXT_CONTRAST, "淺色基準色的字要往 ink 加深"
+    assert y.panel == bc.mix_srgb("#FFD400", "#FFFFFF", MIX.panel) and y.fill == bc.mix_srgb(y.panel, "#FFFFFF", MIX.fill)
+    assert y.border == bc.mix_srgb("#FFD400", "#FFFFFF", MIX.border) and y.line == bc.mix_srgb("#FFD400", "#FFFFFF", MIX.line)
+    assert y.text != "#FFD400" and bc.contrast_ratio(y.text, y.panel) >= MIX.text_contrast, "淺色基準色的字要往 ink 加深"
     b = brand.derive(pal, "blue")
     assert b.panel == "#E0E8F0" and b.text == "#123456", "有 -lite 就當面板；夠深的基準色直接當字色"
 
@@ -77,7 +81,7 @@ def test_missing_family_and_required_swatches(capsys, tmp_path):
     (alt / "x").mkdir()
     subprocess.run(["git", "-C", str(alt), "init", "-q"], check=True)
     (alt / "_brand" / "_brand.yml").write_text('color:\n  palette: {slate: "#505A66", white: "#FFFFFF"}\n', encoding="utf-8")
-    shutil.copy(EXAMPLES / "three-tier-web.yml", alt / "x" / "d.yml")
+    shutil.copy(EXAMPLES / "lakehouse-bands.yml", alt / "x" / "d.yml")
     rc, (record,), _ = run_draw(capsys, alt / "x" / "d.yml", "--check", "--json")
     assert rc == 1 and record["issues"][0]["rule"] == "brand" and "ink（" in record["issues"][0]["message"]
 
@@ -101,7 +105,7 @@ def test_brand_change_makes_png_stale(capsys, monkeypatch, tmp_path, fake_chrome
 
 def test_slate_mute_is_derived_when_missing(tmp_path):
     theme = brand.parse({"color": {"palette": {"ink": "#101010", "slate": "#505A66", "white": "#FFFFFF"}}}, tmp_path)
-    assert theme.mute == bc.mix_srgb("#505A66", "#FFFFFF", brand.MUTE_SHARE)
+    assert theme.mute == bc.mix_srgb("#505A66", "#FFFFFF", MIX.mute)
 
 
 AMBER_ONLY = """\

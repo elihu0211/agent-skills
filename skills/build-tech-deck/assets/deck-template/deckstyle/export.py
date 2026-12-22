@@ -21,11 +21,11 @@ import subprocess
 import sys
 import tempfile
 import time
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
-from typing import IO
+from typing import IO, Any
 
 from . import platforms
 
@@ -120,13 +120,10 @@ _STUCK = {
     "darwin": ("(-9074)", "(-2700)", "(-609)", "(-1712)", " -9074", " -2700", " -609", " -1712"),
     "win32": ("0x80010001", "0x8001010A", "0x800706BA", "0x800706BE"),
 }
+#: 各平台（可能停在哪, 怎麼結束 PowerPoint）
 _REMEDY = {
-    "darwin": "PowerPoint 可能停在儲存對話框或卡住了。切到 PowerPoint 關掉對話框與殘留開著的簡報；"
-    "仍失敗就結束 PowerPoint（先存好自己的檔案）再重跑；要先拿近似的 PDF 看版面，"
-    f"可設 {BACKEND_ENV}=libreoffice（字型與圓角形狀可能與 PowerPoint 不同）。",
-    "win32": "PowerPoint 可能停在對話框或卡住了。切到 PowerPoint 關掉對話框與殘留開著的簡報；"
-    "仍失敗就在工作管理員結束 POWERPNT.EXE（先存好自己的檔案）再重跑；要先拿近似的 PDF 看版面，"
-    f"可設 {BACKEND_ENV}=libreoffice（字型與圓角形狀可能與 PowerPoint 不同）。",
+    "darwin": ("儲存對話框", "結束 PowerPoint"),
+    "win32": ("對話框", "在工作管理員結束 POWERPNT.EXE"),
 }
 _NOT_REGISTERED = "0x80040154"  # REGDB_E_CLASSNOTREG：沒有註冊 PowerPoint.Application，即沒裝桌面版
 
@@ -136,65 +133,42 @@ def _hint(platform: str, stderr: str) -> str:
     if platform == "win32" and _NOT_REGISTERED in stderr:
         return f"\n處置：這台 Windows 沒有可供自動化的桌面版 PowerPoint；{platforms.install_hint('powerpoint', platform)}後重跑。"
     if any(code in stderr for code in _STUCK.get(platform, ())):
-        return f"\n處置：{_REMEDY[platform]}"
+        dialog, quit_it = _REMEDY[platform]
+        return (
+            f"\n處置：PowerPoint 可能停在{dialog}或卡住了。切到 PowerPoint 關掉對話框與殘留開著的簡報；"
+            f"仍失敗就{quit_it}（先存好自己的檔案）再重跑；要先拿近似的 PDF 看版面，"
+            f"可設 {BACKEND_ENV}=libreoffice（字型與圓角形狀可能與 PowerPoint 不同）。"
+        )
     return ""
 
 
-def _run_macos(exe: str, copy: Path, pdf: Path) -> subprocess.CompletedProcess[str]:
+def _call(args: Sequence[str], timeout: float = EXPORT_TIMEOUT_S, **kw: Any) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
-        [exe, "-", str(copy), str(pdf), copy.name],
-        input=_APPLESCRIPT,
-        capture_output=True,
-        encoding="utf-8",
-        errors="replace",
-        timeout=EXPORT_TIMEOUT_S,
-        check=False,
+        args, capture_output=True, encoding="utf-8", errors="replace", timeout=timeout, check=False, **kw
     )
+
+
+def _run_macos(exe: str, copy: Path, pdf: Path) -> subprocess.CompletedProcess[str]:
+    return _call([exe, "-", str(copy), str(pdf), copy.name], input=_APPLESCRIPT)
 
 
 def _run_windows(exe: str, copy: Path, pdf: Path) -> subprocess.CompletedProcess[str]:
     # -EncodedCommand 收 UTF-16LE 文字的 Base64（Microsoft Learn 的 about_PowerShell_exe，2026-12-02 核對）
     script = base64.b64encode(_POWERSHELL.encode("utf-16-le")).decode("ascii")
-    return subprocess.run(
-        [exe, "-NoProfile", "-NonInteractive", "-EncodedCommand", script],
-        env={**os.environ, _ENV_PPTX: str(copy), _ENV_PDF: str(pdf)},
-        stdin=subprocess.DEVNULL,
-        capture_output=True,
-        encoding="utf-8",
-        errors="replace",
-        timeout=EXPORT_TIMEOUT_S,
-        check=False,
-    )
+    env = {**os.environ, _ENV_PPTX: str(copy), _ENV_PDF: str(pdf)}
+    args = [exe, "-NoProfile", "-NonInteractive", "-EncodedCommand", script]
+    return _call(args, env=env, stdin=subprocess.DEVNULL)
 
 
-def _run_libreoffice(
-    exe: str, copy: Path, pdf: Path, env: Mapping[str, str] | None = None
-) -> subprocess.CompletedProcess[str]:
+def _run_libreoffice(exe: str, copy: Path, pdf: Path, env: Mapping[str, str]) -> subprocess.CompletedProcess[str]:
     """`soffice --headless --convert-to pdf`，另用一份暫存的使用者設定檔：使用者開著 LibreOffice 時，共用設定檔的
     無頭轉檔會把工作交給那個行程、自己不轉檔就以 0 結束。`env` 是資料檔為這個平台加的環境變數（macOS 要指定原生
     繪圖後端才讀得到已安裝的品牌字型）。輸出依副本檔名落在同資料夾，再搬到目標檔名。"""
     produced = copy.with_suffix(".pdf")
     with tempfile.TemporaryDirectory(prefix="deckstyle-soffice-") as profile:
-        run = subprocess.run(
-            [
-                exe,
-                f"-env:UserInstallation={Path(profile).as_uri()}",
-                "--headless",
-                "--norestore",
-                "--convert-to",
-                "pdf",
-                "--outdir",
-                str(copy.parent),
-                str(copy),
-            ],
-            env={**os.environ, **(env or {})},
-            stdin=subprocess.DEVNULL,
-            capture_output=True,
-            encoding="utf-8",
-            errors="replace",
-            timeout=EXPORT_TIMEOUT_S,
-            check=False,
-        )
+        args = [exe, f"-env:UserInstallation={Path(profile).as_uri()}", "--headless", "--norestore"]
+        args += ["--convert-to", "pdf", "--outdir", str(copy.parent), str(copy)]
+        run = _call(args, env={**os.environ, **env}, stdin=subprocess.DEVNULL)
     if produced.is_file():
         if run.returncode == 0:
             produced.replace(pdf)
@@ -206,17 +180,9 @@ def _run_libreoffice(
 def _probe_macos() -> bool:
     # 查應用程式的 id 不會啟動它，也不靠固定的安裝路徑：Launch Services 找得到就有裝
     try:
-        r = subprocess.run(
-            ["osascript", "-e", 'id of application "Microsoft PowerPoint"'],
-            capture_output=True,
-            encoding="utf-8",
-            errors="replace",
-            timeout=_PROBE_TIMEOUT_S,
-            check=False,
-        )
+        return not _call(["osascript", "-e", 'id of application "Microsoft PowerPoint"'], _PROBE_TIMEOUT_S).returncode
     except (FileNotFoundError, subprocess.TimeoutExpired):
         return False
-    return r.returncode == 0
 
 
 def _probe_windows() -> bool:

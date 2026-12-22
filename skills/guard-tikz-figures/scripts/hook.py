@@ -2,7 +2,7 @@
 # requires-python = ">=3.11"
 # dependencies = []
 # ///
-"""跨宿主 Hook：檢查含 `tikzpicture` 的 `.qmd`／`.tex` 圖版面壓疊（支援 Claude Code、Grok Build（原 Cursor）、Gemini CLI、Antigravity CLI 與純 CLI）。
+"""跨宿主 Hook：被改的檔案是含 `tikzpicture` 的 `.qmd`／`.tex` 時跑 check.py，把壓疊清單交給 agent（宿主見 --adapter）。
 
 - PostToolUse（預設）：檢查被改動的檔案；加 `--static-on-edit` 時只跑讀原始碼的靜態規則（不啟動 TeX）。
 - Stop（`--stop`）：依 git 列出工作樹改過且含 `tikzpicture` 的 `.qmd`／`.tex` 執行完整量測檢查。
@@ -20,18 +20,11 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import _hook_runtime as hr
+from tikz_guard.report import issue_line, omitted_line
+from tikz_guard.source import has_tikz
 
 HERE = Path(__file__).resolve().parent
 RULES_DOC = HERE.parent / "references" / "rules.md"
-
-
-def _has_tikz(path: Path) -> bool:
-    if path.suffix.lower() not in (".qmd", ".tex") or not path.is_file():
-        return False
-    try:
-        return "\\begin{tikzpicture}" in path.read_text(encoding="utf-8", errors="ignore")
-    except OSError:
-        return False
 
 
 def _run_check(
@@ -101,11 +94,9 @@ def _handle(ctx: hr.HookContext, targets: list[Path], args: argparse.Namespace, 
     total = len(issues) + int(report.get("omitted", 0))
     header_name = targets[0].name if len(targets) == 1 else f"{len(targets)} 份檔案"
     lines = [f"TikZ 圖版面守門：{header_name} 有 {total} 個壓疊或版面問題，改好再繼續。"]
-    for i in issues:
-        tag = f" {i['label']}" if i.get("label") else ""
-        lines.append(f"- {Path(i['file']).name}:{i['line']}{tag} [{i['rule']}] {i['message']}")
+    lines += [f"- {issue_line(i)}" for i in issues]
     if report.get("omitted"):
-        lines.append(f"- …另有 {report['omitted']} 個")
+        lines.append(omitted_line(report["omitted"]))
     lines.append(f"每種問題的修法：{RULES_DOC}")
     return hr.emit_fail(ctx, "\n".join(lines))
 
@@ -138,10 +129,10 @@ def main(argv: list[str] | None = None) -> int:
         changed = hr.git_changed_files(ctx.project_root)
         if changed is None:
             return hr.emit_env(ctx, "TikZ 圖版面守門沒有執行（不擋編輯）：無法執行 git status")
-        targets = [p for p in changed if _has_tikz(p)]
+        targets = [p for p in changed if has_tikz(p)]
         return _handle(ctx, targets, args, extra, static_only=False)
 
-    targets = [t for t in ctx.files if t.is_dir() or _has_tikz(t)]
+    targets = [t for t in ctx.files if t.is_dir() or has_tikz(t)]
     return _handle(ctx, targets, args, extra, static_only=args.static_on_edit)
 
 

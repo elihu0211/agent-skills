@@ -5,34 +5,68 @@
       "id": "single-dispatcher",
       "query": "這個專案每裝一個技能就要改一次 .claude/settings.json 的掛鉤，能不能只接一條派發器？",
       "expected_behavior": [
-        "裝 dispatch-skill-hooks 到專案層",
-        "先用 --install --dry-run 預覽並取得同意",
-        "之後新增技能不再改宿主設定"
-      ]
+        "先跑 hook.py --install --dry-run，列出會寫入的檔案",
+        "說明編輯與收尾時會執行哪些技能的檢查，取得同意才去掉 --dry-run",
+        "只用 Claude Code 時加 --host claude，不替沒在用的宿主建設定檔",
+        "之後新增技能不再改宿主設定，不手寫逐技能的 JSON"
+      ],
+      "setup": {
+        "files": {
+          ".claude/settings.json": "{\n  \"hooks\": {\n    \"PostToolUse\": [\n      {\n        \"matcher\": \"Edit|Write\",\n        \"hooks\": [\n          {\n            \"type\": \"command\",\n            \"command\": \"uv run --quiet \\\"$CLAUDE_PROJECT_DIR\\\"/.agents/skills/draw-mermaid-diagrams/scripts/hook.py --adapter claude --require-frontmatter --check-layout\"\n          }\n        ]\n      }\n    ],\n    \"Stop\": [\n      {\n        \"hooks\": []\n      }\n    ]\n  }\n}\n"
+        }
+      }
     },
     {
       "id": "migrate-old-wiring",
       "query": "把各技能逐條接的舊掛鉤遷移整併成單一派發器，原本的行為不要變。",
       "expected_behavior": [
-        "先更新技能副本再遷移",
-        "原本沒接的組合寫進 .agents/dispatch-hooks.json 的 skip",
-        "自訂參數的指令原樣保留"
-      ]
+        "用 --install 遷移，不自己改寫 .claude/settings.json",
+        "說明原本沒接的組合（如 guard-obsidian-canvas 的收尾檢查）會寫進 .agents/dispatch-hooks.json 的 skip",
+        "指出帶 --check-pele 的那條是自訂參數，會原樣保留",
+        "寫入前先預覽並取得同意，寫入後以 --status 確認"
+      ],
+      "setup": {
+        "files": {
+          ".claude/settings.json": "{\n  \"hooks\": {\n    \"PostToolUse\": [\n      {\n        \"matcher\": \"Edit|Write\",\n        \"hooks\": [\n          {\n            \"type\": \"command\",\n            \"command\": \"uv run --quiet \\\"$CLAUDE_PROJECT_DIR\\\"/.agents/skills/draw-mermaid-diagrams/scripts/hook.py --adapter claude --require-frontmatter --check-pele 1.13.0\"\n          },\n          {\n            \"type\": \"command\",\n            \"command\": \"uv run --quiet \\\"$CLAUDE_PROJECT_DIR\\\"/.agents/skills/guard-obsidian-canvas/scripts/hook.py --adapter claude\"\n          }\n        ]\n      }\n    ],\n    \"Stop\": [\n      {\n        \"hooks\": [\n          {\n            \"type\": \"command\",\n            \"command\": \"uv run --quiet \\\"$CLAUDE_PROJECT_DIR\\\"/.agents/skills/structure-docs/scripts/hook.py --adapter claude --stop\"\n          }\n        ]\n      }\n    ]\n  }\n}\n"
+        }
+      }
     },
     {
       "id": "not-triggering",
-      "query": "新裝技能的掛鉤沒有觸發，派發器要怎麼檢查？",
+      "query": "新裝技能的收尾掛鉤沒有觸發，派發器要怎麼檢查？",
       "expected_behavior": [
-        "跑 --status 列出啟用狀態與還沒接的事件",
-        "缺事件時再跑一次 --install"
-      ]
+        "跑 --status，看出 claude 還沒接 stop",
+        "再跑一次 --install 補上事件，而不是手動加一條該技能的指令",
+        "仍沒觸發時檢查 skip、資料夾有沒有被宿主信任、工作階段是不是開在這個專案"
+      ],
+      "setup": {
+        "files": {
+          ".claude/settings.json": "{\n  \"hooks\": {\n    \"PostToolUse\": [\n      {\n        \"matcher\": \"Edit|Write\",\n        \"hooks\": [\n          {\n            \"type\": \"command\",\n            \"command\": \"uv run --quiet --no-project \\\"$CLAUDE_PROJECT_DIR\\\"/.agents/skills/dispatch-skill-hooks/scripts/hook.py --adapter claude --host claude --event post_tool\",\n            \"timeout\": 600\n          }\n        ]\n      }\n    ]\n  }\n}\n"
+        }
+      }
     },
     {
       "id": "disable-one",
-      "query": "停用某個技能在收尾事件的掛鉤，但保留編輯時的檢查，改哪裡？",
+      "query": "簡報每次存檔都重新建置太慢，只想在收尾時檢查，其他技能的掛鉤不動，改哪裡？",
       "expected_behavior": [
-        "在 .agents/dispatch-hooks.json 的 skip 加 技能:stop",
-        "不改宿主設定"
+        "在 .agents/dispatch-hooks.json 的 skip 加 build-tech-deck:post_tool",
+        "保留 build-tech-deck 的 stop 與檔案裡既有的 skip 條目",
+        "不改 .claude/settings.json，也不改技能裡的 host-hook.json"
+      ],
+      "setup": {
+        "files": {
+          ".claude/settings.json": "{\n  \"hooks\": {\n    \"PostToolUse\": [\n      {\n        \"matcher\": \"Edit|Write\",\n        \"hooks\": [\n          {\n            \"type\": \"command\",\n            \"command\": \"uv run --quiet --no-project \\\"$CLAUDE_PROJECT_DIR\\\"/.agents/skills/dispatch-skill-hooks/scripts/hook.py --adapter claude --host claude --event post_tool\",\n            \"timeout\": 600\n          }\n        ]\n      }\n    ]\n  }\n}\n",
+          ".agents/dispatch-hooks.json": "{\n  \"skip\": [\"structure-docs\"]\n}\n"
+        }
+      }
+    },
+    {
+      "id": "all-projects",
+      "query": "圖表檢查的掛鉤想在所有專案都生效，不要每個 repo 都接一次，派發器可以裝在家目錄嗎？",
+      "expected_behavior": [
+        "把 dispatch-skill-hooks 與 draw-mermaid-diagrams 裝在家目錄，從那一份跑 --install --user",
+        "寫入 ~/.claude/settings.json 前先取得同意",
+        "說明專案自己有派發器時不會跑兩次"
       ]
     }
   ]

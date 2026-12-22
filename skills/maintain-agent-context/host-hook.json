@@ -1,17 +1,6 @@
 {
-  "skill": "maintain-agent-context",
   "hooks": [
-    {
-      "event": "pre_tool",
-      "args": ["--guard"],
-      "matcher": "Write|Edit|MultiEdit",
-      "matchers": {
-        "gemini": "write_file|edit_file|replace"
-      }
-    },
-    {
-      "event": "stop",
-      "args": ["--stop"]
-    }
+    { "event": "pre_tool", "tool": "edit", "args": ["--guard"] },
+    { "event": "stop", "args": ["--stop"], "user_args": ["--stop"] }
   ]
 }

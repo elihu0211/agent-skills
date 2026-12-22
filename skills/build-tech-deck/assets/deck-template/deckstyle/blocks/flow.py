@@ -72,87 +72,33 @@ def draw(
     """水平流程與架構管線圖：支援步驟節點、有向箭頭、邊標籤與編號徽章。"""
     cap_h = t.limits.caption_h if caption else 0.0
     if caption:
-        text_box(
-            t,
-            slide,
-            t.layout.left,
-            y,
-            t.layout.width,
-            0.26,
-            caption,
-            size=t.size("flow", "caption"),
-            color=t.gray,
-            bold=True,
-        )
+        size = t.size("flow", "caption")
+        text_box(t, slide, t.layout.left, y, t.layout.width, 0.26, caption, size=size, color=t.gray, bold=True)
     n = len(items)
     gap, tfs, bfs = _flow_layout(t, n, edge_labels)
     box_h = min(height - cap_h, flow_box_h(t, items, edge_labels))
     by = y + cap_h
     for i, ((x, cw), it) in enumerate(zip(split(t.layout.left, t.layout.width, n, gap), items, strict=True)):
+        kind = it.get("kind", "gray")
+        text = {"title": it["title"], "body": it.get("body"), "tfs": tfs, "bfs": bfs}
         pad_top = None
         if numbered:  # 序號圓點壓在方塊左上角，往下伸進方塊
-            pad_top = pad_top_below_badge(
-                t,
-                f"步驟「{it['title']}」",
-                cw,
-                box_h,
-                _BADGE_DROP,
-                0.10,
-                _BADGE_PAD_Y,
-                title=it["title"],
-                body=it.get("body"),
-                tfs=tfs,
-                bfs=bfs,
-            )
-        card(
-            t,
-            slide,
-            x,
-            by,
-            cw,
-            box_h,
-            it.get("kind", "gray"),
-            it["title"],
-            it.get("body"),
-            tfs=tfs,
-            bfs=bfs,
-            bullet=False,
-            valign=MSO_ANCHOR.MIDDLE,
-            pad_x=0.10,
-            pad_top=pad_top,
-            align=ALIGN[align],
-        )
+            what = f"步驟「{it['title']}」"
+            pad_top = pad_top_below_badge(t, what, cw, box_h, _BADGE_DROP, 0.10, _BADGE_PAD_Y, **text)
+        look = {"valign": MSO_ANCHOR.MIDDLE, "align": ALIGN[align], "pad_x": 0.10, "pad_top": pad_top}
+        card(t, slide, x, by, cw, box_h, kind, **text, **look)
         if numbered:
-            is_dark = it.get("kind") == "solid_dark"
-            badge(
-                t,
-                slide,
-                x + 0.04,
-                by + 0.04,
-                str(i + 1),
-                fill=t.white if is_dark else t.ink,
-                ink=t.ink if is_dark else t.white,
-                line_color=t.ink,
-                d=DOT_D,
-                fs=t.type.label,
-            )
+            fill, ink = (t.white, t.ink) if kind == "solid_dark" else (t.ink, t.white)
+            at = x + 0.04, by + 0.04
+            badge(t, slide, *at, str(i + 1), fill=fill, ink=ink, line_color=t.ink, d=DOT_D, fs=t.type.label)
         if i < n - 1:
             ay = by + box_h / 2
             seg(t, slide, x + cw + 0.04, ay, x + cw + gap - 0.04, ay)
             if edge_labels and i < len(edge_labels) and edge_labels[i]:
                 text_box(
-                    t,
-                    slide,
-                    x + cw + 0.02,
-                    ay - 0.28,
-                    gap - 0.04,
-                    0.22,
-                    edge_labels[i],
-                    size=t.type.label,
-                    color=t.accent_text,
-                    bold=True,
-                    align=PP_ALIGN.CENTER,
-                )
+                    t, slide, x + cw + 0.02, ay - 0.28, gap - 0.04, 0.22, edge_labels[i],
+                    size=t.type.label, color=t.accent_text, bold=True, align=PP_ALIGN.CENTER,
+                )  # fmt: skip
     return cap_h + box_h
 
 
