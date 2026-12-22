@@ -222,6 +222,16 @@ def _route(edge: dict[str, Any], src: dict[str, Any], dst: dict[str, Any]) -> tu
     return start_side, end_side, (p0, out(p0, start_side, handle), out(p3, end_side, handle), p3)
 
 
+def _facing(edge: dict[str, Any], src: dict[str, Any], dst: dict[str, Any]) -> tuple[str, float] | None:
+    """兩端左右或上下相對時，連線走的軸與走廊寬度；不相對，或接點已經交錯、中間沒有走廊時是 None。"""
+    from_side, to_side, _ = _route(edge, src, dst)
+    ends = {from_side: _anchor(src, from_side), to_side: _anchor(dst, to_side)}
+    for axis, index, near, far in (("x", 0, "right", "left"), ("y", 1, "bottom", "top")):
+        if ends.keys() == {near, far} and (width := ends[far][index] - ends[near][index]) >= 0:
+            return axis, width
+    return None
+
+
 def _on_curve(controls: tuple[Point, ...], t: float) -> Point:
     weights = ((1 - t) ** 3, 3 * (1 - t) ** 2 * t, 3 * (1 - t) * t**2, t**3)
     return (sum(w * p[0] for w, p in zip(weights, controls)), sum(w * p[1] for w, p in zip(weights, controls)))
@@ -326,12 +336,12 @@ def _covers(label: Box, other: Box) -> Point | None:
 
 
 def _room_for_label(edge: dict[str, Any], src: dict[str, Any], dst: dict[str, Any], size: Point, geo: Geometry) -> str:
-    """終點往遠離起點的方向移多少，標籤就不壓到兩端；曲線跟著變，所以逐 px 試算。左右或上下相對的連線先沿它的方向找。"""
+    """終點往遠離起點的方向移多少，標籤就不壓到兩端；曲線跟著變，所以逐 px 試算。中間有走廊的連線先沿走廊找，其他取最省的方向。"""
     away = {
         axis: 1 if there >= here else -1 for axis, here, there in zip(("x", "y"), _center(_box(src)), _center(_box(dst)))
     }
-    sides = set(_route(edge, src, dst)[:2])
-    for axes in {"left,right": ("x", "y"), "bottom,top": ("y", "x")}.get(",".join(sorted(sides)), ("xy",)):
+    facing = _facing(edge, src, dst)
+    for axes in {"x": ("x", "y"), "y": ("y", "x")}[facing[0]] if facing else ("xy",):
         for distance in range(1, MAX_SPREAD + 1):
             for axis in axes:
                 moved = {**dst, axis: dst[axis] + away[axis] * distance}
@@ -400,7 +410,7 @@ def _check_lines(
     for edge in edges:
         eid, src, dst = edge["id"], nodes[edge["fromNode"]], nodes[edge["toNode"]]
         ends = {src["id"]: src, dst["id"]: dst}
-        from_side, to_side, controls = _route(edge, src, dst)
+        *_, controls = _route(edge, src, dst)
         curve = [_on_curve(controls, step / CURVE_SAMPLES) for step in range(CURVE_SAMPLES + 1)]
         label = edge["label"] if isinstance(edge.get("label"), str) and edge["label"].strip() else None
 
@@ -426,8 +436,8 @@ def _check_lines(
         if squeezed := [nid for nid in ends if nid in hits]:
             names = "、".join(f"「{_name(ends[nid])}」" for nid in squeezed)
             advice = _room_for_label(edge, src, dst, (width, height), geo)
-            corridor = abs(_anchor(dst, to_side)[0] - _anchor(src, from_side)[0])
-            if {from_side, to_side} == {"left", "right"} and width > corridor:
+            axis, corridor = _facing(edge, src, dst) or ("", 0)
+            if axis == "x" and width > corridor:
                 report.add("label-wider-than-gap", f"{size}比兩端之間的 {corridor:.0f}px 寬，壓到端點{names}；{advice}", eid)
             else:
                 report.add("label-on-node", f"{size}壓到端點{names}；{advice}", eid)
