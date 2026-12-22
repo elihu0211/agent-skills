@@ -135,19 +135,10 @@ def draw(
             p = tf.paragraphs[0]
             p.alignment = ALIGN[aligns[j]]
             p.line_spacing = _CELL_SPACING
-            head = i == 0
-            hl = bool(highlight and i in highlight)
+            head, hl = i == 0, bool(highlight and i in highlight)
             text, tone = rows[i][j] if isinstance(rows[i][j], list) else (rows[i][j], None)
-            text_color = t.ink if head else kind_head(t, tone)
-            runs(
-                t,
-                p,
-                text,
-                t.size("table", "head") if head else size,
-                text_color,
-                bold=head or hl or tone is not None,
-                keep=tone is not None,
-            )
+            fs, color = (t.size("table", "head"), t.ink) if head else (size, kind_head(t, tone))
+            runs(t, p, text, fs, color, bold=head or hl or tone is not None, keep=tone is not None)
             if hl:
                 c.fill.solid()
                 c.fill.fore_color.rgb = t.gray_fill
@@ -187,10 +178,6 @@ def _rules(cell: Any, top: tuple[Any, float] | None, bottom: tuple[Any, float]) 
         tc_pr.insert(i, ln)
 
 
-#: 儲存格的水平對齊
-ALIGNS = ("left", "center", "right")
-
-
 def _check(where: str, kw: Mapping[str, Any]) -> None:
     """表格形狀：至少一列、每列欄數等於欄寬數；儲存格是字串或 [文字, kind]；aligns 只用三種對齊。"""
     try:
@@ -205,25 +192,18 @@ def _check(where: str, kw: Mapping[str, Any]) -> None:
             elif not isinstance(cell, str):
                 raise SpecError(f"{where}：表格第 {i + 1} 列第 {j + 1} 欄須為字串或 [文字, kind]：{cell!r}")
     for a in kw.get("aligns") or ():
-        if a not in ALIGNS:
-            raise SpecError(f"{where}：aligns 只能是 {', '.join(ALIGNS)}：{a!r}")
+        if a not in ALIGN:
+            raise SpecError(f"{where}：aligns 只能是 {', '.join(ALIGN)}：{a!r}")
 
 
 def _height(t: Theme, kw: Mapping[str, Any], share: float) -> float:
-    """列高依內容估算，配到的高度是上限。"""
+    """列高依內容估算，配到的高度是上限；`share` 是 0 時，就是每列只留內容所需（內文用第二階字級）的下限。"""
     if not kw.get("rows") or not kw.get("col_w"):
         return share  # 空表格由 draw 回報
     return sum(table_rows(t, kw["rows"], kw["col_w"], share, set(kw.get("highlight") or ()))[1])
 
 
 _CELL = {"oneOf": [STR, {"type": "array", "prefixItems": [STR, {"enum": list(KINDS)}], "items": False, "minItems": 2}]}
-
-
-def _floor(t: Theme, kw: Mapping[str, Any], ctx: Context) -> float:
-    """每列都只留內容所需（內文用第二階字級）的總高；再矮字就放不下。空表格交給 draw 報出來。"""
-    if not kw.get("rows") or not kw.get("col_w"):
-        return 0.0
-    return sum(table_rows(t, kw["rows"], kw["col_w"], 0.0, set(kw.get("highlight") or ()))[1])
 
 
 BLOCK = Block(
@@ -233,12 +213,12 @@ BLOCK = Block(
         "rows": {"type": "array", "minItems": 1, "items": {"type": "array", "items": _CELL}},
         "col_w": {"type": "array", "items": NUM, "minItems": 1},
         "highlight": {"type": "array", "items": INT},
-        "aligns": {"type": "array", "items": {"enum": list(ALIGNS)}},
+        "aligns": {"type": "array", "items": {"enum": list(ALIGN)}},
     },
     draw=draw,
     outline=lambda kw: md_table(kw["rows"]),
     check=_check,
     height=_height,
-    floor=_floor,
+    floor=lambda t, kw, ctx: _height(t, kw, 0.0),
     exhibit=True,
 )

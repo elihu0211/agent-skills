@@ -40,7 +40,7 @@ def test_project_brand_is_valid() -> None:
 def test_every_required_name_is_present_in_the_project_brand() -> None:
     b = brand.load(BRAND_FILE)
     assert set(_ENGINE_READS) <= set(b.palette)
-    assert set(brand.REQUIRED_COLORS) <= set(b.color)
+    assert set(brand._COLOR_DEFAULTS) <= set(b.color)
 
 
 def test_semantic_color_may_be_a_literal_hex() -> None:
@@ -100,7 +100,7 @@ def test_minimal_brand_derives_lite_text_and_semantic_colors() -> None:
     }
     b = brand.parse(minimal)
     assert set(_ENGINE_READS) <= set(b.palette)
-    assert set(brand.REQUIRED_COLORS) <= set(b.color)
+    assert set(brand._COLOR_DEFAULTS) <= set(b.color)
     assert b.hex("indigo") == b.hex("blue")
 
 

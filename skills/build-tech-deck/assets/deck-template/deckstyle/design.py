@@ -279,27 +279,21 @@ def _build(cls: type, table: Any, where: str, scale: Mapping[str, float] | None 
     wanted, names = get_type_hints(cls), {f.name for f in fields(cls)}
     missing, unknown = names - table.keys(), table.keys() - names
     if missing or unknown:
-        parts = ([f"缺 {', '.join(sorted(missing))}"] if missing else []) + (
-            [f"未知 {', '.join(sorted(unknown))}"] if unknown else []
-        )
+        parts = [f"{what} {', '.join(sorted(keys))}" for what, keys in (("缺", missing), ("未知", unknown)) if keys]
         raise DesignError(f"{where}：{'；'.join(parts)}")
     values: dict[str, Any] = {}
     for name in names:
         raw, typ = table[name], wanted[name]
+        values[name] = raw
         if typ is float:
-            value = _pt(raw, scale or {})
-            if value is None:
+            values[name] = _pt(raw, scale or {})
+            if values[name] is None:
                 hint = f"或字級表的階名（{', '.join(scale)}）" if scale else ""
                 raise DesignError(f"{where} {name} 須為正數{hint}：{raw!r}")
-            values[name] = value
-        elif typ is bool:
-            if not isinstance(raw, bool):
-                raise DesignError(f"{where} {name} 須為 true 或 false：{raw!r}")
-            values[name] = raw
-        else:
-            if not isinstance(raw, str) or not raw:
-                raise DesignError(f"{where} {name} 須為非空字串：{raw!r}")
-            values[name] = raw
+        elif typ is bool and not isinstance(raw, bool):
+            raise DesignError(f"{where} {name} 須為 true 或 false：{raw!r}")
+        elif typ is str and not (isinstance(raw, str) and raw):
+            raise DesignError(f"{where} {name} 須為非空字串：{raw!r}")
     return cls(**values)
 
 
@@ -351,20 +345,14 @@ def parse(data: Any) -> Design:
         raise DesignError("最上層須為對應表")
     if data.get("schema") != SCHEMA:
         raise DesignError(f"schema 須為 {SCHEMA}：{data.get('schema')!r}")
-    sections = {"geometry", "layout", "frame", "scale", "type", "limits", "diagram", "edges", "page", "lint", "blocks"}
-    if unknown := set(data) - sections - {"schema"}:
+    tables = {cls.__name__.lower(): cls for cls in (Geometry, Layout, Frame, Limits, Diagram, Page, Lint)}
+    if unknown := set(data) - tables.keys() - {"schema", "scale", "type", "edges", "blocks"}:
         raise DesignError(f"未知的區段 {', '.join(sorted(map(str, unknown)))}")
     scale = _scale(data.get("scale"))
     design = Design(
-        geometry=_build(Geometry, data.get("geometry"), "geometry"),
-        layout=_build(Layout, data.get("layout"), "layout"),
-        frame=_build(Frame, data.get("frame"), "frame"),
+        **{name: _build(cls, data.get(name), name) for name, cls in tables.items()},
         type=_build(Type, data.get("type"), "type", scale),
-        limits=_build(Limits, data.get("limits"), "limits"),
-        diagram=_build(Diagram, data.get("diagram"), "diagram"),
         edges=_edges(data.get("edges")),
-        page=_build(Page, data.get("page"), "page"),
-        lint=_build(Lint, data.get("lint"), "lint"),
         blocks=_sizes(data.get("blocks"), scale),
         scale=scale,
     )

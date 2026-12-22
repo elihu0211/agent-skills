@@ -38,6 +38,25 @@ def md_titled(items: Sequence[Mapping[str, Any]], body_key: str = "body") -> str
     return "\n".join(out)
 
 
+def md_parts(*parts: str, side: Sequence[Mapping[str, Any]] | None = None) -> str:
+    """區塊大綱的各段以空行相接（空的略過），右側卡片欄的論證接在最後。"""
+    return "\n\n".join(p for p in (*parts, md_titled(side or ())) if p)
+
+
+def md_refs(refs: Sequence[Mapping[str, Any]] | None, name: str = "參考線") -> str:
+    """參考線或標線的一段：「參考線：名稱（數值）、…」；沒有就是空字串。"""
+    return f"{name}：" + "、".join(f"{r['label']}（{r['at']}）" for r in refs) if refs else ""
+
+
+def md_edges(names: Mapping[str, str], edges: Sequence[Mapping[str, Any]] | None) -> str:
+    """節點圖的連線，一條一行：「- 甲 → 乙（標籤）」。"""
+    return "\n".join(
+        f"- {names.get(e['from'], e['from'])} → {names.get(e['to'], e['to'])}"
+        + (f"（{e['label']}）" if e.get("label") else "")
+        for e in edges or ()
+    )
+
+
 #: 主題式標題的開頭：只說要談什麼，沒說結論（本技能的經驗規則，不是出自某份標準）
 _VAGUE = re.compile(r"^(探討|審視|考量|概述|簡介|介紹|關於|淺談|分析)")
 

@@ -17,7 +17,7 @@ from pptx.util import Inches
 
 from deckstyle import design, engine, lint, measure, spec, yamlio
 from deckstyle.blocks import REGISTRY
-from deckstyle.draw import edge_label_color, edge_style, note_colors
+from deckstyle.draw import edge_label_color, edge_style
 from deckstyle.spec import SEMANTIC, SpecError
 from deckstyle.theme import Theme
 
@@ -115,10 +115,11 @@ def test_changing_the_setting_changes_the_drawing(build_spec: Build, theme: Them
 
 # ---- 配色與線條 ----
 @pytest.mark.parametrize("kind", SEMANTIC)
-def test_titles_share_one_ink_whatever_the_kind(kind: str, theme: Theme) -> None:
+def test_titles_share_one_ink_whatever_the_kind(kind: str, build_spec: Build, theme: Theme) -> None:
     """語義只由框線與淡底表示；標題若有的上色、有的墨色，同一張圖看起來就像兩套樣式。"""
     assert {theme.cards[k].head for k in (kind, f"{kind}_fill")} == {theme.ink}
-    assert note_colors(theme, kind)[1] == theme.ink
+    note = _box(build_spec(one_slide([("cards", {"items": [{"title": "收單", "kind": kind}]})])), "收單")
+    assert note.text_frame.paragraphs[0].runs[0].font.color.rgb == theme.ink
 
 
 def test_flow_arrows_follow_the_central_edge_style(build_spec: Build, theme: Theme) -> None:

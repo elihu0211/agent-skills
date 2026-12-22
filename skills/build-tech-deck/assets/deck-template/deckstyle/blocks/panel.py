@@ -74,15 +74,11 @@ def draw(
     h = min(height, need + _AIR)
     head = _head_h(t)
     for (x, w), p in zip(_widths(t, panels), panels, strict=True):
-        kind = p.get("kind", "gray")
         size = t.size("panel", "title")
         require_fit(p["title"], size * (1 + t.lint.bold_extra), (w - 2 * _PAD) * t.lint.safety, "面板標題")
         rect(t, slide, x, y, w, h, fill=t.white, line_color=t.rule, weight=t.line_hair)
-        line(t, slide, x, y, w, color=kind_line(t, kind), weight=2.0)
-        text_box(
-            t, slide, x + _PAD, y + 0.08, w - 2 * _PAD, head - 0.08, p["title"],
-            size=t.size("panel", "title"), color=t.ink, bold=True,
-        )  # fmt: skip
+        line(t, slide, x, y, w, color=kind_line(t, p.get("kind", "gray")), weight=2.0)
+        text_box(t, slide, x + _PAD, y + 0.08, w - 2 * _PAD, head - 0.08, p["title"], size=size, color=t.ink, bold=True)
         top = y + head + _HEAD_GAP
         card_stack(t, slide, x + _PAD, top, w - 2 * _PAD, y + h - _PAD - top, p["items"], bullet)
     return h

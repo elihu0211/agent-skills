@@ -22,7 +22,7 @@ from ..draw import (
     text_box,
 )
 from ..measure import line_height, text_em
-from ..outline import md_table, md_titled
+from ..outline import md_parts, md_table
 from ..schema import INT, STR
 from ..spec import SpecError, as_lines
 from ..theme import Theme
@@ -52,12 +52,9 @@ def draw(
     if steps and steps[0].get("edge_label"):
         raise SpecError(f"步驟 1「{steps[0]['title']}」不寫 edge-label：標籤寫在進來的箭頭上，第一步沒有箭頭進來")
     thesis_cols = split(t.layout.left, t.layout.width, len(thesis), _THESIS_GAP) if thesis else []
+    tfs, bfs = t.type.panel_title, t.type.panel_body
     thesis_h = max(
-        (
-            note_height(t, w, tc["title"], tc.get("body"), t.type.panel_title, t.type.panel_body, badge=tc.get("badge"))
-            for (_, w), tc in zip(thesis_cols, thesis or (), strict=True)
-        ),
-        default=0.0,
+        (note_height(t, w, tc, tfs, bfs) for (_, w), tc in zip(thesis_cols, thesis or (), strict=True)), default=0.0
     )
     thesis_gap = 0.26 if thesis else 0.0
     lane_area_h = height - thesis_h - thesis_gap
@@ -67,34 +64,15 @@ def draw(
     # 1. 繪製泳道背景列與左側角色標題
     for i, ln_info in enumerate(lanes):
         ly = y + i * lh
-        rect(
-            t,
-            slide,
-            t.layout.left,
-            ly,
-            t.layout.width,
-            lh,
-            fill=t.row_alt if i % 2 == 0 else t.white,
-            line_color=t.rule,
-            weight=t.line_hair,
-        )
+        fill = t.row_alt if i % 2 == 0 else t.white
+        rect(t, slide, t.layout.left, ly, t.layout.width, lh, fill=fill, line_color=t.rule, weight=t.line_hair)
         line(t, slide, t.layout.left + lab_w, ly, 0, color=t.rule, vertical=True, h=lh)  # 左側分隔線
 
-        name = ln_info["name"]
-        sub = ln_info.get("sub", "")
+        names = [f"**{ln_info['name']}**"] + ([ln_info["sub"]] if ln_info.get("sub") else [])
         text_box(
-            t,
-            slide,
-            t.layout.left + 0.12,
-            ly + 0.06,
-            lab_w - 0.20,
-            lh - 0.12,
-            [f"**{name}**", sub] if sub else [f"**{name}**"],
-            size=t.size("swimlane", "lane"),
-            color=t.gray,
-            anchor=MSO_ANCHOR.MIDDLE,
-            space=2,
-        )
+            t, slide, t.layout.left + 0.12, ly + 0.06, lab_w - 0.20, lh - 0.12, names,
+            size=t.size("swimlane", "lane"), color=t.gray, anchor=MSO_ANCHOR.MIDDLE, space=2,
+        )  # fmt: skip
 
     # 2. 計算每個步驟方塊的幾何座標
     ns = len(steps)
@@ -124,103 +102,43 @@ def draw(
             seg(t, slide, ax + bw, ay_mid, bx_mid, ay_mid, color=edge_color, dash=is_dash, arrow=False)
             y_end = by - EDGE_INSET if blane > alane else by + bh + EDGE_INSET
             seg(t, slide, bx_mid, ay_mid, bx_mid, y_end, color=edge_color, dash=is_dash)
-        label = steps[k + 1].get("edge_label")
-        if label:
-            same_lane = alane == blane
+        if steps[k + 1].get("edge_label"):
             _draw_edge_label(
-                t,
-                slide,
-                str(label),
-                steps[k + 1]["title"],
-                (ax + bw, ay_mid),
-                bx if same_lane else bx_mid,
-                same_lane,
-                edge_label_color(t, steps[k + 1].get("edge")),
+                t, slide, steps[k + 1], (ax + bw, ay_mid), bx if alane == blane else bx_mid, alane == blane
             )
 
     # 4. 繪製步驟方塊與圓形序號徽章
     for k, st in enumerate(steps):
         sx, sy, _ = coords[k]
         kind = st.get("kind", "dark")
-        pad_top = pad_top_below_badge(  # 序號圓點的圓心在方塊左上角，一半伸進方塊
-            t,
-            f"步驟「{st['title']}」",
-            bw,
-            bh,
-            DOT_D / 2,
-            0.08,
-            0.04,
-            title=st["title"],
-            body=st.get("sub"),
-            tfs=t.size("swimlane", "title"),
-            bfs=t.size("swimlane", "body"),
-        )
-        card(
-            t,
-            slide,
-            sx,
-            sy,
-            bw,
-            bh,
-            kind,
-            st["title"],
-            st.get("sub"),
-            tfs=t.size("swimlane", "title"),
-            bfs=t.size("swimlane", "body"),
-            bullet=False,
-            valign=MSO_ANCHOR.MIDDLE,
-            pad_x=0.08,
-            pad_y=0.04,
-            pad_top=pad_top,
-        )
-        is_solid = kind == "solid_dark"
+        text = {
+            "title": st["title"],
+            "body": st.get("sub"),
+            "tfs": t.size("swimlane", "title"),
+            "bfs": t.size("swimlane", "body"),
+        }
+        # 序號圓點的圓心在方塊左上角，一半伸進方塊
+        pad_top = pad_top_below_badge(t, f"步驟「{st['title']}」", bw, bh, DOT_D / 2, 0.08, 0.04, **text)
+        valign = MSO_ANCHOR.MIDDLE
+        card(t, slide, sx, sy, bw, bh, kind, valign=valign, pad_x=0.08, pad_y=0.04, pad_top=pad_top, **text)
         fill = badge_fill(t, kind)
-        badge(
-            t,
-            slide,
-            sx,
-            sy,
-            str(k + 1),
-            fill=fill,
-            ink=t.ink if is_solid else t.white,
-            line_color=t.ink if is_solid else fill,
-            d=DOT_D,
-            fs=t.type.label,
-        )
+        ink, ring = (t.ink, t.ink) if kind == "solid_dark" else (t.white, fill)
+        badge(t, slide, sx, sy, str(k + 1), fill=fill, ink=ink, line_color=ring, d=DOT_D, fs=t.type.label)
 
     # 5. 下方論證註記列
     ty = y + lane_area_h + thesis_gap
     for (tx, tcw), tc in zip(thesis_cols, thesis or (), strict=True):
-        note(
-            t,
-            slide,
-            tx,
-            ty,
-            tcw,
-            tc.get("kind", "gray"),
-            tc["title"],
-            tc.get("body"),
-            tfs=t.type.panel_title,
-            bfs=t.type.panel_body,
-            badge=tc.get("badge"),
-        )
+        note(t, slide, tx, ty, tcw, tc, tfs=tfs, bfs=bfs)
 
     return height
 
 
 def _draw_edge_label(
-    t: Theme,
-    slide: Any,
-    label: str,
-    title: str,
-    start: tuple[float, float],
-    end_x: float,
-    same_lane: bool,
-    color: Any,
+    t: Theme, slide: Any, step: Mapping[str, Any], start: tuple[float, float], end_x: float, same_lane: bool
 ) -> None:
-    """箭頭上的字，放在水平段的上緣：相鄰兩步的方框之間沒有別的東西，這段走廊一定是空的。
+    """進到 `step` 的箭頭上的字，放在水平段的上緣：相鄰兩步的方框之間沒有別的東西，這段走廊一定是空的。
     同一泳道的箭頭只有方框間的縫，放不下就停在建置時，請改寫在跨泳道的箭頭上。"""
-    x0, ymid = start
+    label, (x0, ymid) = str(step["edge_label"]), start
     # 跨泳道的箭頭先水平走到目標方框的中線才轉彎：標籤放在這段水平線上方，離方框與轉角各留一點空白；
     # 同一泳道的箭頭只有兩個方框之間的縫
     left = x0 if same_lane else x0 + t.diagram.label_pad
@@ -229,23 +147,14 @@ def _draw_edge_label(
     if need > avail:
         where = "同一泳道的箭頭只有方框之間的縫" if same_lane else "水平段的走廊"
         raise SpecError(
-            f"步驟「{title}」的 edge-label「{label}」放不下：需要約 {need:.2f} 吋，{where}只有 {avail:.2f} 吋。"
+            f"步驟「{step['title']}」的 edge-label「{label}」放不下：需要約 {need:.2f} 吋，{where}只有 {avail:.2f} 吋。"
             "縮短標籤，或把標籤寫在跨泳道的箭頭上"
         )
     h = line_height(t.type.label, t.type.line_em, 1.0)
     text_box(
-        t,
-        slide,
-        left,
-        ymid - h - t.diagram.label_lift,
-        avail,
-        h,
-        label,
-        size=t.type.label,
-        color=color,
-        bold=True,
-        line_spacing=1.0,
-    )
+        t, slide, left, ymid - h - t.diagram.label_lift, avail, h, label,
+        size=t.type.label, color=edge_label_color(t, step.get("edge")), bold=True, line_spacing=1.0,
+    )  # fmt: skip
 
 
 def _outline(kw: Mapping[str, Any]) -> str:
@@ -253,10 +162,7 @@ def _outline(kw: Mapping[str, Any]) -> str:
     rows = [["步驟", "泳道", "動作", "說明"]] + [
         [str(i + 1), lanes[s["lane"]], s["title"], "；".join(as_lines(s.get("sub")))] for i, s in enumerate(kw["steps"])
     ]
-    out = [md_table(rows)]
-    if kw.get("thesis"):
-        out.append(md_titled(kw["thesis"]))
-    return "\n\n".join(out)
+    return md_parts(md_table(rows), side=kw.get("thesis"))
 
 
 BLOCK = Block(
