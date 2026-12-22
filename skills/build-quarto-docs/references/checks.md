@@ -22,7 +22,7 @@
 
 | 名稱 | 層 | 守什麼 | 前提（不成立就略過） |
 | --- | --- | --- | --- |
-| `links` | source | Markdown 連結、include 與 `\href` 的相對路徑指向存在的檔案（include 從主檔所在目錄算，見表後說明）；展示用路徑（`\texttt{}`、行內程式碼裡的 `.qmd`／`.md`）可相對任一上層或文件庫；連結文字等於目標 `title`（可省略開頭短代號）；`§N` 是目標實有的節 | 無 |
+| `links` | source | Markdown 連結、圖片、include 與 `\href` 的相對路徑指向存在的檔案（從主檔所在目錄算，見表後說明）；正文裡沒有 Quarto 不會展開的 include；展示用路徑（`\texttt{}`、行內程式碼裡的 `.qmd`／`.md`）可相對任一上層或文件庫；連結文字等於目標 `title`（可省略開頭短代號）；`§N` 是目標實有的節 | 無 |
 | `forbidden-chars` | source | 西文與中文字型多半都缺的字元（○、圓圈數字、狀態 emoji）；不需要字型就能查，沒有品牌檔的專案與沒裝字型的 CI 靠它 | 無 |
 | `glyph-coverage` | source | 每個字元都在 XeLaTeX 會交給它的品牌字型裡：照 xeCJK 預設分類分給英數或中文字型，正文、標題、程式碼各用 `base`、`headings`、`monospace`；書目檔會印出的欄位一併比對（LaTeX 重音巨集先轉成 Unicode）；數學式、註解與圖表圍欄不算 | 專案有品牌檔且寫了 `typography.base`，品牌字型裝在這台機器 |
 | `punctuation` | source | 中文字後緊接的 `, ; : (` 用全形；`.md` 的程式碼不算 | 無 |
@@ -39,7 +39,14 @@
 
 不適用的檢查寫進該庫的 `doc-lint.skip`。`skip` 裡寫了不存在的檢查名稱，回結束碼 2，不會默默忽略。
 
-- **include 的路徑**：相對路徑一律從主檔所在目錄算，寫在片段裡的（不論第幾層）也一樣；開頭是 `/` 的從專案根算（Quarto 1.11.9，2026-12-22 以實際編譯與它的原始碼核對）。所以 `a.qmd` include 的 `_parts/_q.qmd` 要再 include 同目錄的 `_r.qmd` 時，寫 `_parts/_r.qmd` 或從專案根起的 `/…/_parts/_r.qmd`。片段印在幾份文件裡，就要從每一份的目錄都找得到；由不同目錄的主檔共用的片段，用 `/` 開頭最省事。主檔只在同一個文件庫裡找；庫裡沒有文件 include 的片段，從它自己的目錄算，等於把它當主檔編譯。
+- **路徑從哪裡算**：片段的內容原樣併進主檔，所以 include、Markdown 連結、圖片與 raw LaTeX 的 `\href`、`\includegraphics`，相對路徑一律從主檔所在目錄算，寫在片段裡的（不論第幾層）也一樣（Quarto 1.11.9，2026-12-22 以 HTML 與 XeLaTeX 實際編譯及它的原始碼核對）。所以 `a.qmd` include 的 `_parts/_q.qmd` 要用同目錄的 `_r.qmd` 或 `x.png` 時，寫 `_parts/_r.qmd`、`_parts/x.png`。
+  - 開頭是 `/` 的從專案根算，只限 include、Markdown 連結與圖片。raw LaTeX 的路徑 Quarto 不改寫，`\href{/…}` 在 PDF 裡是檔案系統的絕對路徑，`links` 一律當死連結。
+  - 片段印在幾份文件裡，就要從每一份的目錄都找得到；由不同目錄的主檔共用的片段，用 `/` 開頭最省事。
+  - 主檔只在同一個文件庫裡找；庫裡沒有文件 include 的片段，從它自己的目錄算，等於把它當主檔編譯。
+  - `\includegraphics` 不由 `links` 驗：找不到圖時 XeLaTeX 會讓編譯失敗。
+- **哪些 include 會展開**：單獨成行、寫成 `{{< include 路徑 >}}`（`<` 之後與 `>` 之前各有空白）的才會；路徑可加引號，含空白時必須加（Quarto 1.11.9，2026-12-22 同上核對）。
+  - 程式碼圍欄與多行 HTML 註解裡單獨成行的照樣展開，目標不存在就編不過，所以 `links` 也驗。要示範寫法就用三個大括號 `{{{< include 路徑 >}}}`。`{shortcodes=false}` 的圍欄只在主檔裡有效，而且不能併寫別的屬性。README、AGENTS 這類說明檔 Quarto 不編譯，圍欄裡的不驗。
+  - 前後還有字、放在 `- ` 或 `> ` 後面、空白寫法不對的，片段的內容不會出現，印出來的是短代碼原文，在清單與引言裡連警告都沒有。`links` 會報出來。
 - **錨點的範圍**：交叉引用以同一份 PDF 為範圍。主檔 include 進來的片段與主檔彼此引用得到；沒 include 某個片段的文件引用它的錨點，算懸空。錨點可以是 `\label{}`、Pandoc 屬性 `{#id}`（標題、區塊、圖、表、式），或程式碼區塊的 `{#lst-x}` 與 `#| label: fig-x`。
 - **書目的範圍**：照 Quarto 的合併方式，專案 `_quarto.yml`、各層 `_metadata.yml` 與文件 frontmatter 的 `bibliography` 串在一起（各自相對宣告處的目錄，清單裡每一份都算）；文件自己 frontmatter 的書目只算那份文件和它 include 的片段（2026-12-22 以實際編譯核對）。片段印在幾份文件裡，就要在每一份都查得到。
 - **Quarto 交叉引用的型別**：Quarto 內建的（圖表、式、節、callout、定理與證明類），加上專案、庫或文件以 `crossref.custom` 自訂的 `key`；文件宣告的也適用於它 include 的片段。`@` 接這些前綴的是交叉引用、不是文獻。內建清單在 `scripts/lint/quarto_facts.py`，測試會拿它和安裝的 Quarto 比對。
