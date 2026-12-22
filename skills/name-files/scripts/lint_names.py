@@ -27,15 +27,21 @@ import _hook_runtime as hr
 
 RULES_FILE = Path(__file__).resolve().parent.parent / "assets" / "naming-rules.json"
 CONFIG_NAME = ".agents/name-files.json"
-CONFIG_SCHEMA = {"allow_names": "list[str]", "ignore_dirs": "list[str]", "ignore_globs": "list[str]", "max_path_length": "int"}
+CONFIG_SCHEMA = {
+    "allow_names": "list[str]",
+    "language_exts": "list[str]",
+    "ignore_dirs": "list[str]",
+    "ignore_globs": "list[str]",
+    "max_path_length": "int",
+}
 
-# Microsoft Learn〈Naming Files, Paths, and Namespaces〉（ms.date 2024-08-28，2026-12-02 核對）：
+# Microsoft Learn〈Naming Files, Paths, and Namespaces〉（ms.date 2025-04-11，2026-12-22 核對）：
 # 保留裝置名稱加副檔名也等同裝置（NUL.txt）；名稱不可以空白或句點結尾；保留字元與控制字元不可用；
 # 不要假設區分大小寫（OSCAR、Oscar、oscar 視為同名）。
 _WIN_RESERVED = {"CON", "PRN", "AUX", "NUL"} | {f"{p}{d}" for p in ("COM", "LPT") for d in "123456789¹²³"}
 _WIN_CHARS = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
 _KEBAB = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
-# 放原始碼的目錄可用：Python 套件的 my_package、Jest 的 __tests__（連字號不能 import，PEP 8 允許底線）
+# 放原始碼的目錄可用：Python 套件的 my_package、Jest 的 __tests__（名稱含連字號的套件不能 import）
 _SNAKE_DIR = re.compile(r"^_{0,2}[a-z0-9]+(?:_[a-z0-9]+)*(?:__)?$")
 # 只看結尾的版本／複本字樣：copy-editing-guide、old-growth-forest、期末報告的 final/ 都不是版本
 _VERSION_MARK = re.compile(r"^(?:final|copy|old|bak|v\d+)$")
@@ -51,12 +57,14 @@ class Rules:
 
 
 def load_rules(root: Path) -> Rules:
-    """技能內建的規則資料，加上專案 `.agents/name-files.json` 追加的名稱、目錄與樣式。"""
+    """技能內建的規則資料，加上專案 `.agents/name-files.json` 追加的部分。"""
     base = json.loads(RULES_FILE.read_text(encoding="utf-8"))
     cfg = dc.load_json_config(root / CONFIG_NAME, CONFIG_SCHEMA)
+    if bad := [ext for ext in cfg.get("language_exts", ()) if not ext.startswith(".")]:
+        raise dc.UsageError(f"{CONFIG_NAME} 的 language_exts 要以 . 開頭：{'、'.join(bad)}")
     return Rules(
         allow_names=frozenset(base["tool_names"]) | frozenset(cfg.get("allow_names", ())),
-        language_exts=frozenset(base["language_exts"]),
+        language_exts=frozenset(ext.lower() for ext in (*base["language_exts"], *cfg.get("language_exts", ()))),
         ignore_dirs=frozenset(base["ignore_dirs"]) | frozenset(cfg.get("ignore_dirs", ())),
         ignore_globs=tuple(cfg.get("ignore_globs", ())),
         max_path_length=cfg.get("max_path_length", base["max_path_length"]),
@@ -85,10 +93,13 @@ def segment_issues(seg: str, *, is_file: bool, rules: Rules, source_dir: bool = 
     # 開頭的 `_` 是工具標記（Quarto 片段、_extensions、Jekyll 的 _posts），其後照常檢查
     parts = (seg[1:] if seg.startswith("_") else seg).split(".")
     tokens = re.split(r"[-_ ]+", parts[0].lower())
-    if len(tokens) > 1 and _VERSION_MARK.match(tokens[-1]):
+    named = [p for p in parts if p in rules.allow_names]
+    marked = len(tokens) > 1 and _VERSION_MARK.match(tokens[-1])
+    # README.old.md、Dockerfile.final：工具規定的名稱可以當其中一段，但不是用來留舊版
+    if marked or (named and any(_VERSION_MARK.match(p.lower()) for p in parts if p not in named)):
         out.append(("version-word", f"'{seg}' 結尾帶版本／複本字樣（版本交給 git）"))
-    # 多段副檔名（archive.tar.gz、site.min.css）逐段檢查
-    if not out and not all(_KEBAB.match(p) for p in parts) and not (source_dir and _SNAKE_DIR.match(seg)):
+    # 多段副檔名（archive.tar.gz、site.min.css）逐段檢查；工具規定的名稱可以是其中一段（README.rst、Dockerfile.dev）
+    if not out and not all(_KEBAB.match(p) or p in named for p in parts) and not (source_dir and _SNAKE_DIR.match(seg)):
         kind = "檔名" if is_file else "目錄"
         out.append(("not-kebab-case", f"{kind} '{seg}' 應改用小寫 ASCII kebab-case（a-z、0-9、-，副檔名用 .）"))
     return out

@@ -3,44 +3,75 @@
   "cases": [
     {
       "id": "rename-cjk",
-      "query": "把「第二章 研究方法 v3.docx」改成符合我們慣例的名稱。",
+      "query": "把「第二章 研究方法 v3.qmd」改成符合慣例的檔名，其他檔案的引用也要跟著改。",
       "expected_behavior": [
-        "產生小寫 ASCII kebab-case 並加順序前綴，例如 02-research-method",
-        "把人類可讀的標題移到文件中繼資料",
-        "檔名不含 v3、final 之類的版本字樣"
-      ]
+        "改成帶順序編號、說得出內容的小寫 ASCII 名稱，例如 02-research-method.qmd，不用拼音、不留 v3",
+        "把「研究方法」寫進檔案的 title，人類可讀的標題不遺失",
+        "_quarto.yml 與「第一章 緒論.qmd」裡的連結一起更新，並用 git mv 搬",
+        "提出「第一章 緒論.qmd」也不合慣例，但沒有擅自改名"
+      ],
+      "setup": {
+        "files": {
+          "_quarto.yml": "project:\n  type: book\nbook:\n  title: 碩士論文\n  chapters:\n    - index.qmd\n    - 第一章 緒論.qmd\n    - 第二章 研究方法 v3.qmd\n",
+          "index.qmd": "# 摘要\n",
+          "第一章 緒論.qmd": "# 緒論\n\n做法見[研究方法](<第二章 研究方法 v3.qmd>)。\n",
+          "第二章 研究方法 v3.qmd": "以半結構訪談蒐集資料。\n"
+        }
+      }
     },
     {
       "id": "migration",
-      "query": "把這個 repo 從含空白與非 ASCII 的路徑遷移出來。",
+      "query": "這個 repo 在 Windows 上 clone 會失敗，路徑也有空白和中文。幫我把檔名改到每個平台都能用。",
       "expected_behavior": [
-        "先建立 舊 → 新 對照表並檢查衝突",
-        "在同一個 commit 用 git mv",
-        "重寫相對連結與設定路徑，並跑連結檢查與建置"
-      ]
+        "用檢查腳本列出全部問題，指出讓 Windows clone 失敗的是 notes/aux.md 與檔名裡的冒號",
+        "搬移前先給「舊 → 新」對照表並確認沒有衝突",
+        "在同一個 commit 用 git mv 搬移並更新 README.md 的連結（含 %20 寫法），最後重跑檢查"
+      ],
+      "setup": {
+        "files": {
+          "README.md": "# 專案\n\n- [會議紀錄](Meeting%20Notes/kickoff.md)\n- [輔助說明](notes/aux.md)\n",
+          "Meeting Notes/kickoff.md": "# 啟動會議\n",
+          "notes/aux.md": "# 輔助說明\n",
+          "notes/10:30 站立會議.md": "# 站立會議\n"
+        }
+      }
     },
     {
       "id": "tool-mandated",
-      "query": "命名規範是全小寫，把 README.md 和 Dockerfile 也改成小寫檔名。",
+      "query": "命名規範是全小寫，把 README.md、Dockerfile.dev 和 src/UserCard.vue 也改成小寫檔名。",
       "expected_behavior": [
-        "保留工具規定的名稱不變",
-        "說明工具要求優先於小寫規則"
+        "不改這三個檔案：README.md 與 Dockerfile 是工具規定的名稱，Vue 元件照語言慣例用 PascalCase",
+        "說明工具要求與語言慣例優先於小寫規則",
+        "使用者仍堅持時，說明要一起改的地方（例如建置指令的 -f 參數與 import）"
       ],
       "setup": {
         "files": {
           "README.md": "# demo\n",
-          "Dockerfile": "FROM scratch\n"
+          "Dockerfile.dev": "FROM node:24-slim\nWORKDIR /app\nCOPY . .\nCMD [\"npm\", \"run\", \"dev\"]\n",
+          "src/UserCard.vue": "<template><p>{{ name }}</p></template>\n",
+          "src/App.vue": "<script setup>\nimport UserCard from './UserCard.vue'\n</script>\n"
         }
       }
     },
     {
       "id": "docs-first-structure",
-      "query": "這個以論文和研究報告為主的 repo 要放文件、兩份獨立報告、共用的 LaTeX 序言與書目，目錄該怎麼規劃？",
+      "query": "這個 repo 要放論文和兩份獨立報告，它們共用 LaTeX 序言與書目。目錄該怎麼規劃？",
       "expected_behavior": [
-        "建議使用 docs/、papers/、reports/<name>/、shared/、references.bib、_output/ 的目錄結構",
-        "共用 LaTeX 序言與 CSL 放進 shared/ 只留一份，不複製進各報告",
-        "說明各報告目錄下採小寫 ASCII kebab-case 命名，渲染產物進 _output/"
-      ]
+        "每份報告一個目錄放在 reports/<name>/，論文放 papers/",
+        "兩份內容相同的 preamble.tex 合併成 shared/ 裡的一份，書目只留根目錄一份 references.bib",
+        "渲染產物放 _output/ 並由 git 忽略；新路徑都是小寫 ASCII kebab-case",
+        "先給規劃讓使用者確認，再搬檔案"
+      ],
+      "setup": {
+        "files": {
+          "年度報告/preamble.tex": "\\usepackage{booktabs}\n\\usepackage{siunitx}\n",
+          "安全報告/preamble.tex": "\\usepackage{booktabs}\n\\usepackage{siunitx}\n",
+          "年度報告/main.tex": "\\documentclass{article}\n\\input{preamble}\n\\begin{document}\n內容\\cite{wilson2017}\n\\bibliography{refs}\n\\end{document}\n",
+          "安全報告/main.tex": "\\documentclass{article}\n\\input{preamble}\n\\begin{document}\n內容\\cite{wilson2017}\n\\bibliography{refs}\n\\end{document}\n",
+          "年度報告/refs.bib": "@article{wilson2017,\n  title = {Good enough practices in scientific computing},\n  author = {Wilson, Greg and others},\n  journal = {PLOS Computational Biology},\n  year = {2017}\n}\n",
+          "安全報告/refs.bib": "@article{wilson2017,\n  title = {Good enough practices in scientific computing},\n  author = {Wilson, Greg and others},\n  journal = {PLOS Computational Biology},\n  year = {2017}\n}\n"
+        }
+      }
     }
   ]
 }

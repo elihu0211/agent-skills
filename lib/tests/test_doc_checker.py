@@ -1,4 +1,4 @@
-"""doc_checker：四支文件檢查器共用的圍欄掃描、設定檔驗證與輸出合約。"""
+"""doc_checker：文件檢查器共用的圍欄掃描、設定檔驗證與輸出合約。"""
 
 from __future__ import annotations
 

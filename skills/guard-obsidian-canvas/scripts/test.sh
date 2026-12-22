@@ -195,6 +195,13 @@ for gap, clean in ((wide - 2, True), (wide - 2.1, False)):
 far = [node("a", "text", 0, 0), node("b", "text", 200, 800)]
 assert not rules(far, {"label": "補充說明", "fromSide": "right", "toSide": "left"})
 
+# 兩端左右交疊、上下錯開：中間沒有走廊可比，算壓到端點，並建議較省的方向
+crossed = [node("a", "text", 0, 0), node("b", "text", 300 - round(wide), 140)]
+found = run(crossed, {"id": "e", "fromNode": "a", "toNode": "b", "label": "每日同步資料", "fromSide": "right", "toSide": "left"}).findings
+assert [f.rule for f in found] == ["label-on-node"] and "上下至少再拉開" in found[0].message, found
+crossed[1]["y"] += int(re.search(r"再拉開 (\d+)px", found[0].message)[1])
+assert not rules(crossed, {"label": "每日同步資料", "fromSide": "right", "toSide": "left"})
+
 # 一對二的分岔：標籤高 64px，兩個中點差不到這個高度就重疊
 def fork(step, extra=0):
     nodes = [node("a", "text", 0, 0), node("b", "text", 700, -step, h=60), node("c", "text", 700, step + extra, h=60)]

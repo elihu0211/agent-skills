@@ -1,45 +1,36 @@
 ---
 type: moc
 topics:
-  - "[[主題名稱]]"
-order: 100
-status: active
-updated: YYYY-MM-DD
-aliases:
-  - Chapter English Name
+  - "{{parent}}"
+order: "{{order}}"
+status: "{{draft_status}}"
+updated: "{{date}}"
+aliases: []
 tags: []
 ---
 
-# 主題名稱 章名總覽
+# {{title}}
 
-回到 [[主題名稱]]。說明本章在全書資料流或知識依賴中的位置、負責解決的問題，以及與前後章節的交接介面。
+回到 {{parent}}。%% 填：本章回答什麼問題、讀之前要先懂哪一章。 %%
 
-> [!abstract] 本章輸入、輸出與核心不變量
-> - **輸入**：前一章或外部來源提供的事實／資料格式。
-> - **輸出**：交給下一章的標準化產物或決策結果。
-> - **核心不變量**：本章必須守住的一至兩條硬性邊界。
-
-## 本章架構流程
+## 本章流程
 
 ```mermaid
----
-config:
-  look: neo
----
 flowchart LR
-  IN["本章輸入"] --> P1["第一節核心步驟"] --> P2["第二節核心步驟"] --> OUT["交給下一章"]
+  %% 填：換成本章的實際步驟或元件
+  input["前一章交來什麼"] --> work["本章處理什麼"] --> output["交給下一章什麼"]
 ```
 
-用一句文字重述本章內部流程與輸出介面。
+%% 填：一句話說出看圖要得到的結論。 %%
 
 ## 筆記索引
 
-| 主題 | 對應職責 | 筆記 |
-| :--- | :--- | :--- |
-| 概念或流程一 | | [[第一節筆記名稱]]：一句話摘要 |
-| 實作或指南二 | | [[第二節筆記名稱]]：一句話摘要 |
+%% 填：每篇一列，依閱讀順序排。 %%
 
-## 本章筆記（Bases）
+| 筆記 | 回答的問題 |
+| :--- | :--- |
+
+## 本章筆記
 
 ```base
 filters:
@@ -47,16 +38,16 @@ filters:
     - 'list(topics).contains(this.file.asLink())'
 properties:
   note.order:
-    displayName: 節序
+    displayName: 順序
   note.type:
     displayName: 類型
   note.status:
     displayName: 狀態
   note.updated:
-    displayName: 更新時間
+    displayName: 更新日期
 views:
   - type: table
-    name: "本章所有節"
+    name: 本章筆記
     sort:
       - property: note.order
         direction: ASC
@@ -70,4 +61,4 @@ views:
 
 ## 待確認事項
 
-（目前無。）
+%% 填：還沒查證或還沒決定的事；沒有就寫「無」。 %%

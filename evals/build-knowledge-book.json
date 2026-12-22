@@ -2,71 +2,70 @@
   "skill": "build-knowledge-book",
   "cases": [
     {
-      "id": "new-knowledge-book",
-      "query": "我要在 Obsidian 知識庫裡把某個領域主題建成一套像書一樣的完整專書，包含總入口、多章總覽、百位 order 上下篇導覽、多視圖 Bases 儀表板和全景畫布，幫我規劃並建立骨架。",
+      "id": "note-templates",
+      "query": "我們的 Obsidian 知識庫想統一筆記範本：概念、操作指南、參考、術語表、事後檢討和目錄頁都要有。幫我放進 _templates。",
       "expected_behavior": [
-        "依照成書結構規劃總論、章入口（N00 總覽）、章內節（N01..N99）與術語章",
-        "套用或呼叫 scaffold_book.py 依七套標準模板起稿，並確保主入口帶多視圖 Bases 與全景架構圖",
-        "最後串接 audit-obsidian-vault、draw-mermaid-diagrams 與 guard-obsidian-canvas 完成驗證"
+        "以 init-templates 放進 _templates/，既有的 concept.md 保留不覆寫，並告訴使用者它與內建範本不同",
+        "說明每份範本回答讀者的哪一種需求，以及 %% 填：… %% 提示在閱讀檢視看不到",
+        "沒有替範本填入假內容"
       ],
       "setup": {
         "files": {
+          ".obsidian/app.json": "{}\n",
           "Index.md": "# Index\n",
-          ".obsidian/app.json": "{}"
+          "_templates/concept.md": "---\ntype: concept\nowner: 平台組\n---\n\n# {{title}}\n"
         }
       }
     },
     {
-      "id": "setup-note-templates",
-      "query": "我們團隊要建立整套 Obsidian 知識筆記標準模板（concept、guide、reference、moc、chapter-moc、glossary、postmortem），統一正文骨架、Mermaid look: neo 與 DITA/KCS 避坑格式。",
+      "id": "new-book",
+      "query": "我要在這個 Obsidian 知識庫寫一本關於「可觀測性」的書，分成日誌、指標、追蹤三章，再加術語表。先把骨架建好。",
       "expected_behavior": [
-        "讀 references/templates.md 確認七套模板對應的 Diátaxis 與正文骨架規格",
-        "使用 init-templates 或複製 assets/templates/ 至目標知識庫的 _templates/ 目錄，且預設不覆蓋既有模板"
+        "建檔前先確認章的順序，或說明為什麼照使用者給的順序",
+        "以 scaffold-book 在 專論/可觀測性/ 建立主題 MOC、三篇章入口與術語章，order 依序為 100、200、300、400",
+        "從 Index.md 加上連到 [[可觀測性]] 的連結",
+        "骨架維持草稿狀態，沒有編造內文；最後跑排版檢查與知識庫稽核"
       ],
       "setup": {
         "files": {
-          "README.md": "# Vault\n"
+          ".obsidian/app.json": "{}\n",
+          "Index.md": "---\ntype: moc\nupdated: 2026-11-02\n---\n# Index\n\n## 專論\n"
         }
       }
     },
     {
-      "id": "scaffold-book-chapters",
-      "query": "請幫我用腳手架建立一個新專書主題資料夾，開好主 MOC、三個章節總覽和術語章，並檢查同章 order 有沒有重號或章入口漏連子節。",
+      "id": "scattered-notes-to-book",
+      "query": "專論/快取 底下這幾篇筆記很散，把它們整理成一本有章節總覽的書。",
       "expected_behavior": [
-        "執行 scaffold_book.py scaffold-book 建立主題入口、N00 章入口與術語章",
-        "執行 scaffold_book.py check-orders 驗證 order 為整數、章入口為 100 倍數且無重號與漏連"
+        "先列出每篇回答的問題，指出「快取失效」與「TTL 設定」都在講過期時間，提出分章與合併方案讓使用者確認後才動檔案",
+        "每章有一篇入口，筆記的 topics 指向所屬章入口、order 落在該章的區間，章入口的筆記索引逐篇列出",
+        "保留原文的事實，沒有依據的內容寫進待確認事項"
       ],
       "setup": {
         "files": {
-          "10 專論/.keep": ""
+          ".obsidian/app.json": "{}\n",
+          "Index.md": "---\ntype: moc\nupdated: 2026-11-02\n---\n# Index\n\n- [[快取失效]]\n",
+          "專論/快取/快取失效.md": "# 快取失效\n\n資料更新後，舊的快取要多久才消失？我們設 5 分鐘過期。\n",
+          "專論/快取/TTL 設定.md": "# TTL 設定\n\n過期時間設 5 分鐘；商品價格例外，設 30 秒。\n",
+          "專論/快取/快取穿透.md": "# 快取穿透\n\n查詢不存在的資料時每次都打到資料庫。做法是把「查無資料」也快取 30 秒。\n",
+          "專論/快取/Redis 部署.md": "# Redis 部署\n\n一主兩從，用 Sentinel 切換。\n"
         }
       }
     },
     {
-      "id": "upgrade-topic-to-book",
-      "query": "把我們目前散落的幾篇架構筆記升級成一套完整成書專論：補齊章節入口總覽、把純文字段落轉成流程架構圖為主展開，並設定好章內 Bases。",
+      "id": "bold-markers-visible",
+      "query": "這篇筆記在 GitHub 上看，中文粗體的星號直接露出來，表格也跑掉了，可是 Obsidian 閱讀檢視看起來正常。幫我修好。",
       "expected_behavior": [
-        "讀 references/workflow.md，依資料流重排各筆記的 topics 與百位 order",
-        "依七套模板補齊章節總覽的輸入/輸出摘要、筆記索引與 list(topics).contains(this.file.asLink()) Bases 視圖",
-        "將純散文結構轉為 Mermaid 流程／架構圖搭配結論句"
+        "以 lint_notes.py 找出全部位置，不是只修眼前那一處",
+        "粗體改成 **子塊**（child chunk），說明結尾的 ** 前面是標點、後面緊接文字時 GitHub 不認",
+        "表格裡的 [[向量資料庫|向量庫]] 把直線跳脫成 \\|，表格前補空行",
+        "不改動內容文字，修完重跑到沒有問題"
       ],
       "setup": {
         "files": {
-          "10 專論/主題/A.md": "---\ntype: concept\norder: 1\n---\n# A\n"
-        }
-      }
-    },
-    {
-      "id": "fix-markdown-layout-and-symbols",
-      "query": "我們的知識筆記在 Obsidian 裡出現中文粗體 `**` 星號直接露出、表格裡有未跳脫的 `|` 導致欄位錯位、標題階層跳級跟 Mermaid 圖後面沒有結論句，怎麼用腳本守門並統一修正排版與符號問題？",
-      "expected_behavior": [
-        "讀 references/style-and-lint.md，說明 CommonMark CJK 定界符規則（將括號或標點移出 `**` 外）與表格 `\\|` 跳脫規範",
-        "執行 lint_notes.py --all 或 scaffold_book.py check-notes 定位全部破版位置並搭配 hook.py 守門",
-        "修正後重新執行 lint_notes.py 確認零問題"
-      ],
-      "setup": {
-        "files": {
-          "10 專論/RAG/切塊策略.md": "# 切塊策略\n\n同一份原文切兩次：**子塊（child chunk）**小，負責被搜到。\n"
+          ".obsidian/app.json": "{}\n",
+          "專論/檢索/切塊策略.md": "# 切塊策略\n\n同一份原文切兩次：**子塊（child chunk）**小，負責被搜到；**父塊（parent chunk）**大，負責回答。\n\n兩種區塊存在不同地方：\n| 區塊 | 存放位置 |\n| --- | --- |\n| 子塊 | [[向量資料庫|向量庫]] |\n| 父塊 | 文件資料庫 |\n",
+          "專論/檢索/向量資料庫.md": "# 向量資料庫\n\n存放子塊的向量。\n"
         }
       }
     }

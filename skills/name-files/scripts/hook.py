@@ -3,7 +3,7 @@
 # requires-python = ">=3.11"
 # dependencies = []
 # ///
-"""跨平台 opt-in hook：在新建檔案（PreToolUse）或 CLI 檢查可攜式檔名規範。"""
+"""跨宿主 Hook：新建檔案前（`--guard`，預設）或編輯後（`--check`）檢查檔名；支援的宿主見 `--adapter`。"""
 
 from __future__ import annotations
 
@@ -19,10 +19,10 @@ from lint_names import check_path, load_rules  # noqa: E402
 
 def main() -> int:
     hr.utf8_stdio()
-    parser = argparse.ArgumentParser(description="name-files 跨平台 opt-in hook（檔名可攜檢查）")
+    parser = argparse.ArgumentParser(description="新建檔案前或編輯後檢查檔名能不能跨平台使用")
     mode = parser.add_mutually_exclusive_group()
-    mode.add_argument("--guard", action="store_true", help="PreToolUse 守衛：攔截新建的不合規檔名")
-    mode.add_argument("--check", action="store_true", help="編輯後檢查（PostToolUse）：新舊檔案都查，白名單與專案設定照常套用")
+    mode.add_argument("--guard", action="store_true", help="寫入前：擋下新建的不合規檔名（預設）")
+    mode.add_argument("--check", action="store_true", help="編輯後：新舊檔案都查")
     parser.add_argument("--strict-existing", action="store_true", help="--guard 也攔截已存在的檔案（預設只擋新建；給 --files 時一律開啟）")
     hr.add_host_args(parser)
     args = parser.parse_args()
@@ -33,7 +33,7 @@ def main() -> int:
     if ctx.stdin_error:
         return hr.emit_env(ctx, ctx.stdin_error)
 
-    # opt-in 守衛預設只攔新建檔案，不打斷修改歷史遺留檔名的日常工作。
+    # 守衛預設只攔新建檔案，不打斷修改歷史遺留檔名的日常工作。
     # --files 是 pre-commit 與命令列給的清單，檔案本來就存在，略過等於全部放行
     strict_existing = args.strict_existing or args.files is not None
     targets = [p.resolve() for p in ctx.files if not (is_guard and not strict_existing and p.exists())]
