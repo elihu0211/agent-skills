@@ -1,27 +1,6 @@
 {
-  "skill": "build-tech-deck",
   "hooks": [
-    {
-      "event": "post_tool",
-      "matcher": "Edit|Write|MultiEdit",
-      "matchers": {
-        "gemini": "write_file|replace"
-      },
-      "if": {
-        "claude": ["Edit(//**/*.yml)", "Write(//**/*.yml)", "Edit(//**/*.yaml)", "Write(//**/*.yaml)"]
-      },
-      "timeout": {
-        "claude": 300,
-        "grok": 300
-      }
-    },
-    {
-      "event": "stop",
-      "args": ["--stop"],
-      "timeout": {
-        "claude": 600,
-        "grok": 600
-      }
-    }
+    { "event": "post_tool", "tool": "edit", "files": ["*.yml", "*.yaml"], "timeout": 300 },
+    { "event": "stop", "args": ["--stop"] }
   ]
 }

@@ -4,7 +4,7 @@
 
 - [check.py](#checkpy)：參數、結束碼、輸出
 - [編譯模式與快取](#編譯模式與快取)
-- [hook.py](#hookpy)：跨宿主整合（Claude Code、Grok Build（原 Cursor）、Gemini CLI、Antigravity CLI、Git）
+- [hook.py](#hookpy)：編輯與收尾時自動檢查
 - [接到建置、pre-push 與 CI](#接到建置pre-push-與-ci)
 - [測試與 fixture](#測試與-fixture)
 
@@ -55,118 +55,27 @@ uv run <技能目錄>/scripts/check.py FILE_OR_DIR... [--mode auto|quarto|latex]
 
 ## hook.py
 
-跨宿主編輯器 Hook。被改的檔案是 `.qmd`／`.tex` 且含 `\begin{tikzpicture}` 時才檢查：
+接線交給 `dispatch-skill-hooks` 技能：裝進專案後，取得使用者同意再執行它的 `scripts/hook.py --install`，每個宿主的設定檔、事件名與輸出格式都由它處理。本技能要在哪些時機檢查，宣告在 [`../host-hook.json`](../host-hook.json)。
 
-| 情況 | hook 的輸出 | 結束碼 |
-|------|-------------|--------|
-| 不是要檢查的檔、或圖都通過 | 有檢查時印通過摘要（Claude Code、Gemini CLI 以 `additionalContext` 交給 agent；Antigravity 回 `{}`；`plain` 印到 stdout） | `0` |
-| 圖有壓疊 | 問題清單與 `references/rules.md` 的路徑，依宿主格式回饋給 agent：Claude Code 與 Grok Build 編輯後寫到 stderr、Grok Build 收尾用 `followup_message`、Gemini CLI 用 `decision: deny`、Antigravity 編輯後用 `overwriteResult`、收尾用 `decision: continue` | Claude Code `2`、Grok Build 編輯後 `2`、其餘 `0`；`plain` 為 `1` |
-| 執行環境問題（找不到 uv、Quarto、TeX，逾時，stdin 不是 JSON） | 警告，不擋編輯：Claude Code、Gemini CLI 印 `{"systemMessage": "…"}`，Grok Build、Antigravity 寫到 stderr | `0`（`plain` 為 `2`） |
+被改的檔案是 `.qmd`／`.tex` 且含 `\begin{tikzpicture}` 時才檢查：
+
+| 情況 | 交給 agent 或使用者的內容 | `plain` 結束碼 |
+|------|---------------------------|----------------|
+| 不是要檢查的檔、或圖都通過 | 有檢查時給 agent 一行通過摘要 | `0` |
+| 圖有壓疊 | 問題清單與 `references/rules.md` 的路徑，要 agent 修 | `1` |
+| 執行環境問題（找不到 uv、Quarto、TeX，逾時，stdin 不是 JSON） | 只警告使用者，不擋編輯 | `2` |
 
 收尾檢查已因這個 hook 續跑過一次仍沒過時，改成提醒、不再阻擋。
 
 | 參數 | 說明 |
 |------|------|
-| `--adapter` | `auto`（預設，依輸入判斷）、`claude`、`cursor`、`gemini`、`antigravity`、`plain` |
+| `--adapter` | 宿主協定，由派發器帶入；命令列用 `plain` |
 | `--files PATH...` | 不讀 stdin，直接檢查這些檔案或目錄（plain 模式，給 pre-commit 與命令列用） |
 | `--stop` | 收尾事件：依 git 檢查工作樹裡改過、新增或未追蹤且含 `tikzpicture` 的 `.qmd`／`.tex` |
 | `--static-on-edit` | 編輯後只跑靜態規則（不啟動 TeX），完整的量測留給 `--stop` |
 | `--limit N` | 最多回饋幾個問題，預設 20 |
-| `--timeout SEC` | 整次檢查的秒數上限，預設 540；要比宿主給 hook 的時限短，逾時才以警告收場而不是被宿主砍掉 |
+| `--timeout SEC` | 整次檢查的秒數上限，預設 540；比宣告的時限短，逾時才以警告收場而不是被砍掉 |
 | `-- …` | 之後的參數原樣交給 `check.py`（例如 `-- --mode latex --preamble tex/preamble.tex --max-width 16cm`）。接宿主時相對路徑從專案根算，`plain` 模式從目前目錄算 |
-
-路徑以專案安裝（`.agents/skills/guard-tikz-figures`）為例：`$CLAUDE_PROJECT_DIR`、`$CURSOR_PROJECT_DIR`、`$GEMINI_PROJECT_DIR` 由宿主帶入專案根目錄，agent 切到子目錄也找得到 hook；全域安裝改成 `$HOME/.agents/skills/guard-tikz-figures`。下列宿主設定依各宿主文件核對：[Claude Code hooks](https://code.claude.com/docs/en/hooks)（2026-12-02）、[Grok Build hooks](https://docs.grok.com/build/agents-window/hooks) 與 [Gemini CLI hooks](https://geminicli.com/docs/hooks/)（2026-12-09，含事件名稱、`timeout` 單位與預設）。
-
-宿主現況（2026-12-09 核對）：
-
-- **Grok Build**：事件在 `host-hook.json`，宿主檔案在倉庫根目錄 `host-hooks.json`。`python scripts/host_hooks.py install --skill guard-tikz-figures --root <專案>` 寫入 `.grok/hooks/guard-tikz-figures.json`。
-- **Gemini CLI**：免費與 Google AI Pro／Ultra 使用者自 2026-06-18 起改由 Antigravity CLI 提供服務，Gemini Code Assist Standard／Enterprise 授權與付費 API key 不受影響（[公告](https://developers.googleblog.com/an-important-update-transitioning-gemini-cli-to-antigravity-cli/)）。[Antigravity 的 hooks](https://antigravity.google/docs/hooks/) 用另外的設定檔（如 `.agents/hooks.json`）與事件名稱，接線見本頁的 Antigravity CLI 段落。
-
-**Claude Code（`.claude/settings.json`）**：`timeout` 以秒計（command hook 預設 600）。PostToolUse 的結束碼 `2` 不會撤銷這次編輯，只把 stderr 交給 Claude 要它修；Stop 的結束碼 `2` 讓 Claude 繼續工作。`if` 只在工具事件（PostToolUse 等）生效，寫在 Stop 的 handler 上會讓它永遠不跑，所以 Stop 不寫 `if`。
-
-```json
-{
-  "hooks": {
-    "PostToolUse": [
-      {
-        "matcher": "Edit|Write|MultiEdit",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "uv run --quiet --no-project \"$CLAUDE_PROJECT_DIR\"/.agents/skills/guard-tikz-figures/scripts/hook.py --adapter claude",
-            "timeout": 600
-          }
-        ]
-      }
-    ],
-    "Stop": [
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "uv run --quiet --no-project \"$CLAUDE_PROJECT_DIR\"/.agents/skills/guard-tikz-figures/scripts/hook.py --adapter claude --stop",
-            "timeout": 600
-          }
-        ]
-      }
-    ]
-  }
-}
-```
-
-**Grok Build（`.grok/hooks/guard-tikz-figures.json`）**：`PostToolUse` 與 `Stop` 的 timeout 都是 600 秒，由 `python scripts/host_hooks.py install --skill guard-tikz-figures --root <專案>` 寫入，`--adapter claude`。
-
-**Gemini CLI（`.gemini/settings.json`）**：`timeout` 以毫秒計、預設 60000（一分鐘），比 TeX 編譯短，所以明寫十分鐘。
-
-```json
-{
-  "hooks": {
-    "AfterTool": [
-      {
-        "matcher": "write_file|replace",
-        "hooks": [
-          {"type": "command", "command": "uv run --quiet --no-project \"$GEMINI_PROJECT_DIR\"/.agents/skills/guard-tikz-figures/scripts/hook.py --adapter gemini", "timeout": 600000}
-        ]
-      }
-    ],
-    "AfterAgent": [
-      {
-        "hooks": [
-          {"type": "command", "command": "uv run --quiet --no-project \"$GEMINI_PROJECT_DIR\"/.agents/skills/guard-tikz-figures/scripts/hook.py --adapter gemini --stop", "timeout": 600000}
-        ]
-      }
-    ]
-  }
-}
-```
-
-**Antigravity CLI（`.agents/hooks.json`）**：指令的工作目錄是 `hooks.json` 所在的 `.agents/`，路徑從那裡起算；全域設定 `~/.gemini/config/hooks.json` 改寫 `"$HOME"/.agents/skills/guard-tikz-figures/scripts/hook.py`。最上層鍵是 hook 的名稱，多個技能可併在同一個檔案。`timeout` 以秒計、預設 30。hook 跑不起來（找不到指令、逾時、非零結束碼）時 Antigravity 一律放行。`PostToolUse` 沒有附加脈絡的欄位：檢查沒過時，回饋訊息會取代那次工具結果（開頭註明工具已執行）；通過時不回內容，執行環境問題只寫到 stderr。`Stop` 沒過時以 `decision: continue` 要 agent 續跑；已續跑過一次、使用者取消、出錯或超過上限時不阻擋。一個 hook 要求續跑後，排在它後面的 `Stop` hook 這次不執行；續跑後各檢查只寫到 stderr、不再阻擋。格式依 [Antigravity hooks](https://antigravity.google/docs/hooks/) 與 CLI 1.5.25 內附文件，並以 `agy -p`（1.5.27）實跑核對（2026-12-09）。
-
-```json
-{
-  "guard-tikz-figures": {
-    "PostToolUse": [
-      {
-        "matcher": "write_file|edit_file",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "uv run --quiet --no-project skills/guard-tikz-figures/scripts/hook.py --adapter antigravity",
-            "timeout": 600
-          }
-        ]
-      }
-    ],
-    "Stop": [
-      {
-        "type": "command",
-        "command": "uv run --quiet --no-project skills/guard-tikz-figures/scripts/hook.py --adapter antigravity --stop",
-        "timeout": 600
-      }
-    ]
-  }
-}
-```
 
 ## 接到建置、pre-push 與 CI
 
