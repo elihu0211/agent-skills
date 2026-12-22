@@ -16,6 +16,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import tomllib
 from pathlib import Path
 
 import _eval_setup as eval_setup
@@ -23,12 +24,15 @@ import sync
 from _repo import (
     DISPATCHER,
     EVALS,
+    LIB,
     MARKETPLACE_NAME,
+    MIN_PYTHON,
     NEGATIVES,
     OWNER,
     REPO_NAME,
     REPO_SLUG,
     ROOT,
+    SKILLS,
     eval_files,
     frontmatter,
     skill_dirs,
@@ -68,6 +72,8 @@ LINK = re.compile(r"\]\((?!https?://|mailto:|#)([^)\s]+)\)")
 FENCE = re.compile(r"^(`{3,}|~{3,}).*?^\1[ \t]*$", re.MULTILINE | re.DOTALL)
 # 技能文件不寫各宿主的接線（只由派發器安裝）；`--adapter plain` 是 pre-commit 與命令列用法，不算
 HAND_WIRING = re.compile(r"hook\.py[^\n`]*--adapter (?!plain\b)\w+")
+# PEP 723 的 inline 宣告（https://packaging.python.org/en/latest/specifications/inline-script-metadata/）
+INLINE_METADATA = re.compile(r"^# /// script\n((?:#(?: .*)?\n)+?)# ///$", re.MULTILINE)
 HOOK_IMPORT = re.compile(r"^\s*(import _hook_runtime\b|from _hook_runtime import)", re.MULTILINE)
 
 sys.path.insert(0, str(DISPATCHER / "scripts"))
@@ -81,12 +87,12 @@ def rel(p: Path) -> str:
     return p.relative_to(ROOT).as_posix()
 
 
-def skill_files(skill: Path) -> list[Path]:
-    """技能裡會隨安裝帶走的檔案（略過本機的 .venv、快取）。"""
+def skill_files(root: Path) -> list[Path]:
+    """目錄裡納管的檔案；對技能來說就是隨安裝帶走的檔案（略過本機的 .venv、快取）。"""
     return sorted(
         p
-        for p in skill.rglob("*")
-        if p.is_file() and not any(part.startswith(".") or part == "__pycache__" for part in p.relative_to(skill).parts)
+        for p in root.rglob("*")
+        if p.is_file() and not any(part.startswith(".") or part == "__pycache__" for part in p.relative_to(root).parts)
     )
 
 
@@ -298,6 +304,20 @@ def check_repo_identity() -> None:
             errors.append(f"{rel(path)}: marketplace 名稱 {market!r} 應為 {MARKETPLACE_NAME!r}")
 
 
+def check_min_python() -> None:
+    """每支腳本與 pyproject.toml 的 requires-python 都等於 `scripts/_repo.py` 宣告的最低版本，CI 才測得到它。"""
+    expected = f">={MIN_PYTHON}"
+    for path in (p for top in (LIB, ROOT / "scripts", SKILLS) for p in skill_files(top)):
+        if path.name == "pyproject.toml":
+            declared = tomllib.loads(path.read_text(encoding="utf-8")).get("project", {})
+        elif path.suffix == ".py" and (block := INLINE_METADATA.search(path.read_text(encoding="utf-8"))):
+            declared = tomllib.loads(re.sub(r"^# ?", "", block.group(1), flags=re.MULTILINE))
+        else:
+            continue
+        if (actual := declared.get("requires-python")) != expected:
+            errors.append(f"{rel(path)}: requires-python 應為 {expected!r}（宣告在 scripts/_repo.py），現為 {actual!r}")
+
+
 def check_generated() -> None:
     for dst, src in sync.drift():
         errors.append(f"{rel(dst)}: 與來源 {src} 不一致（執行 uv run scripts/sync.py）")
@@ -320,6 +340,7 @@ def main() -> int:
     check_eval_files(names)
     check_readme_catalog(names)
     check_repo_identity()
+    check_min_python()
     check_generated()
     for w in warnings:
         print(f"警告：{w}")

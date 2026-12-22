@@ -9,11 +9,35 @@ permissions:
   contents: read
 
 jobs:
-  skills:
+  linux:
+    # default：uv 自己挑的版本（目前是 runner 內建的 Python）；minimum：腳本支援的最低版本。
+    # 有些寫法只在舊版出錯（例如 3.13 以前 Path.exists() 遇到過長的檔名會拋例外），兩輪都要跑。
+    strategy:
+      fail-fast: false
+      matrix:
+        python: [default, minimum]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: 讀最低支援的 Python 版本
+        id: minimum
+        if: matrix.python == 'minimum'
+        run: |
+          version=$(sed -nE 's/^MIN_PYTHON = "([0-9.]+)"$/\1/p' scripts/_repo.py)
+          echo "version=${version:?讀不到 MIN_PYTHON}" >> "$GITHUB_OUTPUT"
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: ${{ steps.minimum.outputs.version }} # 設成 UV_PYTHON；default 那一輪是空的，不設
+      - name: python3 也換成最低版本
+        if: matrix.python == 'minimum'
+        # UV_PYTHON 只管得到 uv；有些 test.sh 直接呼叫 python3
+        run: |
+          uv python install "$UV_PYTHON"
+          dirname "$(uv python find "$UV_PYTHON")" >> "$GITHUB_PATH"
+      - name: 這一輪用的 Python
+        run: |
+          uv run python --version
+          python3 --version
       - name: 驗證技能、評估、共用副本與 marketplace
         run: uv run scripts/validate.py
       - name: 描述可區分度（離線）
@@ -51,6 +75,20 @@ jobs:
             name=$(basename "$dir")
             grep -qE "^[│ ]+${name}[[:space:]]*$" <<<"$listed" || { echo "skills CLI 沒有列出 $name"; exit 1; }
           done
+
+  # main 的 ruleset（Protect main）要求的檢查叫 skills：兩輪 linux 都通過才算過。
+  # 用 always()：相依的工作失敗時，這個工作若被略過，會被當成通過。
+  skills:
+    needs: linux
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: 兩個 Python 版本都通過
+        env:
+          RESULT: ${{ needs.linux.result }}
+        run: |
+          echo "linux：$RESULT"
+          [ "$RESULT" = success ]
 
   windows:
     runs-on: windows-latest

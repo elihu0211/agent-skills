@@ -29,6 +29,10 @@ REPO_NAME = "agent-skills"
 REPO_SLUG = f"{OWNER}/{REPO_NAME}"
 MARKETPLACE_NAME = f"{OWNER}-skills"
 
+# 腳本支援的最低 Python 版本只在這裡宣告：validate.py 核對每一處 requires-python，
+# .github/workflows/validate.yml 讀這一行，用這個版本把測試多跑一輪。
+MIN_PYTHON = "3.11"
+
 
 def utf8_stdio() -> None:
     """把標準輸入輸出切成 UTF-8（Windows 管線預設是地區編碼）。"""
