@@ -130,7 +130,7 @@ def in_group(kind, top=80, side=20):
     return [node("g", "group", 0, 0, 340, 400), node("a", kind, side, top)]
 
 
-# 建議的間距、會擋下的最大間距、規則。標籤那幾列的建議含留白，真的壓到才擋
+# 建議的間距、會擋下的最大間距、規則。標籤那幾列的建議含留白，壓到超過估計誤差（label_slack）才擋
 layouts = [
     (60, 59, "node-overlap", lambda gap: (stacked("file", gap),)),
     (60, 59, "node-overlap", lambda gap: (stacked("link", gap),)),
@@ -139,11 +139,11 @@ layouts = [
     (40, 27, "group-containment", lambda gap: (in_group("text", top=gap),)),
     (20, 19, "group-containment", lambda gap: (in_group("text", side=gap),)),
     (80, 78, "group-overlap", lambda gap: (stacked("group", gap, upper="group"),)),
-    (180, 155, "label-wider-than-gap", lambda gap: (side_by_side(gap), {"label": "資料流向"})),
-    (260, 223, "label-wider-than-gap", lambda gap: (side_by_side(gap), {"label": "每日同步資料"})),
-    (180, 144, "label-on-node", lambda gap: (stacked("file", gap), {"label": "補充"})),
-    (100, 64, "label-on-node", lambda gap: (stacked("text", gap), {"label": "補充"})),
-    (220, 182, "label-on-node", lambda gap: (stacked("group", gap, upper="group"), {"label": "補充"})),
+    (180, 153, "label-wider-than-gap", lambda gap: (side_by_side(gap), {"label": "資料流向"})),
+    (260, 221, "label-wider-than-gap", lambda gap: (side_by_side(gap), {"label": "每日同步資料"})),
+    (180, 142, "label-on-node", lambda gap: (stacked("file", gap), {"label": "補充"})),
+    (100, 62, "label-on-node", lambda gap: (stacked("text", gap), {"label": "補充"})),
+    (220, 180, "label-on-node", lambda gap: (stacked("group", gap, upper="group"), {"label": "補充"})),
 ]
 for advised, blocked, rule, build in layouts:
     assert rules(*build(advised)) == rules(*build(blocked + 1)) == set(), (advised, rule, rules(*build(blocked + 1)))
@@ -173,6 +173,23 @@ message = run(through, {"id": "e", "fromNode": "a", "toNode": "b"}).findings[0].
 way, need = re.search(r"往(上|下|左|右)移 (\d+)px", message).groups()
 through[2]["y"] += int(need) * {"上": -1, "下": 1}[way]
 assert not run(through, {"id": "e", "fromNode": "a", "toNode": "b"}).findings, message
+
+# 連線從框外接到群組：標籤蓋住框線就算；連到框內的卡片時，框裡放標籤是正常的
+beside = lambda gap, kind="group": [node("甲", kind, 0, 0, 400, 400), node("乙", "group", 400 + gap, 0, 400, 400)]
+for kind in ("group", "text"):
+    found = run(beside(60, kind), {"id": "e", "fromNode": "甲", "toNode": "乙", "label": "每日同步資料"}).findings
+    assert [f.rule for f in found] == ["label-wider-than-gap"] and "「甲」、「乙」" in found[0].message, found
+    need = int(re.search(r"左右至少再拉開 (\d+)px", found[0].message)[1])
+    assert not rules(beside(60 + need, kind), {"label": "每日同步資料"}) and rules(beside(59 + need, kind), {"label": "每日同步資料"})
+inner = [node("甲", "group", 0, 0, 900, 400), node("乙", "text", 580, 140)]
+assert not rules(inner, {"label": "每日同步資料", "fromSide": "left", "toSide": "left"})
+outer = [node("甲", "group", 0, 0, 1000, 400), node("乙", "group", 60, 100, 300, 200)]
+assert not rules(outer, {"label": "每日同步資料", "fromSide": "right", "toSide": "right"})
+
+# 重疊在估計誤差（1px）以內不算，超過才算
+wide = check.Geometry.at().label_size("每日同步資料")[0]
+for gap, clean in ((wide - 2, True), (wide - 2.1, False)):
+    assert (rules(side_by_side(gap), {"label": "每日同步資料"}) == set()) is clean, gap
 
 # 標籤遠離兩端時，水平距離再短也不算
 far = [node("a", "text", 0, 0), node("b", "text", 200, 800)]

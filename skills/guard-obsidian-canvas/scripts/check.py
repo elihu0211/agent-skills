@@ -160,10 +160,6 @@ def _shortfall(a: Box, b: Box, pad: float = 0.0) -> Point:
     return (min(a[2] - b[0], b[2] - a[0]) + pad, min(a[3] - b[1], b[3] - a[1]) + pad)
 
 
-def _overlap(a: Box, b: Box, pad: float = 0.0) -> bool:
-    return min(_shortfall(a, b, pad)) > 0
-
-
 def _apart(shortfall: Point) -> str:
     """較省的那個方向，至少要再拉開多少。"""
     dx, dy = shortfall
@@ -310,9 +306,23 @@ def _valid_edges(raw_edges: list[Any], nodes: dict[str, dict[str, Any]], seen: s
     return edges
 
 
-def _solid(node: dict[str, Any], geo: Geometry) -> Box:
-    """標籤會壓到的範圍：卡片連同上方標題；群組只算標題膠囊，框裡本來就放連線。"""
-    return geo.title_box(node) if node["type"] == "group" else geo.outer_box(node)
+def _holds(group: dict[str, Any], node: dict[str, Any]) -> bool:
+    """節點放在這個群組裡（中心在框內，而且不是包住它的外層群組）。"""
+    box = _box(node)
+    return _contains(_box(group), _center(box) * 2) and not _contains(box, _box(group))
+
+
+def _solid(node: dict[str, Any], geo: Geometry, other_end: dict[str, Any] | None = None) -> Box:
+    """標籤會壓到的範圍：卡片連同上方標題。群組只算標題膠囊，框裡本來就放連線；連線從框外接到它時，整個框都算。"""
+    if node["type"] == "group" and (other_end is None or _holds(node, other_end)):
+        return geo.title_box(node)
+    return geo.outer_box(node)
+
+
+def _covers(label: Box, other: Box) -> Point | None:
+    """標籤壓到對方時，左右、上下各要再拉開多少；沒壓到、或小到在估計誤差內是 None。"""
+    short = _shortfall(label, other, -POLICY["label_slack"])
+    return short if min(short) > 0 else None
 
 
 def _room_for_label(edge: dict[str, Any], src: dict[str, Any], dst: dict[str, Any], size: Point, geo: Geometry) -> str:
@@ -326,7 +336,7 @@ def _room_for_label(edge: dict[str, Any], src: dict[str, Any], dst: dict[str, An
             for axis in axes:
                 moved = {**dst, axis: dst[axis] + away[axis] * distance}
                 here = _label_box(_route(edge, src, moved)[2], size)
-                if not any(_overlap(here, _solid(end, geo)) for end in (src, moved)):
+                if not (_covers(here, _solid(src, geo, moved)) or _covers(here, _solid(moved, geo, src))):
                     return f"兩端{'左右' if axis == 'x' else '上下'}至少再拉開 {distance}px，或縮短標籤"
     return "換接點或縮短標籤"
 
@@ -411,7 +421,8 @@ def _check_lines(
         width, height = geo.label_size(label)
         size = f"邊線標籤「{label}」（縮放 {geo.zoom:.0%} 時約占 {width:.0f}×{height:.0f}px）"
         here = _label_box(controls, (width, height))
-        hits = {nid: short for nid, box in solids.items() if min(short := _shortfall(here, box)) > 0}
+        boxes = {**solids, src["id"]: _solid(src, geo, dst), dst["id"]: _solid(dst, geo, src)}
+        hits = {nid: short for nid, box in boxes.items() if (short := _covers(here, box))}
         if squeezed := [nid for nid in ends if nid in hits]:
             names = "、".join(f"「{_name(ends[nid])}」" for nid in squeezed)
             advice = _room_for_label(edge, src, dst, (width, height), geo)
@@ -428,7 +439,7 @@ def _check_lines(
 
     for i, (eid, label, box) in enumerate(labels):
         for other_id, other, other_box in labels[i + 1 :]:
-            if min(short := _shortfall(box, other_box)) > 0:
+            if short := _covers(box, other_box):
                 report.add(
                     "label-on-label",
                     f"邊線標籤「{label}」與「{other}」在縮放 {geo.zoom:.0%} 時重疊，兩個標籤{_apart(short)}"
