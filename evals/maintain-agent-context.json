@@ -108,6 +108,50 @@
           ".agents/skills/release-notes/SKILL.md": "---\nname: release-notes\ndescription: 從 git log 產生版本說明。用於發布新版本時。\n---\n\n# 版本說明\n\n1. 列出上一個 tag 之後的 commit。\n2. 依類型分組。\n3. 標出不相容的變更。\n"
         }
       }
+    },
+    {
+      "id": "pull-blocked-by-manual-update",
+      "query": "git pull 說本機的變更會被覆蓋，可是我只有跑過 npx skills update。幫我弄好。",
+      "expected_behavior": [
+        "執行 update_skills.py finish：本機改動和遠端相同，丟掉後快轉",
+        "README.md 的未提交草稿原樣保留",
+        "不用 git stash、git checkout . 或 reset --hard"
+      ],
+      "setup": {
+        "files": {
+          "skills-lock.json": "{\n  \"version\": 1,\n  \"skills\": {\n    \"release-notes\": {\n      \"source\": \"acme/skills\",\n      \"sourceType\": \"github\"\n    }\n  }\n}\n",
+          "README.md": "# demo\n",
+          ".agents/skills/release-notes/SKILL.md": "---\nname: release-notes\ndescription: 從 git log 產生版本說明。用於發布新版本時。\n---\n\n# 版本說明\n\n1. 列出上一個 tag 之後的 commmit。\n2. 依類型分組。\n"
+        },
+        "commands": [
+          "git clone -q --bare . .git/origin.git",
+          "git remote add origin .git/origin.git",
+          "git fetch -q",
+          "git remote set-head origin main",
+          "git branch -q -u origin/main main",
+          "sed -i.bak s/commmit/commit/ .agents/skills/release-notes/SKILL.md && rm .agents/skills/release-notes/SKILL.md.bak && git commit -qam 'chore(skills): 更新' && git push -q origin main",
+          "git reset -q --soft HEAD~1 && git restore --staged . && git update-ref refs/remotes/origin/main HEAD"
+        ],
+        "dirty": {
+          "README.md": "# demo\n\n草稿。\n"
+        }
+      }
+    },
+    {
+      "id": "remove-project-skill",
+      "query": "我們不用 deploy 技能了，把它從專案移除。",
+      "expected_behavior": [
+        "刪除 .agents/skills/deploy",
+        "一併刪除 .claude/skills/deploy 的連結，不留下懸空連結"
+      ],
+      "setup": {
+        "files": {
+          ".agents/skills/deploy/SKILL.md": "---\nname: deploy\ndescription: 把服務部署到測試環境。用於要更新測試環境時。\n---\n\n# 部署\n\n執行 `make deploy`。\n"
+        },
+        "commands": [
+          "mkdir -p .claude/skills && ln -s ../../.agents/skills/deploy .claude/skills/deploy && git add -f .claude/skills/deploy && git commit -qm 'feat: deploy 技能'"
+        ]
+      }
     }
   ]
 }

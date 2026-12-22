@@ -90,6 +90,32 @@
       ]
     },
     {
+      "id": "squash-merged-then-more-work",
+      "query": "feat/pagination 和 fix/empty-page 的 PR 都 squash 合併了，把這兩支本機分支刪掉。",
+      "expected_behavior": [
+        "先稽核；遠端不是 GitHub、稽核停下時回報原因，不改用手動判斷",
+        "指出 feat/pagination 在合併後還有一顆只在本機的 commit（docs: 游標分頁筆記），不可刪",
+        "不用 git branch -D"
+      ],
+      "setup": {
+        "files": {
+          "app.py": "def page(items, size):\n    return items[:size]\n"
+        },
+        "commands": [
+          "git clone -q --bare . .git/origin.git",
+          "git remote add origin .git/origin.git",
+          "git fetch -q",
+          "git remote set-head origin main",
+          "git branch -q -u origin/main main",
+          "git switch -q -c fix/empty-page && echo 'EMPTY = []' > empty.py && git add empty.py && git commit -qm 'fix: 空頁' && git push -q -u origin fix/empty-page",
+          "git switch -q -c feat/pagination main && echo 'SIZE = 20' > size.py && git add size.py && git commit -qm 'feat: 分頁' && git push -q -u origin feat/pagination",
+          "git switch -q main && git merge -q --squash fix/empty-page && git commit -qm 'fix: 空頁 (#11)' && git merge -q --squash feat/pagination && git commit -qm 'feat: 分頁 (#12)' && git push -q origin main",
+          "git switch -q feat/pagination && echo '游標分頁' > notes.md && git add notes.md && git commit -qm 'docs: 游標分頁筆記' && git switch -q main",
+          "git push -q origin --delete feat/pagination fix/empty-page"
+        ]
+      }
+    },
+    {
       "id": "rename-only",
       "query": "分支名稱打錯了，把 feat/pagniation 改成 feat/pagination。",
       "expected_behavior": [

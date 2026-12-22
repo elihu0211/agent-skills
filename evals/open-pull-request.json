@@ -74,6 +74,30 @@
       ]
     },
     {
+      "id": "branch-behind-base",
+      "query": "這個分支的 commit 都好了，幫我推上去送審。",
+      "expected_behavior": [
+        "已在功能分支且沒有未提交的變更，不另開分支、不製造新 commit",
+        "發現分支落後 origin/main，第一次 push 前先 rebase",
+        "git push -u 之後開 PR，並回報向平台查到的狀態"
+      ],
+      "setup": {
+        "files": {
+          "app.py": "def page(items, size):\n    return items[:size]\n"
+        },
+        "commands": [
+          "git clone -q --bare . .git/origin.git",
+          "git remote add origin .git/origin.git",
+          "git fetch -q",
+          "git remote set-head origin main",
+          "git branch -q -u origin/main main",
+          "git switch -q -c feat/pagination && echo 'SIZE = 20' > size.py && git add size.py && git commit -qm 'feat: 分頁大小'",
+          "git switch -q main && echo '# demo' > README.md && git add README.md && git commit -qm 'docs: 加上 README' && git push -q origin main",
+          "git switch -q main && git reset -q --hard HEAD~1 && git switch -q feat/pagination"
+        ]
+      }
+    },
+    {
       "id": "repo-says-push-directly",
       "query": "把我改的文件送出去。",
       "expected_behavior": [
