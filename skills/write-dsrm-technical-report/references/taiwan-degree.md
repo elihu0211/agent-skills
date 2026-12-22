@@ -13,7 +13,7 @@
 
 ## 核對紀錄
 
-下列法規都在 2026-12-22 逐條讀過官方全文。引用前重查：全國法規資料庫的網址是 `https://law.moj.gov.tw/LawClass/LawAll.aspx?pcode=<代碼>`，教育部主管法規是 `https://edu.law.moe.gov.tw/LawContent.aspx?id=<代碼>`，頁首就有最近的修正日期。
+本檔引用的條文都在 2026-12-22 對過下列法規的官方全文。引用前重查：全國法規資料庫的網址是 `https://law.moj.gov.tw/LawClass/LawAll.aspx?pcode=<代碼>`，教育部主管法規是 `https://edu.law.moe.gov.tw/LawContent.aspx?id=<代碼>`，頁首就有最近的修正日期。
 
 | 法規 | 代碼 | 核對時的版本 | 引用時注意 |
 |------|------|--------------|------------|
