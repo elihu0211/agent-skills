@@ -40,8 +40,8 @@
 不適用的檢查寫進該庫的 `doc-lint.skip`。`skip` 裡寫了不存在的檢查名稱，回結束碼 2，不會默默忽略。
 
 - **錨點的範圍**：交叉引用以同一份 PDF 為範圍。主檔 include 進來的片段與主檔彼此引用得到；沒 include 某個片段的文件引用它的錨點，算懸空。錨點可以是 `\label{}`、Pandoc 屬性 `{#id}`（標題、區塊、圖、表、式），或程式碼區塊的 `{#lst-x}` 與 `#| label: fig-x`。
-- **書目的範圍**：照 Quarto 的合併方式，專案 `_quarto.yml`、各層 `_metadata.yml` 與文件 frontmatter 的 `bibliography` 串在一起（各自相對宣告處的目錄，清單裡每一份都算）；文件自己 frontmatter 的書目只算那份文件的（2026-12-02 以 `quarto inspect` 與實際編譯核對）。
-- **Quarto 交叉引用的型別**：Quarto 內建的（圖表、式、節、callout、定理與證明類），加上專案、庫或文件以 `crossref.custom` 自訂的 `key`。`@` 接這些前綴的是交叉引用、不是文獻。內建清單在 `scripts/lint/quarto_facts.py`，測試會拿它和安裝的 Quarto 比對。
+- **書目的範圍**：照 Quarto 的合併方式，專案 `_quarto.yml`、各層 `_metadata.yml` 與文件 frontmatter 的 `bibliography` 串在一起（各自相對宣告處的目錄，清單裡每一份都算）；文件自己 frontmatter 的書目只算那份文件和它 include 的片段（2026-12-22 以實際編譯核對）。片段印在幾份文件裡，就要在每一份都查得到。
+- **Quarto 交叉引用的型別**：Quarto 內建的（圖表、式、節、callout、定理與證明類），加上專案、庫或文件以 `crossref.custom` 自訂的 `key`；文件宣告的也適用於它 include 的片段。`@` 接這些前綴的是交叉引用、不是文獻。內建清單在 `scripts/lint/quarto_facts.py`，測試會拿它和安裝的 Quarto 比對。
 
 ## 產物層怎麼找 PDF
 

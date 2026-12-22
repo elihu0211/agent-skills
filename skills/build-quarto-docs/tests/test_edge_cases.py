@@ -226,6 +226,20 @@ def test_custom_cross_reference_types_are_not_citations(repo: Path, lib: Path):
     assert lint(repo, "citations", doc).returncode == 0
 
 
+def test_fragments_use_the_settings_of_the_document_that_includes_them(repo: Path, lib: Path):
+    """片段照主檔的 frontmatter 編譯：主檔自訂的型別與書目在片段裡都有效；另一份 include 它的主檔沒宣告就照報。"""
+    write(lib / "own.bib", "@book{own,\n title={x}\n}\n")
+    write(lib / "_parts" / "_p.qmd", "見 @itv-one，依據 [@own]。\n")
+    front = "---\ntitle: x\nbibliography: own.bib\ncrossref:\n  custom:\n    - {kind: float, reference-prefix: 訪談, key: itv}\n---\n\n"
+    body = "::: {#itv-one}\n訪談\n:::\n\n{{< include _parts/_p.qmd >}}\n"
+    main = write(lib / "01-a.qmd", front + body)
+    for check in ("citations", "section-numbering"):
+        assert lint(repo, check, main).returncode == 0, lint(repo, check, main).stderr
+    write(lib / "02-b.qmd", body)
+    r = lint(repo, "citations", main)
+    assert r.returncode == 1 and "_p.qmd" in r.stderr and "itv-one, own" in r.stderr
+
+
 def test_anchors_are_shared_within_one_rendered_document(repo: Path, lib: Path):
     """include 進來的片段與主檔印在同一份 PDF：彼此的錨點引用得到；沒 include 它的文件引用不到。"""
     write(lib / "_parts" / "_fig.qmd", "\\begin{figure}\\caption{圖}\\label{fig:x}\\end{figure}\n\n見 \\cref{sec:main}。\n")

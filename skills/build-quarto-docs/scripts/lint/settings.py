@@ -76,9 +76,12 @@ def _custom_types(data: dict) -> list[str]:
     return [str(x["key"]) for x in custom if isinstance(x, dict) and x.get("key")] if isinstance(custom, list) else []
 
 
-def crossref_types(root: Path, text: str) -> tuple[str, ...]:
-    """一份文件認得的交叉引用型別：庫的（內建加各層設定自訂的），再加它自己 frontmatter 自訂的。"""
-    return tuple(dict.fromkeys([*config(root).crossref_types, *_custom_types(frontmatter(text))]))
+def crossref_types(root: Path, *texts: str) -> tuple[str, ...]:
+    """交叉引用型別：庫的（內建加各層設定自訂的），再加這些內容的 frontmatter 自訂的。
+
+    include 進來的片段照主檔的設定編譯，查片段時把主檔的內容也給進來。
+    """
+    return tuple(dict.fromkeys([*config(root).crossref_types, *(k for text in texts for k in _custom_types(frontmatter(text)))]))
 
 
 def _formats(settings: list[tuple[Path, dict]]) -> set[str]:
