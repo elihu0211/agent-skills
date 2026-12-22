@@ -39,8 +39,10 @@ WIKILINK_IN_TABLE = re.compile(r"\[\[([^\]]*[^\]\\]\|[^\]]*)\]\]")
 RAW_HTML = re.compile(r"</?(?:br|hr|div|span|p|b|i|strong|em|table|tr|td|th)\b[^>]*>", re.I)
 VARIABLE = re.compile(r"\{\{[a-z_]+\}\}")
 STATUS = re.compile(r"^status:[ \t]*[\"']?([^\"'\n]*?)[\"']?[ \t]*$", re.M)
+# 日期詞後面直接是動作，或「把／將…」加動作；不跨子句。版本日、樣本日、日本日照裡的「本日」不是今天
 CHANGELOG = re.compile(
-    r"(?:本日|今天|今日)(?:已|我們|將|把){0,2}.{0,12}?(?:修正|調整|移除|新增|更新|修好|改為|改成)|已全部修好"
+    r"(?:(?<![版樣基日文成資原副標腳範])本日|今天|今日)(?:我們|又|再|也|已)*"
+    r"(?:[把將][^，。；：、！？,;]{0,20}?)?(?:修正|調整|移除|新增|更新|修好|改為|改成)|已全部修好"
 )
 SHELL_LANGS = {"bash", "sh", "zsh", "shell"}
 CALLOUT_PREFIX = re.compile(r"^\s*(?:>[ \t]?)+")

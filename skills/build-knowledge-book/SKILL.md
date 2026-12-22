@@ -28,7 +28,7 @@ metadata:
 4. **寫內容**：依 [references/templates.md](references/templates.md) 為每篇選範本，把 `%% 填：… %%` 逐一換成內容，用不到的章節刪掉。每寫一篇就在章入口的「筆記索引」加一列。寫完才把 `status` 從 `seed` 改掉。
 5. **檢查**：三項都要通過。
    - 單篇排版：`uv run scripts/lint_notes.py <主題目錄> --all`
-   - 連結、欄位與章節順序：用 `audit-obsidian-vault` 稽核整個知識庫。還沒有稽核設定時，先以 `uv run scripts/scaffold_book.py audit-config <知識庫>` 產生與範本一致的設定，存成 `.obsidian-audit.json`。
+   - 連結、欄位與章節順序：用 `audit-obsidian-vault` 稽核整個知識庫，加上 `--strict`：欄位與章節順序的問題是警告，不加就不算失敗。還沒有稽核設定時，先以 `uv run scripts/scaffold_book.py audit-config <知識庫>` 產生與範本一致的設定，存成 `.obsidian-audit.json`。
    - 圖表：用 `draw-mermaid-diagrams` 的檢查。
 6. **看成品**：在 Obsidian 開啟主題 MOC 與一篇章入口，確認圖、表格與 Bases 都有內容。沒有 Obsidian 可用時，告訴使用者這一步還沒做。
 

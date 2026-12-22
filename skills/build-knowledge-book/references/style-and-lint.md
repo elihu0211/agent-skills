@@ -47,7 +47,7 @@ uv run scripts/lint_notes.py <筆記或目錄> --all
 | 旗標 | 規則 | 查什麼 |
 | :--- | :--- | :--- |
 | `--check-architecture` | `mermaid-missing-conclusion` | Mermaid 圖後面緊接一句結論 |
-| `--check-content` | `changelog-prose` | 「今天已修正」這類工作日誌措辭 |
+| `--check-content` | `changelog-prose` | 「今天已修正」「本日把 X 改為 Y」這類工作日誌措辭；日期詞與動作要在同一個子句，「版本日」這類詞不算 |
 | `--check-commands` | `shell-block-comment` | 指令區塊裡的 `#` 註解；以 shebang 開頭或定義函式的區塊視為腳本，`platforms` 沒有 macOS 的筆記也不查 |
 
 `--all` 三項都開，`--json` 輸出結構化結果，`--include-templates` 連 `_templates/` 一起查。`.` 開頭的目錄、`node_modules` 與 `_assets` 不查。

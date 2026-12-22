@@ -226,6 +226,22 @@ def test_draft_notes_may_keep_hints_but_not_variables():
     assert rules('---\nstatus: seed\norder: "{{order}}"\n---\n# 標題\n') == [(3, "leftover-placeholder")]
 
 
+def test_changelog_prose_needs_a_dated_action():
+    diary = [
+        "本日已修正這段。", "本日調整了順序。", "這一段於本日更新。", "設定檔本日已更新。", "今日我們已新增兩節。",
+        "今天把預設的 port 改為 8080。", "今天將圖表的配色調整過。", "上述問題已全部修好。",
+    ]
+    prose = [
+        "版本日相同的資料要分開存，再新增一欄標示來源。",  # 「版本日」是一個詞
+        "同一版本日更新的欄位排在最後，樣本日調整過的另列。",
+        "今天是截止日，系統會把逾期的項目移除。",  # 動作在另一個子句
+        "今天多數瀏覽器已改成預設加密連線。",  # 「今天」指現今
+        "今日的主流做法是新增一層快取。",
+    ]
+    assert [rules(f"# 標題\n\n{s}\n", "content") for s in diary] == [[(3, "changelog-prose")]] * len(diary)
+    assert [s for s in prose if rules(f"# 標題\n\n{s}\n", "content")] == []
+
+
 def test_optional_checks_are_off_by_default():
     text = "# 標題\n\n本日已修正這段。\n\n```mermaid\nflowchart LR\n```\n\n## 下一節\n\n```bash\n# 先更新\nbrew update\nbrew upgrade # 再升級\n```\n"
     assert rules(text) == []
