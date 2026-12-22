@@ -116,6 +116,31 @@ def test_repeated_lines_are_counted(repo: Repo, before: str, branch: str, merged
     assert got == NEEDS_HUMAN and "steps.txt" in note
 
 
+def test_mode_change_that_did_not_land(repo: Repo) -> None:
+    """同一個檔案既改內容又改權限：內容進了主幹，不代表權限也進了。"""
+    repo.branch("feat/x")
+    (repo.path / "code.txt").chmod(0o755)
+    repo.commit("改內容與權限", code_dot_txt="l1\nl2\nl3\n")
+    got, note = verdict(repo, "feat/x", repo.advance("只帶內容", code_dot_txt="l1\nl2\nl3\n"))
+    assert got == NEEDS_HUMAN and "code.txt" in note
+    assert verdict(repo, "feat/x", repo.squash("feat/x"))[0] == SAFE
+
+
+def test_deletion_landed_only_as_an_empty_file(repo: Repo) -> None:
+    repo.branch("feat/x")
+    repo.commit("刪檔", code_dot_txt=None)
+    got, note = verdict(repo, "feat/x", repo.advance("只清空內容", code_dot_txt=""))
+    assert got == NEEDS_HUMAN and "code.txt" in note
+
+
+@pytest.mark.parametrize(("branch", "merged"), [("l1\nl2", "l1\nl2\n"), ("l1\nl3", "l1\nl3\n")], ids=["只改檔尾換行", "連內容一起改"])
+def test_final_newline_that_did_not_land(repo: Repo, branch: str, merged: str) -> None:
+    repo.branch("feat/x")
+    repo.commit("拿掉檔尾換行", code_dot_txt=branch)
+    got, note = verdict(repo, "feat/x", repo.advance("檔尾換行還在", other_dot_txt="別的\n", code_dot_txt=merged))
+    assert got == NEEDS_HUMAN and "code.txt" in note
+
+
 def test_rename_landed_only_half(repo: Repo) -> None:
     repo.branch("feat/x")
     rename_data(repo)

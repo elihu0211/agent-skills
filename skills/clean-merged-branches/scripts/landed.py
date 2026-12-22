@@ -122,19 +122,24 @@ def _changed_files(repo: Path, base: str, head: str) -> list[str]:
 
 
 def _changed_lines(repo: Path, base: str, head: str, path: str) -> list[str]:
-    """這段 diff 對單一檔案的增刪行，不含 context。"""
+    """這段 diff 對單一檔案的增刪行，不含 context；少了檔尾換行的那一行帶著 git 的標記，和有換行的不同。"""
     out = git_must(
         repo, "--literal-pathspecs", "diff", "--no-renames", "--no-color", "--no-ext-diff", "--no-textconv",
         base, head, "--", path,
     )  # fmt: skip
     lines = out.split("\n")
     start = next((i for i, ln in enumerate(lines) if ln.startswith("@@")), len(lines))
-    return [ln for ln in lines[start:] if ln[:1] in "+-" and ln]
+    body = lines[start:]
+    return [ln + (after if after.startswith("\\") else "") for ln, after in zip(body, [*body[1:], ""]) if ln[:1] in "+-" and ln]
 
 
 def _tree_entry(repo: Path, rev: str, path: str) -> str:
     """rev 裡這個路徑的「mode 型別 物件」，不存在時是空字串。比內容與權限用它，不受任何 diff 設定影響。"""
     return git_must(repo, "--literal-pathspecs", "ls-tree", "-z", "--full-tree", rev, "--", path).partition("\t")[0]
+
+
+def _mode(repo: Path, rev: str, path: str) -> str:
+    return _tree_entry(repo, rev, path).partition(" ")[0]
 
 
 def _same_as_merged(repo: Path, tip: str, path: str, sha: str, default_ref: str) -> bool:
@@ -143,7 +148,7 @@ def _same_as_merged(repo: Path, tip: str, path: str, sha: str, default_ref: str)
 
 
 def _landed(repo: Path, tip: str, path: str, base: str, sha: str, default_ref: str) -> bool:
-    """分支對這個檔案的增刪行，是否都在那次合併帶進主幹的變更裡。
+    """分支對這個檔案的增刪行，是否都在那次合併帶進主幹的變更裡；分支動過的 mode（含刪檔、改型別）也要在。
 
     只要求包含、不要求相等：主幹基準較舊時合併帶進來的可以更多。不包含，或根本沒有增刪行可比
     （binary、只改權限、空檔）時，只認整個項目相同：與現在的主幹相同（落差來自同步主幹時帶進來的
@@ -151,5 +156,7 @@ def _landed(repo: Path, tip: str, path: str, base: str, sha: str, default_ref: s
     """
     ours = _changed_lines(repo, base, tip, path)
     if ours and not (Counter(ours) - Counter(_changed_lines(repo, f"{sha}^1", sha, path))):
-        return True
+        mode = _mode(repo, tip, path)
+        if mode in (_mode(repo, base, path), _mode(repo, sha, path)):
+            return True
     return _same_as_merged(repo, tip, path, sha, default_ref)
