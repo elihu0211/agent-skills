@@ -75,7 +75,7 @@ class Schedule(Model):
     as_of: dt.date = Field(alias="as-of", description="狀態的基準日")
     outputs: Outputs
     week_label: Literal["mon", "tue", "wed", "thu", "fri"] = Field("thu", alias="week-label")
-    note: str = "日期是目標與估算，前提未到位就順延。"
+    note: str = ""
     decider: str = Field("主管", description="進度總覽列出這個角色的待決事項")
     milestones: list[Milestone] = Field(min_length=1)
     tasks: list[Task] = Field(min_length=1)
@@ -116,10 +116,23 @@ class Schedule(Model):
     def mondays(self) -> list[dt.date]:
         days = [d for t in self.tasks for d in (t.start, t.end)] + [m.date for m in self.milestones]
         first, last = monday(min(days)), monday(max(days))
-        return [first + ONE_WEEK * i for i in range((last - first).days // 7 + 1)]
+        weeks = (first + ONE_WEEK * i for i in range((last - first).days // 7 + 1))
+        return [w for w in weeks if self.workdays(w)]
+
+    def workdays(self, week_monday: dt.date) -> list[dt.date]:
+        """該週週一到週五裡沒放假的日子。"""
+        days = [week_monday + dt.timedelta(days=i) for i in range(5)]
+        return [d for d in days if not any(h.start <= d <= h.end for h in self.holidays)]
 
     def label(self, week_monday: dt.date) -> dt.date:
-        return week_monday + dt.timedelta(days=WEEKDAYS[self.week_label])
+        """代表該週的日期；碰到假日改用前一個工作日，前面沒有就往後找。"""
+        wanted = week_monday + dt.timedelta(days=WEEKDAYS[self.week_label])
+        days = self.workdays(week_monday)
+        return max((d for d in days if d <= wanted), default=min(days, default=wanted))
+
+    def stamp(self) -> str:
+        """各工作表標題下的版本列。"""
+        return f"{self.as_of} 版。{self.note}" if self.note else f"{self.as_of} 版"
 
     def week_of(self, week_monday: dt.date) -> Week:
         for w in self.weeks:

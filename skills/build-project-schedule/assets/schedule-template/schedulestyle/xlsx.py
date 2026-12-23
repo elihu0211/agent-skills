@@ -13,7 +13,7 @@ import unicodedata
 import xlsxwriter
 
 from schedulestyle.brand import Brand
-from schedulestyle.spec import Milestone, Schedule, monday
+from schedulestyle.spec import WEEKDAYS, Milestone, Schedule, monday
 
 STATUS_COLORS = {"完成": "success", "進行中": "primary", "落後": "danger", "逾期": "danger", "待定": "warning"}
 
@@ -158,7 +158,7 @@ def _date(book: _Book, ws, row: int, col: int, day: dt.date, **extra) -> None:
 def _dashboard(book: _Book, s: Schedule) -> None:
     widths = [12, 60, 90, 20, 30, 24]
     ws = book.sheet("進度總覽", widths)
-    book.heading(ws, s.title, f"{s.as_of} 版。{s.note}", 5)
+    book.heading(ws, s.title, s.stamp(), 5)
     total = len(s.milestones)
     done = sum(m.done for m in s.milestones)
     statuses = [s.status(i) for i in range(total)]
@@ -204,6 +204,8 @@ def _dashboard(book: _Book, s: Schedule) -> None:
         _countdown_and_status(book, ws, row, s, i, m)
     book.color_status(ws, f"F{first}:F{last}")
 
+    if not s.decider:  # 沒有指定決定者就沒有這一區
+        return
     pending = s.pending()
     row = 8 + total
     title = f"需要{s.decider}決定（{len(pending)} 件）" if pending else f"目前沒有需要{s.decider}決定的事項"
@@ -235,7 +237,7 @@ def _countdown_and_status(book: _Book, ws, row: int, s: Schedule, i: int, m: Mil
 
 
 def _weekly(book: _Book, s: Schedule) -> None:
-    label = "一二三四五"[s.label(s.mondays()[0]).weekday()]
+    label = "一二三四五"[WEEKDAYS[s.week_label]]
     # 整份沒有人要配合時不留空欄
     has_needs = any(w.needs for w in s.weeks)
     columns = [(f"週（週{label}）", 16), ("本週工作", 82), ("本週交付", 54)]
@@ -245,7 +247,7 @@ def _weekly(book: _Book, s: Schedule) -> None:
     last = len(columns) - 1
     marks_col, status_col = chr(ord("A") + last - 2), chr(ord("A") + last - 1)
     ws = book.sheet("每週計畫", widths)
-    book.heading(ws, f"{s.title}：每週計畫", f"{s.as_of} 版。{s.note}", last)
+    book.heading(ws, f"{s.title}：每週計畫", s.stamp(), last)
     book.header(ws, 3, [name for name, _ in columns])
     for i, week_monday in enumerate(s.mondays()):
         row = 4 + i
@@ -273,7 +275,7 @@ def _gantt(book: _Book, s: Schedule) -> None:
     mondays = s.mondays()
     ws = book.sheet("甘特圖", [23, 61, 22, 12, 12, *[9.8] * len(mondays)])
     last = 4 + len(mondays)
-    book.heading(ws, f"{s.title}：甘特圖", f"{s.as_of} 版。色條是工作期間，◆ 是里程碑，灰色是假期。", last)
+    book.heading(ws, f"{s.title}：甘特圖", f"{s.as_of} 版", last)
     head = {"size": 13, "bold": True, "bg_color": book.brand.panel, "align": "center"}
     previous = None
     for i, week_monday in enumerate(mondays):
@@ -288,8 +290,6 @@ def _gantt(book: _Book, s: Schedule) -> None:
         for i, week_monday in enumerate(mondays):
             if monday(start) <= week_monday <= monday(end):
                 ws.write_string(row, 5 + i, mark, book.cell(size=14, bg_color=color, align="center", bold=True))
-            elif any(monday(h.start) <= week_monday <= monday(h.end) for h in s.holidays):
-                ws.write_blank(row, 5 + i, None, book.cell(bg_color=book.brand.rule))
             else:
                 ws.write_blank(row, 5 + i, None, book.cell())
 
@@ -307,12 +307,6 @@ def _gantt(book: _Book, s: Schedule) -> None:
             _date(book, ws, row, 4, end)
             bar(row, start, end, fill, mark)
             row += 1
-    for h in s.holidays:
-        book.row(ws, row, ["假期", h.title, ""], [23, 61, 22], bold=(0,))
-        _date(book, ws, row, 3, h.start)
-        _date(book, ws, row, 4, h.end)
-        bar(row, h.start, h.end, book.brand.rule)
-        row += 1
     ws.conditional_format(
         3,
         5,
@@ -331,7 +325,7 @@ def _gantt(book: _Book, s: Schedule) -> None:
 def _decisions(book: _Book, s: Schedule) -> None:
     widths = [16, 74, 16, 16, 70, 46, 40]
     ws = book.sheet("待定案事項", widths)
-    book.heading(ws, "待定案事項", f"{s.as_of} 版。「結果」空白代表還沒定案。", 6)
+    book.heading(ws, "待定案事項", f"{s.as_of} 版", 6)
     book.header(ws, 3, ["類別", "事項", "期限", "由誰", "建議", "沒定案的影響", "結果"])
     for i, d in enumerate(s.decisions):
         row = 4 + i

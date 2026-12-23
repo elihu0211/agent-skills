@@ -10,8 +10,8 @@
 | `as-of` | 是 | 狀態的基準日 |
 | `outputs` | 是 | `xlsx` 必填、`markdown` 選填；路徑相對規格所在目錄 |
 | `week-label` | 否 | 週次用週幾標示：`mon` 到 `fri`，預設 `thu` |
-| `note` | 否 | 標題下的說明 |
-| `decider` | 否 | 進度總覽列出這個角色的待決事項，預設「主管」 |
+| `note` | 否 | 標題下的說明，預設不顯示 |
+| `decider` | 否 | 進度總覽列出這個角色的待決事項，預設「主管」；空字串就不出現這一區 |
 | `milestones` | 是 | 依日期排列 |
 | `tasks` | 是 | 甘特圖的工作項目 |
 | `holidays`、`weeks`、`decisions` | 否 | 假期、每週計畫、待定案事項 |
@@ -26,7 +26,7 @@
 | `weeks` | `week`（該週任一天）；選填 `work`（清單）、`deliver`、`needs`、`status`、`note` |
 | `decisions` | `title`、`due`、`owner`；選填 `kind`、`suggestion`、`impact`、`result` |
 
-`needs` 整份都沒填時，每週計畫不出現「需要誰配合」欄。
+`holidays` 只用來跳過放假日，產物不列出：週次日期碰到假日改用同週的工作日，整週放假的週不出現。\n\n`needs` 整份都沒填時，每週計畫不出現「需要誰配合」欄。
 
 `status` 是 `未開始`、`進行中`、`完成`、`落後`。沒寫的週照樣列出，狀態是 `未開始`。
 

@@ -123,7 +123,7 @@ def test_new_refuses_to_overwrite(tmp_path):
     assert load(tmp_path / "plan" / "schedule.yml").as_of == dt.date(2027, 3, 4)
 
 
-def test_gantt_bars_milestones_and_holidays(spec):
+def test_gantt_bars_and_milestones(spec):
     s = load(spec)
     gantt = books(spec)[0]["甘特圖"]
     rows = {gantt[f"B{r}"].value: r for r in range(5, gantt.max_row + 1)}
@@ -136,8 +136,7 @@ def test_gantt_bars_milestones_and_holidays(spec):
     assert cell("收貨與盤點功能", "2027-03-08").fill.fill_type is None
     assert cell("◆ M0 需求定案", "2027-03-08").value == "◆"
     assert gantt[f"C{rows['◆ M0 需求定案']}"].value == "主管"
-    holiday = cell("清明連假", "2027-03-29").fill.fgColor.rgb
-    assert cell("現場訪談與流程盤點", "2027-03-29").fill.fgColor.rgb == holiday
+    assert "假期" not in rows and "清明連假" not in rows
 
 
 def test_every_table_sheet_repeats_its_header_when_printed(spec):
@@ -184,3 +183,19 @@ def test_cell_taller_than_excel_allows_is_rejected(spec, capsys):
     edit(spec, "deliver: 流程現況圖", "deliver: " + "很長的交付" * 100)
     assert main(["build", str(spec)]) == 1
     assert "Excel 放不下" in capsys.readouterr().err
+
+
+def test_days_off_are_skipped(spec):
+    edit(spec, "start: 2027-04-03, end: 2027-04-06", "start: 2027-03-11, end: 2027-03-19")
+    s = load(spec)
+    assert s.label(dt.date(2027, 3, 8)) == dt.date(2027, 3, 10)  # 週四放假，改用週三
+    assert dt.date(2027, 3, 15) not in s.mondays()  # 整週放假
+
+
+def test_no_explanatory_filler(spec):
+    edit(spec, "decider: 主管", "decider: ''")
+    edit(spec, "as-of: 2027-03-04", "as-of: 2027-03-04\nnote: ''")
+    book = books(spec)[0]
+    texts = [str(c.value) for ws in book for row in ws.iter_rows() for c in row if c.value]
+    assert not [x for x in texts if "空白代表" in x or "灰色是假期" in x or "需要決定" in x]
+    assert book["待定案事項"]["A2"].value == "2027-03-04 版"
