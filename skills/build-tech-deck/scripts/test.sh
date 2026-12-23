@@ -84,9 +84,8 @@ hook --stop <<<"{}"
 uv run scripts/hook.py --help > /dev/null
 # hook 印的違規清單取自引擎的 `issues`（折行、白話命名、文字互壓一視同仁），不自己逐項格式化而漏掉新檢查
 uv run --isolated --project "$TEMPLATE" python -X utf8 - "$skill" <<'PY'
-import json, subprocess, sys, tempfile
+import json, sys, tempfile
 from pathlib import Path
-from types import SimpleNamespace
 from unittest import mock
 
 from pptx import Presentation
@@ -106,12 +105,12 @@ with tempfile.TemporaryDirectory() as tmp:
     prs.save(out)
     result = pipeline.Result(out, 1, overlap=lint.lint_overlap(out))
     assert result.overlap, "測試用的簡報要真的有文字互壓"
-    fake = SimpleNamespace(returncode=1, stdout=json.dumps(result.as_dict()), stderr="")
+    fake = hook.hr.Done(1, json.dumps(result.as_dict()), "")
     spec = Path(tmp) / "deck.yml"
     spec.write_text("slides: []\n", encoding="utf-8")
     proj = Path(tmp) / "proj"
     proj.mkdir()
-    with mock.patch.object(hook.subprocess, "run", return_value=fake):
+    with mock.patch.object(hook.hr, "run_uv", return_value=fake):
         status, msg = hook.check(spec, proj, 30)
     assert status == "fail" and "文字互壓" in msg, (status, msg)
 print("ok   hook 轉述引擎的違規清單")

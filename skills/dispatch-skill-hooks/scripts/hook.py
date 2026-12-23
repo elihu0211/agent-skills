@@ -11,14 +11,14 @@
     hook.py --adapter claude --host claude --event post_tool
     hook.py --adapter plain --files a.qmd b.yml          # 對這些檔案跑編輯類檢查
 
-全量檢查（git hook 與 CI 呼叫）：不分事件，每個有檔案檢查的技能跑一次，任一個沒過就非零結束。
+全量檢查（git hook 與 CI 呼叫）：不分事件，每個有檔案檢查的技能跑一次，任一個沒過就非零結束；一次查很多檔案，時限給到上限。
 
     hook.py --check --all                                # 追蹤與未追蹤（未忽略）的全部檔案
     hook.py --check --staged [--only 技能]               # git 暫存區（含刪除）
 
 管理：
     hook.py --install [--dry-run] [--host 代號] [--user]   接上派發器；只改自己那一條，其他掛鉤不動
-    hook.py --status                                       列出技能掛鉤、是否啟用、哪些事件還沒接
+    hook.py --status                                       列出技能掛鉤、是否啟用、哪些事件還沒接、接線是不是最新
 
 技能的宣告（host-hook.json）與宿主無關：
 
@@ -28,7 +28,7 @@
 - tool：edit（編輯檔案）或 shell（執行指令）；工具事件必填，其他事件不寫
 - files：檔名樣式，都不符合就不啟動；只給 edit 用，省略就是全部檔案
 - args：交給 hook.py 的參數
-- timeout_seconds：這個掛鉤的時限，省略時是上限 600
+- timeout_seconds：這個掛鉤的時限，省略時是上限 600；技能的 hook.py 以 `_hook_runtime.budget` 取得，不另外寫死
 - user_args：裝在使用者層（所有專案）時改用的參數；沒寫就不在使用者層執行
 - 最上層 opt_in: true：預設不執行，專案列進 enable 才啟用
 
@@ -46,6 +46,7 @@ import json
 import os
 import subprocess
 import sys
+import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -206,20 +207,17 @@ def project_covers(project: Path, skill: str, host: str, event: str) -> bool:
     )
 
 
-UTF8_CHILD = {"PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8"}  # 子行程崩潰的訊息也讀得回來
-
-
 def run_one(hook: Hook, raw: str, adapter: str, files: list[str] | None) -> tuple[str, str]:
     """執行一個技能掛鉤，回傳（pass｜block｜warn, 訊息）。"""
     script = SKILLS / hook.skill / "scripts" / "hook.py"
-    command = [os.environ.get("UV") or "uv", "run", "--quiet", "--no-project", str(script), "--adapter", adapter, *hook.args]
+    command = [hr.uv(), "run", "--quiet", "--no-project", str(script), "--adapter", adapter, *hook.args]
     if files is not None:
         command += ["--files", *files]
     limit = min(hook.timeout, TIMEOUT - MARGIN)
     try:
         done = subprocess.run(
             command, input=raw, capture_output=True, encoding="utf-8", errors="replace", timeout=limit, check=False,
-            env={**os.environ, **UTF8_CHILD, hr.REPORT_ENV: "1"},
+            env={**os.environ, **hr.UTF8_CHILD, hr.REPORT_ENV: "1", hr.DEADLINE_ENV: f"{time.time() + limit:.3f}"},
         )
     except subprocess.TimeoutExpired:
         return "warn", f"{hook.skill} 的掛鉤超過 {limit} 秒，略過"
@@ -306,14 +304,15 @@ def batches(files: list[str]) -> list[list[str]]:
 def check_one(hook: Hook, files: list[str]) -> tuple[str, bool, str]:
     """回傳（技能, 是否通過, 沒通過時的輸出）。"""
     script = SKILLS / hook.skill / "scripts" / "hook.py"
-    command = [os.environ.get("UV") or "uv", "run", "--quiet", "--no-project", str(script), "--adapter", "plain", *hook.args]
-    env = {k: v for k, v in os.environ.items() if k != hr.REPORT_ENV} | UTF8_CHILD
+    command = [hr.uv(), "run", "--quiet", "--no-project", str(script), "--adapter", "plain", *hook.args]
+    env = {k: v for k, v in os.environ.items() if k != hr.REPORT_ENV} | hr.UTF8_CHILD
     passed, outputs = True, []
     for batch in batches(files):
         try:
             done = subprocess.run(
-                [*command, "--files", *batch], cwd=ROOT, env=env, capture_output=True,
+                [*command, "--files", *batch], cwd=ROOT, capture_output=True,
                 encoding="utf-8", errors="replace", timeout=TIMEOUT, check=False,
+                env=env | {hr.DEADLINE_ENV: f"{time.time() + TIMEOUT:.3f}"},  # 全量檢查每批給到上限，不照編輯後的時限
             )
         except (OSError, subprocess.TimeoutExpired) as e:
             return hook.skill, False, f"無法執行：{e}"
@@ -418,6 +417,50 @@ def add_dispatcher(data: dict, name: str, event: str, tools: list[str]) -> None:
     entries.append({**matcher, "hooks": [handler]})
 
 
+class Unreadable(Exception):
+    """宿主的設定檔讀不了。"""
+
+
+def layer_hosts(user: bool) -> dict[str, dict]:
+    """這一層能接線的宿主；使用者層只有宣告了 `user` 的。"""
+    return {name: h for name, h in hr.hosts().items() if h.get("user") or not user}
+
+
+def rewire(
+    hosts: dict[str, dict], hooks: list[Hook], switches: Switches, extra: str | None = None
+) -> tuple[dict[str, dict], dict[str, str], set[str], list[str]]:
+    """照目前啟用的技能重寫派發器的接線，不寫檔。
+
+    回傳（宿主 → 重寫後的設定檔內容, 宿主 → 原內容的指紋, 原本就接著的宿主, 使用者自己關掉而沒動的宿主）。
+    `extra`：原本沒接也新接這個宿主；一個都沒接時，接上只讀自己設定檔的那幾個（讀別人設定檔的，接了 claude 就會執行）。
+    """
+    files: dict[str, dict] = {}
+    for name, host in hosts.items():
+        path = ROOT / host["file"]
+        if not path.is_file():
+            continue
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+            if not isinstance(data, dict):
+                raise ValueError("最上層須是物件")
+        except (OSError, ValueError) as e:
+            raise Unreadable(f"{host['file']} 讀不了，什麼都沒改：{e}") from e
+        files[name] = data
+    before = {name: json.dumps(data, sort_keys=True) for name, data in files.items()}
+
+    off = {name for name, data in files.items() if section_of(data, hosts[name]).get("enabled", True) is False}
+    # 已接的整條重寫，讓事件、matcher 與時限跟上目前的技能
+    present = {name for name, data in files.items() if name not in off and remove_dispatcher(data, hosts[name])}
+    targets = present | ({extra} if extra else set())
+    targets = targets or {name for name, host in hosts.items() if not host.get("reads")}
+    for name in (n for n in hosts if n in targets and n not in off):
+        data = files.setdefault(name, {})
+        for event in hosts[name]["events"]:
+            if enabled := [h for h in hooks if h.event == event and switches.on(h, name)]:
+                add_dispatcher(data, name, event, [t for t in TOOLS if any(h.tool == t for h in enabled)])
+    return files, before, present, [n for n in hosts if n in targets and n in off]
+
+
 def install(args: argparse.Namespace) -> int:
     layer = "使用者層" if user_layer() else "專案層"
     if SKILLS.parts[-2:] != (".agents", "skills") or user_layer() != args.user:
@@ -432,41 +475,17 @@ def install(args: argparse.Namespace) -> int:
         return 2
     switches = Switches.load()
     switches.remind()
-    hosts = {name: h for name, h in hr.hosts().items() if h.get("user") or not args.user}
+    hosts = layer_hosts(args.user)
     if args.host and args.host not in hosts:
         print(f"{args.host} 不支援使用者層", file=sys.stderr)
         return 2
-
-    files: dict[str, dict] = {}  # 宿主 → 設定檔內容
-    for name, host in hosts.items():
-        path = ROOT / host["file"]
-        if not path.is_file():
-            continue
-        try:
-            data = json.loads(path.read_text(encoding="utf-8"))
-            if not isinstance(data, dict):
-                raise ValueError("最上層須是物件")
-        except (OSError, ValueError) as e:
-            print(f"{host['file']} 讀不了，什麼都沒改：{e}", file=sys.stderr)
-            return 2
-        files[name] = data
-    before = {name: json.dumps(data, sort_keys=True) for name, data in files.items()}
-
-    off = {name for name, data in files.items() if section_of(data, hosts[name]).get("enabled", True) is False}
-    # 已接的整條重寫，讓事件與 matcher 跟上目前的技能
-    present = {name for name, data in files.items() if name not in off and remove_dispatcher(data, hosts[name])}
-    targets = present | ({args.host} if args.host else set())
-    # 讀別的宿主設定檔的那幾個不主動新建：接了 claude 就會執行
-    targets = targets or {name for name, host in hosts.items() if not host.get("reads")}
-
-    for name in (n for n in hosts if n in targets):
-        if name in off:
-            print(f"{name} 的 {NAME} 設了 enabled: false，沒有改")
-            continue
-        data = files.setdefault(name, {})
-        for event in hosts[name]["events"]:
-            if enabled := [h for h in hooks if h.event == event and switches.on(h, name)]:
-                add_dispatcher(data, name, event, [t for t in TOOLS if any(h.tool == t for h in enabled)])
+    try:
+        files, before, _, skipped = rewire(hosts, hooks, switches, args.host)
+    except Unreadable as e:
+        print(e, file=sys.stderr)
+        return 2
+    for name in skipped:
+        print(f"{name} 的 {NAME} 設了 enabled: false，沒有改")
 
     changed = False
     for name, data in files.items():
@@ -500,11 +519,21 @@ def status() -> int:
         print(f"{hook.skill}\t{hook.event}\t{' '.join(hook.files) or '*'}\t{state}")
     for skill, extra in switches.args.items():
         print(f"{skill}\t專案參數\t{' '.join(extra)}")
-    for name, host in hr.hosts().items():
+    hosts = layer_hosts(user_layer())
+    unwired = set()
+    for name, host in hosts.items():
         have = {event for event in host["events"] if wired(ROOT, name, event)}
         need = {h.event for h in hooks if h.event in host["events"] and switches.on(h, name)}
         if have and need - have:
+            unwired.add(name)
             print(f"{name} 還沒接 {', '.join(sorted(need - have))}：再跑一次 --install")
+    try:  # 宣告壞掉時 --install 不會動手，接線新舊無從比
+        files, before, present, _ = ({}, {}, set(), []) if broken else rewire(hosts, hooks, switches)
+    except Unreadable as e:
+        print(e, file=sys.stderr)
+        return 2
+    for name in (n for n in hosts if n in present - unwired and json.dumps(files[n], sort_keys=True) != before[n]):
+        print(f"{hosts[name]['file']} 的接線不是最新（工具名、時限或事件和目前的技能不同）：再跑一次 --install")
     problems = [*broken, *switches.missing()]
     for line in problems:
         print(line, file=sys.stderr)
@@ -515,7 +544,7 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="把一條宿主掛鉤分派給各技能的 hook.py")
     mode = ap.add_mutually_exclusive_group()
     mode.add_argument("--install", action="store_true", help="接上派發器（先取得使用者同意）")
-    mode.add_argument("--status", action="store_true", help="列出技能掛鉤與接線缺口")
+    mode.add_argument("--status", action="store_true", help="列出技能掛鉤、接線缺口與過期的接線")
     mode.add_argument("--check", action="store_true", help="跑全部技能的檔案檢查，搭配 --all、--staged 或 --files")
     ap.add_argument("--all", action="store_true", help="--check 檢查追蹤與未追蹤（未忽略）的全部檔案")
     ap.add_argument("--staged", action="store_true", help="--check 檢查 git 暫存區（含刪除）")

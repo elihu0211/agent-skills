@@ -5,9 +5,9 @@
 # ///
 """跨宿主 Hook：分層圖規格驗證與 PNG 同步守門。
 
-- PostToolUse（預設）：預設執行純 CPU 規格與溢字／版面檢查（`draw.py --check --json`），避免編輯中途頻繁開瀏覽器寫檔；
+- 編輯後（預設）：執行純 CPU 規格與溢字／版面檢查（`draw.py --check --json`），避免編輯中途頻繁開瀏覽器寫檔；
   加上 `--render-on-edit` 則立即重畫 PNG。
-- Stop（`--stop`）：依 git 列出工作樹改過的規格，以及 PNG 被改或刪掉的同名規格，以 `draw.py --check --verify-png --json` 驗版面與 PNG 是否最新；
+- 收尾（`--stop`）：依 git 列出工作樹改過的規格，以及 PNG 被改或刪掉的同名規格，以 `draw.py --check --verify-png --json` 驗版面與 PNG 是否最新；
   品牌檔（`_brand.yml`／`_brand.yaml` 含新增、修改或刪除）一變就驗整個專案。
 """
 
@@ -15,7 +15,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import subprocess
 import sys
 from pathlib import Path
 
@@ -26,24 +25,14 @@ import specs
 BRAND_NAMES = ("_brand.yml", "_brand.yaml")
 DRAW = Path(__file__).resolve().parent / "draw.py"
 LIMIT = 30
+TIMEOUT = 240  # 秒；直接執行時的上限，由派發器執行時照宣告的時限
 
 
 def draw(args: list[str], timeout: float) -> tuple[int, list[dict], str]:
     """跑 draw.py --json；回傳（結束碼, 每份規格結果, 其餘輸出）。"""
-    try:
-        r = subprocess.run(
-            ["uv", "run", "--quiet", str(DRAW), *args, "--json"],
-            check=False,
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            timeout=timeout,
-        )
-    except FileNotFoundError:
-        return 2, [], "找不到 uv，分層圖 hook 沒有檢查"
-    except subprocess.TimeoutExpired:
-        return 2, [], f"分層圖檢查超過 {timeout:.0f} 秒，hook 沒有檢查完"
+    r = hr.run_uv([DRAW, *args, "--json"], timeout=timeout)
+    if r.problem:
+        return 2, [], f"分層圖 hook 沒有檢查完：{r.problem}"
 
     results: list[dict] = []
     rest: list[str] = []
@@ -145,20 +134,21 @@ def stop(ctx: hr.HookContext, timeout: float) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(description="跨宿主分層圖 Hook（PostToolUse / Stop）")
-    ap.add_argument("--stop", action="store_true", help="Stop 事件：檢查工作樹裡改過、還沒提交的規格與 PNG（含只刪 PNG）")
+    ap = argparse.ArgumentParser(description="跨宿主分層圖 Hook（編輯後／收尾）")
+    ap.add_argument("--stop", action="store_true", help="收尾事件：檢查工作樹裡改過、還沒提交的規格與 PNG（含只刪 PNG）")
     ap.add_argument(
         "--render-on-edit",
         action="store_true",
-        help="編輯後立即呼叫瀏覽器重畫 PNG（預設 PostToolUse 只跑純 CPU --check）",
+        help="編輯後立即呼叫瀏覽器重畫 PNG（預設編輯後只跑純 CPU --check）",
     )
-    ap.add_argument("--timeout", type=float, default=240, help="draw.py 上限秒數（應小於宿主 hook timeout）")
+    ap.add_argument("--timeout", type=float, help=f"draw.py 上限秒數（預設照宣告的時限；直接執行時 {TIMEOUT}）")
     hr.add_host_args(ap)
     args = ap.parse_args(argv)
 
     event = "stop" if args.stop else "post_tool"
     ctx = hr.read_context(adapter=args.adapter, event=event, cli_files=args.files)
-    return stop(ctx, args.timeout) if args.stop else post_tool_use(ctx, args.timeout, render_on_edit=args.render_on_edit)
+    timeout = hr.budget(args.timeout, default=TIMEOUT)
+    return stop(ctx, timeout) if args.stop else post_tool_use(ctx, timeout, render_on_edit=args.render_on_edit)
 
 
 if __name__ == "__main__":

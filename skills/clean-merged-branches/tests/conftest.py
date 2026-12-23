@@ -14,14 +14,16 @@ import pytest
 SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
 sys.path.insert(0, str(SCRIPTS))
 sys.dont_write_bytecode = True
+import _hook_runtime as hr  # noqa: E402
 
 # 只留系統指令與 git：看不到 wt
 
 # PATH 上的 bash 在 Windows 可能是 WSL 的；用 Git 附的那一支。git.exe 在安裝目錄下的深度不一，往上找
 GIT_ROOT = next((p for p in Path(shutil.which("git")).parents if (p / "usr" / "bin").is_dir()), None)
 BASH = str(GIT_ROOT / "bin" / "bash.exe") if os.name == "nt" else "/bin/bash"
+# 宿主帶給掛鉤的變數（名稱取自宿主清單）與本技能自己讀的變數
 _CLEARED = (
-    "CLAUDE_PROJECT_DIR", "CURSOR_PROJECT_DIR", "GEMINI_PROJECT_DIR", "CURSOR_VERSION", "GEMINI_CLI",
+    *hr.host_env(),
     "DEFAULT_BRANCH", "PROTECTED_BRANCHES_RE", "PR_QUERY", "STALE_MARKER_SECS", "LEASE_TTL_SECS",
 )  # fmt: skip
 

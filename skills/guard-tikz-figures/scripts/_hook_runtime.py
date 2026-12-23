@@ -4,6 +4,7 @@
 1. 讀 stdin JSON 或命令列的 `--files`／`--command`，正規化成 `HookContext`。
 2. 列出 git 工作樹改過的檔案（git 回報的路徑相對 repo 根，再濾到專案目錄之下）。
 3. 把檢查結果翻成各宿主的輸出與結束碼；由派發器呼叫時改交一行中立格式的結果，由派發器合併後再翻譯。
+4. 替技能執行檢查腳本（`run_uv`），時限取自派發器給的期限（`budget`）：時限只宣告在技能的 `host-hook.json`。
 
 宿主的設定檔、事件與工具名、環境變數和文件出處在同名的 `hook_runtime.toml`；這裡只有協定（adapter），
 一種協定可以有多個宿主用。輸入只讀各宿主文件寫明的欄位，不猜別名。
@@ -35,13 +36,21 @@ import json
 import os
 import subprocess
 import sys
+import time
 import tomllib
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 #: 派發器執行技能的 hook.py 時設這個變數：結果改印一行中立格式，不翻成宿主的輸出
 REPORT_ENV = "SKILL_HOOK_REPORT"
+#: 派發器執行技能的 hook.py 時設這個變數：這次執行的期限（Unix 秒），到了會被派發器砍掉
+DEADLINE_ENV = "SKILL_HOOK_DEADLINE"
+#: 秒；檢查要比期限早這麼久收工，才來得及把結果整理好交回去
+GRACE = 5.0
+#: 子行程一律用 UTF-8 輸出，崩潰訊息也讀得回來（Windows 管線預設是地區編碼）
+UTF8_CHILD = {"PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8"}
 
 # Antigravity 的 terminationReason：這些是被中斷或另有 hook 要求結束。沒列到的值照常檢查，continuationActive 防迴圈
 AGY_INTERRUPTED = frozenset(
@@ -61,6 +70,64 @@ AGY_INTERRUPTED = frozenset(
 def hosts() -> dict[str, dict[str, Any]]:
     """宿主清單 {代號: 設定}；欄位說明在資料檔開頭。用到才讀：只借 `utf8_stdio` 這類函式的腳本不需要它。"""
     return tomllib.loads(Path(__file__).with_suffix(".toml").read_text(encoding="utf-8"))
+
+
+def host_env() -> tuple[str, ...]:
+    """宿主會帶給掛鉤、也會影響判斷的環境變數名稱；測試要先清掉它們，才不受執行測試的那個宿主影響。"""
+    names = [h["project_dir"] for h in hosts().values() if "project_dir" in h]
+    names += [name for h in hosts().values() for name in h.get("env", [])]
+    return tuple(dict.fromkeys(names))
+
+
+def uv() -> str:
+    """uv 執行檔。`uv run` 把自己的路徑放在 `UV`，照同一支跑；不是由 uv 啟動時從 PATH 找。"""
+    return os.environ.get("UV") or "uv"
+
+
+def budget(requested: float | None = None, *, default: float) -> float:
+    """這次檢查可以用幾秒。
+
+    由派發器執行時取它給的期限（技能在 `host-hook.json` 宣告的 `timeout_seconds`）再留 `GRACE` 秒收尾；
+    `requested`（命令列的 `--timeout`）只能再縮短。直接執行（命令列、pre-commit）沒有期限，用 `requested` 或 `default`。
+    """
+    limit = requested
+    with contextlib.suppress(KeyError, ValueError):
+        remaining = float(os.environ[DEADLINE_ENV]) - time.time() - GRACE
+        limit = remaining if limit is None else min(limit, remaining)
+    return max(1.0, default if limit is None else limit)
+
+
+@dataclass(frozen=True)
+class Done:
+    """`run_uv` 的結果。`problem` 有值表示沒跑完（找不到 uv、無法啟動、逾時），這時其他欄位沒有意義。"""
+
+    returncode: int = 0
+    stdout: str = ""
+    stderr: str = ""
+    problem: str | None = None
+
+
+def run_uv(args: Sequence[str | os.PathLike[str]], *, timeout: float, cwd: Path | None = None) -> Done:
+    """執行 `uv run --quiet <args…>` 並收下輸出（UTF-8）。跑不起來或逾時不拋例外，原因放在 `Done.problem`。"""
+    command = [uv(), "run", "--quiet", *map(os.fspath, args)]
+    try:
+        done = subprocess.run(
+            command,
+            cwd=cwd,
+            check=False,
+            capture_output=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=max(1.0, timeout),
+            env={**os.environ, **UTF8_CHILD},
+        )
+    except FileNotFoundError:
+        return Done(problem="找不到 uv（https://docs.astral.sh/uv/）")
+    except OSError as e:
+        return Done(problem=f"uv 無法執行：{e}")
+    except subprocess.TimeoutExpired:
+        return Done(problem=f"超過 {timeout:.0f} 秒沒有跑完")
+    return Done(done.returncode, done.stdout, done.stderr)
 
 
 def utf8_stdio() -> None:

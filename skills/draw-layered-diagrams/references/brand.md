@@ -48,7 +48,7 @@
 
 ## 換品牌之後
 
-顏色與字型寫在 SVG 裡，也就算進 PNG 的內容指紋：改了 `_brand.yml`，用到它的每張 PNG 都會被 `--verify-png` 判為過期。重畫整個目錄（`draw.py <目錄>`）再一起提交；Stop hook 看到品牌檔改了也會驗整個專案（見 [integration.md](integration.md)）。
+顏色與字型寫在 SVG 裡，也就算進 PNG 的內容指紋：改了 `_brand.yml`，用到它的每張 PNG 都會被 `--verify-png` 判為過期。重畫整個目錄（`draw.py <目錄>`）再一起提交；收尾檢查看到品牌檔改了也會驗整個專案（見 [integration.md](integration.md)）。
 
 ## 在哪台機器上都一樣
 

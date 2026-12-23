@@ -5,8 +5,8 @@
 # ///
 """跨宿主 hook：寫入前擋下會讓 AGENTS.md 失效的指示檔與鎖定的技能副本，收尾時檢查逐技能軟連結與沒收拾的技能更新。
 
-- PreToolUse（`--guard`）：以 guard.py 的 `check_target` 檢查要寫入或編輯的檔案。
-- Stop（`--stop`）：以 `check_skill_links` 檢查磁碟上的逐技能軟連結。連結要等技能寫好才建得出來，所以不在寫入前
+- 寫入前（`--guard`）：以 guard.py 的 `check_target` 檢查要寫入或編輯的檔案。
+- 收尾（`--stop`）：以 `check_skill_links` 檢查磁碟上的逐技能軟連結。連結要等技能寫好才建得出來，所以不在寫入前
   把關；每次收尾都看整個專案（只掃 `.agents/skills/` 與 `.claude/skills/`，很快），技能在同一輪已提交也抓得到。
   同時以 `find_update_residue` 看主工作目錄有沒有未提交的技能更新；這項只提醒使用者、不要求 agent 續跑。
 """
@@ -58,8 +58,8 @@ def _stop(ctx: HookContext) -> int:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     mode = parser.add_mutually_exclusive_group(required=True)
-    mode.add_argument("--guard", action="store_true", help="PreToolUse 守衛：檢查要寫入或編輯的檔案")
-    mode.add_argument("--stop", action="store_true", help="Stop 事件：檢查 .claude/skills/ 的逐技能軟連結")
+    mode.add_argument("--guard", action="store_true", help="寫入前的守衛：檢查要寫入或編輯的檔案")
+    mode.add_argument("--stop", action="store_true", help="收尾事件：檢查 .claude/skills/ 的逐技能軟連結")
     add_host_args(parser)
     args = parser.parse_args()
 

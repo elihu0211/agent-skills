@@ -147,7 +147,7 @@ class Occupancy:
         if self.lease:
             return self.lease
         symbol, age = self.marker
-        # 標記在 SessionEnd 才清，session 被 Ctrl+C 或砍掉就永遠留著；超過門檻視為殘留，往下看 reflog
+        # 標記在工作階段結束才清，session 被 Ctrl+C 或砍掉就永遠留著；超過門檻視為殘留，往下看 reflog
         if symbol == WT_RUNNING and age is not None and age <= stale:
             if age > active:
                 return f"wt 標記 {symbol} {age}s 前更新（未達 {stale}s 殘留門檻，可能仍有 session）"

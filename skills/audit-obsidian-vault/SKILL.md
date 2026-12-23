@@ -4,7 +4,7 @@ description: "以腳本唯讀稽核 Obsidian 知識庫的結構與連結：找�
   以及讓 Bases 表格空白的語法，輸出文字或 JSON 報告與修復順序；資料夾式（template）與圖譜式（graph）版面都支援。\
   用於健檢或修復知識庫、檢查每一章該有的檔案缺了哪些、搬移筆記後連結失效、屬性或 Bases 表格不見了，或程式碼區塊裡的 `[[ ]]` 被誤報成斷鏈時。"
 license: MIT
-compatibility: 需要 uv（pyyaml 由腳本的 PEP 723 宣告安裝）。稽核腳本唯讀；Stop hook 與人工搬移修復時需要 git。
+compatibility: 需要 uv（pyyaml 由腳本的 PEP 723 宣告安裝）。稽核腳本唯讀；收尾檢查與人工搬移修復時需要 git。
 metadata:
   author: elihu0211
 ---

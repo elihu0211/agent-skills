@@ -12,6 +12,9 @@ from pathlib import Path
 import pytest
 
 SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
+sys.path.insert(0, str(SCRIPTS))
+import _hook_runtime as hr  # noqa: E402
+
 NAME = "dispatch-skill-hooks"
 STUB = """\
 import argparse, sys
@@ -71,7 +74,7 @@ UV_DIRS = {
 
 def call(root: Path, *args: str, payload: dict | None = None, **extra) -> subprocess.CompletedProcess[str]:
     """跑 `root` 裡的派發器；家目錄換成暫存目錄，測試不碰使用者的設定。"""
-    env = {k: v for k, v in os.environ.items() if not k.endswith("_PROJECT_DIR") and k not in ("GEMINI_CLI", "CURSOR_VERSION")}
+    env = {k: v for k, v in os.environ.items() if k not in hr.host_env()}
     env |= {"HOME": str(root / "home"), **UV_DIRS, **extra}
     env["USERPROFILE"] = env["HOME"]  # Windows 的 Path.home() 讀這個
     return subprocess.run(
@@ -172,6 +175,33 @@ def test_hook_over_its_own_timeout_is_reported(project):
     declare(alpha, [{"event": "post_tool", "tool": "edit", "timeout_seconds": 1}])
     done = call(project, "--adapter", "claude", payload=edit(project, "a.yml"))
     assert done.returncode == 0 and "alpha 的掛鉤超過 1 秒" in done.stdout
+
+
+def budget_of(project: Path, *args: str, **extra) -> float:
+    """假技能 alpha（宣告時限 90 秒）改成記下 budget() 拿到幾秒，照 args 跑一次後回傳那個數字。"""
+    alpha = project / ".agents/skills/alpha"
+    (alpha / "scripts/hook.py").write_text(
+        "import _hook_runtime as hr\n"
+        "from pathlib import Path\n"
+        "Path(__file__).with_name('budget.log').write_text(str(hr.budget(default=999)), encoding='utf-8')\n"
+        "raise SystemExit(hr.emit_pass(hr.read_context()))\n",
+        encoding="utf-8",
+    )
+    declare(alpha, [{"event": "post_tool", "tool": "edit", "timeout_seconds": 90}])
+    assert call(project, *args, **extra).returncode == 0
+    return float((alpha / "scripts/budget.log").read_text(encoding="utf-8"))
+
+
+def test_skill_hook_learns_its_time_limit_from_the_declaration(project):
+    """時限只宣告在 host-hook.json：技能的 hook.py 用 budget() 取得，不必自己再寫一個比它短的數字。"""
+    left = budget_of(project, "--adapter", "claude", payload=edit(project, "a.yml"))
+    assert 90 - hr.GRACE - 30 < left <= 90 - hr.GRACE
+
+
+def test_full_check_gives_each_hook_the_upper_limit(project):
+    """全量檢查一次查很多檔案，不照編輯後的時限：每批給到派發器的上限。"""
+    left = budget_of(project, "--check", "--files", "a.yml")
+    assert 600 - hr.GRACE - 30 < left <= 600 - hr.GRACE
 
 
 @pytest.mark.parametrize(
@@ -293,6 +323,21 @@ def test_fresh_install_wires_every_host_that_reads_only_its_own_file(project):
     script = agy["Stop"][0]["command"].split()[4]
     assert (project / ".agents" / script).is_file()
     assert "已是最新" in call(project, "--install").stdout
+
+
+def test_status_points_out_wiring_written_by_an_older_version(project):
+    """舊版寫進去的工具名（宿主已經沒有的）或時限，--status 要指得出來；重裝後不再提。"""
+    call(project, "--install", "--host", "claude")
+    assert "不是最新" not in call(project, "--status").stdout
+    path = project / ".claude/settings.json"
+    data = json.loads(path.read_text(encoding="utf-8"))
+    data["hooks"]["PostToolUse"][0]["matcher"] = "Edit|Write|MultiEdit"
+    path.write_text(json.dumps(data), encoding="utf-8")
+    report = call(project, "--status")
+    assert report.returncode == 0 and ".claude/settings.json 的接線不是最新" in report.stdout
+    assert json.loads(path.read_text(encoding="utf-8")) == data  # 只回報，不動檔案
+    call(project, "--install")
+    assert "不是最新" not in call(project, "--status").stdout and not (project / ".gemini").exists()
 
 
 def test_host_option_adds_one_host(project):

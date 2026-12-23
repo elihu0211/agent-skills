@@ -4,7 +4,7 @@
 
 ## 擋下與放行
 
-`scripts/hook.py` 是 shell 指令執行前（`PreToolUse`）的守衛。它把整行指令拆成逐段的簡單指令再檢查，`bash -c "…"`、`command git …`、`env X=1 git …`、`$(…)`、`git -C <路徑> …` 也看得到；heredoc 內文與引號裡的字串是資料，不當成指令，但結束字未加引號時，內文裡的 `$(…)` 與反引號會執行，照樣檢查。擋下的情形：
+`scripts/hook.py` 是 shell 指令執行前的守衛。它把整行指令拆成逐段的簡單指令再檢查，`bash -c "…"`、`command git …`、`env X=1 git …`、`$(…)`、`git -C <路徑> …` 也看得到；heredoc 內文與引號裡的字串是資料，不當成指令，但結束字未加引號時，內文裡的 `$(…)` 與反引號會執行，照樣檢查。擋下的情形：
 
 - 整批加入（防止帶入 `.env` 或憑證）：`git add`（含同義的 `git stage`）的 `-A`／`--all`、`--no-ignore-removal`、`-u`／`--update`，與 `.`、`./`、`..`、`:/`、`*`、`./*`、`**` 等涵蓋整棵樹的 pathspec；`git commit -a`／`-am`／`--all`。
 - `git commit -n`／`--no-verify`、`git push --no-verify`（`git push -n` 是 `--dry-run`，放行）。

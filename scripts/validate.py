@@ -79,6 +79,8 @@ HAND_WIRING = re.compile(r"hook\.py[^\n`]*--adapter (?!plain\b)\w+")
 # PEP 723 的 inline 宣告（https://packaging.python.org/en/latest/specifications/inline-script-metadata/）
 INLINE_METADATA = re.compile(r"^# /// script\n((?:#(?: .*)?\n)+?)# ///$", re.MULTILINE)
 HOOK_IMPORT = re.compile(r"^\s*(import _hook_runtime\b|from _hook_runtime import)", re.MULTILINE)
+# 技能的 hook.py 不自己找 uv：路徑與逾時的處理只在 _hook_runtime（uv()、run_uv()）
+UV_LITERAL = re.compile(r"""\[\s*["']uv["']\s*,|which\(["']uv["']\)""")  # 指令清單的開頭，或自己從 PATH 找
 
 sys.path.insert(0, str(DISPATCHER / "scripts"))
 import hook as dispatcher  # noqa: E402
@@ -210,6 +212,8 @@ def check_scripts(skill: Path, meta: dict) -> None:
             f"{where}/hook.py: 須匯入同目錄的 _hook_runtime.py（從 lib/hook_runtime.py 複製，由 scripts/sync.py 維持一致）"
         )
         return
+    if skill.name != DISPATCHER.name:
+        check_hook_source(hook)
     # 在只有這個技能的暫存目錄跑 --help：證明安裝後不需要 repo 根的任何檔案
     with tempfile.TemporaryDirectory() as tmp:
         copy = Path(tmp) / skill.name
@@ -222,6 +226,17 @@ def check_scripts(skill: Path, meta: dict) -> None:
         errors.append(f"{where}/hook.py: 缺少跨宿主 --adapter 參數（用 _hook_runtime.add_host_args）")
     elif skill.name != DISPATCHER.name:
         check_hook_manifest(skill, r.stdout)
+
+
+def check_hook_source(hook: Path) -> None:
+    """技能的 hook.py 與宿主無關：不寫宿主的事件名，也不自己找 uv。事件名取自宿主清單，新增宿主不必改這裡。"""
+    text = hook.read_text(encoding="utf-8")
+    events = {name for host in dispatcher.hr.hosts().values() for name in host["events"].values()}
+    native = sorted(name for name in events if name not in dispatcher.EVENTS and name.lower() != name)
+    for name in (n for n in native if re.search(rf"\b{re.escape(n)}\b", text)):
+        errors.append(f"{rel(hook)}: 寫了宿主的事件名 {name}；改用與宿主無關的說法（寫入前、編輯後、收尾、工作階段開始／結束）")
+    if UV_LITERAL.search(text):
+        errors.append(f"{rel(hook)}: 自己找 uv；改用 _hook_runtime 的 run_uv()（或 uv()），逾時與找不到 uv 由它回報")
 
 
 def check_hook_manifest(skill: Path, hook_help: str) -> None:
