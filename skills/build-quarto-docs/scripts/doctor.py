@@ -74,7 +74,7 @@ def check(start: Path) -> tuple[Path, Path | None, list[Item]]:
     data, here = tools.platforms(), _machine.system()
     items = []
     for name, spec in data["tools"].items():
-        path = _machine.find_tool([name], spec["homes"].get(here, []))
+        path = tools.locate(name)
         items.append(Item("tool", name, path is not None, bool(spec["required"]), path or spec["role"],
                           spec["install"].get(here, "")))
     brand = brand_file(root)
