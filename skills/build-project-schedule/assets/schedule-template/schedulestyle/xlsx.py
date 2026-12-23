@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import datetime as dt
 import io
-import math
 import unicodedata
 
 import xlsxwriter
@@ -19,14 +18,64 @@ from schedulestyle.spec import Milestone, Schedule, monday
 STATUS_COLORS = {"完成": "success", "進行中": "primary", "落後": "danger", "逾期": "danger", "待定": "warning"}
 
 
+# 正黑體（MSJH）ASCII 32–126 的字寬，單位 1/1000 em
+# fmt: off
+_ADVANCE = [
+    250, 304, 416, 638, 579, 880, 860, 244, 320, 321, 447, 738, 230, 432, 231, 417,
+    580, 580, 580, 580, 580, 580, 580, 580, 580, 580, 231, 230, 737, 738, 737, 484,
+    1031, 693, 614, 668, 755, 544, 525, 738, 763, 283, 379, 621, 505, 965, 805, 813,
+    600, 814, 642, 572, 562, 740, 667, 1004, 633, 592, 614, 321, 405, 321, 737, 448,
+    286, 547, 632, 498, 634, 563, 333, 634, 609, 259, 259, 532, 259, 926, 608, 631,
+    632, 634, 372, 457, 363, 609, 513, 775, 489, 519, 486, 320, 252, 321, 737,
+]
+# fmt: on
+# 換行禁則：這些字不放行首／行尾
+_NO_HEAD = set("、。，．：；！？）」』】》〉％,.:;!?)]}%")
+_NO_TAIL = set("（「『【《〈([{")
+
+
+def _advance(char: str) -> float:
+    if 32 <= ord(char) < 127:
+        return _ADVANCE[ord(char) - 32] / 1000
+    return 1.0 if unicodedata.east_asian_width(char) in "WFA" else 0.6
+
+
+def _tokens(text: str) -> list[str]:
+    """切成不可拆開的片段：全形字一字一段，半形單字整段，標點黏著前後字。"""
+    tokens: list[str] = []
+    for char in text:
+        previous = tokens[-1] if tokens else ""
+        word = previous and char != " " and previous[-1] != " " and _advance(char) < 1 and _advance(previous[-1]) < 1
+        if previous and (word or char in _NO_HEAD or previous[-1] in _NO_TAIL):
+            tokens[-1] += char
+        else:
+            tokens.append(char)
+    return tokens
+
+
 def _lines(text: str, width: float, size: float) -> int:
-    """估算折行數：欄寬以 11pt 半形字為單位，全形字占兩格。"""
-    per_line = max(width * 11 / size - 1, 1)
+    """估算折行數。一個欄寬單位取 5pt（Mac 的 Excel，比 Windows 窄），扣掉格內左右留白。"""
+    room = max((width * 5 - 4) / size, 1)  # 一行放得下幾個 em
     total = 0
     for part in text.split("\n"):
-        cells = sum(2 if unicodedata.east_asian_width(c) in "WF" else 1 for c in part)
-        total += max(math.ceil(cells / per_line), 1)
+        lines, used = 1, 0.0
+        for token in _tokens(part):
+            length = sum(map(_advance, token))
+            if token != " " and used and used + length > room:
+                lines, used = lines + 1, 0.0
+            used += length
+            while used > room and token != " ":  # 比一整行還長的單字只能拆開
+                lines, used = lines + 1, used - room
+        total += lines
     return total
+
+
+def _height(lines: int, size: float, text: str) -> float:
+    """列高。Excel 上限 409pt，超過的內容一定看不到，寧可不產生。"""
+    height = lines * size * 1.45 + 10
+    if height > 409:
+        raise ValueError(f"這一格太長，Excel 放不下，請縮短或分成多項：{text[:30]}…")
+    return height
 
 
 class _Book:
@@ -74,8 +123,8 @@ class _Book:
 
     def row(self, ws, row: int, values: list[str], widths: list[float], size: float = 16, bold=()) -> None:
         """寫一列文字（一律當字串，`=` 開頭也不會變公式），列高照最長的一格。"""
-        lines = max(_lines(v, w, size) for v, w in zip(values, widths, strict=True))
-        ws.set_row(row, lines * size * 1.45 + 10)
+        lines = [_lines(v, w, size) for v, w in zip(values, widths, strict=True)]
+        ws.set_row(row, _height(max(lines), size, values[lines.index(max(lines))]))
         for col, value in enumerate(values):
             ws.write_string(row, col, value, self.cell(size=size, text_wrap=True, bold=col in bold))
 
@@ -162,7 +211,7 @@ def _dashboard(book: _Book, s: Schedule) -> None:
     ws.merge_range(row, 0, row, 5, title, book.fmt(20, bold=True, bottom=2, bottom_color=book.brand.rule))
     for d in pending:
         row += 1
-        ws.set_row(row, max(_lines(d.title, sum(widths[:3]), 20), 1) * 29 + 10)
+        ws.set_row(row, _height(_lines(d.title, sum(widths[:3]), 20), 20, d.title))
         ws.merge_range(row, 0, row, 2, "", book.cell(size=20, text_wrap=True))
         ws.write_string(row, 0, d.title, book.cell(size=20, text_wrap=True))
         _date(book, ws, row, 3, d.due, font_size=20)
