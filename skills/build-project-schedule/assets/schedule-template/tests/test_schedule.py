@@ -138,3 +138,26 @@ def test_gantt_bars_milestones_and_holidays(spec):
     assert gantt[f"C{rows['◆ M0 需求定案']}"].value == "主管"
     holiday = cell("清明連假", "2027-03-29").fill.fgColor.rgb
     assert cell("現場訪談與流程盤點", "2027-03-29").fill.fgColor.rgb == holiday
+
+
+def test_every_table_sheet_repeats_its_header_when_printed(spec):
+    book = books(spec)[0]
+    assert book["甘特圖"].print_title_rows == "$3:$4"
+    assert book["每週計畫"].print_title_rows == "$4:$4"
+    assert book["待定案事項"].print_title_rows == "$4:$4"
+
+
+def test_needs_column_only_appears_when_some_week_needs_someone(spec):
+    def header(sheet):
+        return [c.value for c in sheet[4]]
+
+    weekly = books(spec)[0]["每週計畫"]
+    assert "需要誰配合" in header(weekly)
+
+    text = spec.read_text(encoding="utf-8")
+    spec.write_text("".join(x for x in text.splitlines(True) if not x.startswith("    needs:")), encoding="utf-8")
+    weekly = books(spec)[0]["每週計畫"]
+    assert header(weekly) == ["週（週四）", "本週工作", "本週交付", "里程碑週", "狀態", "本週實況"]
+    ranges = {str(f.sqref) for f in weekly.conditional_formatting}
+    last = 4 + len(load(spec).mondays())
+    assert ranges == {f"A5:D{last}", f"E5:E{last}"}

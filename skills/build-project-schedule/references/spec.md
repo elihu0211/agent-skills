@@ -26,6 +26,8 @@
 | `weeks` | `week`（該週任一天）；選填 `work`（清單）、`deliver`、`needs`、`status`、`note` |
 | `decisions` | `title`、`due`、`owner`；選填 `kind`、`suggestion`、`impact`、`result` |
 
+`needs` 整份都沒填時，每週計畫不出現「需要誰配合」欄。
+
 `status` 是 `未開始`、`進行中`、`完成`、`落後`。沒寫的週照樣列出，狀態是 `未開始`。
 
 ## 里程碑狀態怎麼算
