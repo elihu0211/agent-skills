@@ -13,7 +13,9 @@
 而且 repo 有 pre-push 守門時，不詢問直接併入（有沒有終端機都一樣）；任一項不符就回到上面的規則。
 --trust 是技能擁有者替自己的自動化開的開關，agent 不自行加上。
 併入方式看遠端規則：預設分支只接受 PR（GitHub ruleset 的 pull_request、required_status_checks、merge_queue）
-就推更新分支並開 PR，否則直推。開 PR 需要 gh；不下 auto-merge，怎麼合併由該 repo 的規範決定。
+就推更新分支並開 PR，否則直推。開 PR 需要 gh；開完等所有檢查通過就併入（repo 允許的方式，squash 優先），不下
+auto-merge。檢查沒過、要 review、有衝突、draft 或逾時就留著 PR。開著的更新 PR 再跑一次時（在終端機前，或
+--trust 的條件仍成立）同樣等檢查通過就併入；要暫緩就把 PR 轉成 draft。
 
   update_skills.py start [--trust OWNER/REPO]… [-- 更新指令…]  從最新的遠端預設分支開 worktree、更新、提交
   update_skills.py finish                併入後移除更新 worktree，主工作目錄快轉；手動更新擋住快轉時也用它
@@ -31,6 +33,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -47,6 +50,12 @@ BRANCH_PREFIX = "chore/skills-update-"
 COMMIT_MESSAGE = "chore(skills): update shared skills"
 #: 預設分支出現這些規則類型時，直推一定被遠端擋下，只能經 PR
 PR_ONLY_RULES = frozenset({"pull_request", "required_status_checks", "merge_queue"})
+#: 等 PR 的檢查最久多久、多久查一次（秒）
+MERGE_TIMEOUT, MERGE_POLL = 30 * 60, 10
+#: PR 剛開時檢查可能還沒登記：一項都沒有時至少等這麼久，才當作這個 repo 沒有 CI
+CHECKS_GRACE = 30
+#: 合併方式依序挑第一個 repo 允許的
+MERGE_METHODS = (("squash", "squashMergeAllowed"), ("merge", "mergeCommitAllowed"), ("rebase", "rebaseMergeAllowed"))
 
 
 class CannotRun(Exception):
@@ -182,6 +191,96 @@ def pull_request_url(tree: Path, branch: str) -> str:
     return done.stdout.strip() if done.returncode == 0 else ""
 
 
+def merged_by_pull_request(tree: Path, branch: str) -> bool:
+    """目前的 head 是否已由 PR 併入。併入時目標分支動過同一個檔案，is_landed 的內容比對會認不出來。"""
+    done = gh(tree, "pr", "list", "--head", branch, "--state", "merged", "--json", "headRefOid", "--jq", ".[].headRefOid")
+    return done.returncode == 0 and git(tree, "rev-parse", "HEAD").strip() in done.stdout.split()
+
+
+def gh_json(tree: Path, *args: str) -> dict:
+    """`gh … --json` 的物件；查詢失敗回空字典。"""
+    done = gh(tree, *args)
+    try:
+        data = json.loads(done.stdout) if done.returncode == 0 else {}
+    except ValueError:
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def merge_flags(repo: Repo, tree: Path) -> list[str]:
+    rules = branch_rules(tree, repo.target.name) or []
+    if any(r.get("type") == "merge_queue" for r in rules):
+        return []  # 合併方式由佇列決定
+    allowed = {method for method, _ in MERGE_METHODS}
+    for r in rules:
+        if r.get("type") == "pull_request":
+            allowed &= set(r.get("parameters", {}).get("allowed_merge_methods") or allowed)
+    settings = gh_json(tree, "repo", "view", "--json", ",".join(key for _, key in MERGE_METHODS))
+    return next(([f"--{m}"] for m, key in MERGE_METHODS if m in allowed and settings.get(key, True)), ["--squash"])
+
+
+def check_results(rollup: list[dict]) -> tuple[list[str], int]:
+    """（沒過的檢查名稱, 還在跑的項數）。同名的檢查重跑過就只看最新一次。"""
+    latest = {
+        (c.get("workflowName"), c.get("name") or c.get("context")): c
+        for c in sorted(rollup, key=lambda c: c.get("startedAt") or "")
+    }
+    failed: list[str] = []
+    pending = 0
+    for (_, name), check in latest.items():
+        # CheckRun 看 status／conclusion，舊式 commit status 只有 state
+        running = check.get("status", "COMPLETED") != "COMPLETED" or check.get("state") in ("PENDING", "EXPECTED")
+        if running:
+            pending += 1
+        elif (check.get("conclusion") or check.get("state")) not in ("SUCCESS", "SKIPPED", "NEUTRAL"):
+            failed.append(str(name))
+    return sorted(failed), pending
+
+
+def merge_pull_request(repo: Repo, tree: Path, url: str) -> str | None:
+    """等 PR 的檢查全過後併入。回傳 None 表示已併入並抓回目標分支；否則是停下來的原因。"""
+    head = git(tree, "rev-parse", "HEAD").strip()
+    fields = "state,isDraft,headRefOid,mergeStateStatus,reviewDecision,statusCheckRollup"
+    print(f"等 PR 的檢查通過後併入（Ctrl-C 中止，下次再接著做）：{url}")
+    started, requested, shown = time.monotonic(), False, 0
+    while True:
+        if not (pr := gh_json(tree, "pr", "view", url, "--json", fields)):
+            return "查不到 PR 的狀態"
+        if pr["headRefOid"] != head:
+            return "PR 上的 commit 和這份更新不同"
+        if pr["state"] == "MERGED":
+            break
+        rollup = pr.get("statusCheckRollup") or []
+        failed, pending = check_results(rollup)
+        elapsed = time.monotonic() - started
+        if pr["state"] != "OPEN":
+            return "PR 已關閉"
+        if pr.get("isDraft"):
+            return "PR 是 draft"
+        if failed:
+            return f"檢查沒過：{'、'.join(failed[:3])}"
+        if pr.get("reviewDecision") in ("REVIEW_REQUIRED", "CHANGES_REQUESTED"):
+            return "PR 要 review 通過"
+        if pr.get("mergeStateStatus") in ("DIRTY", "BEHIND"):
+            return f"更新分支和 {repo.target} 衝突或落後"
+        ready = pr.get("mergeStateStatus") in ("CLEAN", "HAS_HOOKS", "UNSTABLE") and not pending
+        if ready and not requested and (rollup or elapsed >= CHECKS_GRACE):
+            done = gh(tree, "pr", "merge", url, *merge_flags(repo, tree), "--match-head-commit", head)
+            if done.returncode:
+                return first_error(done)
+            requested = True
+            continue
+        if elapsed >= MERGE_TIMEOUT:
+            return f"等了 {int(elapsed // 60)} 分鐘還不能併入"
+        if pending and pending != shown:
+            print(f"  檢查中，剩 {pending} 項")
+            shown = pending
+        time.sleep(MERGE_POLL)
+    git(repo.primary, "fetch", "--quiet", repo.target.remote, f"+refs/heads/{repo.target.name}:{repo.target.ref}")
+    print(f"PR 已併入 {repo.target}：{url}")
+    return None
+
+
 def open_pull_request(repo: Repo, tree: Path, branch: str, stat: str) -> str | None:
     """推上更新分支並開 PR，回傳網址；失敗回 None（原因已印出）。不下 auto-merge。"""
     if not shutil.which("gh"):
@@ -225,10 +324,11 @@ def pending_message(repo: Repo, tree: Path, branch: str, by_pr: bool) -> str:
     return "\n".join(lines)
 
 
-def waiting_message(url: str, tree: Path, branch: str) -> str:
+def waiting_message(url: str, tree: Path, branch: str, reason: str = "") -> str:
     return "\n".join([
         f"更新的 PR 還沒合併：{url}",
-        "  1. 依該 repo 的 AGENTS.md 合併（要等必要的 CI 通過）",
+        *([f"  沒有自動併入：{reason}"] if reason else []),
+        "  1. 依該 repo 的 AGENTS.md 合併（要等必要的 CI 通過）；或排除原因後在終端機再跑一次，檢查全過就併入",
         "  2. 合併後再跑 finish",
         f"  不要這份更新：關閉 PR，再 {discard_commands(tree, branch)}",
     ])  # fmt: skip
@@ -269,11 +369,16 @@ def why_ask(repo: Repo, tree: Path, trusted: frozenset[str]) -> str | None:
     return None
 
 
+def merge_or_wait(repo: Repo, tree: Path, branch: str, url: str) -> str | None:
+    reason = merge_pull_request(repo, tree, url)
+    return waiting_message(url, tree, branch, reason) if reason else None
+
+
 def land(repo: Repo, tree: Path, branch: str, by_pr: bool) -> str | None:
-    """併入已獲准的更新。回傳 None 表示已直推併入；否則是接下來要人做的事（已開 PR、失敗）。"""
+    """併入已獲准的更新。回傳 None 表示已併入；否則是接下來要人做的事（PR 併不了、失敗）。"""
     if by_pr:
         url = open_pull_request(repo, tree, branch, git(tree, "diff", "--stat", fork_point(repo, tree), "HEAD").rstrip())
-        return waiting_message(url, tree, branch) if url else pending_message(repo, tree, branch, by_pr)
+        return merge_or_wait(repo, tree, branch, url) if url else pending_message(repo, tree, branch, by_pr)
     if not succeeds(tree, "merge-base", "--is-ancestor", repo.target.ref, "HEAD"):
         if not succeeds(tree, "rebase", "--quiet", repo.target.ref):
             succeeds(tree, "rebase", "--abort")
@@ -297,13 +402,13 @@ def auto_land(repo: Repo, tree: Path, branch: str, trusted: frozenset[str]) -> t
 
 
 def offer_landing(repo: Repo, tree: Path, branch: str) -> str | None:
-    """給終端機前的人看變更、問要不要併入。回傳 None 表示已直推併入；否則是接下來要人做的事（略過、已開 PR、失敗）。"""
+    """給終端機前的人看變更、問要不要併入。回傳 None 表示已併入；否則是接下來要人做的事（略過、PR 併不了、失敗）。"""
     base = fork_point(repo, tree)
     stat = git(tree, "diff", "--stat", base, "HEAD").rstrip()
     print(f"\n更新尚未併入 {repo.target}：{tree}")
     print(stat)
     by_pr = bool(branch) and requires_pull_request(repo, tree)
-    ask = f"開 PR 併入 {repo.target}？[y 開 PR／" if by_pr else f"直推 {repo.target}？[y 推送／"
+    ask = f"開 PR 併入 {repo.target}？[y 開 PR、檢查全過就併入／" if by_pr else f"直推 {repo.target}？[y 推送／"
     while True:
         try:
             answer = input(f"{ask}d 看 diff／Enter 略過] ")
@@ -320,10 +425,13 @@ def offer_landing(repo: Repo, tree: Path, branch: str) -> str | None:
 
 
 def unsettled(repo: Repo, tree: Path, branch: str, trusted: frozenset[str]) -> str | None:
-    """更新已在遠端預設分支上回 None；否則是要人處理的說明（已開 PR 的不再重開）。"""
-    if is_landed(repo, tree):
+    """更新已在遠端預設分支上回 None；否則是要人處理的說明（已開 PR 的不重開，獲准時接著併入）。"""
+    if is_landed(repo, tree) or (branch and merged_by_pull_request(tree, branch)):
         return None
     if url := branch and pull_request_url(tree, branch):
+        # 開著的 PR 是先前獲准開的；沒有終端機時要 --trust 的條件仍成立才併
+        if interactive() or (trusted and why_ask(repo, tree, trusted) is None):
+            return merge_or_wait(repo, tree, branch, url)
         return waiting_message(url, tree, branch)
     automatic, rest = auto_land(repo, tree, branch, trusted)
     if automatic:
