@@ -6,6 +6,8 @@
 from __future__ import annotations
 
 import functools
+import os
+import platform
 import shutil
 import subprocess
 from pathlib import Path
@@ -30,10 +32,28 @@ def locate(name: str) -> str | None:
 
 
 def pandoc_command() -> list[str] | None:
-    """解析 Markdown 用的 pandoc：Quarto 內附的那一份（render 用的就是它），沒有 Quarto 才用 PATH 上的。"""
+    """解析 Markdown 用的 pandoc：Quarto 內附的那一份（render 用的就是它），沒有 Quarto 才用 PATH 上的。
+
+    直接執行二進位，不經 `quarto pandoc`：那層轉送輸出時偶爾只寫出前段，結束碼仍是 0。
+    """
     if quarto := locate("quarto"):
-        return [quarto, "pandoc"]
+        return [_quarto_pandoc(quarto)]
     return [exe] if (exe := shutil.which("pandoc")) else None
+
+
+def _quarto_pandoc(quarto: str) -> str:
+    """找法照 Quarto：`QUARTO_PANDOC` 指到檔案就用它（conda 版不內附、靠它），否則是安裝目錄裡內附的那一份。"""
+    if (custom := os.environ.get("QUARTO_PANDOC")) and Path(custom).is_file():
+        return custom
+    bin_dir = Path(run_tool([quarto, "--paths"]).splitlines()[0].strip())
+    if _machine.system() == "windows":
+        exe = bin_dir / "tools" / "pandoc.exe"
+    else:
+        arch = platform.machine()
+        exe = bin_dir / "tools" / ("aarch64" if arch == "arm64" else arch) / "pandoc"
+    if not exe.is_file():
+        raise Blocked(f"找不到 Quarto 內附的 pandoc（{exe}）：把環境變數 QUARTO_PANDOC 設成 render 用的那一份")
+    return str(exe)
 
 
 def run_tool(cmd: list[str], *, stdin: str | None = None, timeout: int = 120) -> str:
