@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import pty
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -206,6 +207,33 @@ def test_primary_on_an_update_branch_is_not_an_update_tree(world: World) -> None
     git(world.primary, "switch", "-qc", "chore/skills-update-by-hand")
     assert world.run("finish") == 0
     assert git(world.primary, "branch", "--show-current").strip() == "chore/skills-update-by-hand"
+
+
+def test_deleted_update_tree_is_forgotten(world: World) -> None:
+    world.start()
+    tree = world.tree
+    branch = git(tree, "branch", "--show-current").strip()
+    shutil.rmtree(tree)
+    assert world.run("finish") == 0 and str(tree) in world.output and branch in world.output
+    assert len(git(world.primary, "worktree", "list").splitlines()) == 1
+    assert git(world.primary, "branch", "--list", branch)  # 分支保留
+    assert world.start() == 0 and world.tree != tree  # 不擋下一份更新
+
+
+def test_deleted_update_tree_mentions_its_open_pr(world: World) -> None:
+    world.github("pull_request")
+    world.start(answer="y")  # PR 開了；假 gh 查不到狀態，併不了
+    shutil.rmtree(world.tree)
+    assert world.run("finish") == 0 and PR_URL in world.output
+
+
+def test_deleted_but_locked_tree_says_how_to_unlock(world: World) -> None:
+    world.start()
+    tree = world.tree
+    git(world.primary, "worktree", "lock", str(tree))
+    shutil.rmtree(tree)
+    assert world.run("finish") == 2
+    assert f"worktree unlock {tree}" in world.output and "Errno" not in world.output
 
 
 def test_squash_landing_is_recognised_after_later_edits(world: World) -> None:
