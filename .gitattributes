@@ -1,0 +1,2 @@
+# Windows 的 core.autocrlf 會把腳本換成 CRLF，bash 讀不了
+*.sh text eol=lf
