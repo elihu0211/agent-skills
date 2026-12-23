@@ -38,7 +38,7 @@ metadata:
 
 在 `skills-lock.json` 所在目錄執行（`<本技能>` 是本檔所在目錄）：
 
-1. `uv run <本技能>/scripts/update_skills.py start`：從最新的遠端預設分支開 worktree，更新並提交；主工作目錄不動。
+1. `uv run <本技能>/scripts/update_skills.py start`：從最新的遠端預設分支開 worktree，更新並提交；主工作目錄不動。裝了 worktrunk 時樹照使用者的 `worktree-path` 設定放，否則和主工作目錄同層；`--worktree-dir` 指定則優先。
 2. 把 diff 給使用者審，照輸出列的指令併入。遠端規則只接受 PR 時走 PR，否則可直推；PR 怎麼合併由該 repo 的 `AGENTS.md` 決定。使用者自己在終端機執行時，腳本會列出變更並詢問，回答 `y` 才推送或開 PR。開出的 PR 由腳本等檢查全過後併入並收尾（不必再跑第 3 步）；併不了（檢查沒過、要 review、衝突、draft、逾時）就留著 PR 並印原因。已開著的更新 PR，下次在終端機執行（或 `--trust` 條件仍成立）時接著併入。
 3. `uv run <本技能>/scripts/update_skills.py finish`：移除併入完成的 worktree，主工作目錄快轉。
 

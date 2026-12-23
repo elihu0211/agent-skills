@@ -17,6 +17,7 @@ LOCK = "pkg/skills-lock.json"
 UPDATE = "printf 'v2\\n' > .agents/skills/demo/SKILL.md; printf 'new\\n' > '.agents/skills/demo/新 檔.md'; rm -f .agents/skills/demo/old.md"
 BUMP = f"{UPDATE}; sed 's/\"1\"/\"2\"/' skills-lock.json > l && mv l skills-lock.json"
 PR_URL = "https://example.test/pull/1"
+REAL_WORKTRUNK = getattr(update_skills, "worktrunk", lambda: None)
 
 
 def lock(source: str, version: int) -> str:
@@ -104,6 +105,20 @@ class World:
         }  # fmt: skip
         write(self.gh / "view", json.dumps(view | fields))
 
+    def worktrunk(self, real: object) -> Path:
+        """裝上假的 worktrunk：樹建在它自己設定的 `trees/` 下。回傳那個目錄。"""
+        trees = self.primary.parent / "trees"
+        for name in ("wt", "git-wt"):
+            write(self.primary.parent / "bin" / name, f"""#!/bin/bash
+[ "$1" = --version ] && {{ echo "wt v0.0.0"; exit 0; }}
+primary=$2 branch=$5 base=$7
+path="{trees}/$(basename "$primary").${{branch//\\//-}}-wt"
+git -C "$primary" worktree add -q --no-track -b "$branch" "$path" "$base" >&2 || exit 1
+printf '{{"path": "%s"}}\\n' "$path"
+""").chmod(0o755)  # fmt: skip
+        self._patch.setattr(update_skills, "worktrunk", real, raising=False)
+        return trees
+
     def pre_push(self, script: str) -> None:
         write(self.primary / ".git/hooks/pre-push", f"#!/bin/sh\n{script}\n").chmod(0o755)
 
@@ -111,6 +126,8 @@ class World:
 @pytest.fixture
 def world(root: Path, monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture[str]) -> World:
     w = World(root, monkeypatch, capfd)
+    # 預設當作沒裝 worktrunk：本機裝的那套會照使用者設定把樹建到別處
+    monkeypatch.setattr(update_skills, "worktrunk", lambda: None, raising=False)
     # 沒有 rules 檔就當作沒登入；pr create 之後 pr list 才查得到。沒設定 view 檔時查不到 PR 狀態（不併入）。
     # pr merge 在 origin 上用更新分支的 tree 疊一個新 commit，等同 squash 併入
     monkeypatch.setattr(update_skills, "MERGE_POLL", 0)
@@ -163,6 +180,32 @@ def test_start_then_finish(world: World) -> None:
     git(world.tree, "push", "-q", "origin", "HEAD:trunk")
     assert world.run("finish") == 0 and world.tidy
     assert world.start() == 0 and world.tidy and "已是最新" in world.output
+
+
+def test_worktrunk_decides_where_the_update_tree_goes(world: World) -> None:
+    trees = world.worktrunk(REAL_WORKTRUNK)
+    assert world.start() == 0
+    (tree,) = trees.iterdir()
+    assert (tree / SKILL / "SKILL.md").read_text() == "v2\n"
+    assert not list(world.primary.parent.glob("primary.skills-update-*"))
+    assert world.start() == 1 and len(list(trees.iterdir())) == 1  # 認得出來，不疊第二份
+
+    git(tree, "push", "-q", "origin", "HEAD:trunk")
+    assert world.run("finish") == 0 and world.tidy
+
+
+def test_explicit_worktree_dir_overrides_worktrunk(world: World) -> None:
+    trees = world.worktrunk(REAL_WORKTRUNK)
+    chosen = world.primary.parent / "chosen"
+    chosen.mkdir()
+    assert world.start("--worktree-dir", str(chosen)) == 0
+    assert len(list(chosen.glob("primary.skills-update-*"))) == 1 and not trees.exists()
+
+
+def test_primary_on_an_update_branch_is_not_an_update_tree(world: World) -> None:
+    git(world.primary, "switch", "-qc", "chore/skills-update-by-hand")
+    assert world.run("finish") == 0
+    assert git(world.primary, "branch", "--show-current").strip() == "chore/skills-update-by-hand"
 
 
 def test_squash_landing_is_recognised_after_later_edits(world: World) -> None:
