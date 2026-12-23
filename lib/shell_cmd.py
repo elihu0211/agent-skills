@@ -81,6 +81,8 @@ _HEREDOC = re.compile(r"""<<(-?)[ \t]*((?:\\.|'[^'\n]*'|"[^"\n]*"|[^\s;&|<>()'"\
 _REDIRECT = re.compile(r"&>>?|[<>]+[&|]?")
 _SEPARATOR = re.compile(r";;&|;;|;&|&&|\|\||\|&|[;&|()]")
 _ANSI_C = {"n": "\n", "t": "\t", "r": "\r"}
+# PowerShell 與 cmd 的路徑用反斜線，POSIX 切分會把它當跳脫字元吃掉：磁碟代號、`.\`、`..\` 開頭的詞先換成 `/`
+_WINDOWS_PATH = re.compile(r"""(?<![^\s="'(;&|])(?:[A-Za-z]:|\.\.?)\\[^\s;&|<>()"'`$]*""")
 
 
 @dataclass(frozen=True)
@@ -102,7 +104,8 @@ def commands(line: str, *, aliases: Mapping[str, str] | None = None) -> list[Com
     `aliases` 是 git 別名（名稱 → 定義）。用到別名時原指令與展開結果都列出，所以與內建子指令同名的別名
     （git 自己會忽略）不會蓋掉原指令。
     """
-    return list(_run(_Scanner(line.replace("\r\n", "\n")).scan(), 0, aliases or {}))
+    line = _WINDOWS_PATH.sub(lambda m: m[0].replace("\\", "/"), line.replace("\r\n", "\n"))
+    return list(_run(_Scanner(line).scan(), 0, aliases or {}))
 
 
 def split_options(
@@ -274,7 +277,7 @@ def _is_leading(word: str) -> bool:
 
 
 def _basename(word: str) -> str:
-    return posixpath.basename(word).removesuffix(".exe")
+    return posixpath.basename(word.replace("\\", "/")).removesuffix(".exe")
 
 
 def _is_plain_git(words: list[str]) -> bool:
@@ -341,7 +344,7 @@ def _git(rest: list[str], depth: int, aliases: Mapping[str, str]) -> Iterator[Co
         tok = rest[i]
         if tok in _GIT_GLOBAL_WITH_VALUE:
             if tok == "-C" and i + 1 < len(rest):
-                # 指令是 POSIX shell 語法（Windows 上的 agent 也經 Git Bash 執行），路徑一律用 / 接
+                # 指令裡的路徑一律用 / 接：Windows 的反斜線在 `commands` 已經換掉
                 cwd = posixpath.join(cwd, rest[i + 1]) if cwd else rest[i + 1]
             i += 2
         elif tok.startswith("-"):

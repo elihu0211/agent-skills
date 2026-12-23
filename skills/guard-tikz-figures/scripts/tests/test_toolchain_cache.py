@@ -92,7 +92,7 @@ def test_preamble_key_covers_brand_and_extensions(tmp_path):
     }.items():
         (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
         (tmp_path / rel).write_text(text, encoding="utf-8")
-    got = [str(p.relative_to(tmp_path)) for p in quarto.config_files(tmp_path, tmp_path / "docs")]
+    got = [p.relative_to(tmp_path).as_posix() for p in quarto.config_files(tmp_path, tmp_path / "docs")]
     assert sorted(got) == sorted(["_quarto.yml", "docs/_metadata.yml", "_brand.yml", "_brand/extra.yml",
                                   "_extensions/acme/brand-tex/brand-tex.lua", "docs/_extensions/local/_extension.yml"])
 

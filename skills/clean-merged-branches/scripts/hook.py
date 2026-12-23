@@ -21,7 +21,7 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from _hook_runtime import HookContext, add_host_args, emit_deny, emit_pass, read_context, utf8_stdio  # noqa: E402
+from _hook_runtime import HookContext, add_host_args, emit_deny, emit_pass, read_context  # noqa: E402
 from _git_forge import git_aliases  # noqa: E402
 from _shell_cmd import PUSH_VALUES, commands, has_option, split_options  # noqa: E402
 from gitcmd import git_common_dir, git_out  # noqa: E402
@@ -158,7 +158,7 @@ def detect_dangerous_command(cmd: str, cwd: Path) -> str | None:
     for c in commands(cmd, aliases=aliases):
         if c.program == "git" and c.args:
             reason = _check_git(c.args[0], list(c.args[1:]))
-        elif c.program == "wt":
+        elif c.program in ("wt", "git-wt"):
             reason = _check_wt(list(c.args))
         else:
             reason = None
@@ -168,7 +168,6 @@ def detect_dangerous_command(cmd: str, cwd: Path) -> str | None:
 
 
 def main() -> int:
-    utf8_stdio()
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--session-start", action="store_true", help="SessionStart：登記目前 worktree 的租約")

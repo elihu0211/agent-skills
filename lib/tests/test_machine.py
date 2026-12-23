@@ -21,7 +21,7 @@ POSIX_ONLY = pytest.mark.skipif(sys.platform == "win32", reason="以 POSIX 的�
 
 def _exe(path: Path) -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text("#!/bin/sh\n")
+    path.write_text("#!/bin/sh\n", encoding="utf-8")
     path.chmod(0o755)
     return path
 
@@ -69,7 +69,7 @@ def test_find_tool_prefers_path_then_the_dirs_in_order(tmp_path: Path) -> None:
 def test_find_tool_skips_non_executables_and_unset_variables(tmp_path: Path) -> None:
     plain = tmp_path / "plain" / "tool"
     plain.parent.mkdir()
-    plain.write_text("not executable")
+    plain.write_text("not executable", encoding="utf-8")
     assert machine.find_tool(["tool"], [str(plain.parent), "${NOPE}"], {"PATH": os.devnull}) is None
 
 
@@ -119,6 +119,6 @@ def test_font_dirs_cover_system_and_user_and_skip_missing(tmp_path: Path) -> Non
 def test_font_dirs_follow_the_data_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """目錄只寫在資料檔：加一個位置改資料檔，不改程式；glob 只收實際存在的目錄。"""
     (tmp_path / "assets" / "Font7").mkdir(parents=True)
-    (tmp_path / "assets" / "Font8.txt").write_text("")
+    (tmp_path / "assets" / "Font8.txt").write_text("", encoding="utf-8")
     monkeypatch.setattr(machine, "_table", lambda: {"fonts": {"linux": [f"{tmp_path}/assets/Font*"]}})
     assert machine.font_dirs("linux", {}, tmp_path) == [tmp_path / "assets" / "Font7"]

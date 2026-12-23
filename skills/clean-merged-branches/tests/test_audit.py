@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -10,7 +11,7 @@ from pathlib import Path
 
 import audit
 import pytest
-from conftest import SCRIPTS, Repo
+from conftest import SCRIPTS, SYSTEM_PATH, Repo
 
 
 @pytest.fixture
@@ -187,7 +188,7 @@ def gh_repo(repo: Repo, prs, run, fake_bin, monkeypatch: pytest.MonkeyPatch):
     """一支 squash 合併的分支，PR 改由假的 gh 回答；回傳 (repo, merge, head)。"""
     merge, head = landed(repo, prs, "feat/x", number=9)
     monkeypatch.delenv("PR_QUERY")
-    monkeypatch.setenv("PATH", f"{fake_bin('noop', '').parent}:/usr/bin:/bin")
+    monkeypatch.setenv("PATH", f"{fake_bin('noop', '').parent}{os.pathsep}{SYSTEM_PATH}")
     return repo, merge, head
 
 
@@ -220,13 +221,16 @@ def test_gh_failure_is_not_a_missing_pr(gh_repo, run, fake_bin, script: str, rea
 def test_stops_before_asking_when_not_github(gh_repo, run, fake_bin, tmp_path: Path) -> None:
     fake_bin("gh", f'echo "$*" >> "{tmp_path}/calls"\necho "none of the git remotes point to a known GitHub host" >&2; exit 1')
     assert "只支援 GitHub" in run(ok=False)
-    assert "pr list" not in (tmp_path / "calls").read_text()
+    assert "pr list" not in (tmp_path / "calls").read_text(encoding="utf-8")
 
 
 def test_gh_not_installed(gh_repo, run, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    only_git = tmp_path / "only-git"  # 系統目錄裡可能也有 gh
-    only_git.mkdir()
-    (only_git / "git").symlink_to(shutil.which("git"))
+    if os.name == "nt":  # Git 的 cmd 目錄只有 git；symlink 需要額外權限
+        only_git = Path(shutil.which("git")).parent
+    else:
+        only_git = tmp_path / "only-git"  # 系統目錄裡可能也有 gh
+        only_git.mkdir()
+        (only_git / "git").symlink_to(shutil.which("git"))
     monkeypatch.setenv("PATH", str(only_git))
     assert "找不到 gh" in run(ok=False)
 
@@ -246,7 +250,7 @@ def test_text_report_and_help_run_as_a_script(repo: Repo, prs, tmp_path: Path) -
     landed(repo, prs, "feat/x")
     repo.git("worktree", "add", "-q", str(tmp_path / "wt"), "feat/x")
     cmd = ["uv", "run", "--quiet", "--no-project", str(SCRIPTS / "audit.py")]
-    text = subprocess.run([*cmd, str(repo.path), str(tmp_path / "out")], capture_output=True, text=True)
+    text = subprocess.run([*cmd, str(repo.path), str(tmp_path / "out")], capture_output=True, encoding="utf-8")
     assert text.returncode == 0, text.stderr
     assert "feat/x" in text.stdout and "沒有佔用訊號" in text.stdout and "plan.sh" in text.stdout
-    assert "DEFAULT_BRANCH" in subprocess.run([*cmd, "--help"], capture_output=True, text=True, check=True).stdout
+    assert "DEFAULT_BRANCH" in subprocess.run([*cmd, "--help"], capture_output=True, encoding="utf-8", check=True).stdout

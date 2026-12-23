@@ -23,7 +23,6 @@ LIMIT = 30
 
 
 def main() -> int:
-    hr.utf8_stdio()
     parser = argparse.ArgumentParser(description="收尾或提交時檢查文件索引、連結與已採用的決策")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--stop", action="store_true", help="收尾事件：工作樹改過文件目錄或索引時才檢查（預設）")

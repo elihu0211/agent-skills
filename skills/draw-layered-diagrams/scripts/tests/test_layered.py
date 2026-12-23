@@ -97,7 +97,7 @@ def _repo(tmp_path):
 def test_directory_finds_specs_including_broken_ones(capsys, tmp_path):
     repo = _repo(tmp_path)
     rc, records, _ = run_draw(capsys, "--check", "--json", repo)
-    got = {str(Path(r["spec"]).relative_to(repo)): r["ok"] for r in records}
+    got = {Path(r["spec"]).relative_to(repo).as_posix(): r["ok"] for r in records}
     assert rc == 1
     assert got == {"docs/ok.yml": True, "docs/sub/ok-too.yaml": True, "docs/sub/bad.yml": False, "docs/broken.yml": False}
     (repo / "docs" / "sub" / "bad.yml").unlink()

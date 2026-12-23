@@ -98,7 +98,7 @@ def test_runs_as_a_script(tmp_path: Path, adapter: str, payload: dict | None, co
     """以宿主的方式起 hook：uv 執行、JSON 走 stdin（plain 用 --command）。"""
     cmd = ["uv", "run", "--quiet", "--no-project", str(SCRIPTS / "hook.py"), "--guard", "--adapter", adapter]
     cmd += ["--command", "git branch -D x"] if payload is None else []
-    r = subprocess.run(cmd, input=json.dumps(payload) if payload else "", capture_output=True, text=True, cwd=tmp_path)
+    r = subprocess.run(cmd, input=json.dumps(payload) if payload else "", capture_output=True, encoding="utf-8", cwd=tmp_path)
     assert r.returncode == code, r.stderr
     assert expected in r.stdout + r.stderr
 
@@ -158,7 +158,7 @@ def test_session_end_keeps_other_sessions(tree: Path, send) -> None:
     send("--session-start", {"session_id": "a", "cwd": str(tree)})
     assert len(send("--session-start", {"session_id": "b", "cwd": str(tree)})) == 2
     (left,) = send("--session-end", {"session_id": "a", "cwd": str(tree)})
-    assert json.loads(left.read_text())["session_id"] == "b"
+    assert json.loads(left.read_text(encoding="utf-8"))["session_id"] == "b"
     expire(left)
     assert send("--session-end", {"session_id": "c", "cwd": str(tree)}) == []  # 順手清掉過期的
 

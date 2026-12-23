@@ -10,7 +10,9 @@
 
 from __future__ import annotations
 
+import ast
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -60,6 +62,8 @@ README_SUMMARY_MAX = 80
 REFERENCE_TOC_LINES = 100
 EVALS_MIN = 3
 CASE_KEYS = {"id", "query", "expected_behavior", "setup", "trigger"}
+# 英文版 Windows 的管線是 cp1252；用它跑冒煙測試，Linux 上也抓得到漏切 UTF-8 的入口
+LEGACY_STDIO = {"PYTHONIOENCODING": "cp1252", "PYTHONUTF8": "0"}
 TEXT_SUFFIXES = {".md", ".py", ".sh", ".yml", ".yaml", ".json", ".toml", ".lua", ".tex"}
 README = ROOT / "README.md"
 # 給人複製的指令：寫著 repo 名稱，但名稱以 scripts/_repo.py 的宣告為準
@@ -182,6 +186,7 @@ def _run_help(script: Path, cwd: Path) -> subprocess.CompletedProcess[str]:
         text=True,
         encoding="utf-8",
         errors="replace",
+        env={**os.environ, **LEGACY_STDIO},
     )
 
 
@@ -323,8 +328,25 @@ def check_generated() -> None:
         errors.append(f"{rel(dst)}: 與來源 {src} 不一致（執行 uv run scripts/sync.py）")
 
 
+def check_subprocess_encoding() -> None:
+    """文字模式的子行程要寫明編碼：省略時跟著地區設定走（cp1252、cp950），中文會解不開。
+
+    讀寫檔案的部分由 CI 的 ruff PLW1514 查。
+    """
+    for path in sorted(p for top in ("lib", "scripts", "skills") for p in (ROOT / top).rglob("*.py")):
+        if any(part.startswith(".") or part == "node_modules" for part in path.relative_to(ROOT).parts):
+            continue
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if not (isinstance(node, ast.Call) and ast.unparse(node.func).startswith("subprocess.")):
+                continue
+            keys = {k.arg for k in node.keywords}
+            if keys & {"text", "universal_newlines"} and "encoding" not in keys:
+                errors.append(f"{rel(path)}:{node.lineno}: subprocess 開了文字模式卻沒指定 encoding")
+
+
 def main() -> int:
     utf8_stdio()
+    check_subprocess_encoding()
     skills = skill_dirs()
     for skill in skills:
         try:

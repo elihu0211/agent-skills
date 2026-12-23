@@ -10,6 +10,9 @@ python3 hook.py --help >/dev/null
 
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
+case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) TMP="$(cygpath -m "$TMP")" ;; esac
+# Windows 的 python3 可能是只會開 Microsoft Store 的空殼
+python3 -c '' >/dev/null 2>&1 || python3() { uv run --quiet --no-project python "$@"; }
 
 # 1. 合法：kebab-case、工具規定名稱、語言原始碼、`_` 開頭的工具標記、多段副檔名、
 #    結尾以外的 copy／old、目錄 final/、`.` 開頭目錄裡的工具設定、vendored 的 _extensions/
@@ -33,7 +36,7 @@ mkdir -p "$TMP/fixtures"
 touch "$TMP/fixtures/Bad Name Final.txt"
 
 OUT_OK=$(python3 lint_names.py --json --root "$TMP" "$TMP")
-python3 - "$OUT_OK" <<'PY'
+python3 -X utf8 - "$OUT_OK" <<'PY'
 import json, sys
 d = json.loads(sys.argv[1])
 assert d["ok"] is True and d["count"] == 0, d
@@ -54,7 +57,7 @@ OUT_BAD=$(python3 lint_names.py --json --limit 1 --root "$TMP" reports 2>/dev/nu
 TEXT_BAD=$(python3 lint_names.py --limit 1 --root "$TMP" reports 2>/dev/null)
 set -e
 [ "$RC_BAD" -eq 1 ]
-python3 - "$OUT_BAD" <<'PY'
+python3 -X utf8 - "$OUT_BAD" <<'PY'
 import json, sys
 d = json.loads(sys.argv[1])
 got = {(f["rule"], f["file"]) for f in d["findings"]}
@@ -79,7 +82,7 @@ grep -q "另有" <<<"$TEXT_BAD"
 grep -q "^FAIL：" <<<"$TEXT_BAD"
 
 # 3. 純函式：Windows 保留字元、大小寫撞名（不分大小寫的檔案系統建不出兩個檔，改用不存在的路徑測）
-python3 - "$TMP" <<'PY'
+python3 -X utf8 - "$TMP" <<'PY'
 import sys
 from pathlib import Path
 sys.path.insert(0, ".")
@@ -131,9 +134,11 @@ OUT_DOTDIR=$(python3 lint_names.py --root "$TMP" .github)
 grep -q "檢查 0 個檔案" <<<"$OUT_DOTDIR"
 
 # ignore_globs 跨平台區分大小寫
-mkdir -p "$TMP/FIXTURES" && touch "$TMP/FIXTURES/Bad Upper.txt"
+# 另開一個根目錄：不分大小寫的檔案系統上，FIXTURES 和前面的 fixtures 是同一個目錄
+mkdir -p "$TMP/case/.agents" "$TMP/case/FIXTURES" && touch "$TMP/case/FIXTURES/Bad Upper.txt"
+cp "$TMP/.agents/name-files.json" "$TMP/case/.agents/"
 set +e
-python3 lint_names.py --root "$TMP" FIXTURES >/dev/null 2>&1; RC_CASE=$?
+python3 lint_names.py --root "$TMP/case" FIXTURES >/dev/null 2>&1; RC_CASE=$?
 set -e
 [ "$RC_CASE" -eq 1 ]
 
@@ -157,7 +162,7 @@ python3 lint_names.py --root "$L" my_package/py.typed >/dev/null
 # 沒放原始碼的目錄、非 snake_case 的原始碼目錄照樣報
 mkdir -p "$L/my_notes" "$L/MyPackage" && touch "$L/my_notes/a.md" "$L/MyPackage/mod.py"
 OUT_LANG=$(python3 lint_names.py --json --root "$L" || true)
-python3 - "$OUT_LANG" <<'PY'
+python3 -X utf8 - "$OUT_LANG" <<'PY'
 import json, sys
 got = {(f["rule"], f["file"]) for f in json.loads(sys.argv[1])["findings"]}
 assert got == {("not-kebab-case", "my_notes"), ("not-kebab-case", "MyPackage")}, got
@@ -178,7 +183,7 @@ python3 lint_names.py --root "$N" >/dev/null
 touch "$N/README.中文.md" "$N/Dockerfile.My_Env" "$N/Query.graphqls"
 names() {
   python3 lint_names.py --json --root "$N" |
-    python3 -c 'import json,sys; print(sorted((f["rule"], f["file"]) for f in json.load(sys.stdin)["findings"]))' || true
+    python3 -X utf8 -c 'import json,sys; print(sorted((f["rule"], f["file"]) for f in json.load(sys.stdin)["findings"]))' || true
 }
 [ "$(names)" = "[('non-ascii', 'README.中文.md'), ('not-kebab-case', 'Dockerfile.My_Env'), ('not-kebab-case', 'Query.graphqls')]" ]
 # 專案追加的語言副檔名：命名照語言慣例，可攜規則照查；少了開頭的點是用法錯誤

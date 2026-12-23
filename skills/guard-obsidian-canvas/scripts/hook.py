@@ -45,7 +45,6 @@ def _check_paths(ctx: hr.HookContext, paths: list[Path], *, check_files: bool, g
 
 
 def main(argv: list[str] | None = None) -> int:
-    hr.utf8_stdio()
     ap = argparse.ArgumentParser(description="跨宿主 Obsidian Canvas 版面檢查 Hook（PostToolUse / Stop）")
     ap.add_argument("--stop", action="store_true", help="Stop 事件：檢查工作樹改過的 .canvas")
     ap.add_argument("--no-file-check", action="store_true", help="略過 missing-file 檢查")

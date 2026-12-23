@@ -14,7 +14,7 @@ from conftest import SCRIPTS, git, write
 def hook(mode: str, adapter: str, payload: object, cwd: Path) -> subprocess.CompletedProcess[str]:
     cmd = ["uv", "run", "--quiet", "--no-project", str(SCRIPTS / "hook.py"), mode, "--adapter", adapter]
     text = payload if isinstance(payload, str) else json.dumps(payload)
-    return subprocess.run(cmd, cwd=cwd, input=text, capture_output=True, text=True)
+    return subprocess.run(cmd, cwd=cwd, input=text, capture_output=True, encoding="utf-8")
 
 
 def write_event(root: Path, tool: str, file: str, content: str | None = None) -> dict[str, object]:
@@ -71,7 +71,7 @@ def test_stop_checks_links(project: Path, root: Path) -> None:
     assert '"decision": "deny"' in hook("--stop", "gemini", stop, project).stdout
     link = project / ".claude/skills/beta"
     link.parent.mkdir(parents=True)
-    link.symlink_to("../../.agents/skills/beta")
+    link.symlink_to(Path("../../.agents/skills/beta"))
     # 全域接線時每個專案都會跑到：沒有技能的專案也要安靜
     for quiet in (project, root):
         done = hook("--stop", "claude", {**stop, "cwd": str(quiet)}, quiet)
@@ -89,7 +89,7 @@ def clone(root: Path) -> Path:
     write(seed / "skills-lock.json", '{"skills": {"demo": {"source": "acme/skills"}}}')
     write(seed / ".agents/skills/demo/SKILL.md", "v1\n")
     (seed / ".claude/skills").mkdir(parents=True)
-    (seed / ".claude/skills/demo").symlink_to("../../.agents/skills/demo")
+    (seed / ".claude/skills/demo").symlink_to(Path("../../.agents/skills/demo"))
     git(seed, "add", "-A")
     git(seed, "commit", "-qm", "v1")
     git(root, "clone", "-q", "--bare", str(seed), "origin.git")

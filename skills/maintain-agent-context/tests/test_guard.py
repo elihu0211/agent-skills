@@ -10,7 +10,7 @@ from pathlib import Path
 
 import guard
 import pytest
-from conftest import SCRIPTS, SKILL, git, write
+from conftest import BASH, SCRIPTS, SKILL, git, write
 
 LOCK = json.dumps({"version": 2, "skills": {"demo-skill": {"source": "acme/agent-skills"}}})
 LOCKED = ".agents/skills/demo-skill/SKILL.md"
@@ -104,7 +104,7 @@ def linked(root: Path) -> Path:
     write(path / ".agents/skills/notes/README.md", "x")
     git(root, "init", "-q", str(path))
     (path / ".claude/skills").mkdir(parents=True)
-    (path / ".claude/skills/alpha").symlink_to("../../.agents/skills/alpha")
+    (path / ".claude/skills/alpha").symlink_to(Path("../../.agents/skills/alpha"))
     return path
 
 
@@ -122,9 +122,9 @@ def test_missing_and_dangling(linked: Path) -> None:
     (issue,) = guard.check_skill_links(linked)
     assert issue["code"] == "missing-skill-link"
     # 訊息裡的指令要能直接用
-    subprocess.run(["bash", "-c", re.search(r"`(mkdir [^`]+)`", issue["message"]).group(1)], cwd=linked, check=True)
+    subprocess.run([BASH, "-c", re.search(r"`(mkdir [^`]+)`", issue["message"]).group(1)], cwd=linked, check=True)
     assert link_codes(linked) == []
-    (linked / ".claude/skills/gone").symlink_to("../../.agents/skills/gone")
+    (linked / ".claude/skills/gone").symlink_to(Path("../../.agents/skills/gone"))
     assert link_codes(linked) == ["dangling-skill-link"]
 
 
@@ -140,7 +140,7 @@ def test_wrong_links(linked: Path) -> None:
 
 def test_whole_directory_link(linked: Path) -> None:
     shutil.rmtree(linked / ".claude/skills")
-    (linked / ".claude/skills").symlink_to("../.agents/skills")
+    (linked / ".claude/skills").symlink_to(Path("../.agents/skills"))
     assert link_codes(linked) == ["whole-skills-dir-link"]
 
 
@@ -162,7 +162,7 @@ def test_links_can_be_turned_off(linked: Path) -> None:
 
 def cli(root: Path, *args: str) -> subprocess.CompletedProcess[str]:
     cmd = ["uv", "run", "--quiet", "--no-project", str(SCRIPTS / "guard.py"), "--root", str(root), *args]
-    return subprocess.run(cmd, capture_output=True, text=True)
+    return subprocess.run(cmd, capture_output=True, encoding="utf-8")
 
 
 def test_cli(project: Path, linked: Path) -> None:
@@ -194,13 +194,13 @@ def test_documented_ci_commands(root: Path) -> None:
     shutil.copy2(SKILL / "SKILL.md", installed)
     link = project / ".claude/skills" / name
     link.parent.mkdir(parents=True)
-    link.symlink_to(f"../../.agents/skills/{name}")
+    link.symlink_to(Path(f"../../.agents/skills/{name}"))
     write(project / "AGENTS.md", "# Project\n")
     git(root, "init", "-q", str(project))
 
     def passes() -> bool:
         git(project, "add", "-A")
-        return subprocess.run(["bash", "-eo", "pipefail", "-c", block], cwd=project, capture_output=True).returncode == 0
+        return subprocess.run([BASH, "-eo", "pipefail", "-c", block], cwd=project, capture_output=True).returncode == 0
 
     assert passes()
     write(project / "CLAUDE.md", "# 規範\n")

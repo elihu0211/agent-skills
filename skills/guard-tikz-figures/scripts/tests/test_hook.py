@@ -47,4 +47,4 @@ def test_static_on_edit_blocks_static_rules(tmp_path):
 @needs_tex
 def test_overlaps_block_with_fix_guide():
     done = hook(FIXTURES / "rules.tex", "--limit", "3", "--", "--mode", "latex", "--no-cache")
-    assert done.returncode == 2 and "[node-overlap]" in done.stderr and "references/rules.md" in done.stderr
+    assert done.returncode == 2 and "[node-overlap]" in done.stderr and "references/rules.md" in done.stderr.replace("\\", "/")

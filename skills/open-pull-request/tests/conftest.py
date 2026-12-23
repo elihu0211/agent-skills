@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -21,7 +22,7 @@ _CLEARED = (
 
 
 def git(cwd: Path, *args: str) -> str:
-    r = subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True)
+    r = subprocess.run(["git", *args], cwd=cwd, capture_output=True, encoding="utf-8")
     assert r.returncode == 0, f"git {' '.join(args)}：{r.stderr}"
     return r.stdout.strip()
 
@@ -49,6 +50,33 @@ def repo(tmp_path: Path) -> Path:
     git(path, "remote", "set-head", "origin", "trunk")
     git(path, "switch", "-q", "-c", "feat/x")
     return path
+
+
+# PATH 上的 bash 在 Windows 可能是 WSL 的；用 Git 附的那一支。git.exe 在安裝目錄下的深度不一，往上找
+GIT_ROOT = next((p for p in Path(shutil.which("git")).parents if (p / "usr" / "bin").is_dir()), None)
+BASH = str(GIT_ROOT / "bin" / "bash.exe") if os.name == "nt" else "/bin/bash"
+
+#: `.cmd` 收到的參數重新逐一加引號再交給 bash：MSYS 對沒加引號的參數做 glob 與大括號展開
+#: （`{owner}` 會掉大括號，`.[]` 會讓它當掉）
+_QUOTED = '''import subprocess, sys
+def quoted(arg):
+    line = subprocess.list2cmdline([arg])
+    return line if line.startswith('"') else '"' + line + "\\\\" * (len(line) - len(line.rstrip("\\\\"))) + '"'
+sys.exit(subprocess.run(" ".join(map(quoted, sys.argv[1:]))).returncode)
+'''
+
+
+def executable(path: Path, script: str, interpreter: str) -> Path:
+    """寫一支假程式。Windows 不認 shebang，另外放一支 `.cmd` 交給直譯器跑。"""
+    path.write_text(script, encoding="utf-8", newline="\n")
+    path.chmod(0o755)
+    if os.name != "nt":
+        return path
+    launcher = path.with_name("_quoted.py")
+    launcher.write_text(_QUOTED, encoding="utf-8")
+    shim = path.with_name(f"{path.name}.cmd")
+    shim.write_text(f'@"{sys.executable}" "{launcher}" "{interpreter}" "{path}" %*\n', encoding="utf-8")
+    return shim
 
 
 class FakeGh:
@@ -86,13 +114,13 @@ def gh(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> FakeGh:
     folder = tmp_path / "bin"
     folder.mkdir()
     exe = folder / "gh"
-    exe.write_text(
-        f'#!/bin/bash\n(IFS=$\'\\x1f\'; printf "%s\\n" "$*") >> "{fake.log}"\n'
-        f'key="$1-$2"; key="${{key%%\\?*}}"; f="{fake.root}/${{key//\\//_}}"\n'
+    executable(
+        exe,
+        f'#!/bin/bash\n(IFS=$\'\\x1f\'; printf "%s\\n" "$*") >> "{fake.log.as_posix()}"\n'
+        f'key="$1-$2"; key="${{key%%\\?*}}"; f="{fake.root.as_posix()}/${{key//\\//_}}"\n'
         '[ -f "$f.err" ] && { cat "$f.err" >&2; exit 1; }\n[ -f "$f.out" ] || { echo "HTTP 404" >&2; exit 1; }\ncat "$f.out"\n',
-        encoding="utf-8",
+        BASH,
     )
-    exe.chmod(0o755)
     monkeypatch.setenv("PATH", f"{folder}{os.pathsep}{os.environ['PATH']}")
     fake.reply("repo view", {
         "nameWithOwner": "acme/demo", "defaultBranchRef": {"name": "trunk"}, "deleteBranchOnMerge": True,

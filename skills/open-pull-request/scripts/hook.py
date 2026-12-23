@@ -22,7 +22,7 @@ from collections.abc import Iterator
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from _hook_runtime import add_host_args, emit_deny, emit_pass, read_context, utf8_stdio  # noqa: E402
+from _hook_runtime import add_host_args, emit_deny, emit_pass, read_context  # noqa: E402
 from _git_forge import git_aliases, protected_pattern  # noqa: E402
 from _shell_cmd import PUSH_VALUES, Command, commands, has_option, split_options  # noqa: E402
 
@@ -51,7 +51,7 @@ _KEEPS_BRANCH = frozenset({"add", "stage", "rm", "mv", "status", "diff", "log", 
 
 def _git(cwd: Path, *args: str) -> str | None:
     try:
-        r = subprocess.run(["git", "-C", str(cwd), *args], capture_output=True, text=True, timeout=5)
+        r = subprocess.run(["git", "-C", str(cwd), *args], capture_output=True, encoding="utf-8", errors="replace", timeout=5)
     except (OSError, subprocess.TimeoutExpired):
         return None
     return r.stdout.strip() if r.returncode == 0 else None
@@ -190,7 +190,7 @@ def _directories(cmds: list[Command], cwd: Path) -> Iterator[tuple[Command, list
     """
     dirs = [cwd]
     for c in cmds:
-        if c.program in {"cd", "pushd"}:
+        if c.program.lower() in {"cd", "chdir", "pushd", "set-location", "push-location", "sl"}:
             target = next((a for a in c.args if not a.startswith("-")), None)
             if target and not set(target) & set("$`"):
                 dirs += [d for base in dirs if (d := base / os.path.expanduser(target)) not in dirs and d.is_dir()]
@@ -245,7 +245,6 @@ def detect_violation(cmd: str, cwd: Path, project_root: Path) -> str | None:
 
 
 def main() -> int:
-    utf8_stdio()
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--guard", action="store_true", required=True, help="PreToolUse 守衛（唯一的模式，必填）")
     add_host_args(parser, files=False, command=True)

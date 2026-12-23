@@ -38,7 +38,7 @@ def test_inspect(repo: Path, gh: FakeGh, run) -> None:
     git(repo, "push", "-q", "origin", "HEAD~1:refs/heads/tmp")
     other = git(repo, "commit-tree", "HEAD^{tree}", "-p", "trunk", "-m", "別人的 commit")
     git(repo, "push", "-q", "origin", f"{other}:refs/heads/trunk")
-    (repo / "note.md").write_text("x")
+    (repo / "note.md").write_text("x", encoding="utf-8")
     d = run("inspect")
     assert (d["branch"], d["default_branch"], d["base_ref"]) == ("feat/x", "trunk", "origin/trunk")
     assert len(d["commits_ahead"]) == 1 and d["commits_behind"] == 1  # 先 fetch，才看得到遠端的新 commit
@@ -64,7 +64,7 @@ def test_base_repo_remote_in_a_fork(repo: Path, gh: FakeGh, run, tmp_path: Path)
 def test_templates(repo: Path, gh: FakeGh, run) -> None:
     for name in (".github/Pull_Request_Template.md", ".github/PULL_REQUEST_TEMPLATE/bug.md", "docs/pull_request_template.md"):
         (repo / name).parent.mkdir(parents=True, exist_ok=True)
-        (repo / name).write_text("## 摘要\n")
+        (repo / name).write_text("## 摘要\n", encoding="utf-8")
     assert run("inspect")["templates"] == [  # 實際檔名，不分大小寫的檔案系統上也只列一次
         ".github/PULL_REQUEST_TEMPLATE/bug.md", ".github/Pull_Request_Template.md", "docs/pull_request_template.md",
     ]  # fmt: skip
@@ -96,10 +96,8 @@ def test_not_github(repo: Path, gh: FakeGh, run) -> None:
 
 @pytest.mark.parametrize("args", [("inspect",), ("status", "--id", "42"), ("create", "--title", "t")])
 def test_gh_not_installed(repo: Path, run, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, args: tuple[str, ...]) -> None:
-    only_git = tmp_path / "only-git"  # 系統目錄裡可能也有 gh
-    only_git.mkdir()
-    (only_git / "git").symlink_to(shutil.which("git"))
-    monkeypatch.setenv("PATH", str(only_git))
+    real = shutil.which
+    monkeypatch.setattr(shutil, "which", lambda name, *a, **k: None if name == "gh" else real(name, *a, **k))
     assert "找不到 gh" in run(*args, ok=False)
 
 
@@ -109,7 +107,7 @@ def test_gh_not_installed(repo: Path, run, tmp_path: Path, monkeypatch: pytest.M
 def test_create(repo: Path, gh: FakeGh, run, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     body = tmp_path.resolve() / "elsewhere" / "body.md"
     body.parent.mkdir()
-    body.write_text("內文\n")
+    body.write_text("內文\n", encoding="utf-8")
     monkeypatch.chdir(body.parent)  # 相對路徑以下指令的位置解讀，不是 repo 根
     assert run("create", "--title", "feat: x", "--body-file", "body.md", "--draft")["url"].endswith("/42")
     assert gh.sent("pr", "create") == [
@@ -219,6 +217,6 @@ def test_status_without_checks(repo: Path, gh: FakeGh, run) -> None:
 
 def test_runs_as_a_script(repo: Path, gh: FakeGh) -> None:
     cmd = ["uv", "run", "--quiet", "--no-project", str(SCRIPTS / "pr.py")]
-    out = subprocess.run([*cmd, "status", "--repo", str(repo)], capture_output=True, text=True, check=True).stdout
+    out = subprocess.run([*cmd, "status", "--repo", str(repo)], capture_output=True, encoding="utf-8", check=True).stdout
     assert "pipeline_status: pass\n" in out and "merge_commit_sha: -\n" in out and "failed_jobs: （沒有）\n" in out
-    assert "auto-merge" in subprocess.run([*cmd, "--help"], capture_output=True, text=True, check=True).stdout
+    assert "auto-merge" in subprocess.run([*cmd, "--help"], capture_output=True, encoding="utf-8", check=True).stdout

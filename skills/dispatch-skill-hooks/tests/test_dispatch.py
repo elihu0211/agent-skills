@@ -64,7 +64,7 @@ def load_switches(root: Path) -> dict:
 
 
 UV_DIRS = {
-    key: subprocess.run(["uv", sub, "dir"], capture_output=True, text=True, check=True).stdout.strip()
+    key: subprocess.run(["uv", sub, "dir"], capture_output=True, encoding="utf-8", check=True).stdout.strip()
     for key, sub in (("UV_CACHE_DIR", "cache"), ("UV_PYTHON_INSTALL_DIR", "python"))
 }
 
@@ -302,12 +302,13 @@ def test_host_option_adds_one_host(project):
     assert (project / f".grok/hooks/{NAME}.json").is_file() and not (project / ".gemini").exists()
 
 
+@pytest.mark.skipif(shutil.which("sh") is None, reason="沒有 sh（Windows 要有 Git Bash）")
 def test_installed_command_runs_as_written(project):
     call(project, "--install", "--host", "claude")
     command = next(c for c in commands(project / ".claude/settings.json") if "post_tool" in c)
     env = {**os.environ, "CLAUDE_PROJECT_DIR": str(project)}
     done = subprocess.run(
-        ["sh", "-c", command], input=json.dumps(edit(project, "bad.yml")), env=env, cwd="/", capture_output=True, text=True, check=False
+        ["sh", "-c", command], input=json.dumps(edit(project, "bad.yml")), env=env, cwd="/", capture_output=True, encoding="utf-8", check=False
     )
     assert done.returncode == 2 and "alpha 不合格" in done.stderr
 

@@ -4,14 +4,13 @@ from __future__ import annotations
 
 import json
 import os
-import pty
 import shutil
 import subprocess
 from pathlib import Path
 
 import pytest
 import update_skills
-from conftest import SCRIPTS, git, write
+from conftest import BASH, SCRIPTS, executable, git, write
 
 SKILL = "pkg/.agents/skills/demo"  # 技能專案在 repo 的子目錄
 LOCK = "pkg/skills-lock.json"
@@ -49,7 +48,7 @@ class World:
     def land(self, message: str = "squashed") -> None:
         """另一個 clone 用自己的 commit 併入同樣內容（等同 squash 併入）。"""
         git(self.other, "pull", "-q")
-        subprocess.run(["bash", "-c", UPDATE], cwd=self.other / "pkg", check=True)
+        subprocess.run([BASH, "-c", UPDATE], cwd=self.other / "pkg", check=True)
         self.push(self.other, message)
 
     def run(self, *args: str, answer: str | None = None) -> int:
@@ -110,13 +109,13 @@ class World:
         """裝上假的 worktrunk：樹建在它自己設定的 `trees/` 下。回傳那個目錄。"""
         trees = self.primary.parent / "trees"
         for name in ("wt", "git-wt"):
-            write(self.primary.parent / "bin" / name, f"""#!/bin/bash
+            executable(self.primary.parent / "bin" / name, f"""#!/bin/bash
 [ "$1" = --version ] && {{ echo "wt v0.0.0"; exit 0; }}
 primary=$2 branch=$5 base=$7
-path="{trees}/$(basename "$primary").${{branch//\\//-}}-wt"
+path="{trees.as_posix()}/$(basename "$primary").${{branch//\\//-}}-wt"
 git -C "$primary" worktree add -q --no-track -b "$branch" "$path" "$base" >&2 || exit 1
 printf '{{"path": "%s"}}\\n' "$path"
-""").chmod(0o755)  # fmt: skip
+""")  # fmt: skip
         self._patch.setattr(update_skills, "worktrunk", real, raising=False)
         return trees
 
@@ -134,29 +133,29 @@ def world(root: Path, monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixt
     monkeypatch.setattr(update_skills, "MERGE_POLL", 0)
     monkeypatch.setattr(update_skills, "MERGE_TIMEOUT", 0)
     monkeypatch.setattr(update_skills, "CHECKS_GRACE", 0)
-    write(root / "bin" / "gh", f"""#!/bin/bash
-cd "{w.gh}" 2>/dev/null && [ -f rules ] || {{ echo "not logged in" >&2; exit 1; }}
+    executable(root / "bin" / "gh", f"""#!/bin/bash
+cd "{w.gh.as_posix()}" 2>/dev/null && [ -f rules ] || {{ echo "not logged in" >&2; exit 1; }}
 case "$1 $2" in
   "api "*/rules/branches/trunk*) cat rules ;;
   "pr list") case "$*" in *"--state merged"*) cat merged 2>/dev/null; true ;; *) [ ! -f pr ] || cat pr ;; esac ;;
   "pr create") printf '%s\\n' "$*" > created; echo {PR_URL} | tee pr ;;
   "pr view")
     [ -f view ] || exit 1
-    head=$(git -C "{w.origin}" for-each-ref --format='%(objectname)' 'refs/heads/chore/*')
+    head=$(git -C "{w.origin.as_posix()}" for-each-ref --format='%(objectname)' 'refs/heads/chore/*')
     sed "s/^{{/{{\\"headRefOid\\": \\"$head\\", /" view ;;
   "pr merge")
     printf '%s\\n' "$*" > merge-args
-    cd "{w.origin}"
+    cd "{w.origin.as_posix()}"
     head=$(git for-each-ref --format='%(objectname)' 'refs/heads/chore/*')
     new=$(git -c user.name=gh -c user.email=gh@example.test commit-tree "$head^{{tree}}" -p trunk -m squash)
     git update-ref refs/heads/trunk "$new"
-    echo "$head" > "{w.gh}/merged"
-    rm "{w.gh}/pr"
-    sed 's/"OPEN"/"MERGED"/' "{w.gh}/view" > "{w.gh}/v" && mv "{w.gh}/v" "{w.gh}/view" ;;
+    echo "$head" > "{w.gh.as_posix()}/merged"
+    rm "{w.gh.as_posix()}/pr"
+    sed 's/"OPEN"/"MERGED"/' "{w.gh.as_posix()}/view" > "{w.gh.as_posix()}/v" && mv "{w.gh.as_posix()}/v" "{w.gh.as_posix()}/view" ;;
   "repo view") cat repo 2>/dev/null || echo '{{}}' ;;
   *) exit 1 ;;
 esac
-""").chmod(0o755)  # fmt: skip
+""")  # fmt: skip
     return w
 
 
@@ -167,14 +166,14 @@ def test_start_then_finish(world: World) -> None:
     before = git(world.origin, "rev-parse", "trunk")
     assert world.start() == 0
     assert not git(world.primary, "status", "--porcelain")
-    assert (world.tree / SKILL / "SKILL.md").read_text() == "v2\n"
+    assert (world.tree / SKILL / "SKILL.md").read_text(encoding="utf-8") == "v2\n"
     assert git(world.origin, "rev-parse", "trunk") == before
 
     assert world.run("finish") == 1 and world.tree.is_dir()
     assert world.start() == 1 and world.tree.is_dir()  # 不疊第二份
     for command in (
-        f"git -C {world.tree} diff ", f"git -C {world.tree} push origin HEAD:trunk", "finish",
-        f"git worktree remove --force {world.tree}", "git branch -D chore/skills-update-",
+        f"git -C {world.tree.as_posix()} diff ", f"git -C {world.tree.as_posix()} push origin HEAD:trunk", "finish",
+        f"git worktree remove --force {world.tree.as_posix()}", "git branch -D chore/skills-update-",
     ):  # fmt: skip
         assert command in world.output
 
@@ -187,7 +186,7 @@ def test_worktrunk_decides_where_the_update_tree_goes(world: World) -> None:
     trees = world.worktrunk(REAL_WORKTRUNK)
     assert world.start() == 0
     (tree,) = trees.iterdir()
-    assert (tree / SKILL / "SKILL.md").read_text() == "v2\n"
+    assert (tree / SKILL / "SKILL.md").read_text(encoding="utf-8") == "v2\n"
     assert not list(world.primary.parent.glob("primary.skills-update-*"))
     assert world.start() == 1 and len(list(trees.iterdir())) == 1  # 認得出來，不疊第二份
 
@@ -233,7 +232,7 @@ def test_deleted_but_locked_tree_says_how_to_unlock(world: World) -> None:
     git(world.primary, "worktree", "lock", str(tree))
     shutil.rmtree(tree)
     assert world.run("finish") == 2
-    assert f"worktree unlock {tree}" in world.output and "Errno" not in world.output
+    assert f"worktree unlock {tree.as_posix()}" in world.output and "Errno" not in world.output
 
 
 def test_squash_landing_is_recognised_after_later_edits(world: World) -> None:
@@ -268,7 +267,7 @@ def test_failed_update_leaves_nothing(world: World) -> None:
 
 
 def test_finish_unblocks_an_identical_manual_update(world: World) -> None:
-    subprocess.run(["bash", "-c", UPDATE], cwd=world.primary / "pkg", check=True)
+    subprocess.run([BASH, "-c", UPDATE], cwd=world.primary / "pkg", check=True)
     world.land()
     git(world.primary, "fetch", "-q")
     refused = subprocess.run(["git", "merge", "-q", "--ff-only", "origin/trunk"], cwd=world.primary, capture_output=True)
@@ -276,7 +275,7 @@ def test_finish_unblocks_an_identical_manual_update(world: World) -> None:
     write(world.primary / "README.md", "draft\n")
     assert world.run("finish") == 0
     assert git(world.primary, "status", "--porcelain") == "M README.md"  # 無關的改動留著
-    assert (world.primary / SKILL / "SKILL.md").read_text() == "v2\n"
+    assert (world.primary / SKILL / "SKILL.md").read_text(encoding="utf-8") == "v2\n"
 
 
 def test_finish_touches_nothing_when_anything_differs(world: World) -> None:
@@ -284,7 +283,7 @@ def test_finish_touches_nothing_when_anything_differs(world: World) -> None:
     write(world.primary / SKILL / "新 檔.md", "new\n")
     world.land()
     assert world.run("finish") == 1 and "SKILL.md" in world.output
-    assert (world.primary / SKILL / "SKILL.md").read_text() == "hand edit\n"
+    assert (world.primary / SKILL / "SKILL.md").read_text(encoding="utf-8") == "hand edit\n"
     assert (world.primary / SKILL / "新 檔.md").is_file() and (world.primary / SKILL / "old.md").is_file()
 
 
@@ -309,6 +308,7 @@ def test_yes_rebases_pushes_and_cleans_up(world: World) -> None:
 def test_one_pass_in_a_real_terminal(world: World) -> None:
     """在虛擬終端機裡跑真的提示：出現提示才回答。"""
     cmd = ["uv", "run", "--quiet", "--no-project", str(SCRIPTS / "update_skills.py"), "start", "--", "bash", "-c", UPDATE]
+    pty = pytest.importorskip("pty", reason="需要虛擬終端機（POSIX）", exc_type=ImportError)
     fd, terminal = pty.openpty()
     child = subprocess.Popen(cmd, cwd=world.primary / "pkg", stdin=terminal, stdout=terminal, stderr=terminal)
     os.close(terminal)
@@ -337,7 +337,7 @@ def test_pr_only_without_a_terminal(world: World, rule: str) -> None:
     world.github("deletion", rule)
     world.start()
     assert "只接受 PR" in world.output and "HEAD:trunk" not in world.output
-    assert f"cd {world.tree} && git push -u origin chore/skills-update-" in world.output  # gh 以目前目錄認 repo
+    assert f"cd {world.tree.as_posix()} && git push -u origin chore/skills-update-" in world.output  # gh 以目前目錄認 repo
     assert "gh pr create --base trunk --head chore/skills-update-" in world.output
 
 
@@ -349,7 +349,7 @@ def test_pr_flow(world: World) -> None:
     assert PR_URL in world.output and "合併後再跑 finish" in world.output
     assert git(world.origin, "rev-parse", "trunk") == before
     assert git(world.origin, "branch", "--list", "chore/skills-update-*")
-    assert (world.gh / "created").read_text().startswith("pr create --base trunk --head chore/skills-update-")
+    assert (world.gh / "created").read_text(encoding="utf-8").startswith("pr create --base trunk --head chore/skills-update-")
 
     assert world.run("finish", answer="y") == 1 and not world.asked  # PR 還開著：不再問、不重開
     assert PR_URL in world.output and world.tree.is_dir()
@@ -363,7 +363,7 @@ def test_pr_merges_once_checks_pass(world: World) -> None:
     world.github("pull_request", "required_status_checks")
     world.pull_request()
     assert world.start(answer="y") == 0 and world.tidy and world.published() == "v2"
-    args = (world.gh / "merge-args").read_text()
+    args = (world.gh / "merge-args").read_text(encoding="utf-8")
     assert args.startswith(f"pr merge {PR_URL} --squash --match-head-commit ")
 
 
@@ -372,7 +372,7 @@ def test_merge_method_follows_the_repo(world: World) -> None:
     world.pull_request()
     write(world.gh / "repo", json.dumps({"squashMergeAllowed": False, "mergeCommitAllowed": True}))
     assert world.start(answer="y") == 0
-    assert " --merge " in (world.gh / "merge-args").read_text()
+    assert " --merge " in (world.gh / "merge-args").read_text(encoding="utf-8")
 
 
 def check(**fields: str) -> dict:
@@ -512,10 +512,10 @@ def test_refreshes_a_stuck_update(gated: World) -> None:
 
     write(gated.tree / "wip.txt", "wip\n")
     gated.trusting(fixed)
-    assert skill.read_text() == "v2\n" and (gated.tree / "wip.txt").is_file()  # 有未提交的東西就不動
+    assert skill.read_text(encoding="utf-8") == "v2\n" and (gated.tree / "wip.txt").is_file()  # 有未提交的東西就不動
     (gated.tree / "wip.txt").unlink()
 
     assert gated.trusting("echo half > .agents/skills/demo/SKILL.md; exit 7") == 2
-    assert skill.read_text() == "v2\n" and not git(gated.tree, "status", "--porcelain")
+    assert skill.read_text(encoding="utf-8") == "v2\n" and not git(gated.tree, "status", "--porcelain")
 
     assert gated.trusting(fixed) == 0 and gated.tidy and gated.published() == "v3"

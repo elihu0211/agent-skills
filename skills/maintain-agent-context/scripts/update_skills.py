@@ -124,6 +124,11 @@ def update_worktrees(repo: Repo) -> list[tuple[Path, str]]:
     return found
 
 
+def quoted(path: Path) -> str:
+    """貼進指令用的路徑。Windows 也寫正斜線：Git Bash、PowerShell、cmd 都認得。"""
+    return shlex.quote(path.as_posix())
+
+
 def forget_missing_trees(repo: Repo) -> None:
     """目錄被手動刪掉的更新 worktree 只剩 git 登記，之後在裡面跑 git 會直接失敗：清掉登記，分支保留。"""
     for tree, branch in update_worktrees(repo):
@@ -132,7 +137,7 @@ def forget_missing_trees(repo: Repo) -> None:
         if not succeeds(repo.primary, "worktree", "remove", str(tree)):
             raise CannotRun(
                 f"更新 worktree 的目錄不在，登記也清不掉（可能被 lock 住）：{tree}\n"
-                f"  解鎖後再跑一次：git -C {shlex.quote(str(repo.primary))} worktree unlock {shlex.quote(str(tree))}"
+                f"  解鎖後再跑一次：git -C {quoted(repo.primary)} worktree unlock {quoted(tree)}"
             )
         print(f"更新 worktree 的目錄已經不在，清掉登記{f'（分支 {branch} 保留）' if branch else ''}：{tree}")
         if url := branch and pull_request_url(repo.primary, branch):
@@ -350,12 +355,12 @@ def open_pull_request(repo: Repo, tree: Path, branch: str, stat: str) -> str | N
 
 
 def discard_commands(tree: Path, branch: str) -> str:
-    return f"git worktree remove --force {shlex.quote(str(tree))} && git branch -D {branch}"
+    return f"git worktree remove --force {quoted(tree)} && git branch -D {branch}"
 
 
 def pending_message(repo: Repo, tree: Path, branch: str, by_pr: bool) -> str:
     """尚未併入的更新：給出審、併、收尾的具體指令，不要讓人只看到「尚未併入」就卡住。"""
-    base, where, target = fork_point(repo, tree)[:7], shlex.quote(str(tree)), repo.target
+    base, where, target = fork_point(repo, tree)[:7], quoted(tree), repo.target
     # gh 以目前目錄認 repo 與預設的 base...head 差異，所以整串要在更新 worktree 裡跑，不是使用者當下的目錄
     by_pull_request = (
         f"cd {where} && git push -u {target.remote} {branch} && gh pr create --base {target.name} --head {branch} --fill"

@@ -86,7 +86,7 @@ grep -q "bad.md:21: \[sequence-rect\]" "$TMP/bad.out"
 
 # 4. --json 輸出可解析、含預期規則且符合共用合約
 uv run "$SCRIPT" "$TMP/bad.md" --json >"$TMP/report.json" || true
-uv run python - "$TMP/report.json" <<'PY'
+uv run python -X utf8 - "$TMP/report.json" <<'PY'
 import json, sys
 data = json.loads(open(sys.argv[1], encoding="utf-8").read())
 rules = {i["rule"] for i in data["findings"]}
@@ -106,7 +106,7 @@ python3 "$SCRIPT" "$TMP/bad.md" --limit 1 >"$TMP/limit.out" || true
 python3 "$SCRIPT" "$TMP/bad.md" --limit 0 >"$TMP/all.out" || true
 [ "$(grep -c "bad.md:" "$TMP/all.out")" -gt 1 ]
 python3 "$SCRIPT" "$TMP/bad.md" --limit 1 --json >"$TMP/limit.json" || true
-python3 -c 'import json, sys; d = json.load(open(sys.argv[1], encoding="utf-8")); assert d["count"] == len(d["findings"]) > 1' "$TMP/limit.json"
+python3 -X utf8 -c 'import json, sys; d = json.load(open(sys.argv[1], encoding="utf-8")); assert d["count"] == len(d["findings"]) > 1' "$TMP/limit.json"
 
 # 5. 不存在的路徑是用法錯誤（結束碼 2）；SKIP_DIRS 只套用在給定目錄之下
 set +e

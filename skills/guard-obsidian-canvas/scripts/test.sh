@@ -73,7 +73,7 @@ rc=$?
 set -e
 [ "$rc" -eq 1 ] || { echo "FAIL: bad_geo should exit 1 ($rc)" >&2; exit 1; }
 
-python3 - "$TMP/bad_geo.json" <<'PY'
+python3 -X utf8 - "$TMP/bad_geo.json" <<'PY'
 import json, sys
 data = json.load(open(sys.argv[1], encoding="utf-8"))
 rules = {f["rule"] for f in data["findings"]}
@@ -97,7 +97,7 @@ print("All 9 non-json rules verified:", sorted(rules))
 PY
 
 # 3b. 幾何模型：SKILL.md〈怎麼畫才不會壓疊〉的間距都通過、再近到哪裡會擋下；標籤、選邊與縮放照 Obsidian 的畫法
-PYTHONDONTWRITEBYTECODE=1 python3 - "$DIR" "$TMP" <<'PY'
+PYTHONDONTWRITEBYTECODE=1 python3 -X utf8 - "$DIR" "$TMP" <<'PY'
 import json, re, sys
 from pathlib import Path
 
@@ -256,7 +256,7 @@ python3 "$SCRIPT" "$TMP/types.canvas" >"$TMP/types.out" || true
 
 # --no-file-check 應略過 missing-file
 python3 "$SCRIPT" "$TMP/vault/bad_geo.canvas" --no-file-check --json >"$TMP/nofc.json" || true
-python3 -c 'import json, sys; d = json.load(open(sys.argv[1], encoding="utf-8")); assert "missing-file" not in {f["rule"] for f in d["findings"]}' "$TMP/nofc.json"
+python3 -X utf8 -c 'import json, sys; d = json.load(open(sys.argv[1], encoding="utf-8")); assert "missing-file" not in {f["rule"] for f in d["findings"]}' "$TMP/nofc.json"
 
 # --limit 截斷文字輸出，--limit 0 顯示全部
 python3 "$SCRIPT" "$TMP/vault/bad_geo.canvas" --limit 1 >"$TMP/limit.out" || true
