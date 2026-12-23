@@ -8,7 +8,7 @@ description: "決定 agent 指示檔放哪裡並維護它們：專案規範放�
   修正 .agents/skills 下已安裝的技能（含錯字、skills-lock.json 登記的技能），\
   更新專案的已安裝技能（npx skills update），或技能更新後 git pull／快轉被本機變更擋住時。"
 license: MIT
-compatibility: 需要 uv（腳本只用 Python 3.11 以上的標準函式庫）；hook 的專案根退路與 update_skills.py 使用 git（2.31 以上）；選用 npx skills 管理已安裝技能（update_skills.py 預設呼叫它）；預設分支只接受 PR 的 repo 要 gh（已登入）才能由 update_skills.py 開 PR。
+compatibility: 需要 uv（腳本只用 Python 3.11 以上的標準函式庫）；hook 的專案根退路與 update_skills.py 使用 git（2.31 以上）；選用 npx skills 管理已安裝技能（update_skills.py 預設呼叫它）；預設分支只接受 PR 的 repo 要 gh（已登入）才能由 update_skills.py 開 PR 並併入。
 metadata:
   author: elihu0211
 ---
@@ -39,7 +39,7 @@ metadata:
 在 `skills-lock.json` 所在目錄執行（`<本技能>` 是本檔所在目錄）：
 
 1. `uv run <本技能>/scripts/update_skills.py start`：從最新的遠端預設分支開 worktree，更新並提交；主工作目錄不動。
-2. 把 diff 給使用者審，照輸出列的指令併入。遠端規則只接受 PR 時走 PR，否則可直推；PR 怎麼合併由該 repo 的 `AGENTS.md` 決定。使用者自己在終端機執行時，腳本會列出變更並詢問，回答 `y` 才推送或開 PR。
+2. 把 diff 給使用者審，照輸出列的指令併入。遠端規則只接受 PR 時走 PR，否則可直推；PR 怎麼合併由該 repo 的 `AGENTS.md` 決定。使用者自己在終端機執行時，腳本會列出變更並詢問，回答 `y` 才推送或開 PR。開出的 PR 由腳本等檢查全過後併入並收尾（不必再跑第 3 步）；併不了（檢查沒過、要 review、衝突、draft、逾時）就留著 PR 並印原因。已開著的更新 PR，下次在終端機執行（或 `--trust` 條件仍成立）時接著併入。
 3. `uv run <本技能>/scripts/update_skills.py finish`：移除併入完成的 worktree，主工作目錄快轉。
 
 - **上一份更新還沒併入**：`start` 不開第二份。那份 worktree 乾淨、沒有開著的 PR 時，在裡面接著更新；併不進去就印出審 diff、併入與捨棄的指令。
