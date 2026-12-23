@@ -2,8 +2,8 @@
 # audit-obsidian-vault 腳本測試（CI 以 skills/*/scripts/test.sh 執行）。
 set -euo pipefail
 cd "$(dirname "$0")"
-# 宿主帶入的專案根會蓋過測試給的 cwd
-unset CLAUDE_PROJECT_DIR CURSOR_PROJECT_DIR GEMINI_PROJECT_DIR
+# 宿主帶入的專案根會蓋過測試給的 cwd；變數名稱取自宿主清單（Windows 的 Python 輸出帶 CR）
+unset $(uv run --quiet --no-project python -c 'import _hook_runtime as hr; print(*hr.host_env())' | tr -d '\r')
 # Windows 的 uv 環境只有 python.exe；寫 python3 會掉到 PATH 上的 Microsoft Store 空殼
 uv run --with 'pyyaml>=6' python test_audit.py
 uv run audit.py --help > /dev/null

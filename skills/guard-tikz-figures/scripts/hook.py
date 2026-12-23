@@ -4,8 +4,8 @@
 # ///
 """跨宿主 Hook：被改的檔案是含 `tikzpicture` 的 `.qmd`／`.tex` 時跑 check.py，把壓疊清單交給 agent（宿主見 --adapter）。
 
-- PostToolUse（預設）：檢查被改動的檔案；加 `--static-on-edit` 時只跑讀原始碼的靜態規則（不啟動 TeX）。
-- Stop（`--stop`）：依 git 列出工作樹改過且含 `tikzpicture` 的 `.qmd`／`.tex` 執行完整量測檢查。
+- 編輯後（預設）：檢查被改動的檔案；加 `--static-on-edit` 時只跑讀原始碼的靜態規則（不啟動 TeX）。
+- 收尾（`--stop`）：依 git 列出工作樹改過且含 `tikzpicture` 的 `.qmd`／`.tex` 執行完整量測檢查。
 `--` 之後的參數原樣交給 `check.py`（例如 `-- --mode latex --preamble tex/preamble.tex --max-width 16cm`）。
 """
 
@@ -13,8 +13,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import shutil
-import subprocess
 import sys
 from pathlib import Path
 
@@ -25,46 +23,23 @@ from tikz_guard.source import has_tikz
 
 HERE = Path(__file__).resolve().parent
 RULES_DOC = HERE.parent / "references" / "rules.md"
+TIMEOUT = 540  # 秒；直接執行時的上限，由派發器執行時照宣告的時限
 
 
 def _run_check(
     targets: list[Path],
     limit: int,
-    timeout: int,
+    timeout: float,
     extra: list[str],
     *,
     static_only: bool = False,
     cwd: Path | None = None,
 ) -> tuple[int, dict, str]:
-    uv = shutil.which("uv")
-    if not uv:
-        return 2, {}, "找不到 uv（https://docs.astral.sh/uv/）"
-    cmd = [
-        uv,
-        "run",
-        "--quiet",
-        "--script",
-        str(HERE / "check.py"),
-        *map(str, targets),
-        "--json",
-        "--limit",
-        str(limit),
-        *(["--static-only"] if static_only else []),
-        *extra,
-    ]
-    try:
-        done = subprocess.run(
-            cmd,
-            cwd=cwd,
-            check=False,
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            timeout=timeout,
-        )
-    except subprocess.TimeoutExpired:
-        return 2, {}, f"檢查超過 {timeout} 秒"
+    static = ["--static-only"] if static_only else []
+    command = ["--script", HERE / "check.py", *targets, "--json", "--limit", str(limit), *static, *extra]
+    done = hr.run_uv(command, cwd=cwd, timeout=timeout)
+    if done.problem:
+        return 2, {}, done.problem
     try:
         report = json.loads(done.stdout.strip().splitlines()[-1]) if done.stdout.strip() else {}
         if not isinstance(report, dict):
@@ -79,7 +54,8 @@ def _handle(ctx: hr.HookContext, targets: list[Path], args: argparse.Namespace, 
         return hr.emit_pass(ctx)
     # 接宿主時 `--` 之後的相對路徑從專案根算（宿主的工作目錄可能在子目錄）；plain 模式照命令列的目前目錄
     cwd = ctx.project_root if ctx.adapter != "plain" and ctx.project_root.is_dir() else None
-    rc, report, stderr = _run_check(targets, args.limit, args.timeout, extra, static_only=static_only, cwd=cwd)
+    timeout = hr.budget(args.timeout, default=TIMEOUT)
+    rc, report, stderr = _run_check(targets, args.limit, timeout, extra, static_only=static_only, cwd=cwd)
     if rc == 0:
         warnings = report.get("warnings") or []
         figs = report.get("figures", len(targets))
@@ -109,13 +85,13 @@ def main(argv: list[str] | None = None) -> int:
         else (raw_argv, [])
     )
     ap = argparse.ArgumentParser(
-        description="跨宿主 TikZ 圖版面守門 Hook（PostToolUse / Stop）：含 tikzpicture 時檢查該檔或工作樹改動檔。",
+        description="跨宿主 TikZ 圖版面守門 Hook（編輯後／收尾）：含 tikzpicture 時檢查該檔或工作樹改動檔。",
         epilog="`--` 之後的參數原樣交給 check.py。",
     )
-    ap.add_argument("--stop", action="store_true", help="Stop 事件：依 git 檢查工作樹改過且含 tikzpicture 的 .qmd／.tex")
-    ap.add_argument("--static-on-edit", action="store_true", help="PostToolUse 只跑毫秒級靜態規則，完整 TeX 編譯留給 Stop")
+    ap.add_argument("--stop", action="store_true", help="收尾事件：依 git 檢查工作樹改過且含 tikzpicture 的 .qmd／.tex")
+    ap.add_argument("--static-on-edit", action="store_true", help="編輯後只跑毫秒級靜態規則，完整 TeX 編譯留給收尾")
     ap.add_argument("--limit", type=int, default=20, help="最多回饋幾個問題（預設 20）")
-    ap.add_argument("--timeout", type=int, default=540, help="檢查時限秒數（預設 540）")
+    ap.add_argument("--timeout", type=float, help=f"檢查時限秒數（預設照宣告的時限；直接執行時 {TIMEOUT}）")
     hr.add_host_args(ap)
     args = ap.parse_args(own)
 

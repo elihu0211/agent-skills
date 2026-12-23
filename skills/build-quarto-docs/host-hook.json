@@ -1,6 +1,6 @@
 {
   "hooks": [
-    { "event": "post_tool", "tool": "edit" },
-    { "event": "stop", "args": ["--stop"] }
+    { "event": "post_tool", "tool": "edit", "timeout_seconds": 60 },
+    { "event": "stop", "args": ["--stop"], "timeout_seconds": 60 }
   ]
 }

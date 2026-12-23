@@ -170,9 +170,9 @@ def detect_dangerous_command(cmd: str, cwd: Path) -> str | None:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     mode = parser.add_mutually_exclusive_group(required=True)
-    mode.add_argument("--session-start", action="store_true", help="SessionStart：登記目前 worktree 的租約")
-    mode.add_argument("--session-end", action="store_true", help="SessionEnd：刪除這個 session 的租約")
-    mode.add_argument("--guard", action="store_true", help="PreToolUse（shell 指令）：攔截強刪指令並更新租約心跳")
+    mode.add_argument("--session-start", action="store_true", help="工作階段開始：登記目前 worktree 的租約")
+    mode.add_argument("--session-end", action="store_true", help="工作階段結束：刪除這個 session 的租約")
+    mode.add_argument("--guard", action="store_true", help="執行 shell 指令前：攔截強刪指令並更新租約心跳")
     add_host_args(parser, files=False, command=True)
     args = parser.parse_args()
 

@@ -71,8 +71,8 @@ def _check_paths(
 
 
 def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(description="跨宿主 Mermaid 圖表檢查 Hook（PostToolUse / Stop）")
-    ap.add_argument("--stop", action="store_true", help="Stop 事件：檢查工作樹改過的 .md／.qmd")
+    ap = argparse.ArgumentParser(description="跨宿主 Mermaid 圖表檢查 Hook（編輯後／收尾）")
+    ap.add_argument("--stop", action="store_true", help="收尾事件：檢查工作樹改過的 .md／.qmd")
     add_layout_args(ap, note="；沒有 mmdc 就略過")
     ap.add_argument("--check-pele", metavar="版本|JS", help=pele.HELP)
     hr.add_host_args(ap)

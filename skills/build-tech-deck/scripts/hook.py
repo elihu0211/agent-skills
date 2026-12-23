@@ -5,8 +5,8 @@
 # ///
 """跨宿主 Hook：簡報規格一改就建置到暫存檔，跑規格驗證、版面溢出、零折行與白話命名檢查。
 
-- PostToolUse（預設）：檢查被編輯的簡報規格。
-- Stop（`--stop`）：依 git 列出工作樹裡改過的規格、品牌（`_brand.*`）、設定（`_quarto.*`／`_metadata.*`）
+- 編輯後（預設）：檢查被編輯的簡報規格。
+- 收尾（`--stop`）：依 git 列出工作樹裡改過的規格、品牌（`_brand.*`）、設定（`_quarto.*`／`_metadata.*`）
   逐份檢查；依賴指紋（見 `_dependency_stamp`）和上次通過時相同就不重跑。
 - plain（`--adapter plain --files 規格…`）：pre-commit 與命令列用，一次收多份規格，逐份檢查後一起回報。
 
@@ -24,7 +24,6 @@ import hashlib
 import json
 import os
 import re
-import subprocess
 import sys
 import tempfile
 import time
@@ -42,6 +41,7 @@ ENGINE = SKILL_DIR / "assets" / "deck-template"
 SKIP_DIRS = {"node_modules", "_output"}
 LIMIT = 40
 CACHE_MAX = 200
+TIMEOUT = 240  # 秒；直接執行時的上限，由派發器執行時照宣告的時限
 BRAND_NAMES = ("_brand.yml", "_brand.yaml")
 LAYER_NAMES = ("_quarto.yml", "_quarto.yaml", "_metadata.yml", "_metadata.yaml")
 
@@ -163,31 +163,10 @@ def check(spec: Path, root: Path, timeout: float) -> tuple[str, str]:
     with tempfile.TemporaryDirectory(prefix="deck-hook-") as tmp:
         out = Path(tmp) / "hook.pptx"
         # 內建引擎：--isolated 不在技能目錄建環境；專案環境：--frozen 照鎖定檔跑，不改寫專案的 uv.lock
-        cmd = ["uv", "run", "--quiet", "--isolated" if is_builtin else "--frozen"]
-        cmd += [
-            "--project",
-            str(proj),
-            "deckstyle",
-            "build",
-            str(spec),
-            "-o",
-            str(out),
-            "--json",
-        ]
-        try:
-            r = subprocess.run(
-                cmd,
-                check=False,
-                cwd=proj,
-                capture_output=True,
-                encoding="utf-8",
-                errors="replace",
-                timeout=max(1.0, timeout),
-            )
-        except FileNotFoundError:
-            return "env", "找不到 uv，簡報 hook 沒有檢查"
-        except subprocess.TimeoutExpired:
-            return "env", f"簡報建置超過 {timeout:.0f} 秒，hook 沒有檢查完：{spec.name}"
+        env = ["--isolated" if is_builtin else "--frozen", "--project", proj]
+        r = hr.run_uv([*env, "deckstyle", "build", spec, "-o", out, "--json"], cwd=proj, timeout=timeout)
+        if r.problem:
+            return "env", f"簡報 hook 沒有檢查完 {spec.name}：{r.problem}"
 
     if r.returncode == 0:
         try:
@@ -339,15 +318,16 @@ def stop(ctx: hr.HookContext, timeout: float) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(description="跨宿主簡報 Hook（PostToolUse / Stop）")
-    ap.add_argument("--stop", action="store_true", help="Stop 事件：檢查工作樹裡改過、還沒提交的規格")
-    ap.add_argument("--timeout", type=float, default=240, help="總檢查上限秒數（應小於宿主 hook timeout）")
+    ap = argparse.ArgumentParser(description="跨宿主簡報 Hook（編輯後／收尾）")
+    ap.add_argument("--stop", action="store_true", help="收尾事件：檢查工作樹裡改過、還沒提交的規格")
+    ap.add_argument("--timeout", type=float, help=f"總檢查上限秒數（預設照宣告的時限；直接執行時 {TIMEOUT}）")
     hr.add_host_args(ap)
     args = ap.parse_args(argv)
 
     event = "stop" if args.stop else "post_tool"
     ctx = hr.read_context(adapter=args.adapter, event=event, cli_files=args.files)
-    return stop(ctx, args.timeout) if args.stop else post_tool_use(ctx, args.timeout)
+    timeout = hr.budget(args.timeout, default=TIMEOUT)
+    return stop(ctx, timeout) if args.stop else post_tool_use(ctx, timeout)
 
 
 if __name__ == "__main__":

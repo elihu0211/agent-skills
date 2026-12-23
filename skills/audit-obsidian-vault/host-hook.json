@@ -1,5 +1,5 @@
 {
   "hooks": [
-    { "event": "stop", "args": ["--stop", "--strict"] }
+    { "event": "stop", "args": ["--stop", "--strict"], "timeout_seconds": 60 }
   ]
 }

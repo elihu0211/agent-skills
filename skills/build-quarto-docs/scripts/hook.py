@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import subprocess
 import sys
 from pathlib import Path
 
@@ -22,6 +21,7 @@ DOCLINT = Path(__file__).resolve().parent / "doclint.py"
 WATCH_SUFFIXES = frozenset({".qmd", ".md", ".bib"})
 WATCH_NAMES = frozenset({"_quarto.yml", "_quarto.yaml", "_metadata.yml", "_metadata.yaml", "_brand.yml", "_brand.yaml"})
 LIMIT = 30
+TIMEOUT = 60  # 秒；直接執行時的上限，由派發器執行時照宣告的時限
 
 
 def _is_doc_target(path: Path) -> bool:
@@ -29,22 +29,9 @@ def _is_doc_target(path: Path) -> bool:
 
 
 def _run_doclint(targets: list[Path], cwd: Path, timeout: float) -> tuple[int, list[dict], str]:
-    cmd = ["uv", "run", "--quiet", str(DOCLINT), "--stage", "source", "--json", *map(str, targets)]
-    try:
-        r = subprocess.run(
-            cmd,
-            cwd=cwd,
-            check=False,
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            timeout=timeout,
-        )
-    except FileNotFoundError:
-        return 2, [], "找不到 uv，build-quarto-docs hook 沒有檢查"
-    except subprocess.TimeoutExpired:
-        return 2, [], f"doclint 執行超過 {timeout:.0f} 秒逾時"
+    r = hr.run_uv([DOCLINT, "--stage", "source", "--json", *targets], cwd=cwd, timeout=timeout)
+    if r.problem:
+        return 2, [], f"doclint 沒有執行：{r.problem}"
 
     try:
         data = json.loads(r.stdout.strip() or "[]")
@@ -84,9 +71,9 @@ def _handle(ctx: hr.HookContext, targets: list[Path], timeout: float) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(description="跨宿主 Quarto 文件來源層 Hook（PostToolUse / Stop）")
-    ap.add_argument("--stop", action="store_true", help="Stop 事件：檢查工作樹改動過的庫")
-    ap.add_argument("--timeout", type=float, default=60, help="doclint 上限秒數")
+    ap = argparse.ArgumentParser(description="跨宿主 Quarto 文件來源層 Hook（編輯後／收尾）")
+    ap.add_argument("--stop", action="store_true", help="收尾事件：檢查工作樹改動過的庫")
+    ap.add_argument("--timeout", type=float, help=f"doclint 上限秒數（預設照宣告的時限；直接執行時 {TIMEOUT}）")
     hr.add_host_args(ap)
     args = ap.parse_args(argv)
 
@@ -94,15 +81,16 @@ def main(argv: list[str] | None = None) -> int:
     ctx = hr.read_context(adapter=args.adapter, event=event, cli_files=args.files)
     if ctx.stdin_error:
         return hr.emit_env(ctx, ctx.stdin_error)
+    timeout = hr.budget(args.timeout, default=TIMEOUT)
 
     if args.stop:
         changed = hr.git_changed_files(ctx.project_root)
         if changed is None:
             return hr.emit_env(ctx, "build-quarto-docs hook 無法執行 git status，略過收尾檢查")
         targets = [p for p in changed if _is_doc_target(p)]
-        return _handle(ctx, targets, args.timeout)
+        return _handle(ctx, targets, timeout)
 
-    return _handle(ctx, [t for t in ctx.files if t.is_dir() or _is_doc_target(t)], args.timeout)
+    return _handle(ctx, [t for t in ctx.files if t.is_dir() or _is_doc_target(t)], timeout)
 
 
 if __name__ == "__main__":

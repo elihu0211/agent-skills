@@ -85,7 +85,7 @@ uv run <技能目錄>/scripts/check.py FILE_OR_DIR... [--mode auto|quarto|latex]
 | `--stop` | 收尾事件：依 git 檢查工作樹裡改過、新增或未追蹤且含 `tikzpicture` 的 `.qmd`／`.tex` |
 | `--static-on-edit` | 編輯後只跑靜態規則（不啟動 TeX），完整的量測留給 `--stop` |
 | `--limit N` | 最多回饋幾個問題，預設 20 |
-| `--timeout SEC` | 整次檢查的秒數上限，預設 540；比宣告的時限短，逾時才以警告收場而不是被砍掉 |
+| `--timeout SEC` | 整次檢查的秒數上限。預設照 `host-hook.json` 宣告的時限（提早幾秒收工，逾時以警告收場而不是被砍掉），直接執行時 540；給了只能再縮短 |
 | `-- …` | 之後的參數原樣交給 `check.py`（例如 `-- --mode latex --preamble tex/preamble.tex --max-width 16cm`）。接宿主時相對路徑從專案根算，`plain` 模式從目前目錄算 |
 
 ## 接到建置、pre-push 與 CI

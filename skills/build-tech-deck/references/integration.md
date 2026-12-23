@@ -24,7 +24,7 @@
 
 接線交給 `dispatch-skill-hooks` 技能：裝進專案後，取得使用者同意再執行它的 `scripts/hook.py --install`，每個宿主的設定檔、事件名與輸出格式都由它處理。本技能要在哪些時機檢查，宣告在 [`../host-hook.json`](../host-hook.json)。徵求同意時一併說明 `facts` 函式會被執行（見上）。
 
-`--timeout` 是整次檢查的上限，預設 240 秒，比宣告的時限短：逾時由 hook 自己回報，不會被砍掉。
+整次檢查的上限照 `host-hook.json` 宣告的時限，hook 提早幾秒收工、自己回報逾時，不會被砍掉；直接執行（pre-commit、命令列）時是 240 秒。`--timeout` 只能再縮短。
 
 ## pre-commit 與 CI
 

@@ -36,7 +36,7 @@ def ctx(adapter: str, event: str, *, retry: bool = False) -> hr.HookContext:
 
 @pytest.fixture(autouse=True)
 def _no_host_env(monkeypatch: pytest.MonkeyPatch) -> None:
-    for var in ("CLAUDE_PROJECT_DIR", "CURSOR_PROJECT_DIR", "GEMINI_PROJECT_DIR", "CURSOR_VERSION", "GEMINI_CLI"):
+    for var in hr.host_env():
         monkeypatch.delenv(var, raising=False)
 
 
@@ -396,3 +396,55 @@ def test_antigravity_is_an_adapter_choice() -> None:
     parser = argparse.ArgumentParser()
     hr.add_host_args(parser)
     assert parser.parse_args(["--adapter", "antigravity"]).adapter == "antigravity"
+
+
+def test_host_env_lists_every_variable_the_host_list_declares() -> None:
+    declared = {h["project_dir"] for h in hr.hosts().values() if "project_dir" in h}
+    declared |= {name for h in hr.hosts().values() for name in h.get("env", [])}
+    assert set(hr.host_env()) == declared and len(hr.host_env()) == len(declared)
+
+
+def test_uv_is_the_one_that_started_us(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("UV", "/opt/tools/uv")
+    assert hr.uv() == "/opt/tools/uv"
+    monkeypatch.delenv("UV")
+    assert hr.uv() == "uv"
+
+
+@pytest.mark.parametrize(
+    ("left", "requested", "expected"),
+    [
+        (None, None, 240),  # 直接執行：技能自己的預設
+        (None, 30, 30),
+        (300, None, 300 - hr.GRACE),  # 派發器給的期限，留時間收尾
+        (300, 30, 30),  # 命令列只能再縮短
+        (300, 900, 300 - hr.GRACE),
+        (2, None, 1),  # 期限快到了也至少給 1 秒，逾時由檢查自己回報
+    ],
+)
+def test_budget_comes_from_the_dispatcher_deadline(monkeypatch, left, requested, expected) -> None:
+    monkeypatch.setattr(hr.time, "time", lambda: 1000.0)
+    monkeypatch.delenv(hr.DEADLINE_ENV, raising=False)
+    if left is not None:
+        monkeypatch.setenv(hr.DEADLINE_ENV, str(1000 + left))
+    assert hr.budget(requested, default=240) == expected
+
+
+def test_budget_ignores_a_deadline_it_cannot_read(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv(hr.DEADLINE_ENV, "soon")
+    assert hr.budget(default=60) == 60
+
+
+def test_run_uv_returns_output_as_utf8(tmp_path: Path) -> None:
+    script = tmp_path / "say.py"
+    script.write_text("import sys\nprint('通過')\nprint('警告', file=sys.stderr)\nsys.exit(3)\n", encoding="utf-8")
+    done = hr.run_uv(["--no-project", script], timeout=60, cwd=tmp_path)
+    assert (done.returncode, done.stdout.strip(), done.stderr.strip(), done.problem) == (3, "通過", "警告", None)
+
+
+def test_run_uv_reports_why_it_did_not_finish(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    script = tmp_path / "slow.py"
+    script.write_text("import time\ntime.sleep(30)\n", encoding="utf-8")
+    assert "超過 1 秒" in hr.run_uv(["--no-project", script], timeout=1).problem
+    monkeypatch.setenv("UV", str(tmp_path / "no-such-uv"))
+    assert "找不到 uv" in hr.run_uv(["--version"], timeout=5).problem

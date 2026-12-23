@@ -3,7 +3,7 @@
 # requires-python = ">=3.11"
 # dependencies = []
 # ///
-"""PreToolUse 守衛：擋下整批加入、`--no-verify`、直接提交或推上受保護分支，以及 PR 內文的未加引號 heredoc。
+"""執行 shell 指令前的守衛：擋下整批加入、`--no-verify`、直接提交或推上受保護分支，以及 PR 內文的未加引號 heredoc。
 
 受保護分支＝各遠端的預設分支（本機記錄的 `refs/remotes/<遠端>/HEAD`，守衛不連網），加上符合 `PROTECTED_BRANCHES_RE`
 的分支（預設值見 `_git_forge.py` 的 `DEFAULT_PROTECTED_RE`）。repo 允許直接推主幹時，在 `.agents/open-pull-request.json`
@@ -246,7 +246,7 @@ def detect_violation(cmd: str, cwd: Path, project_root: Path) -> str | None:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--guard", action="store_true", required=True, help="PreToolUse 守衛（唯一的模式，必填）")
+    parser.add_argument("--guard", action="store_true", required=True, help="執行指令前的守衛（唯一的模式，必填）")
     add_host_args(parser, files=False, command=True)
     args = parser.parse_args()
 

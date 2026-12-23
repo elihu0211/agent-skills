@@ -2,8 +2,6 @@
 # name-files 腳本測試（CI 以 skills/*/scripts/test.sh 執行）。
 set -euo pipefail
 cd "$(dirname "$0")"
-# 宿主帶入的專案根會蓋過測試給的 cwd
-unset CLAUDE_PROJECT_DIR CURSOR_PROJECT_DIR GEMINI_PROJECT_DIR
 
 python3 lint_names.py --help >/dev/null
 python3 hook.py --help >/dev/null
@@ -13,6 +11,8 @@ trap 'rm -rf "$TMP"' EXIT
 case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) TMP="$(cygpath -m "$TMP")" ;; esac
 # Windows 的 python3 可能是只會開 Microsoft Store 的空殼
 python3 -c '' >/dev/null 2>&1 || python3() { uv run --quiet --no-project python "$@"; }
+# 宿主帶入的專案根會蓋過測試給的 cwd；變數名稱取自宿主清單（Windows 的 Python 輸出帶 CR）
+unset $(python3 -c 'import _hook_runtime as hr; print(*hr.host_env())' | tr -d '\r')
 
 # 1. 合法：kebab-case、工具規定名稱、語言原始碼、`_` 開頭的工具標記、多段副檔名、
 #    結尾以外的 copy／old、目錄 final/、`.` 開頭目錄裡的工具設定、vendored 的 _extensions/

@@ -13,7 +13,6 @@
 from __future__ import annotations
 
 import argparse
-import subprocess
 import sys
 from pathlib import Path
 
@@ -23,6 +22,7 @@ from vault_audit.config import CONFIG_CANDIDATES
 
 AUDIT = Path(__file__).resolve().parent / "audit.py"
 MARKERS = (".obsidian", *CONFIG_CANDIDATES)
+TIMEOUT = 60  # 秒；直接執行時的上限，由派發器執行時照宣告的時限
 CONFIG_NAMES = {Path(c).name for c in CONFIG_CANDIDATES}
 
 
@@ -37,8 +37,8 @@ def _relevant_change(p: Path) -> bool:
 
 
 def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(description="跨宿主 Obsidian 知識庫稽核 Hook（Stop / pre-commit）")
-    ap.add_argument("--stop", action="store_true", help="Stop 事件：僅在工作樹改過 .md/.base 時檢查知識庫")
+    ap = argparse.ArgumentParser(description="跨宿主 Obsidian 知識庫稽核 Hook（收尾／pre-commit）")
+    ap.add_argument("--stop", action="store_true", help="收尾事件：僅在工作樹改過 .md/.base 時檢查知識庫")
     ap.add_argument("--strict", action="store_true", help="以 --strict 模式執行 audit.py")
     hr.add_host_args(ap)
     args = ap.parse_args(argv)
@@ -62,23 +62,10 @@ def main(argv: list[str] | None = None) -> int:
         if not any(_relevant_change(p) for p in changed):
             return hr.emit_pass(ctx)
 
-    cmd = ["uv", "run", "--quiet", str(AUDIT), str(root), "--limit", "10"]
-    if args.strict:
-        cmd.append("--strict")
-    try:
-        done = subprocess.run(
-            cmd,
-            check=False,
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            timeout=60,
-        )
-    except FileNotFoundError:
-        return hr.emit_env(ctx, "找不到 uv，Obsidian 知識庫 hook 沒有檢查")
-    except subprocess.TimeoutExpired:
-        return hr.emit_env(ctx, "Obsidian 知識庫稽核逾時（60 秒）")
+    strict = ["--strict"] if args.strict else []
+    done = hr.run_uv([AUDIT, root, "--limit", "10", *strict], timeout=hr.budget(default=TIMEOUT))
+    if done.problem:
+        return hr.emit_env(ctx, f"Obsidian 知識庫稽核沒有執行：{done.problem}")
 
     if done.returncode == 0:
         return hr.emit_pass(ctx, "Obsidian 知識庫健康檢查通過。")

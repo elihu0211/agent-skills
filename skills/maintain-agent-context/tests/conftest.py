@@ -14,10 +14,10 @@ SKILL = Path(__file__).resolve().parents[1]
 SCRIPTS = SKILL / "scripts"
 sys.path.insert(0, str(SCRIPTS))
 sys.dont_write_bytecode = True
+import _hook_runtime as hr  # noqa: E402
 
-_CLEARED = (
-    "CLAUDE_PROJECT_DIR", "CURSOR_PROJECT_DIR", "GEMINI_PROJECT_DIR", "CURSOR_VERSION", "GEMINI_CLI", "ALLOW_CLAUDE_MD",
-)  # fmt: skip
+# 宿主帶給掛鉤的變數（名稱取自宿主清單）與本技能自己讀的變數
+_CLEARED = (*hr.host_env(), "ALLOW_CLAUDE_MD")
 
 # PATH 上的 bash 在 Windows 可能是 WSL 的、或根本沒有；用 Git 附的那一支
 GIT_ROOT = next((p for p in Path(shutil.which("git")).parents if (p / "usr" / "bin").is_dir()), None)

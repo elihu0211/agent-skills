@@ -5,10 +5,10 @@
 # ///
 """跨宿主 Hook：時程規格一改就驗證；收尾時確認 Excel 與 Markdown 沒有過期。
 
-- PostToolUse（預設）：`schedulestyle validate` 被編輯的規格，過期事項當補充脈絡交給 agent。
-- Stop（`--stop`）：`schedulestyle build --check` git 裡改過的規格；改過 `.xlsx`／`.md` 時連同目錄的規格一起查，
+- 編輯後（預設）：`schedulestyle validate` 被編輯的規格，過期事項當補充脈絡交給 agent。
+- 收尾（`--stop`）：`schedulestyle build --check` git 裡改過的規格；改過 `.xlsx`／`.md` 時連同目錄的規格一起查，
   直接改產物也擋得到。
-- plain（`--adapter plain --files 規格…`）：pre-commit 與命令列用，行為同 Stop。
+- plain（`--adapter plain --files 規格…`）：pre-commit 與命令列用，行為同收尾。
 
 規格看內容判定：最上層同時有 `milestones:` 與 `tasks:` 的 YAML。本技能目錄、點開頭的目錄與 `node_modules` 不查。
 優先用專案依賴的 `schedulestyle`（`uv run --frozen`），找不到時以 `--isolated` 使用本技能附的引擎。
@@ -18,7 +18,6 @@ from __future__ import annotations
 
 import argparse
 import re
-import subprocess
 import sys
 import time
 from pathlib import Path
@@ -34,6 +33,7 @@ OUTPUT_SUFFIXES = (".xlsx", ".md")
 # uv 自己的失敗（解析、下載、鎖定檔）和規格沒過同樣以 1 結束，靠訊息開頭分辨
 UV_ERROR = re.compile(r"(?m)^(error:|\s*×)")
 LIMIT = 40
+TIMEOUT = 240  # 秒；直接執行時的上限，由派發器執行時照宣告的時限
 
 
 def is_project_spec(path: Path, root: Path) -> bool:
@@ -71,21 +71,10 @@ def check(spec: Path, root: Path, command: list[str], timeout: float) -> tuple[s
     proj = project_of(spec, root)
     if proj and not (proj / "uv.lock").is_file():
         return "env", f"{proj} 沒有 uv.lock，時程 hook 沒有檢查 {spec.name}：在該目錄執行 uv lock 後再試"
-    cmd = ["uv", "run", "--quiet", "--frozen" if proj else "--isolated", "--project", str(proj or ENGINE)]
-    try:
-        r = subprocess.run(
-            [*cmd, "schedulestyle", *command, str(spec.resolve())],
-            check=False,
-            cwd=proj or spec.parent,
-            capture_output=True,
-            encoding="utf-8",
-            errors="replace",
-            timeout=max(1.0, timeout),
-        )
-    except FileNotFoundError:
-        return "env", "找不到 uv，時程 hook 沒有檢查"
-    except subprocess.TimeoutExpired:
-        return "env", f"時程檢查超過 {timeout:.0f} 秒，沒有檢查完：{spec.name}"
+    env = ["--frozen" if proj else "--isolated", "--project", proj or ENGINE]
+    r = hr.run_uv([*env, "schedulestyle", *command, spec.resolve()], cwd=proj or spec.parent, timeout=timeout)
+    if r.problem:
+        return "env", f"時程 hook 沒有檢查完 {spec.name}：{r.problem}"
 
     lines = [line for line in r.stderr.splitlines() if line.strip()]
     message = "\n".join(lines[:LIMIT]) + (f"\n…另有 {len(lines) - LIMIT} 行" if len(lines) > LIMIT else "")
@@ -126,17 +115,18 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="時程規格的跨宿主 hook")
     hr.add_host_args(ap)
     ap.add_argument("--stop", action="store_true", help="收尾檢查：改過的規格與產物是否一致")
-    ap.add_argument("--timeout", type=float, default=240.0, help="整體秒數上限（預設 240）")
+    ap.add_argument("--timeout", type=float, help=f"整體秒數上限（預設照宣告的時限；直接執行時 {TIMEOUT}）")
     args = ap.parse_args(argv)
 
     ctx = hr.read_context(adapter=args.adapter, event="stop" if args.stop else "post_tool", cli_files=args.files)
     if ctx.stdin_error:
         return hr.emit_env(ctx, ctx.stdin_error)
+    timeout = hr.budget(args.timeout, default=TIMEOUT)
     if ctx.event == "stop":
-        return run(ctx, stop_targets(ctx), ["build", "--check"], args.timeout)
+        return run(ctx, stop_targets(ctx), ["build", "--check"], timeout)
     specs = [p for p in ctx.files if is_project_spec(p, ctx.project_root)]
     command = ["build", "--check"] if ctx.adapter == "plain" else ["validate"]
-    return run(ctx, specs, command, args.timeout)
+    return run(ctx, specs, command, timeout)
 
 
 if __name__ == "__main__":

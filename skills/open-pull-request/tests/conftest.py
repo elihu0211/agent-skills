@@ -14,11 +14,10 @@ import pytest
 SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
 sys.path.insert(0, str(SCRIPTS))
 sys.dont_write_bytecode = True
+import _hook_runtime as hr  # noqa: E402
 
-_CLEARED = (
-    "CLAUDE_PROJECT_DIR", "CURSOR_PROJECT_DIR", "GEMINI_PROJECT_DIR", "CURSOR_VERSION", "GEMINI_CLI",
-    "PR_ALLOW_DIRECT_PUSH", "ALLOW_NO_VERIFY", "PROTECTED_BRANCHES_RE",
-)  # fmt: skip
+# 宿主帶給掛鉤的變數（名稱取自宿主清單）與本技能自己讀的變數
+_CLEARED = (*hr.host_env(), "PR_ALLOW_DIRECT_PUSH", "ALLOW_NO_VERIFY", "PROTECTED_BRANCHES_RE")
 
 
 def git(cwd: Path, *args: str) -> str:
