@@ -62,6 +62,15 @@
       }
     },
     {
+      "id": "git-hook-and-ci",
+      "query": "pre-commit 和 CI 也要跑這些技能的檢查，稽核要帶 --strict，不想自己寫一支分派腳本。",
+      "expected_behavior": [
+        "git hook 呼叫派發器的 --check --staged，CI 呼叫 --check --all",
+        "--strict 寫進 .agents/dispatch-hooks.json 的 args，不寫在各個指令上",
+        "不另寫逐技能呼叫 hook.py 的腳本或清單"
+      ]
+    },
+    {
       "id": "all-projects",
       "query": "圖表檢查的掛鉤想在所有專案都生效，不要每個 repo 都接一次，派發器可以裝在家目錄嗎？",
       "expected_behavior": [
