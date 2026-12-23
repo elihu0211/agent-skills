@@ -45,7 +45,7 @@ def isolated(root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     config = write(
         root / "etc" / "gitconfig",
         f"[init]\n\tdefaultBranch = trunk\n[user]\n\tname = t\n\temail = t@example.com\n"
-        f"[core]\n\texcludesFile = {ignore}\n[maintenance]\n\tauto = false\n",
+        f"[core]\n\texcludesFile = {ignore.as_posix()}\n[maintenance]\n\tauto = false\n",
     )
     monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(config))
     monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")

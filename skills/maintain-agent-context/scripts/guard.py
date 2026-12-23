@@ -88,7 +88,8 @@ def check_target(target: Path, project_root: Path, content: str | None = None) -
     rel = target.relative_to(root)
     issues: list[dict[str, str]] = []
 
-    if rel.is_relative_to(SKILLS_DIR) and len(rel.parts) > len(SKILLS_DIR.parts):
+    # 傳字串：WindowsPath 和 PurePosixPath 不同類，直接比永遠是 False
+    if rel.is_relative_to(SKILLS_DIR.as_posix()) and len(rel.parts) > len(SKILLS_DIR.parts):
         name = rel.parts[len(SKILLS_DIR.parts)]
         entry = locked_skills(_read_json(root / LOCK_FILE)).get(name)
         if entry is not None:

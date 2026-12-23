@@ -122,7 +122,8 @@ jobs:
         shell: bash
         run: |
           failed=""
-          for name in audit-obsidian-vault build-knowledge-book draw-mermaid-diagrams guard-obsidian-canvas; do
+          for name in audit-obsidian-vault build-knowledge-book build-project-schedule build-quarto-docs build-tech-deck \
+                      dispatch-skill-hooks draw-mermaid-diagrams guard-obsidian-canvas guard-tikz-figures name-files structure-docs; do
             echo "::group::$name"
             bash "skills/$name/scripts/test.sh" || failed="$failed $name"
             echo "::endgroup::"

@@ -7,6 +7,9 @@ skill=$(pwd)
 TEMPLATE=assets/deck-template
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
+case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) tmp="$(cygpath -m "$tmp")" ;; esac
+# Windows 的 python3 可能是只會開 Microsoft Store 的空殼
+python3 -c '' >/dev/null 2>&1 || python3() { uv run --quiet --no-project python "$@"; }
 
 # 平行跑，但設上限：開太多行程，記憶體小的機器與 CI 反而變慢
 engine_tests() { uv run --isolated --with pytest --with pytest-xdist --with jsonschema pytest -q -n auto --maxprocesses 4; }

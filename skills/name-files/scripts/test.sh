@@ -10,6 +10,9 @@ python3 hook.py --help >/dev/null
 
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
+case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) TMP="$(cygpath -m "$TMP")" ;; esac
+# Windows 的 python3 可能是只會開 Microsoft Store 的空殼
+python3 -c '' >/dev/null 2>&1 || python3() { uv run --quiet --no-project python "$@"; }
 
 # 1. 合法：kebab-case、工具規定名稱、語言原始碼、`_` 開頭的工具標記、多段副檔名、
 #    結尾以外的 copy／old、目錄 final/、`.` 開頭目錄裡的工具設定、vendored 的 _extensions/
@@ -131,9 +134,11 @@ OUT_DOTDIR=$(python3 lint_names.py --root "$TMP" .github)
 grep -q "檢查 0 個檔案" <<<"$OUT_DOTDIR"
 
 # ignore_globs 跨平台區分大小寫
-mkdir -p "$TMP/FIXTURES" && touch "$TMP/FIXTURES/Bad Upper.txt"
+# 另開一個根目錄：不分大小寫的檔案系統上，FIXTURES 和前面的 fixtures 是同一個目錄
+mkdir -p "$TMP/case/.agents" "$TMP/case/FIXTURES" && touch "$TMP/case/FIXTURES/Bad Upper.txt"
+cp "$TMP/.agents/name-files.json" "$TMP/case/.agents/"
 set +e
-python3 lint_names.py --root "$TMP" FIXTURES >/dev/null 2>&1; RC_CASE=$?
+python3 lint_names.py --root "$TMP/case" FIXTURES >/dev/null 2>&1; RC_CASE=$?
 set -e
 [ "$RC_CASE" -eq 1 ]
 

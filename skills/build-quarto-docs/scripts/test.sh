@@ -13,6 +13,9 @@ uv run --quiet scripts/hook.py --help > /dev/null
 
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
+case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) tmp="$(cygpath -m "$tmp")" ;; esac
+# Windows 的 python3 可能是只會開 Microsoft Store 的空殼
+python3 -c '' >/dev/null 2>&1 || python3() { uv run --quiet --no-project python "$@"; }
 proj="$tmp/proj"
 mkdir -p "$proj/.agents/skills" "$proj/docs"
 ln -s "$SKILL" "$proj/.agents/skills/build-quarto-docs"

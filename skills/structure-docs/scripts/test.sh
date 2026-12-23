@@ -10,6 +10,9 @@ python3 hook.py --help >/dev/null
 
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
+case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) TMP="$(cygpath -m "$TMP")" ;; esac
+# Windows 的 python3 可能是只會開 Microsoft Store 的空殼
+python3 -c '' >/dev/null 2>&1 || python3() { uv run --quiet --no-project python "$@"; }
 
 git -C "$TMP" init -q
 git -C "$TMP" config user.email "test@example.com"
@@ -198,7 +201,7 @@ sgit add . && sgit commit -qm init && sgit branch base
 
 rules() {  # 印出 check_docs 報的 "規則 檔案" 行
   python3 check_docs.py --root "$P" --json "$@" |
-    python3 -c 'import json,sys; [print(f["rule"], f["file"]) for f in json.load(sys.stdin)["findings"]]' || true
+    python3 -c 'import json,sys; [print(f["rule"], f["file"]) for f in json.load(sys.stdin)["findings"]]' | tr -d '\r' || true
 }
 [ -z "$(rules)" ]
 sed -i.bak 's/Use SQLite./Use MySQL./' "$P/docs/adr/001.md" && sed -i.bak 's/用 SQLite。/用 MySQL。/' "$P/docs/adr/002.md"
@@ -293,7 +296,7 @@ madr() {  # $1 狀態  $2 日期  $3 決策者  $4 本文
 }
 mrules() {
   python3 check_docs.py --root "$M" --json |
-    python3 -c 'import json,sys; [print(f["rule"], f["file"]) for f in json.load(sys.stdin)["findings"]]' || true
+    python3 -c 'import json,sys; [print(f["rule"], f["file"]) for f in json.load(sys.stdin)["findings"]]' | tr -d '\r' || true
 }
 madr accepted 2026-01-05 "資料組" "單機使用，不需要伺服器。"
 echo '# demo' > "$M/README.md"

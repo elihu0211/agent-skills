@@ -109,7 +109,7 @@ def _gitconfig(root: Path) -> Path:
     ignore.touch()  # 執行者的全域 ignore 不該影響結果
     path.write_text(
         "[user]\n\tname = tester\n\temail = t@example.com\n[init]\n\tdefaultBranch = main\n[maintenance]\n\tauto = false\n"
-        f"[core]\n\texcludesFile = {ignore}\n",
+        f"[core]\n\texcludesFile = {ignore.as_posix()}\n",
         encoding="utf-8",
     )
     return path
