@@ -26,7 +26,9 @@
 | `weeks` | `week`（該週任一天）；選填 `work`（清單）、`deliver`、`needs`、`status`、`note` |
 | `decisions` | `title`、`due`、`owner`；選填 `kind`、`suggestion`、`impact`、`result` |
 
-`holidays` 只用來跳過放假日，產物不列出：週次日期碰到假日改用同週的工作日，整週放假的週不出現。\n\n`needs` 整份都沒填時，每週計畫不出現「需要誰配合」欄。
+`holidays` 只用來跳過放假日，產物不列出：週次日期碰到假日改用同週的工作日，整週放假的週不出現。
+
+`needs` 整份都沒填時，每週計畫不出現「需要誰配合」欄。
 
 `status` 是 `未開始`、`進行中`、`完成`、`落後`。沒寫的週照樣列出，狀態是 `未開始`。
 
