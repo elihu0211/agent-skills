@@ -186,28 +186,36 @@ def _countdown_and_status(book: _Book, ws, row: int, s: Schedule, i: int, m: Mil
 
 
 def _weekly(book: _Book, s: Schedule) -> None:
-    widths = [16, 82, 54, 58, 14, 16, 40]
-    ws = book.sheet("每週計畫", widths)
     label = "一二三四五"[s.label(s.mondays()[0]).weekday()]
-    book.heading(ws, f"{s.title}：每週計畫", f"{s.as_of} 版。{s.note}", 6)
-    book.header(ws, 3, [f"週（週{label}）", "本週工作", "本週交付", "需要誰配合", "里程碑週", "狀態", "本週實況"])
+    # 整份沒有人要配合時不留空欄
+    has_needs = any(w.needs for w in s.weeks)
+    columns = [(f"週（週{label}）", 16), ("本週工作", 82), ("本週交付", 54)]
+    columns += [("需要誰配合", 58)] if has_needs else []
+    columns += [("里程碑週", 14), ("狀態", 16), ("本週實況", 40)]
+    widths = [width for _, width in columns]
+    last = len(columns) - 1
+    marks_col, status_col = chr(ord("A") + last - 2), chr(ord("A") + last - 1)
+    ws = book.sheet("每週計畫", widths)
+    book.heading(ws, f"{s.title}：每週計畫", f"{s.as_of} 版。{s.note}", last)
+    book.header(ws, 3, [name for name, _ in columns])
     for i, week_monday in enumerate(s.mondays()):
         row = 4 + i
         w = s.week_of(week_monday)
         marks = "、".join(m.id for m in s.milestones if monday(m.date) == week_monday)
-        values = ["", "\n".join(w.work) or "—", w.deliver or "—", w.needs or "—", marks, w.status, w.note]
+        needs = [w.needs or "—"] if has_needs else []
+        values = ["", "\n".join(w.work) or "—", w.deliver or "—", *needs, marks, w.status, w.note]
         book.row(ws, row, values, widths)
         _date(book, ws, row, 0, s.label(week_monday))
     end = 4 + len(s.mondays())
     ws.conditional_format(
-        f"A5:E{end}",
+        f"A5:{marks_col}{end}",
         {
             "type": "formula",
             "criteria": "=AND(TODAY()-WEEKDAY(TODAY(),3)=$A5-WEEKDAY($A5,3))",
             "format": book.wb.add_format({"bg_color": book.brand.tint(book.brand.primary)}),
         },
     )
-    book.color_status(ws, f"F5:F{end}")
+    book.color_status(ws, f"{status_col}5:{status_col}{end}")
     ws.freeze_panes(4, 1)
     ws.repeat_rows(3)
 
@@ -268,6 +276,7 @@ def _gantt(book: _Book, s: Schedule) -> None:
         },
     )
     ws.freeze_panes(4, 3)
+    ws.repeat_rows(2, 3)
 
 
 def _decisions(book: _Book, s: Schedule) -> None:
@@ -281,6 +290,7 @@ def _decisions(book: _Book, s: Schedule) -> None:
         book.row(ws, row, values, widths, size=18)
         _date(book, ws, row, 2, d.due, font_size=18)
     ws.freeze_panes(4, 2)
+    ws.repeat_rows(3)
 
 
 def render(s: Schedule, brand: Brand) -> bytes:
