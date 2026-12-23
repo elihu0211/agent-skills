@@ -21,6 +21,18 @@ def quarto_share() -> Path:
     return next(p for line in done.stdout.splitlines() if (p := Path(line.strip())).name == "share")
 
 
+def test_the_pandoc_we_run_is_the_one_quarto_runs():
+    """pandoc_command 照抄 Quarto 找 pandoc 的規則：直接執行到的要和 `quarto pandoc` 是同一版。"""
+    if not (exe := tools.locate("quarto")):
+        pytest.skip("這台沒有 Quarto")
+
+    def version(cmd: list[str]) -> str:
+        done = subprocess.run([*cmd, "--version"], capture_output=True, encoding="utf-8", check=True)
+        return done.stdout.splitlines()[0]
+
+    assert version(tools.pandoc_command()) == version([exe, "pandoc"])
+
+
 def test_crossref_types_match_quarto(quarto_share):
     lua = (quarto_share / "filters" / "main.lua").read_text(encoding="utf-8")
     theorems = re.search(r"^theorem_types = \{\n(.*?)^\}", lua, re.M | re.S).group(1)
