@@ -38,7 +38,6 @@ LAYOUT_HELP = (
 COLUMN_HELP = (
     f"--check-layout 用的閱讀欄寬（px）；沒給時 Pele 量的用 Obsidian 預設的 {pele.COLUMN_PX}，mmdc 量的用 {ml.COLUMN_PX}"
 )
-NO_EFFECT_HELP = "沒有作用；只為既有的接線指令保留"
 
 
 @dataclass(frozen=True)
@@ -123,7 +122,6 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--mmdc-timeout", type=float, default=30.0, help="每個圖表呼叫 mmdc 的逾時秒數（預設 30）")
     add_layout_args(parser)
     parser.add_argument("--check-pele", metavar="版本|JS", help=pele.HELP)
-    parser.add_argument("--require-frontmatter", action="store_true", help=NO_EFFECT_HELP)
     args = parser.parse_args(argv)
 
     files = collect_files(args.paths)

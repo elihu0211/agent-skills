@@ -124,7 +124,7 @@ mkdir -p "$TMP/root/_output"
 cp "$TMP/bad.md" "$TMP/root/_output/bad.md"
 python3 "$SCRIPT" "$TMP/root" | grep -q "檢查 0 檔"
 
-# 6. Quarto {mermaid}、classDef + class 透明底、巢狀圍欄忽略與 hook.py；沒有作用的 --require-frontmatter 仍收
+# 6. Quarto {mermaid}、classDef + class 透明底、巢狀圍欄忽略與 hook.py
 cat >"$TMP/quarto_and_class.qmd" <<'EOF'
 # Quarto + classDef
 
@@ -146,9 +146,9 @@ flowchart LR
 ```
 EOF
 
-python3 "$SCRIPT" "$TMP/quarto_and_class.qmd" --require-frontmatter >/dev/null
+python3 "$SCRIPT" "$TMP/quarto_and_class.qmd" >/dev/null
 
-printf '{"tool_input":{"file_path":"%s"}}' "$TMP/quarto_and_class.qmd" | python3 "$DIR/hook.py" --adapter claude --require-frontmatter | grep -q additionalContext
+printf '{"tool_input":{"file_path":"%s"}}' "$TMP/quarto_and_class.qmd" | python3 "$DIR/hook.py" --adapter claude | grep -q additionalContext
 set +e
 printf '{"tool_input":{"file_path":"%s"}}' "$TMP/bad.md" | python3 "$DIR/hook.py" --adapter claude >/dev/null 2>"$TMP/hook.err"
 rc=$?

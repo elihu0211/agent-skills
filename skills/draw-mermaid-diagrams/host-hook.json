@@ -6,14 +6,12 @@
       "files": ["*.md", "*.qmd"],
       "args": ["--check-layout"],
       "user_args": ["--check-layout"],
-      "retired_args": ["--require-frontmatter"],
       "timeout_seconds": 120
     },
     {
       "event": "stop",
       "args": ["--stop", "--check-layout"],
       "user_args": ["--stop", "--check-layout"],
-      "retired_args": ["--require-frontmatter"],
       "timeout_seconds": 300
     }
   ]

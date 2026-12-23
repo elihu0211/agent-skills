@@ -12,7 +12,7 @@
     hook.py --adapter plain --files a.qmd b.yml          # pre-commit 與命令列
 
 管理：
-    hook.py --install [--dry-run] [--host 代號] [--user]   接上派發器；已有的逐技能接線改成派發器，行為照舊
+    hook.py --install [--dry-run] [--host 代號] [--user]   接上派發器；只改自己那一條，其他掛鉤不動
     hook.py --status                                       列出技能掛鉤、是否啟用、哪些事件還沒接
 
 技能的宣告（host-hook.json）與宿主無關：
@@ -24,7 +24,6 @@
 - files：檔名樣式，都不符合就不啟動；只給 edit 用，省略就是全部檔案
 - args：交給 hook.py 的參數
 - timeout_seconds：這個掛鉤的時限，省略時是上限 600
-- retired_args：以前的預設參數；接線帶著它們不算使用者自訂，照常遷移
 - user_args：裝在使用者層（所有專案）時改用的參數；沒寫就不在使用者層執行
 - 最上層 opt_in: true：預設不執行，專案列進 enable 才啟用
 
@@ -39,11 +38,8 @@ import fnmatch
 import io
 import json
 import os
-import re
-import shlex
 import subprocess
 import sys
-from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -59,7 +55,6 @@ EVENTS = {"pre_tool": True, "post_tool": True, "stop": False, "session_start": F
 TOOLS = ("edit", "shell")
 TIMEOUT = 600  # 秒；寫進宿主設定的上限
 MARGIN = 10  # 秒；單一技能逾時要早於宿主，才來得及把其他結果交回去
-SKILL_HOOK = re.compile(r"(?:^|[/\s\"'])skills/([A-Za-z0-9_-]+)/scripts/hook\.py")
 
 
 @dataclass(frozen=True)
@@ -71,7 +66,6 @@ class Hook:
     args: tuple[str, ...] = ()
     timeout: int = TIMEOUT
     opt_in: bool = False
-    retired_args: tuple[str, ...] = ()
 
     def applies(self, ctx: hr.HookContext) -> bool:
         if self.tool and ctx.tool_name and not any(ctx.tool_name in h["tools"][self.tool] for h in hr.hosts().values()):
@@ -104,7 +98,7 @@ def parse_manifest(skill: str, data: object, *, user: bool = False) -> list[Hook
         if not isinstance(spec, dict) or spec.get("event") not in EVENTS:
             raise ValueError(f"event 須為 {'、'.join(EVENTS)} 之一")
         event, tool, limit = spec["event"], spec.get("tool"), spec.get("timeout_seconds", TIMEOUT)
-        if unknown := spec.keys() - {"event", "tool", "files", "args", "timeout_seconds", "user_args", "retired_args"}:
+        if unknown := spec.keys() - {"event", "tool", "files", "args", "timeout_seconds", "user_args"}:
             raise ValueError(f"{event} 有不認得的鍵 {', '.join(sorted(unknown))}")
         if event in seen:
             raise ValueError(f"{event} 重複")
@@ -115,11 +109,11 @@ def parse_manifest(skill: str, data: object, *, user: bool = False) -> list[Hook
         if type(limit) is not int or not 0 < limit <= TIMEOUT:
             raise ValueError(f"{event} 的 timeout_seconds 須為 1 到 {TIMEOUT} 的整數")
         seen.add(event)
-        args, user_args, retired = (strings(spec, key) for key in ("args", "user_args", "retired_args"))
+        args, user_args = (strings(spec, key) for key in ("args", "user_args"))
         if user and "user_args" not in spec:
             continue
         opt_in = data.get("opt_in", False)
-        found.append(Hook(skill, event, tool, strings(spec, "files"), user_args if user else args, limit, opt_in, retired))
+        found.append(Hook(skill, event, tool, strings(spec, "files"), user_args if user else args, limit, opt_in))
     return found
 
 
@@ -145,7 +139,7 @@ class Switches:
 
     skip: list[str] = field(default_factory=list)
     enable: list[str] = field(default_factory=list)
-    unknown: dict = field(default_factory=dict)  # 不認得的鍵不影響分派，改寫時原樣留著
+    unknown: tuple[str, ...] = ()  # 不認得的鍵：不影響分派，只提醒
 
     @classmethod
     def load(cls) -> Switches:
@@ -158,11 +152,7 @@ class Switches:
         for key, value in lists.items():
             if not isinstance(value, list) or not all(isinstance(v, str) for v in value):
                 raise ValueError(f"{key} 須為字串清單")
-        return cls(**lists, unknown=data)
-
-    def dump(self) -> str:
-        lists = {key: value for key, value in (("skip", self.skip), ("enable", self.enable)) if value}
-        return json.dumps({**self.unknown, **lists}, ensure_ascii=False, indent=2) + "\n"
+        return cls(**lists, unknown=tuple(data))
 
     def remind(self) -> None:
         if self.unknown:
@@ -181,7 +171,7 @@ class Switches:
 def wired(root: Path, host: str, event: str) -> bool:
     """`root` 裡這個宿主自己的設定檔有沒有接這個事件的派發器。"""
     try:
-        return f"--host {host} --event {event}" in own_file(root, hr.hosts()[host]).read_text(encoding="utf-8")
+        return f"--host {host} --event {event}" in (root / hr.hosts()[host]["file"]).read_text(encoding="utf-8")
     except (OSError, ValueError):
         return False
 
@@ -247,57 +237,47 @@ def dispatch(args: argparse.Namespace) -> int:
     return hr.emit_env(ctx, "；".join(warnings), note) if warnings else hr.emit_pass(ctx, note)
 
 
-# ── 安裝與遷移 ────────────────────────────────────────────────────────────
+# ── 安裝 ──────────────────────────────────────────────────────────────────
 
 
-def own_file(root: Path, host: dict) -> Path:
-    return root / host["file"].replace("{skill}", NAME)
+def section_of(data: dict, host: dict) -> dict:
+    """設定檔裡放「事件 → 清單」的物件。"""
+    found = data.get(host["section"])
+    return found if isinstance(found, dict) else {}
 
 
-def sections(data: dict, host: dict) -> list[dict]:
-    """設定檔裡放「事件 → 清單」的物件；以掛鉤名稱當鍵的宿主可能有好幾個。"""
-    if host["section"] == "{skill}":
-        return [s for s in data.values() if isinstance(s, dict) and s.get("enabled", True)]
-    section = data.get(host["section"])
-    return [section] if isinstance(section, dict) else []
+def is_dispatcher(handler: object) -> bool:
+    return isinstance(handler, dict) and f"{NAME}/scripts/hook.py" in str(handler.get("command", ""))
 
 
-def handlers(data: dict, host: dict) -> Iterator[tuple[str, list, dict]]:
-    """走訪設定檔裡的每個 handler：(宿主事件名, 所在清單, handler)。"""
-    for section in sections(data, host):
-        for event, entries in section.items():
-            for entry in entries if isinstance(entries, list) else []:
-                nested = entry.get("hooks") if isinstance(entry, dict) else None
-                if isinstance(nested, list):
-                    yield from ((event, nested, h) for h in nested if isinstance(h, dict))
-                elif isinstance(entry, dict):
-                    yield event, entries, entry
-
-
-def prune(data: dict, host: dict) -> None:
-    """拿掉清空的群組、事件與掛鉤名稱。"""
-    for section in sections(data, host):
-        for event, entries in list(section.items()):
-            if isinstance(entries, list):
-                entries[:] = [e for e in entries if not (isinstance(e, dict) and e.get("hooks") == [])]
-                if not entries:
-                    del section[event]
-    if host["section"] == "{skill}":
-        for name in [n for n, s in data.items() if s == {}]:
-            del data[name]
-
-
-def customised(command: str, hook: Hook) -> bool:
-    """指令帶了宣告沒有、以前也不是預設的參數，代表使用者改過，這條原樣保留。"""
-    try:
-        tokens = shlex.split(command)
-    except ValueError:
-        return True
-    rest = tokens[next((i for i, t in enumerate(tokens) if SKILL_HOOK.search(t)), len(tokens)) + 1 :]
-    if "--adapter" in rest:
-        at = rest.index("--adapter")
-        del rest[at : at + 2]
-    return any(t not in (*hook.args, *hook.retired_args) for t in rest)
+def remove_dispatcher(data: dict, host: dict) -> bool:
+    """拿掉派發器自己的 handler，和因此清空的群組與事件；其他內容不動。回傳原本有沒有接。"""
+    section, removed = section_of(data, host), False
+    for event, entries in list(section.items()):
+        if not isinstance(entries, list):
+            continue
+        rest, hit = [], False
+        for entry in entries:
+            nested = entry.get("hooks") if isinstance(entry, dict) else None
+            if is_dispatcher(entry):
+                hit = True
+                continue
+            if isinstance(nested, list) and any(map(is_dispatcher, nested)):
+                hit = True
+                entry["hooks"] = [h for h in nested if not is_dispatcher(h)]
+                if not entry["hooks"]:
+                    continue
+            rest.append(entry)
+        if not hit:
+            continue
+        removed = True
+        if rest:
+            section[event] = rest
+        else:
+            del section[event]
+    if removed and host["section"] == NAME and not section:
+        del data[NAME]
+    return removed
 
 
 def add_dispatcher(data: dict, name: str, event: str, tools: list[str]) -> None:
@@ -312,31 +292,13 @@ def add_dispatcher(data: dict, name: str, event: str, tools: list[str]) -> None:
     }
     for key, value in host.get("root", {}).items():
         data.setdefault(key, value)
-    entries = data.setdefault(host["section"].replace("{skill}", NAME), {}).setdefault(host["events"][event], [])
+    entries = data.setdefault(host["section"], {}).setdefault(host["events"][event], [])
     if event in host.get("flat", []):
         entries.append(handler)
         return
     names = host.get("matcher", host["tools"])
     matcher = {"matcher": "|".join(n for t in tools for n in names[t])} if tools else {}
     entries.append({**matcher, "hooks": [handler]})
-
-
-def absent(hooks: list[Hook], runs: set[tuple[str, str, str]], hosts: set[str]) -> list[str]:
-    """`runs` 以外的（技能, 事件, 宿主），寫成最短的 skip 條目。"""
-    result: list[str] = []
-    for skill in sorted({h.skill for h in hooks}):
-        entries: list[str] = []
-        whole = True
-        for event in sorted(h.event for h in hooks if h.skill == skill):
-            able = {h for h in hosts if event in hr.hosts()[h]["events"]}
-            missing = {h for h in able if (skill, event, h) not in runs}
-            if able and missing == able:
-                entries.append(f"{skill}:{event}")
-            else:
-                whole = False
-                entries += [f"{skill}:{event}:{h}" for h in sorted(missing)]
-        result += [skill] if whole else entries
-    return result
 
 
 def install(args: argparse.Namespace) -> int:
@@ -351,103 +313,62 @@ def install(args: argparse.Namespace) -> int:
     if broken:
         print("\n".join(broken), file=sys.stderr)
         return 2
-    by_key = {(h.skill, h.event): h for h in hooks}
+    switches = Switches.load()
+    switches.remind()
     hosts = {name: h for name, h in hr.hosts().items() if h.get("user") or not args.user}
     if args.host and args.host not in hosts:
         print(f"{args.host} 不支援使用者層", file=sys.stderr)
         return 2
 
-    files: dict[Path, tuple[str, dict]] = {}  # 檔案 → (宿主, 內容)
+    files: dict[str, dict] = {}  # 宿主 → 設定檔內容
     for name, host in hosts.items():
-        for path in sorted(p for p in ROOT.glob(host["file"].replace("{skill}", "*")) if p.is_file()):
-            try:
-                data = json.loads(path.read_text(encoding="utf-8"))
-                if not isinstance(data, dict):
-                    raise ValueError("最上層須是物件")
-            except (OSError, ValueError) as e:
-                print(f"{path.relative_to(ROOT)} 讀不了，什麼都沒改：{e}", file=sys.stderr)
-                return 2
-            files[path] = (name, data)
-    before = {path: json.dumps(data, sort_keys=True) for path, (_, data) in files.items()}
+        path = ROOT / host["file"]
+        if not path.is_file():
+            continue
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+            if not isinstance(data, dict):
+                raise ValueError("最上層須是物件")
+        except (OSError, ValueError) as e:
+            print(f"{host['file']} 讀不了，什麼都沒改：{e}", file=sys.stderr)
+            return 2
+        files[name] = data
+    before = {name: json.dumps(data, sort_keys=True) for name, data in files.items()}
 
-    direct: set[tuple[str, str, str]] = set()  # 逐技能接線：這次換成派發器
-    kept: list[tuple[str, str, str, str]] = []
-    present: set[str] = set()
-    for name, data in files.values():
-        canonical = {native: event for event, native in hosts[name]["events"].items()}
-        doomed: list[tuple[list, dict]] = []
-        for native, container, handler in handlers(data, hosts[name]):
-            command = str(handler.get("command", ""))
-            found = SKILL_HOOK.search(command)
-            event = canonical.get(native)
-            if not found or event is None:
-                continue
-            skill = found.group(1)
-            if skill == NAME:
-                present.add(name)
-                doomed.append((container, handler))  # 重寫，讓事件與 matcher 跟上目前的技能
-            elif hook := by_key.get((skill, event)):
-                if customised(command, hook):
-                    kept.append((skill, event, name, command))
-                else:
-                    direct.add((skill, event, name))
-                    doomed.append((container, handler))
-        for container, handler in doomed:
-            container[:] = [h for h in container if h is not handler]
-        if doomed:
-            prune(data, hosts[name])
-
-    switches = Switches.load()
-    switches.remind()
-    unchanged = switches.dump()
-    migrating = {name for *_, name in direct} | {name for _, _, name, _ in kept}
-    if migrating:
-        # 遷移前就會執行的：逐技能接線、已接派發器的宿主上啟用的，以及讀這些設定檔的宿主；其餘寫進 skip，行為才照舊
-        runs = direct | {(h.skill, h.event, n) for h in hooks for n in present if switches.on(h, n)}
-        runs |= {(s, e, n) for n in hosts for s, e, r in runs if r in hosts[n].get("reads", [])}
-        opted = {s for s, e, _ in direct if by_key[s, e].opt_in}
-        switches.enable += sorted(opted - set(switches.enable))
-        candidates = [h for h in hooks if not h.opt_in or h.skill in {s for s, *_ in runs}]
-        runs |= {(h.skill, h.event, n) for h in candidates for n in hosts if not switches.on(h, n)}  # 已經停用，不必再寫
-        switches.skip += absent(candidates, runs, migrating | present)
+    off = {name for name, data in files.items() if section_of(data, hosts[name]).get("enabled", True) is False}
+    # 已接的整條重寫，讓事件與 matcher 跟上目前的技能
+    present = {name for name, data in files.items() if name not in off and remove_dispatcher(data, hosts[name])}
+    targets = present | ({args.host} if args.host else set())
     # 讀別的宿主設定檔的那幾個不主動新建：接了 claude 就會執行
-    targets = migrating | present | ({args.host} if args.host else set())
     targets = targets or {name for name, host in hosts.items() if not host.get("reads")}
 
     for name in (n for n in hosts if n in targets):
-        data = files.setdefault(own_file(ROOT, hosts[name]), (name, {}))[1]
-        if hosts[name]["section"] == "{skill}" and not data.get(NAME, {}).get("enabled", True):
+        if name in off:
             print(f"{name} 的 {NAME} 設了 enabled: false，沒有改")
             continue
+        data = files.setdefault(name, {})
         for event in hosts[name]["events"]:
             if enabled := [h for h in hooks if h.event == event and switches.on(h, name)]:
                 add_dispatcher(data, name, event, [t for t in TOOLS if any(h.tool == t for h in enabled)])
 
-    changes: list[tuple[Path, str | None]] = []
-    for path, (name, data) in files.items():
-        if json.dumps(data, sort_keys=True) == before.get(path):
+    changed = False
+    for name, data in files.items():
+        if json.dumps(data, sort_keys=True) == before.get(name):
             continue
-        if "{skill}" in hosts[name]["file"] and data in ({}, {"hooks": {}}):
-            changes += [(path, None)] if path in before else []
-        elif path in before or data:
-            changes.append((path, json.dumps(data, ensure_ascii=False, indent=2) + "\n"))
-    if switches.dump() != unchanged:
-        changes.append((CONFIG, switches.dump()))
-
-    for path, text in changes:
-        print(f"{'刪除' if text is None else '寫入'} {path.relative_to(ROOT).as_posix()}")
+        path = ROOT / hosts[name]["file"]
+        drop = path.stem == NAME and data in ({}, {"hooks": {}})  # 整個檔只放派發器，空了就刪
+        if name not in before and (drop or not data):
+            continue
+        changed = True
+        print(f"{'刪除' if drop else '寫入'} {hosts[name]['file']}")
         if args.dry_run:
             continue
-        if text is None:
+        if drop:
             path.unlink()
         else:
             path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(text, encoding="utf-8")
-    if switches.skip:
-        print(f"停用：{', '.join(switches.skip)}")
-    for skill, event, name, command in kept:
-        print(f"保留自訂指令（{name} {skill} {event}）：{command}")
-    if not changes:
+            path.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    if not changed:
         print("已是最新")
     return 0
 
@@ -473,7 +394,7 @@ def status() -> int:
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="把一條宿主掛鉤分派給各技能的 hook.py")
     mode = ap.add_mutually_exclusive_group()
-    mode.add_argument("--install", action="store_true", help="接上派發器並遷移逐技能接線（先取得使用者同意）")
+    mode.add_argument("--install", action="store_true", help="接上派發器（先取得使用者同意）")
     mode.add_argument("--status", action="store_true", help="列出技能掛鉤與接線缺口")
     ap.add_argument("--dry-run", action="store_true", help="--install 只列出會改哪些檔案")
     ap.add_argument("--user", action="store_true", help="--install 接在使用者層（所有專案），只跑宣告了 user_args 的掛鉤")
