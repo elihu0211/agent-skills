@@ -5,6 +5,10 @@ DIR="$(cd "$(dirname "$0")" && pwd)"
 SCRIPT="$DIR/lint_mermaid.py"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
+# Git Bash 的 /tmp/… 寫進 stdin 的 JSON 後原生 Python 讀不到，Windows 改用 C:/… 形式
+case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) TMP="$(cygpath -m "$TMP")" ;; esac
+# Windows 的 python3 常是 Microsoft Store 空殼，跑不起來時改用 uv 的直譯器
+python3 -c '' >/dev/null 2>&1 || python3() { uv run --quiet --no-project python "$@"; }
 
 # 1. --help 與 python3 零依賴執行
 python3 "$SCRIPT" --help >/dev/null
