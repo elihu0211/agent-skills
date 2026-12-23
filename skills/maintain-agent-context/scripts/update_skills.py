@@ -124,6 +124,21 @@ def update_worktrees(repo: Repo) -> list[tuple[Path, str]]:
     return found
 
 
+def forget_missing_trees(repo: Repo) -> None:
+    """目錄被手動刪掉的更新 worktree 只剩 git 登記，之後在裡面跑 git 會直接失敗：清掉登記，分支保留。"""
+    for tree, branch in update_worktrees(repo):
+        if tree.is_dir():
+            continue
+        if not succeeds(repo.primary, "worktree", "remove", str(tree)):
+            raise CannotRun(
+                f"更新 worktree 的目錄不在，登記也清不掉（可能被 lock 住）：{tree}\n"
+                f"  解鎖後再跑一次：git -C {shlex.quote(str(repo.primary))} worktree unlock {shlex.quote(str(tree))}"
+            )
+        print(f"更新 worktree 的目錄已經不在，清掉登記{f'（分支 {branch} 保留）' if branch else ''}：{tree}")
+        if url := branch and pull_request_url(repo.primary, branch):
+            print(f"  這個分支還有開著的 PR，不要了就關掉：{url}")
+
+
 def worktrunk() -> str | None:
     """worktrunk 的執行檔；沒裝回 None。Windows 上 `wt` 是 Windows Terminal，worktrunk 叫 `git-wt`；
     別的工具也用這兩個名字，看版本字串確認。"""
@@ -586,6 +601,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         parser.error("`--` 之後沒有指令")
     try:
         repo = open_repo(args.root.resolve())
+        forget_missing_trees(repo)
         trusted = frozenset(args.trust)
         if args.action == "start":
             return start(repo, command, args.worktree_dir, trusted)

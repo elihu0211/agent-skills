@@ -43,6 +43,7 @@ metadata:
 3. `uv run <本技能>/scripts/update_skills.py finish`：移除併入完成的 worktree，主工作目錄快轉。
 
 - **上一份更新還沒併入**：`start` 不開第二份。那份 worktree 乾淨、沒有開著的 PR 時，在裡面接著更新；併不進去就印出審 diff、併入與捨棄的指令。
+- **更新 worktree 的目錄被手動刪掉**：下次執行清掉 git 裡的登記、分支保留；那個分支還有開著的 PR 會一併列出。被 `git worktree lock` 鎖住時停下並印出解鎖指令。
 - **`git pull` 被手動更新擋住**：直接跑 `finish`。和遠端相同的改動會丟掉並快轉；有任何不同就列出來、一個檔都不動，改走上面三步。
 - **固定 CLI 版本**：`start -- npx --yes skills@<版本> update -p -y`。
 - **`--trust <owner>/<repo>`**（可重複）：使用者替自己的自動化開的開關，只用在自己維護、合併前已審過的來源。更新只動到這些來源的技能、沒有增刪技能、worktree 乾淨、repo 有可執行的 `pre-push` hook，全部成立才不詢問直接併入；任一項不符就印出原因並照原流程。守門沒過時保留 worktree、結束碼 1。
