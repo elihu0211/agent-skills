@@ -267,7 +267,7 @@ def test_failed_update_leaves_nothing(world: World) -> None:
 
 
 def test_finish_unblocks_an_identical_manual_update(world: World) -> None:
-    subprocess.run(["bash", "-c", UPDATE], cwd=world.primary / "pkg", check=True)
+    subprocess.run([BASH, "-c", UPDATE], cwd=world.primary / "pkg", check=True)
     world.land()
     git(world.primary, "fetch", "-q")
     refused = subprocess.run(["git", "merge", "-q", "--ff-only", "origin/trunk"], cwd=world.primary, capture_output=True)

@@ -80,7 +80,7 @@ def test_branch_moved_after_audit(repo: Repo, plan) -> None:
 
 def test_worktree_dirty_after_audit(repo: Repo, tree: Path, plan) -> None:
     script = plan()
-    (tree / "notes.txt").write_text("only copy\n")
+    (tree / "notes.txt").write_text("only copy\n", encoding="utf-8")
     out = execute(script)
     assert f"SKIP worktree {tree.as_posix()}：有 1 個未提交變更" in out and "SKIP local/x：worktree" in out
     assert (tree / "notes.txt").exists() and repo.has_branch("local/x")
@@ -119,7 +119,7 @@ def test_untracked_files_stop_the_removal_itself(repo: Repo, tree: Path, plan, t
     script = plan()
     script.write_text(_with_audit(script.read_text(encoding="utf-8"), "sh -c 'exit 3'"), encoding="utf-8")
     repo.git("config", "status.showUntrackedFiles", "no")
-    (tree / "notes.txt").write_text("only copy\n")
+    (tree / "notes.txt").write_text("only copy\n", encoding="utf-8")
     extra = f"{os.pathsep}{os.environ.get('HOMEBREW_PREFIX', '/opt/homebrew')}/bin" if tool == "wt" else ""
     out = execute(script, path=SYSTEM_PATH + extra)
     assert (tree / "notes.txt").exists() and "FAIL" in out, out
@@ -137,7 +137,7 @@ def test_uses_wt_when_available(repo: Repo, tree: Path, plan, tmp_path: Path) ->
     )
     (stub / "wt").chmod(0o755)
     execute(script, path=f"{stub}{os.pathsep}{SYSTEM_PATH}")
-    call = (tmp_path / "wt.log").read_text()
+    call = (tmp_path / "wt.log").read_text(encoding="utf-8")
     assert call.strip() == f"remove -y --foreground --no-delete-branch -C {repo.path.as_posix()} {tree.as_posix()}"
     assert not tree.exists() and not repo.has_branch("local/x")
 
@@ -149,17 +149,17 @@ def test_missing_directory_is_pruned(repo: Repo, tree: Path, plan) -> None:
 
 
 def test_busy_at_audit_time_becomes_a_comment(repo: Repo, tree: Path, plan) -> None:
-    (tree / "notes.txt").write_text("x\n")
+    (tree / "notes.txt").write_text("x\n", encoding="utf-8")
     text = plan().read_text(encoding="utf-8")
     assert f"# 稽核時已被擋：{tree.as_posix()}（有 1 個未提交變更）" in text and "\nremove_wt " not in text
 
 
 def test_ignored_files_are_listed(repo: Repo, tree: Path, plan, capsys: pytest.CaptureFixture[str]) -> None:
     """git 不會為了被忽略的檔案拒絕移除 worktree：要讓人在執行前看到。"""
-    (repo.path / ".git/info/exclude").write_text(".env\ncache/\n")
-    (tree / ".env").write_text("TOKEN=only-here\n")
+    (repo.path / ".git/info/exclude").write_text(".env\ncache/\n", encoding="utf-8")
+    (tree / ".env").write_text("TOKEN=only-here\n", encoding="utf-8")
     (tree / "cache").mkdir()
-    (tree / "cache" / "a").write_text("a")
+    (tree / "cache" / "a").write_text("a", encoding="utf-8")
     text = plan().read_text(encoding="utf-8")
     assert "# 會一併刪掉被 git 忽略的檔案：.env、cache/\nremove_wt " in text
     assert ".env、cache/" in capsys.readouterr().out
@@ -167,8 +167,8 @@ def test_ignored_files_are_listed(repo: Repo, tree: Path, plan, capsys: pytest.C
 
 @pytest.mark.skipif(os.name == "nt", reason="NTFS 的檔名不能有換行")
 def test_newline_in_names_cannot_escape_the_comment(repo: Repo, tree: Path, plan) -> None:
-    (repo.path / ".git/info/exclude").write_text("*.log\n")
-    (tree / "a\ntouch pwned\n.log").write_text("x")
+    (repo.path / ".git/info/exclude").write_text("*.log\n", encoding="utf-8")
+    (tree / "a\ntouch pwned\n.log").write_text("x", encoding="utf-8")
     script = plan()
     execute(script, cwd=script.parent)
     assert "\ntouch pwned" not in script.read_text(encoding="utf-8")

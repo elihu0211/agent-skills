@@ -248,13 +248,13 @@ def test_git_changed_files_handles_renames_and_subdirs(tmp_path: Path) -> None:
     git = ["git", "-C", str(tmp_path), "-c", "user.name=t", "-c", "user.email=t@example.com"]
     subprocess.run([*git, "init", "-q"], check=True)
     (tmp_path / "proj").mkdir()
-    (tmp_path / "proj" / "old.md").write_text("x\n")
-    (tmp_path / "other.md").write_text("x\n")
+    (tmp_path / "proj" / "old.md").write_text("x\n", encoding="utf-8")
+    (tmp_path / "other.md").write_text("x\n", encoding="utf-8")
     subprocess.run([*git, "add", "-A"], check=True)
     subprocess.run([*git, "commit", "-qm", "init"], check=True)
     subprocess.run([*git, "mv", "proj/old.md", "proj/new.md"], check=True)
-    (tmp_path / "other.md").write_text("y\n")
-    (tmp_path / "proj" / "added.md").write_text("z\n")
+    (tmp_path / "other.md").write_text("y\n", encoding="utf-8")
+    (tmp_path / "proj" / "added.md").write_text("z\n", encoding="utf-8")
 
     changed = hr.git_changed_files(tmp_path / "proj")
     assert changed is not None

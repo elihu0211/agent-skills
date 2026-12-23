@@ -191,7 +191,7 @@ def test_rename_landed_only_half(repo: Repo) -> None:
     repo.branch("feat/x")
     rename_data(repo)
     repo.commit("rename")
-    moved = (repo.path / "new/data.yaml").read_text()
+    moved = (repo.path / "new/data.yaml").read_text(encoding="utf-8")
     got, note = verdict(repo, "feat/x", repo.advance("只加了新檔，舊檔沒刪", new__data_dot_yaml=moved))
     assert got == NEEDS_HUMAN and "old/data.yaml" in note
 

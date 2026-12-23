@@ -206,19 +206,19 @@ def test_direct_push_needs_both_repos(on_trunk: Path, tmp_path: Path) -> None:
     git(tmp_path, "init", "-q", "-b", "main", str(other))
     settings = on_trunk / hook.CONFIG
     settings.parent.mkdir()
-    settings.write_text('{"direct_push": true}\n')
+    settings.write_text('{"direct_push": true}\n', encoding="utf-8")
     assert check("git commit -m ok", on_trunk) is None
     assert check("git push origin trunk", on_trunk) is None
     assert check(f"git -C {other} commit -m x", on_trunk)  # 目前專案的設定不套用到別的 repo
     assert hook.detect_violation(f"git -C {on_trunk} commit -m ok", other, other)  # 只有對方宣告也不夠
     (other / hook.CONFIG).parent.mkdir()
-    (other / hook.CONFIG).write_text('{"direct_push": true}\n')
+    (other / hook.CONFIG).write_text('{"direct_push": true}\n', encoding="utf-8")
     assert check(f"git -C {other} commit -m x", on_trunk) is None
 
 
 def test_direct_push_setting_covers_linked_worktrees(on_trunk: Path, tmp_path: Path) -> None:
     (on_trunk / hook.CONFIG).parent.mkdir()
-    (on_trunk / hook.CONFIG).write_text('{"direct_push": true}\n')
+    (on_trunk / hook.CONFIG).write_text('{"direct_push": true}\n', encoding="utf-8")
     git(on_trunk, "worktree", "add", "-q", str(tmp_path / "wt"), "-b", "develop")
     assert check(f"git -C {tmp_path / 'wt'} commit -m x", on_trunk) is None
 
@@ -226,7 +226,7 @@ def test_direct_push_setting_covers_linked_worktrees(on_trunk: Path, tmp_path: P
 @pytest.mark.parametrize("text", ["not json", "[]", '{"direct_push": "yes"}', '{"direct_push": false}'])
 def test_direct_push_must_be_exactly_true(on_trunk: Path, text: str) -> None:
     (on_trunk / hook.CONFIG).parent.mkdir()
-    (on_trunk / hook.CONFIG).write_text(text)
+    (on_trunk / hook.CONFIG).write_text(text, encoding="utf-8")
     assert check("git commit -m x", on_trunk)
 
 

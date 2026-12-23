@@ -47,8 +47,8 @@ def test_sibling_with_same_prefix_is_not_inside(tree: Path, monkeypatch: pytest.
 @pytest.mark.parametrize("show", ["normal", "no"])
 def test_uncommitted(repo: Repo, tree: Path, show: str) -> None:
     repo.git("config", "status.showUntrackedFiles", show)
-    (tree / "notes.txt").write_text("only copy\n")
-    (tree / "code.txt").write_text("changed\n")
+    (tree / "notes.txt").write_text("only copy\n", encoding="utf-8")
+    (tree / "code.txt").write_text("changed\n", encoding="utf-8")
     assert reason(tree) == "有 2 個未提交變更"
 
 
@@ -82,7 +82,7 @@ def lease(repo: Repo, worktree: Path, age: int, body: str | None = None) -> None
     folder = repo.path / ".git" / LEASE_DIR
     folder.mkdir(exist_ok=True)
     path = folder / f"{len(list(folder.iterdir()))}.json"
-    path.write_text(body or json.dumps({"session_id": "sess-abcdef", "worktree": str(worktree), "harness": "claude"}))
+    path.write_text(body or json.dumps({"session_id": "sess-abcdef", "worktree": str(worktree), "harness": "claude"}), encoding="utf-8")
     stamp = time.time() - age
     os.utime(path, (stamp, stamp))
 
@@ -132,7 +132,7 @@ def test_wt_without_marker(tree: Path, fake_bin, output: str) -> None:
 def test_busy_exit_codes(tree: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     monkeypatch.setattr(sys, "argv", ["audit.py", "--busy", str(tree)])
     assert audit.main() == 3 and capsys.readouterr().out == ""
-    (tree / "notes.txt").write_text("x\n")
+    (tree / "notes.txt").write_text("x\n", encoding="utf-8")
     assert audit.main() == 0 and "未提交變更" in capsys.readouterr().out
 
 

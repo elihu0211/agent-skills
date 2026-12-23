@@ -72,7 +72,7 @@ def _install_all(machine: Path) -> None:
     for family in ("Probe Sans", "Probe CJK", "Probe Mono"):
         _font(machine / "fonts" / f"{family}.ttf", family)
     _font(machine / "fonts" / "nested" / "cjk-bold.ttf", "Probe CJK", "Bold")
-    (machine / "bin" / "quarto").write_text("")
+    (machine / "bin" / "quarto").write_text("", encoding="utf-8")
     (machine / "bin" / "quarto").chmod(0o755)
 
 

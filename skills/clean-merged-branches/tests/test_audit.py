@@ -221,7 +221,7 @@ def test_gh_failure_is_not_a_missing_pr(gh_repo, run, fake_bin, script: str, rea
 def test_stops_before_asking_when_not_github(gh_repo, run, fake_bin, tmp_path: Path) -> None:
     fake_bin("gh", f'echo "$*" >> "{tmp_path}/calls"\necho "none of the git remotes point to a known GitHub host" >&2; exit 1')
     assert "只支援 GitHub" in run(ok=False)
-    assert "pr list" not in (tmp_path / "calls").read_text()
+    assert "pr list" not in (tmp_path / "calls").read_text(encoding="utf-8")
 
 
 def test_gh_not_installed(gh_repo, run, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

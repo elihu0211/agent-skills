@@ -158,7 +158,7 @@ def test_session_end_keeps_other_sessions(tree: Path, send) -> None:
     send("--session-start", {"session_id": "a", "cwd": str(tree)})
     assert len(send("--session-start", {"session_id": "b", "cwd": str(tree)})) == 2
     (left,) = send("--session-end", {"session_id": "a", "cwd": str(tree)})
-    assert json.loads(left.read_text())["session_id"] == "b"
+    assert json.loads(left.read_text(encoding="utf-8"))["session_id"] == "b"
     expire(left)
     assert send("--session-end", {"session_id": "c", "cwd": str(tree)}) == []  # 順手清掉過期的
 
