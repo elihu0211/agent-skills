@@ -9,7 +9,12 @@
 任一個要求阻擋就阻擋，訊息全部串起來。
 
     hook.py --adapter claude --host claude --event post_tool
-    hook.py --adapter plain --files a.qmd b.yml          # pre-commit 與命令列
+    hook.py --adapter plain --files a.qmd b.yml          # 對這些檔案跑編輯類檢查
+
+全量檢查（git hook 與 CI 呼叫）：不分事件，每個有檔案檢查的技能跑一次，任一個沒過就非零結束。
+
+    hook.py --check --all                                # 追蹤與未追蹤（未忽略）的全部檔案
+    hook.py --check --staged [--only 技能]               # git 暫存區（含刪除）
 
 管理：
     hook.py --install [--dry-run] [--host 代號] [--user]   接上派發器；只改自己那一條，其他掛鉤不動
@@ -28,7 +33,8 @@
 - 最上層 opt_in: true：預設不執行，專案列進 enable 才啟用
 
 宿主的設定檔、事件名、工具名與逾時單位在 _hook_runtime.toml。
-專案的開關是 `.agents/dispatch-hooks.json`：`skip` 停用（`技能`、`技能:事件` 或 `技能:事件:宿主`），`enable` 啟用 opt_in 的技能。
+專案的開關是 `.agents/dispatch-hooks.json`：`skip` 停用（`技能`、`技能:事件` 或 `技能:事件:宿主`），`enable` 啟用 opt_in 的技能，
+`args`（技能 → 參數清單）附加在那個技能的參數後面。`args` 列到的技能同時是必須在場的宣告，找不到時 `--check` 失敗。
 """
 
 from __future__ import annotations
@@ -41,7 +47,7 @@ import os
 import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 import _hook_runtime as hr
@@ -55,6 +61,7 @@ EVENTS = {"pre_tool": True, "post_tool": True, "stop": False, "session_start": F
 TOOLS = ("edit", "shell")
 TIMEOUT = 600  # 秒；寫進宿主設定的上限
 MARGIN = 10  # 秒；單一技能逾時要早於宿主，才來得及把其他結果交回去
+BATCH_CHARS = 30_000  # 全量檢查一次傳給掛鉤的檔名總長；Windows 的命令列上限是 32767
 
 
 @dataclass(frozen=True)
@@ -135,10 +142,11 @@ def declared() -> tuple[list[Hook], list[str]]:
 
 @dataclass
 class Switches:
-    """`.agents/dispatch-hooks.json`：哪些掛鉤停用、哪些 opt_in 的技能啟用。"""
+    """`.agents/dispatch-hooks.json`：哪些掛鉤停用、哪些 opt_in 的技能啟用、專案另外帶什麼參數。"""
 
     skip: list[str] = field(default_factory=list)
     enable: list[str] = field(default_factory=list)
+    args: dict[str, list[str]] = field(default_factory=dict)
     unknown: tuple[str, ...] = ()  # 不認得的鍵：不影響分派，只提醒
 
     @classmethod
@@ -149,14 +157,28 @@ class Switches:
         if not isinstance(data, dict):
             raise ValueError("最上層須是物件")
         lists = {key: data.pop(key) for key in ("skip", "enable") if key in data}
-        for key, value in lists.items():
+        args = data.pop("args", {})
+        if not isinstance(args, dict):
+            raise ValueError("args 須是物件（技能 → 參數清單）")
+        for key, value in [*lists.items(), *((f"args.{k}", v) for k, v in args.items())]:
             if not isinstance(value, list) or not all(isinstance(v, str) for v in value):
                 raise ValueError(f"{key} 須為字串清單")
-        return cls(**lists, unknown=tuple(data))
+        return cls(**lists, args=args, unknown=tuple(data))
 
     def remind(self) -> None:
         if self.unknown:
-            print(f"{CONFIG.name} 有不認得的鍵，沒有作用：{', '.join(self.unknown)}（可用 skip、enable）", file=sys.stderr)
+            print(f"{CONFIG.name} 有不認得的鍵，沒有作用：{', '.join(self.unknown)}（可用 skip、enable、args）", file=sys.stderr)
+
+    def missing(self) -> list[str]:
+        """`args` 列到卻不在場的技能。不回報的話，那項檢查和它的參數會默默消失。"""
+        return [
+            f"{CONFIG.name} 的 args 列了 {name}，但找不到這個技能的掛鉤（沒裝、改名或打錯字）"
+            for name in self.args
+            if not (SKILLS / name / "host-hook.json").is_file()
+        ]
+
+    def apply(self, hook: Hook) -> Hook:
+        return replace(hook, args=(*hook.args, *self.args.get(hook.skill, ())))
 
     def on(self, hook: Hook, *hosts: str) -> bool:
         if hook.opt_in and hook.skill not in self.enable:
@@ -224,10 +246,10 @@ def dispatch(args: argparse.Namespace) -> int:
         switches = Switches.load()
     except (OSError, ValueError) as e:
         return hr.emit_env(ctx, f"讀不了 {CONFIG.name}，這次不分派：{e}")
-    todo = [h for h in hooks if h.event == args.event and switches.on(h, host, wiring) and h.applies(ctx)]
+    todo = [switches.apply(h) for h in hooks if h.event == args.event and switches.on(h, host, wiring) and h.applies(ctx)]
     if user_layer() and host in hr.hosts():
         todo = [h for h in todo if not project_covers(ctx.project_root, h.skill, host, h.event)]
-    results = [("warn", line) for line in broken]
+    results = [("warn", line) for line in [*broken, *switches.missing()]]
     if todo:
         with ThreadPoolExecutor(len(todo)) as pool:
             results += pool.map(lambda h: run_one(h, raw, ctx.adapter, args.files), todo)
@@ -237,6 +259,99 @@ def dispatch(args: argparse.Namespace) -> int:
         return emit(ctx, "\n\n".join([*blocks, *warnings]))
     note = "\n".join(notes) or None
     return hr.emit_env(ctx, "；".join(warnings), note) if warnings else hr.emit_pass(ctx, note)
+
+
+# ── 全量檢查 ──────────────────────────────────────────────────────────────
+
+
+def file_checks(hooks: list[Hook], switches: Switches) -> list[Hook]:
+    """每個技能挑一個掛鉤代表它的檔案檢查：有編輯後掛鉤就用它的參數，否則用收尾的。"""
+    picked: dict[str, Hook] = {}
+    for hook in hooks:
+        edits = hook.event == "post_tool" and hook.tool == "edit"
+        if not (edits or hook.event == "stop") or not switches.on(hook):
+            continue
+        if edits or hook.skill not in picked:
+            picked[hook.skill] = hook
+    return [switches.apply(hook) for hook in picked.values()]
+
+
+def git_files(*command: str) -> list[str]:
+    done = subprocess.run(["git", "-c", "core.quotepath=off", *command, "-z"], cwd=ROOT, capture_output=True, check=False)
+    if done.returncode:
+        raise ValueError(f"git {command[0]} 失敗：{done.stderr.decode('utf-8', 'replace').strip()}")
+    return [name for name in done.stdout.decode("utf-8", "surrogateescape").split("\0") if name]
+
+
+def project_path(name: str) -> str:
+    """命令列給的路徑相對於目前目錄；掛鉤在專案根執行，改成相對專案根。"""
+    path = Path(name).resolve()
+    root = ROOT.resolve()
+    return path.relative_to(root).as_posix() if path.is_relative_to(root) else str(path)
+
+
+def batches(files: list[str]) -> list[list[str]]:
+    """檔名總長超過上限時依序切開；單一路徑本身超長仍原樣送出。"""
+    found: list[list[str]] = []
+    size = BATCH_CHARS
+    for name in files:
+        if size + len(name) + 3 > BATCH_CHARS:  # 3：引號與分隔的空白
+            found.append([])
+            size = 0
+        found[-1].append(name)
+        size += len(name) + 3
+    return found
+
+
+def check_one(hook: Hook, files: list[str]) -> tuple[str, bool, str]:
+    """回傳（技能, 是否通過, 沒通過時的輸出）。"""
+    script = SKILLS / hook.skill / "scripts" / "hook.py"
+    command = [os.environ.get("UV") or "uv", "run", "--quiet", "--no-project", str(script), "--adapter", "plain", *hook.args]
+    env = {k: v for k, v in os.environ.items() if k != hr.REPORT_ENV} | UTF8_CHILD
+    passed, outputs = True, []
+    for batch in batches(files):
+        try:
+            done = subprocess.run(
+                [*command, "--files", *batch], cwd=ROOT, env=env, capture_output=True,
+                encoding="utf-8", errors="replace", timeout=TIMEOUT, check=False,
+            )
+        except (OSError, subprocess.TimeoutExpired) as e:
+            return hook.skill, False, f"無法執行：{e}"
+        if done.returncode:
+            passed = False
+            outputs += [text for text in (done.stdout.strip(), done.stderr.strip()) if text]
+    return hook.skill, passed, "\n".join(outputs)
+
+
+def check(args: argparse.Namespace) -> int:
+    hooks, broken = declared()
+    switches = Switches.load()
+    switches.remind()
+    todo = file_checks(hooks, switches)
+    if problems := [*broken, *switches.missing()] or ([] if todo else ["沒有任何啟用的檔案檢查"]):
+        print("\n".join(problems), file=sys.stderr)
+        return 1
+    if args.only:
+        if unknown := set(args.only) - {h.skill for h in todo}:
+            print(f"沒有這個檔案檢查：{', '.join(sorted(unknown))}（可用：{', '.join(h.skill for h in todo)}）", file=sys.stderr)
+            return 2
+        todo = [h for h in todo if h.skill in args.only]
+    if args.all:
+        files = git_files("ls-files", "--cached", "--others", "--exclude-standard")
+    elif args.staged:
+        files = git_files("diff", "--cached", "--name-only", "--relative")
+    else:
+        files = [project_path(name) for name in args.files]
+    print(f"檢查 {len(todo)} 個技能、{len(files)} 個檔案", flush=True)
+    if not files:
+        return 0
+    with ThreadPoolExecutor(len(todo)) as pool:
+        results = list(pool.map(lambda h: check_one(h, files), todo))
+    for skill, passed, output in results:
+        print(f"{'✓' if passed else '✗'} {skill}")
+        if not passed:
+            print("\n".join(f"    {line}" for line in output.splitlines()))
+    return 0 if all(passed for _, passed, _ in results) else 1
 
 
 # ── 安裝 ──────────────────────────────────────────────────────────────────
@@ -383,14 +498,17 @@ def status() -> int:
         off = [name for name in hr.hosts() if not switches.on(hook, name)]
         state = "啟用" if not off else "停用" if len(off) == len(hr.hosts()) else f"停用於 {', '.join(off)}"
         print(f"{hook.skill}\t{hook.event}\t{' '.join(hook.files) or '*'}\t{state}")
+    for skill, extra in switches.args.items():
+        print(f"{skill}\t專案參數\t{' '.join(extra)}")
     for name, host in hr.hosts().items():
         have = {event for event in host["events"] if wired(ROOT, name, event)}
         need = {h.event for h in hooks if h.event in host["events"] and switches.on(h, name)}
         if have and need - have:
             print(f"{name} 還沒接 {', '.join(sorted(need - have))}：再跑一次 --install")
-    for line in broken:
+    problems = [*broken, *switches.missing()]
+    for line in problems:
         print(line, file=sys.stderr)
-    return 1 if broken else 0
+    return 1 if problems else 0
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -398,15 +516,26 @@ def main(argv: list[str] | None = None) -> int:
     mode = ap.add_mutually_exclusive_group()
     mode.add_argument("--install", action="store_true", help="接上派發器（先取得使用者同意）")
     mode.add_argument("--status", action="store_true", help="列出技能掛鉤與接線缺口")
+    mode.add_argument("--check", action="store_true", help="跑全部技能的檔案檢查，搭配 --all、--staged 或 --files")
+    ap.add_argument("--all", action="store_true", help="--check 檢查追蹤與未追蹤（未忽略）的全部檔案")
+    ap.add_argument("--staged", action="store_true", help="--check 檢查 git 暫存區（含刪除）")
+    ap.add_argument("--only", action="append", metavar="技能", help="--check 只跑這個技能（可重複）")
     ap.add_argument("--dry-run", action="store_true", help="--install 只列出會改哪些檔案")
     ap.add_argument("--user", action="store_true", help="--install 接在使用者層（所有專案），只跑宣告了 user_args 的掛鉤")
     ap.add_argument("--event", choices=EVENTS, default="post_tool", help="宿主事件（預設 post_tool）")
     ap.add_argument("--host", choices=hr.hosts(), help="這條接線屬於哪個宿主；--install 時另外新接這一個")
     hr.add_host_args(ap)
     args = ap.parse_args(argv)
-    if not args.install and not args.status:
+    if args.check:
+        if sum((args.all, args.staged, args.files is not None)) != 1:
+            ap.error("--check 要搭配 --all、--staged、--files 其中一個")
+    elif args.all or args.staged or args.only:
+        ap.error("--all、--staged、--only 只給 --check 用")
+    elif not args.install and not args.status:
         return dispatch(args)
     try:
+        if args.check:
+            return check(args)
         return install(args) if args.install else status()
     except (OSError, ValueError) as e:
         print(f"{CONFIG.name}：{e}", file=sys.stderr)

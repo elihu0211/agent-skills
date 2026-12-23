@@ -394,3 +394,85 @@ def test_user_layer_runs_only_what_declares_user_args(tmp_path):
     assert call(project, "--install", "--host", "claude", **at_home).returncode == 0
     call(home, *claude, payload=edit(project, "a.yml"), CLAUDE_PROJECT_DIR=str(project), **at_home)
     assert len(ran(home, "beta")) == 1
+
+
+# ── 專案參數與全量檢查 ────────────────────────────────────────────────────
+
+
+def git(root: Path, *args: str) -> None:
+    subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", *args], cwd=root, check=True, capture_output=True)
+
+
+def test_project_args_reach_the_hook(project):
+    switches(project, args={"alpha": ["--strict"]})
+    call(project, "--adapter", "claude", payload=edit(project, "a.yml"))
+    assert "--strict" in ran(project, "alpha")[0] and "--strict" not in ran(project, "beta")[0]
+
+
+def test_args_for_a_missing_skill_are_reported_and_fail_the_check(project):
+    switches(project, args={"gone": []})
+    done = call(project, "--adapter", "claude", payload=edit(project, "a.yml"))
+    assert done.returncode == 0 and "gone" in done.stdout
+    checked = call(project, "--check", "--files", "a.yml")
+    assert checked.returncode == 1 and "gone" in checked.stderr and not ran(project, "beta")[1:]
+    assert call(project, "--status").returncode == 1
+
+
+def test_check_runs_each_skill_once_with_its_edit_or_stop_args(project):
+    declare(project / ".agents" / "skills" / "beta", [{"event": "stop", "args": ["--strict"]}])
+    switches(project, args={"alpha": ["--strict"]})
+    done = call(project, "--check", "--files", "a.py")
+    assert done.returncode == 0 and "✓ alpha" in done.stdout and "✓ beta" in done.stdout, done.stdout + done.stderr
+    assert ran(project, "alpha") == ["--adapter plain --strict --files a.py"]
+    assert ran(project, "beta") == ["--adapter plain --strict --files a.py"]
+
+
+def test_check_fails_when_any_skill_fails(project):
+    done = call(project, "--check", "--files", "bad.yml")
+    assert done.returncode == 1 and "✗ alpha" in done.stdout and "alpha 不合格" in done.stdout
+
+
+def test_check_honours_switches_and_only(project):
+    add_skill(project, "gamma", ["*"], opt_in=True)
+    switches(project, skip=["alpha"])
+    assert call(project, "--check", "--files", "a.yml").returncode == 0
+    assert not ran(project, "alpha") and not ran(project, "gamma") and len(ran(project, "beta")) == 1
+    switches(project, enable=["gamma"])
+    call(project, "--check", "--files", "a.yml", "--only", "gamma")
+    assert len(ran(project, "gamma")) == 1 and len(ran(project, "beta")) == 1
+    assert call(project, "--check", "--files", "a.yml", "--only", "nope").returncode == 2
+
+
+def test_check_without_any_file_check_fails(project):
+    switches(project, skip=["alpha", "beta"])
+    assert call(project, "--check", "--files", "a.yml").returncode == 1
+
+
+def test_check_needs_exactly_one_file_source(project):
+    assert call(project, "--check").returncode == 2
+    assert call(project, "--check", "--all", "--staged").returncode == 2
+    assert call(project, "--all").returncode == 2
+
+
+def test_staged_includes_deletions_and_all_includes_untracked(project):
+    git(project, "init", "-q")
+    (project / "舊.md").write_text("x\n", encoding="utf-8")
+    git(project, "add", "舊.md")
+    git(project, "commit", "-qm", "init")
+    git(project, "rm", "-q", "舊.md")
+    (project / "新.md").write_text("x\n", encoding="utf-8")
+    assert call(project, "--check", "--staged").returncode == 0
+    assert ran(project, "alpha")[-1].endswith("--files 舊.md")
+    assert call(project, "--check", "--all").returncode == 0
+    assert "新.md" in ran(project, "alpha")[-1]
+
+
+def test_check_splits_long_file_lists(project):
+    git(project, "init", "-q")
+    names = [f"{i:03}-{'x' * 80}.txt" for i in range(400)]
+    for name in names:
+        (project / name).write_text("", encoding="utf-8")
+    done = call(project, "--check", "--all")
+    assert done.returncode == 0, done.stdout + done.stderr
+    runs = ran(project, "alpha")
+    assert len(runs) > 1 and set(names) <= {word for line in runs for word in line.split()}

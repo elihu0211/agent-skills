@@ -27,12 +27,23 @@ metadata:
 ## 日常
 
 - **新增、移除、升級技能**：不用改宿主設定。技能宣告了原本沒有的事件或工具種類時，`--status` 會指出，再跑一次 `--install`。
-- **停用與啟用**：改 `.agents/dispatch-hooks.json`。`skip` 的條目是 `技能`、`技能:事件` 或 `技能:事件:宿主`；預設不執行的技能（`--status` 顯示停用、宣告有 `opt_in`）列進 `enable` 才跑。
+- **停用、啟用與專案參數**：改 `.agents/dispatch-hooks.json`。`skip` 的條目是 `技能`、`技能:事件` 或 `技能:事件:宿主`；預設不執行的技能（`--status` 顯示停用、宣告有 `opt_in`）列進 `enable` 才跑。這個專案要多帶的參數寫 `args`，附加在該技能每個事件的參數後面；列到的技能找不到時，全量檢查會失敗。
 
   ```json
-  { "skip": ["structure-docs", "build-tech-deck:post_tool"], "enable": ["build-knowledge-book"] }
+  {
+    "skip": ["structure-docs", "build-tech-deck:post_tool"],
+    "enable": ["build-knowledge-book"],
+    "args": { "audit-obsidian-vault": ["--strict"] }
+  }
   ```
-- **提交時也檢查**：pre-commit 不分宿主，一條就涵蓋全部編輯檢查：
+- **提交時與 CI 也檢查**：`--check` 不分宿主與事件，每個有檔案檢查的技能跑一次，任一個沒過就非零結束。`--staged` 查暫存區（含刪除），`--all` 查全部檔案，`--only <技能>` 只跑一個：
+
+  ```bash
+  uv run --quiet --no-project .agents/skills/dispatch-skill-hooks/scripts/hook.py --check --staged
+  uv run --quiet --no-project .agents/skills/dispatch-skill-hooks/scripts/hook.py --check --all
+  ```
+
+  用 pre-commit 框架時，一條就涵蓋全部檔案檢查：
 
   ```yaml
   repos:
@@ -40,10 +51,11 @@ metadata:
       hooks:
         - id: skill-hooks
           name: 技能的檔案檢查
-          entry: uv run --quiet --no-project .agents/skills/dispatch-skill-hooks/scripts/hook.py --adapter plain --files
+          entry: uv run --quiet --no-project .agents/skills/dispatch-skill-hooks/scripts/hook.py --check --files
           language: system
           require_serial: true
   ```
+- **專案自己的檢查**：放成專案的本地技能（`.agents/skills/<名稱>/` 的 `host-hook.json` 與 `scripts/hook.py`），和裝來的技能走同一條路。
 - **沒有觸發**：依序看 `--status`、宿主有沒有信任這個資料夾（見 [references/hosts.md](references/hosts.md)）、工作階段是不是開在這個專案。
 
 ## 替技能加上掛鉤
