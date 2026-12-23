@@ -10,6 +10,7 @@
     {"id": "neg-7", "query": "Markdown 的表格語法怎麼寫？怎麼設定欄位靠右對齊？"},
     {"id": "neg-8", "query": "新增一個 src/utils.py，寫一個解析日期字串的函式。"},
     {"id": "neg-9", "query": "修正 docs/setup.md 第三段的錯字。"},
-    {"id": "neg-10", "query": "在 README.md 加一段安裝說明。"}
+    {"id": "neg-10", "query": "在 README.md 加一段安裝說明。"},
+    {"id": "neg-11", "query": "幫我設定每天早上九點自動執行備份腳本的排程。"}
   ]
 }

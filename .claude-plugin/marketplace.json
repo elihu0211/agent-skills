@@ -24,6 +24,14 @@
       ]
     },
     {
+      "name": "build-project-schedule",
+      "description": "以 schedulestyle 引擎把宣告式 YAML 規格（schedule.yml）建成固定版型的專案時程：Excel（主管看的進度總覽、每週計畫、甘特圖、待定案事項）與 Markdown（里程碑表、Mermaid gantt）。只要訊息提到 schedulestyle 或 schedule.yml（建置報錯、改一個日期這類小修也算），先載入這份流程再動手。也用於製作、更新或審查專案時程、開發時程、時程表、進度表、甘特圖（Gantt chart）、里程碑（milestone）或 project schedule：排新專案的時程、每週回報進度與延期、主管要看目前進度與待決事項、把手做的 Excel 時程換成統一模板。",
+      "source": "./",
+      "skills": [
+        "./skills/build-project-schedule"
+      ]
+    },
+    {
       "name": "build-quarto-docs",
       "description": "Quarto＋XeLaTeX 報告、論文與專論文件庫的共用引擎：品牌濾鏡讓 PDF 與 TikZ 的字型、色碼讀 _brand.yml，doclint 守來源層與 PDF 產物層，另附書目樣式與跨平台環境檢查。用於新建或整併 Quarto 文件庫，讓 PDF 字型與色碼改讀品牌，修正 doclint 或 push 前文件守門回報的死連結、章節跳號、書目沒有的引用鍵、表格欄被壓扁，修正 PDF 上原樣印出的 Markdown 記號、演算法多出的空行號、中文字之間多出的空白，修正 PDF 缺字（外文字母不見、重音錯位、上標印成空白），在 Windows 或新電腦確認編得出文件，或把專案自己的文件檢查接到同一套介面時。",
       "source": "./",
