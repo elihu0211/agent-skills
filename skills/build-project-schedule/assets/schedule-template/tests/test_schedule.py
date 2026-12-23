@@ -161,3 +161,26 @@ def test_needs_column_only_appears_when_some_week_needs_someone(spec):
     ranges = {str(f.sqref) for f in weekly.conditional_formatting}
     last = 4 + len(load(spec).mondays())
     assert ranges == {f"A5:D{last}", f"E5:E{last}"}
+
+
+@pytest.mark.parametrize(
+    ("text", "width", "size", "lines"),
+    [
+        ("取得專用格式欄位字典與最新空白表單", 74, 18, 1),
+        ("取得去識別化真實掃描案件（執照、契約、手寫）", 74, 18, 2),
+        ("確認掃描影像可否經 Cloudflare 送往自管的 OCR 主機、保存與銷毀方式", 74, 18, 2),
+        ("第一行\n第二行", 74, 18, 2),
+    ],
+)
+def test_wrapped_text_gets_enough_lines(text, width, size, lines):
+    assert xlsx._lines(text, width, size) == lines
+
+
+def test_words_and_punctuation_are_not_split():
+    assert xlsx._tokens("經 Cloudflare 送（手寫）。") == ["經", " ", "Cloudflare", " ", "送", "（手", "寫）。"]
+
+
+def test_cell_taller_than_excel_allows_is_rejected(spec, capsys):
+    edit(spec, "deliver: 流程現況圖", "deliver: " + "很長的交付" * 100)
+    assert main(["build", str(spec)]) == 1
+    assert "Excel 放不下" in capsys.readouterr().err
