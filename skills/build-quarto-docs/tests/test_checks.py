@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import os
 import shutil
 import subprocess
 from pathlib import Path
 
 import pytest
 from conftest import bbox_doc, bbox_page, run_check, write
+from lint import tools
 from lint.checks import float_adjacency, layout
 from lint.files import Blocked
 from lint.tools import locate
@@ -306,6 +308,21 @@ def _tiny_pdf(path: Path, *pages: tuple[int, str]) -> None:
     out += "".join(f"{o:010d} 00000 n \n" for o in offsets).encode("ascii")
     out += f"trailer\n<< /Size {len(objs) + 1} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n".encode("ascii")
     path.write_bytes(out)
+
+
+def test_poppler_pdftotext_wins_over_an_earlier_xpdf(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    exe = "pdftotext.exe" if os.name == "nt" else "pdftotext"
+    for flavour in ("xpdf", "poppler"):
+        (tmp_path / flavour).mkdir()
+        (tmp_path / flavour / exe).write_bytes(b"")
+        (tmp_path / flavour / exe).chmod(0o755)
+    monkeypatch.setenv("PATH", os.pathsep.join(str(tmp_path / d) for d in ("xpdf", "poppler")))
+    monkeypatch.setattr(tools, "_is_poppler", lambda found: Path(found).parent.name == "poppler")
+    assert Path(tools.locate("pdftotext")).parent.name == "poppler"
+    # 只有 xpdf 時照樣回它，錯誤留給執行時說明
+    monkeypatch.setenv("PATH", str(tmp_path / "xpdf"))
+    monkeypatch.setattr(tools, "platforms", lambda: {"tools": {}})
+    assert Path(tools.locate("pdftotext")).parent.name == "xpdf"
 
 
 def test_layout_reads_what_the_real_pdftotext_prints(tmp_path: Path):

@@ -27,8 +27,26 @@ def platforms() -> dict:
 
 def locate(name: str) -> str | None:
     """依資料檔替這台機器找 `name`：PATH，再來是這個作業系統的 `homes`。"""
-    homes = platforms()["tools"].get(name, {}).get("homes", {})
-    return _machine.find_tool([name], homes.get(_machine.system(), []))
+    homes = platforms()["tools"].get(name, {}).get("homes", {}).get(_machine.system(), [])
+    if name == "pdftotext":
+        return _prefer_poppler(name, homes)
+    return _machine.find_tool([name], homes)
+
+
+def _prefer_poppler(name: str, homes: list[str]) -> str | None:
+    """同名的 xpdf 版沒有 `-bbox`，而 Git Bash 的 PATH 把 Git 附的那一份排在 poppler 前面。
+
+    挑第一個 poppler 的；一個都沒有才回第一個找到的，由執行時的錯誤訊息說明。
+    """
+    on_path = (shutil.which(name, path=d) for d in os.environ.get("PATH", "").split(os.pathsep) if d)
+    at_home = _machine.find_tool([name], homes, env={**os.environ, "PATH": ""})
+    found = [exe for exe in (*on_path, at_home) if exe]
+    return next((exe for exe in found if _is_poppler(exe)), found[0] if found else None)
+
+
+def _is_poppler(exe: str) -> bool:
+    done = subprocess.run([exe, "-v"], capture_output=True, encoding="utf-8", errors="replace", timeout=30, check=False)
+    return "poppler" in (done.stdout + done.stderr).lower()
 
 
 def pandoc_command() -> list[str] | None:
