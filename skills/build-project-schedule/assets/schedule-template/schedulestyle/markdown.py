@@ -39,11 +39,6 @@ def block(s: Schedule) -> str:
         for m in (m for m in s.milestones if m.stream == stream):
             n += 1
             out.append(f"    {_name(f'{m.id} {m.title}')} :milestone, t{n}, {m.date}, 0d")
-    if s.holidays:
-        out.append("    section 假期")
-        for h in s.holidays:
-            n += 1
-            out.append(f"    {_name(h.title)} :crit, t{n}, {h.start}, {(h.end - h.start).days + 1}d")
     out += ["```", ""]
     if s.decisions:
         out += ["## 待定案事項", ""]
