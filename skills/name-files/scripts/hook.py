@@ -18,7 +18,6 @@ from lint_names import check_path, load_rules  # noqa: E402
 
 
 def main() -> int:
-    hr.utf8_stdio()
     parser = argparse.ArgumentParser(description="新建檔案前或編輯後檢查檔名能不能跨平台使用")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--guard", action="store_true", help="寫入前：擋下新建的不合規檔名（預設）")

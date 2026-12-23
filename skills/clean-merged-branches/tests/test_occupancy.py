@@ -114,7 +114,7 @@ def test_wt_marker(tree: Path, fake_bin, monkeypatch: pytest.MonkeyPatch, marker
     fake_bin("wt", f"""echo '{json.dumps({"marker": marker, "set_at": time.time() - age}, ensure_ascii=False)}'""")
     monkeypatch.setenv("ACTIVE_WINDOW_SECS", "60")
     old = time.time() - 3600
-    log = Path(subprocess.check_output(["git", "rev-parse", "--path-format=absolute", "--git-path", "logs/HEAD"], cwd=tree, text=True).strip())
+    log = Path(subprocess.check_output(["git", "rev-parse", "--path-format=absolute", "--git-path", "logs/HEAD"], cwd=tree, encoding="utf-8").strip())
     os.utime(log, (old, old))
     got = reason(tree)
     assert expected in got if expected else got == ""

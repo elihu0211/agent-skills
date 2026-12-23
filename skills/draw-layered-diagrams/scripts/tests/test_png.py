@@ -50,14 +50,15 @@ def test_fingerprint_lifecycle(capsys, monkeypatch, tmp_path, fake_chrome):
 def test_finished_screenshot_survives_a_failed_browser_shutdown(capsys, monkeypatch, tmp_path, fake_chrome):
     """瀏覽器寫完圖才在收尾時出錯：圖完整、尺寸對就照用；寫到一半或尺寸不對的仍要失敗。"""
     monkeypatch.setenv("CHROME_PATH", str(fake_chrome))
-    fake = fake_chrome.read_text(encoding="utf-8")
+    source = fake_chrome.with_name(fake_chrome.name.removesuffix(".cmd"))  # Windows 回傳的是轉接的 .cmd
+    fake = source.read_text(encoding="utf-8")
     spec, out = EXAMPLES / "lakehouse-bands.yml", tmp_path / "d.png"
     _, (record,), _ = run_draw(capsys, spec, "--check", "--json")
     width, height = (2 * n for n in record["size"])
     full = fake.replace(">IIBBBBB\", 1, 1", f">IIBBBBB\", {width}, {height}") + "sys.exit(2)\n"
     assert full.count(str(width)) == 1
     for text, code in ((full, 0), (full.replace(' + chunk(b"IEND", b"")', ""), 2), (fake + "sys.exit(2)\n", 2)):
-        fake_chrome.write_text(text, encoding="utf-8")
+        source.write_text(text, encoding="utf-8")
         assert run_draw(capsys, spec, "-o", out)[0] == code
         assert out.is_file() is (code == 0)
         out.unlink(missing_ok=True)

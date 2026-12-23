@@ -21,7 +21,7 @@ POSIX_ONLY = pytest.mark.skipif(sys.platform == "win32", reason="以 POSIX 的�
 
 def _exe(path: Path) -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text("#!/bin/sh\n")
+    path.write_text("#!/bin/sh\n", encoding="utf-8")
     path.chmod(0o755)
     return path
 

@@ -145,6 +145,10 @@ def _git_ignored(root: Path, rels: list[str]) -> set[str]:
     return {x for x in r.stdout.split("\0") if x} if r.returncode == 0 else set()
 
 
+#: 訊息裡建議的指令。Git Bash 的 `ln -s` 預設是複製，要指定才建軟連結
+_LN = "MSYS=winsymlinks:nativestrict ln" if os.name == "nt" else "ln"
+
+
 def check_skill_links(project_root: Path) -> list[dict[str, str]]:
     """檢查 `.claude/skills/` 的逐技能軟連結（看磁碟現況）。回傳格式同 `check_target`。"""
     root = project_root.resolve()
@@ -160,7 +164,7 @@ def check_skill_links(project_root: Path) -> list[dict[str, str]]:
         return [_issue(
             "whole-skills-dir-link", str(CLAUDE_SKILLS_DIR),
             f"`{CLAUDE_SKILLS_DIR}` 整體連結到 `{os.readlink(claude_dir)}`；請刪掉它，改建目錄並逐技能連結"
-            f"（`ln -s {up}{SKILLS_DIR}/<name> {CLAUDE_SKILLS_DIR}/<name>`）。",
+            f"（`{_LN} -s {up}{SKILLS_DIR}/<name> {CLAUDE_SKILLS_DIR}/<name>`）。",
         )]
 
     issues: list[dict[str, str]] = []
@@ -178,18 +182,24 @@ def check_skill_links(project_root: Path) -> list[dict[str, str]]:
                 continue
             issues.append(_issue(
                 "wrong-skill-link", rel,
-                f"`{rel}` 指向 `{got}`；請改成相對連結 `{want}`（`ln -sfn {want} {rel}`），換機器或 clone 後才找得到。",
+                f"`{rel}` 指向 `{got}`；請改成相對連結 `{want}`（`{_LN} -sfn {want} {rel}`），換機器或 clone 後才找得到。",
+            ))
+        elif link.is_file() and link.read_text(encoding="utf-8", errors="replace").strip() == want:
+            issues.append(_issue(
+                "wrong-skill-link", rel,
+                f"`{rel}` 是 git 在關掉軟連結時留下的文字檔（`core.symlinks=false`，Windows 常見）；Windows 先開啟開發人員模式，"
+                f"再執行 `git config core.symlinks true`，刪掉這個檔後 `git checkout -- {rel}`。",
             ))
         elif link.exists():
             issues.append(_issue(
                 "wrong-skill-link", rel,
-                f"`{rel}` 是實體檔案或目錄；技能實檔只放 `{SKILLS_DIR}/{name}/`，請刪掉它改建軟連結（`ln -s {want} {rel}`）。",
+                f"`{rel}` 是實體檔案或目錄；技能實檔只放 `{SKILLS_DIR}/{name}/`，請刪掉它改建軟連結（`{_LN} -s {want} {rel}`）。",
             ))
         else:
             issues.append(_issue(
                 "missing-skill-link", rel,
                 f"`{SKILLS_DIR}/{name}` 沒有對應的 `{rel}`，Claude Code 找不到這個技能；"
-                f"請建立 `mkdir -p {CLAUDE_SKILLS_DIR} && ln -s {want} {rel}` 並加入版控。",
+                f"請建立 `mkdir -p {CLAUDE_SKILLS_DIR} && {_LN} -s {want} {rel}` 並加入版控。",
             ))
 
     if claude_dir.is_dir():

@@ -121,7 +121,7 @@ def _remote_of(repo: Path, name_with_owner: str) -> str:
     wanted = f"/{name_with_owner}".lower()
     for line in _git(repo, "remote", "-v").stdout.splitlines():
         name, url, *_ = line.split()
-        if url.lower().removesuffix(".git").replace(":", "/").endswith(wanted):
+        if url.lower().removesuffix(".git").replace(":", "/").replace("\\", "/").endswith(wanted):
             return name
     if remote := default_remote(repo):
         return remote
@@ -160,7 +160,7 @@ def cmd_inspect(repo: Path, args: argparse.Namespace) -> dict[str, Any]:
         "dirty_files": dirty[:_DIRTY_SHOWN],
         "commits_ahead": ahead.stdout.splitlines() if ahead.returncode == 0 else [],
         "commits_behind": int(behind.stdout) if behind.returncode == 0 else None,
-        "templates": [str(p.relative_to(repo)) for p in _find_templates(repo)],
+        "templates": [p.relative_to(repo).as_posix() for p in _find_templates(repo)],
         **_policy(repo, target, info, args.timeout),
     }
 

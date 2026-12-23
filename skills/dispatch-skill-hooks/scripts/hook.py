@@ -184,6 +184,9 @@ def project_covers(project: Path, skill: str, host: str, event: str) -> bool:
     )
 
 
+UTF8_CHILD = {"PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8"}  # 子行程崩潰的訊息也讀得回來
+
+
 def run_one(hook: Hook, raw: str, adapter: str, files: list[str] | None) -> tuple[str, str]:
     """執行一個技能掛鉤，回傳（pass｜block｜warn, 訊息）。"""
     script = SKILLS / hook.skill / "scripts" / "hook.py"
@@ -194,7 +197,7 @@ def run_one(hook: Hook, raw: str, adapter: str, files: list[str] | None) -> tupl
     try:
         done = subprocess.run(
             command, input=raw, capture_output=True, encoding="utf-8", errors="replace", timeout=limit, check=False,
-            env={**os.environ, hr.REPORT_ENV: "1"},
+            env={**os.environ, **UTF8_CHILD, hr.REPORT_ENV: "1"},
         )
     except subprocess.TimeoutExpired:
         return "warn", f"{hook.skill} 的掛鉤超過 {limit} 秒，略過"
@@ -207,7 +210,6 @@ def run_one(hook: Hook, raw: str, adapter: str, files: list[str] | None) -> tupl
 
 
 def dispatch(args: argparse.Namespace) -> int:
-    hr.utf8_stdio()
     raw = "" if args.files is not None or sys.stdin.isatty() else sys.stdin.read()
     sys.stdin = io.StringIO(raw)
     ctx = hr.read_context(adapter=args.adapter, event=args.event, cli_files=args.files)
@@ -404,7 +406,6 @@ def main(argv: list[str] | None = None) -> int:
     args = ap.parse_args(argv)
     if not args.install and not args.status:
         return dispatch(args)
-    hr.utf8_stdio()
     try:
         return install(args) if args.install else status()
     except (OSError, ValueError) as e:

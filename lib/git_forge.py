@@ -105,9 +105,9 @@ def git_aliases(repo: Path) -> dict[str, str]:
 
 
 def gh(repo: Path, *args: str, timeout: float = 60) -> subprocess.CompletedProcess[str]:
-    if shutil.which("gh") is None:
+    if (program := shutil.which("gh")) is None:
         return subprocess.CompletedProcess(["gh", *args], 127, "", GH_MISSING)
-    return run(["gh", *args], cwd=repo, timeout=timeout)
+    return run([program, *args], cwd=repo, timeout=timeout)
 
 
 def first_error(done: subprocess.CompletedProcess[str]) -> str:

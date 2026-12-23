@@ -42,8 +42,10 @@ jobs:
         run: uv run scripts/validate.py
       - name: 描述可區分度（離線）
         run: uv run scripts/check_descriptions.py --strict
-      - name: Python 靜態檢查（未定義名稱、沒用到的匯入）
-        run: uvx ruff check --select F lib scripts skills
+      - name: Python 靜態檢查（未定義名稱、沒用到的匯入、讀寫檔案沒指定編碼）
+        run: |
+          uvx ruff check --select F lib scripts skills
+          uvx ruff check --preview --select PLW1514 lib scripts skills
       - name: 共用模組單元測試
         run: uv run --isolated --with pytest pytest -q lib/tests
       - name: 裝 pandoc
@@ -116,16 +118,15 @@ jobs:
             uv run $s --help | Out-Null
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           }
-      # Git Bash 的路徑與直譯器差異只在這裡看得出來；清單列的是已在 Windows 跑通的 test.sh
+      # Git Bash 的路徑與直譯器差異只在這裡看得出來
       - name: 技能腳本測試（Git Bash）
         if: ${{ !cancelled() }}
         shell: bash
         run: |
           failed=""
-          for name in audit-obsidian-vault build-knowledge-book build-project-schedule build-quarto-docs build-tech-deck \
-                      dispatch-skill-hooks draw-mermaid-diagrams guard-obsidian-canvas guard-tikz-figures name-files structure-docs; do
-            echo "::group::$name"
-            bash "skills/$name/scripts/test.sh" || failed="$failed $name"
+          for t in skills/*/scripts/test.sh; do
+            echo "::group::$t"
+            bash "$t" || failed="$failed $t"
             echo "::endgroup::"
           done
           if [ -n "$failed" ]; then echo "失敗：$failed"; exit 1; fi

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import struct
 import sys
 import zlib
@@ -39,12 +40,21 @@ def tiny_png() -> bytes:
     return b"\x89PNG\r\n\x1a\n" + body
 
 
+def executable(path: Path, script: str, interpreter: str) -> Path:
+    """寫一支假程式。Windows 不認 shebang，另外放一支 `.cmd` 交給直譯器跑。"""
+    path.write_text(script, encoding="utf-8", newline="\n")
+    path.chmod(0o755)
+    if os.name != "nt":
+        return path
+    shim = path.with_name(f"{path.name}.cmd")
+    shim.write_text(f'@"{interpreter}" "{path}" %*\n', encoding="utf-8")
+    return shim
+
+
 @pytest.fixture
 def fake_chrome(tmp_path_factory) -> Path:
     path = tmp_path_factory.mktemp("chrome") / "fake-chrome"
-    path.write_text(FAKE_CHROME, encoding="utf-8")
-    path.chmod(0o755)
-    return path
+    return executable(path, FAKE_CHROME, sys.executable)
 
 
 def run_draw(capsys, *argv) -> tuple[int, list[dict], str]:

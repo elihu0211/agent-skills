@@ -96,10 +96,8 @@ def test_not_github(repo: Path, gh: FakeGh, run) -> None:
 
 @pytest.mark.parametrize("args", [("inspect",), ("status", "--id", "42"), ("create", "--title", "t")])
 def test_gh_not_installed(repo: Path, run, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, args: tuple[str, ...]) -> None:
-    only_git = tmp_path / "only-git"  # 系統目錄裡可能也有 gh
-    only_git.mkdir()
-    (only_git / "git").symlink_to(shutil.which("git"))
-    monkeypatch.setenv("PATH", str(only_git))
+    real = shutil.which
+    monkeypatch.setattr(shutil, "which", lambda name, *a, **k: None if name == "gh" else real(name, *a, **k))
     assert "找不到 gh" in run(*args, ok=False)
 
 
@@ -219,6 +217,6 @@ def test_status_without_checks(repo: Path, gh: FakeGh, run) -> None:
 
 def test_runs_as_a_script(repo: Path, gh: FakeGh) -> None:
     cmd = ["uv", "run", "--quiet", "--no-project", str(SCRIPTS / "pr.py")]
-    out = subprocess.run([*cmd, "status", "--repo", str(repo)], capture_output=True, text=True, check=True).stdout
+    out = subprocess.run([*cmd, "status", "--repo", str(repo)], capture_output=True, encoding="utf-8", check=True).stdout
     assert "pipeline_status: pass\n" in out and "merge_commit_sha: -\n" in out and "failed_jobs: （沒有）\n" in out
-    assert "auto-merge" in subprocess.run([*cmd, "--help"], capture_output=True, text=True, check=True).stdout
+    assert "auto-merge" in subprocess.run([*cmd, "--help"], capture_output=True, encoding="utf-8", check=True).stdout

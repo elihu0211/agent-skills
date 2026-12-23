@@ -1,6 +1,7 @@
 """範本、骨架、排版檢查與 hook 的測試：python3 test_book.py（或 bash test.sh）"""
 
 import json
+import os
 import re
 import subprocess
 import sys
@@ -26,8 +27,15 @@ def folder() -> Iterator[Path]:
         yield Path(d).resolve()
 
 
-def run(script: Path, *args: object, runner: tuple[str, ...] = (sys.executable,), stdin: str = "") -> subprocess.CompletedProcess:
-    return subprocess.run([*runner, str(script), *map(str, args)], input=stdin, capture_output=True, text=True, encoding="utf-8")
+def run(script: Path, *args: object, stdin: str = "", env: dict[str, str] | None = None) -> subprocess.CompletedProcess:
+    command = [sys.executable, str(script), *map(str, args)]
+    return subprocess.run(command, input=stdin, capture_output=True, encoding="utf-8", env=env)
+
+
+def uv_run(script: Path, *args: object) -> subprocess.CompletedProcess:
+    """相依由腳本的 inline metadata 安裝。"""
+    command = ["uv", "run", "--quiet", str(script), *map(str, args)]
+    return subprocess.run(command, capture_output=True, encoding="utf-8")
 
 
 def rules(text: str, *checks: str) -> list[tuple[int, str]]:
@@ -155,11 +163,11 @@ def test_scaffolded_vault_passes_every_checker():
         assert lint.returncode == 0, lint.stdout
         mermaid = run(MERMAID, d)
         assert mermaid.returncode == 0 and "4 個 Mermaid 區塊" in mermaid.stdout, mermaid.stdout
-        audit = run(AUDIT, d, "--strict", "--json", runner=("uv", "run", "--quiet"))
+        audit = uv_run(AUDIT, d, "--strict", "--json")
         assert audit.returncode == 0 and json.loads(audit.stdout)["notes"] == 9, audit.stdout + audit.stderr
 
         chapter.write_text(text, encoding="utf-8")  # 章入口漏列筆記要被稽核抓到
-        audit = run(AUDIT, d, "--strict", "--json", runner=("uv", "run", "--quiet"))
+        audit = uv_run(AUDIT, d, "--strict", "--json")
         assert {f["rule"] for f in json.loads(audit.stdout)["findings"]} == {"unlisted-note"}
 
 
@@ -296,15 +304,15 @@ def test_hook_checks_only_changed_notes():
         subprocess.run(["git", "init", "-q", str(d)], check=True)
         (d / "壞.md").write_text("# 標題\n\n**子塊（child）**小\n", encoding="utf-8")
         payload = json.dumps({"cwd": str(d), "tool_input": {"file_path": str(d / "壞.md")}})
-        env_free = ("env", "-u", "CLAUDE_PROJECT_DIR", "-u", "CURSOR_PROJECT_DIR", "-u", "GEMINI_PROJECT_DIR", sys.executable)
-        edit = run(HOOK, "--adapter", "claude", runner=env_free, stdin=payload)
+        env = {k: v for k, v in os.environ.items() if not k.endswith("_PROJECT_DIR")}
+        edit = run(HOOK, "--adapter", "claude", env=env, stdin=payload)
         assert edit.returncode == 2 and "cjk-emphasis-delimiter" in edit.stderr, edit
-        stop = run(HOOK, "--adapter", "claude", "--stop", runner=env_free, stdin=json.dumps({"cwd": str(d)}))
+        stop = run(HOOK, "--adapter", "claude", "--stop", env=env, stdin=json.dumps({"cwd": str(d)}))
         assert stop.returncode == 2 and "壞.md:3" in stop.stderr, stop
-        plain = run(HOOK, "--adapter", "plain", "--check-architecture", "--files", d / "壞.md", runner=env_free)
+        plain = run(HOOK, "--adapter", "plain", "--check-architecture", "--files", d / "壞.md", env=env)
         assert plain.returncode == 1
         (d / "壞.md").write_text("# 標題\n", encoding="utf-8")
-        assert run(HOOK, "--adapter", "claude", "--stop", runner=env_free, stdin=json.dumps({"cwd": str(d)})).returncode == 0
+        assert run(HOOK, "--adapter", "claude", "--stop", env=env, stdin=json.dumps({"cwd": str(d)})).returncode == 0
 
 
 if __name__ == "__main__":

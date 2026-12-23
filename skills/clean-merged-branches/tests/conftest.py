@@ -15,11 +15,30 @@ SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
 sys.path.insert(0, str(SCRIPTS))
 sys.dont_write_bytecode = True
 
-SYSTEM_PATH = "/usr/bin:/bin:/usr/sbin:/sbin"
+# 只留系統指令與 git：看不到 wt
+
+# PATH 上的 bash 在 Windows 可能是 WSL 的；用 Git 附的那一支。git.exe 在安裝目錄下的深度不一，往上找
+GIT_ROOT = next((p for p in Path(shutil.which("git")).parents if (p / "usr" / "bin").is_dir()), None)
+BASH = str(GIT_ROOT / "bin" / "bash.exe") if os.name == "nt" else "/bin/bash"
 _CLEARED = (
     "CLAUDE_PROJECT_DIR", "CURSOR_PROJECT_DIR", "GEMINI_PROJECT_DIR", "CURSOR_VERSION", "GEMINI_CLI",
     "DEFAULT_BRANCH", "PROTECTED_BRANCHES_RE", "PR_QUERY", "STALE_MARKER_SECS", "LEASE_TTL_SECS",
 )  # fmt: skip
+
+
+def executable(path: Path, script: str, interpreter: str) -> Path:
+    """寫一支假程式。Windows 不認 shebang，另外放一支 `.cmd` 交給直譯器跑。"""
+    path.write_text(script, encoding="utf-8", newline="\n")
+    path.chmod(0o755)
+    if os.name != "nt":
+        return path
+    shim = path.with_name(f"{path.name}.cmd")
+    shim.write_text(f'@"{interpreter}" "{path}" %*\n', encoding="utf-8")
+    return shim
+
+
+# 只留系統指令與 git：看不到 wt
+SYSTEM_PATH = os.pathsep.join([str(GIT_ROOT / "cmd"), str(GIT_ROOT / "usr" / "bin")]) if os.name == "nt" else "/usr/bin:/bin:/usr/sbin:/sbin"
 
 
 class Repo:
@@ -27,7 +46,7 @@ class Repo:
         self.path = path
 
     def git(self, *args: str, cwd: Path | None = None) -> str:
-        r = subprocess.run(["git", *args], cwd=cwd or self.path, capture_output=True, text=True)
+        r = subprocess.run(["git", *args], cwd=cwd or self.path, capture_output=True, encoding="utf-8")
         assert r.returncode == 0, f"git {' '.join(args)}：{r.stderr}"
         return r.stdout.strip()
 
@@ -132,7 +151,7 @@ def repo(template: Path, tmp_path: Path) -> Repo:
     shutil.copytree(template / "origin.git", root / "origin.git")
     shutil.copytree(template / "repo", root / "repo")
     config = root / "repo" / ".git" / "config"
-    config.write_text(config.read_text().replace("ORIGIN_URL", str(root / "origin.git")), encoding="utf-8")
+    config.write_text(config.read_text(encoding="utf-8").replace("ORIGIN_URL", (root / "origin.git").as_posix()), encoding="utf-8")
     return Repo(root / "repo")
 
 
@@ -144,10 +163,7 @@ def fake_bin(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setenv("PATH", f"{folder}{os.pathsep}{os.environ['PATH']}")
 
     def install(name: str, script: str) -> Path:
-        path = folder / name
-        path.write_text(f"#!/bin/bash\n{script}\n", encoding="utf-8")
-        path.chmod(0o755)
-        return path
+        return executable(folder / name, f"#!/bin/bash\n{script}\n", BASH)
 
     return install
 
@@ -166,11 +182,11 @@ def prs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     log = folder / "asked.log"
     log.touch()
     stub = folder / "query"
-    stub.write_text(
-        f'#!/bin/bash\nprintf "%s\\n" "$2" >> "{log}"\nf="{folder}/${{2//\\//-}}.json"\n[ -f "$f" ] && cat "$f" || echo "[]"\n',
-        encoding="utf-8",
+    stub = executable(
+        stub,
+        f'#!/bin/bash\nprintf "%s\\n" "$2" >> "{log.as_posix()}"\nf="{folder.as_posix()}/${{2//\\//-}}.json"\n[ -f "$f" ] && cat "$f" || echo "[]"\n',
+        BASH,
     )
-    stub.chmod(0o755)
     monkeypatch.setenv("PR_QUERY", str(stub))
 
     class Prs:

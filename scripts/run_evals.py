@@ -45,7 +45,7 @@ def _stage_skills(tmp_dir: Path) -> None:
     """以 `.agents/skills/` 為主本，並為只掃 `.claude/skills/` 的工具逐技能建立 symlink。"""
     agents_skills = tmp_dir / ".agents" / "skills"
     tracked = subprocess.run(
-        ["git", "-C", str(ROOT), "ls-files", "-z", "skills"], capture_output=True, text=True, check=True
+        ["git", "-C", str(ROOT), "ls-files", "-z", "skills"], capture_output=True, encoding="utf-8", check=True
     ).stdout.split("\0")
     for rel in filter(None, tracked):
         dst = agents_skills / Path(rel).relative_to("skills")
@@ -170,7 +170,7 @@ def run_once(
 
         cmd = _build_runner_cmd(runner, query, model, runner_cmd, tmp_path)
         try:
-            proc = subprocess.run(cmd, check=False, cwd=tmp, capture_output=True, text=True, timeout=timeout)
+            proc = subprocess.run(cmd, check=False, cwd=tmp, capture_output=True, encoding="utf-8", timeout=timeout)
         except FileNotFoundError:
             return {f"<error: 找不到 runner 指令 {cmd[0]}>"}
         except subprocess.TimeoutExpired:

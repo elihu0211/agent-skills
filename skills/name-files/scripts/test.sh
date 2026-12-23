@@ -36,7 +36,7 @@ mkdir -p "$TMP/fixtures"
 touch "$TMP/fixtures/Bad Name Final.txt"
 
 OUT_OK=$(python3 lint_names.py --json --root "$TMP" "$TMP")
-python3 - "$OUT_OK" <<'PY'
+python3 -X utf8 - "$OUT_OK" <<'PY'
 import json, sys
 d = json.loads(sys.argv[1])
 assert d["ok"] is True and d["count"] == 0, d
@@ -57,7 +57,7 @@ OUT_BAD=$(python3 lint_names.py --json --limit 1 --root "$TMP" reports 2>/dev/nu
 TEXT_BAD=$(python3 lint_names.py --limit 1 --root "$TMP" reports 2>/dev/null)
 set -e
 [ "$RC_BAD" -eq 1 ]
-python3 - "$OUT_BAD" <<'PY'
+python3 -X utf8 - "$OUT_BAD" <<'PY'
 import json, sys
 d = json.loads(sys.argv[1])
 got = {(f["rule"], f["file"]) for f in d["findings"]}
@@ -82,7 +82,7 @@ grep -q "另有" <<<"$TEXT_BAD"
 grep -q "^FAIL：" <<<"$TEXT_BAD"
 
 # 3. 純函式：Windows 保留字元、大小寫撞名（不分大小寫的檔案系統建不出兩個檔，改用不存在的路徑測）
-python3 - "$TMP" <<'PY'
+python3 -X utf8 - "$TMP" <<'PY'
 import sys
 from pathlib import Path
 sys.path.insert(0, ".")
@@ -162,7 +162,7 @@ python3 lint_names.py --root "$L" my_package/py.typed >/dev/null
 # 沒放原始碼的目錄、非 snake_case 的原始碼目錄照樣報
 mkdir -p "$L/my_notes" "$L/MyPackage" && touch "$L/my_notes/a.md" "$L/MyPackage/mod.py"
 OUT_LANG=$(python3 lint_names.py --json --root "$L" || true)
-python3 - "$OUT_LANG" <<'PY'
+python3 -X utf8 - "$OUT_LANG" <<'PY'
 import json, sys
 got = {(f["rule"], f["file"]) for f in json.loads(sys.argv[1])["findings"]}
 assert got == {("not-kebab-case", "my_notes"), ("not-kebab-case", "MyPackage")}, got
@@ -183,7 +183,7 @@ python3 lint_names.py --root "$N" >/dev/null
 touch "$N/README.中文.md" "$N/Dockerfile.My_Env" "$N/Query.graphqls"
 names() {
   python3 lint_names.py --json --root "$N" |
-    python3 -c 'import json,sys; print(sorted((f["rule"], f["file"]) for f in json.load(sys.stdin)["findings"]))' || true
+    python3 -X utf8 -c 'import json,sys; print(sorted((f["rule"], f["file"]) for f in json.load(sys.stdin)["findings"]))' || true
 }
 [ "$(names)" = "[('non-ascii', 'README.中文.md'), ('not-kebab-case', 'Dockerfile.My_Env'), ('not-kebab-case', 'Query.graphqls')]" ]
 # 專案追加的語言副檔名：命名照語言慣例，可攜規則照查；少了開頭的點是用法錯誤

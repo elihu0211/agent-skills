@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import subprocess
 import unicodedata
 
@@ -149,6 +150,7 @@ def test_mode_change_that_did_not_land(repo: Repo) -> None:
     """同一個檔案既改內容又改權限：內容進了主幹，不代表權限也進了。"""
     repo.branch("feat/x")
     (repo.path / "code.txt").chmod(0o755)
+    repo.git("update-index", "--chmod=+x", "code.txt")  # core.fileMode=false 時只認 index
     repo.commit("改內容與權限", code_dot_txt="l1\nl2\nl3\n")
     got, note = verdict(repo, "feat/x", repo.advance("只帶內容", code_dot_txt="l1\nl2\nl3\n"))
     assert got == NEEDS_HUMAN and "code.txt" in note
@@ -235,7 +237,14 @@ def test_local_work_after_merge(merged: tuple[Repo, str, str], files: dict) -> N
     assert verdict(repo, "feat/x", merge, head)[0] == NEEDS_HUMAN
 
 
-@pytest.mark.parametrize("name", [unicodedata.normalize("NFD", "café.txt"), "Icon\r"], ids=["NFD", "CR"])
+@pytest.mark.parametrize(
+    "name",
+    [
+        unicodedata.normalize("NFD", "café.txt"),
+        pytest.param("Icon\r", marks=pytest.mark.skipif(os.name == "nt", reason="Windows 的 git 不收含 CR 的檔名")),
+    ],
+    ids=["NFD", "CR"],
+)
 def test_local_work_in_a_file_with_an_unusual_name(repo: Repo, name: str) -> None:
     """路徑在傳給 git 或讀回來的途中被改寫，就到處都「查無此檔」，看起來像原封不動。"""
 
@@ -302,7 +311,9 @@ def test_merge_commit_outside_default_branch(repo: Repo) -> None:
 def test_git_failure_is_not_an_empty_diff(merged: tuple[Repo, str, str]) -> None:
     repo, merge, head = merged
     blob = repo.sha("refs/heads/feat/x:code.txt")
-    (repo.path / ".git/objects" / blob[:2] / blob[2:]).unlink()
+    loose = repo.path / ".git/objects" / blob[:2] / blob[2:]
+    loose.chmod(0o644)  # Windows 不能刪唯讀檔
+    loose.unlink()
     got, note = verdict(repo, "feat/x", merge, head)
     assert got == NEEDS_HUMAN and "git diff 失敗" in note
 

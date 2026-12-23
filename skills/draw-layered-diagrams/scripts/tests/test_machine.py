@@ -2,23 +2,24 @@
 
 from __future__ import annotations
 
+import os
 import subprocess
+import sys
 
 import _machine
 import export
-from conftest import run_draw
+from conftest import FAKE_CHROME, executable, run_draw
 from fontTools.fontBuilder import FontBuilder
 from fontTools.pens.ttGlyphPen import TTGlyphPen
 
 
 def test_browser_lookup_order(monkeypatch, tmp_path, fake_chrome):
     (tmp_path / "bin").mkdir()
-    (tmp_path / "bin" / "msedge").write_bytes(fake_chrome.read_bytes())
-    (tmp_path / "bin" / "msedge").chmod(0o755)
+    edge_on_path = executable(tmp_path / "bin" / "msedge", FAKE_CHROME, sys.executable)
     monkeypatch.delenv("CHROME_PATH", raising=False)
     monkeypatch.setenv("PATH", str(tmp_path / "bin"))
     found = export.find_browser()
-    assert found.path == str(tmp_path / "bin" / "msedge") and "PATH" in found.how
+    assert os.path.normcase(found.path) == os.path.normcase(edge_on_path) and "PATH" in found.how
     monkeypatch.setenv("CHROME_PATH", "/custom/chrome")
     assert export.find_browser().path == "/custom/chrome"
     monkeypatch.delenv("CHROME_PATH")

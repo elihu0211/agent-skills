@@ -14,6 +14,8 @@ from gitcmd import git, git_common_dir, git_out, run
 LEASE_DIR = "agent-leases"  # 在 <git-common-dir> 之下；hook.py 寫、這裡讀
 #: 門檻秒數的預設值，可用同名環境變數覆寫
 THRESHOLDS = {"ACTIVE_WINDOW_SECS": 1800, "STALE_MARKER_SECS": 21600, "LEASE_TTL_SECS": 21600}
+#: worktrunk 的指令名。Windows 上的 `wt` 預設是 Windows Terminal，worktrunk 另裝成 `git-wt`
+WORKTRUNK_NAMES = ("git-wt", "wt") if os.name == "nt" else ("wt",)
 WT_RUNNING = "🤖"  # wt 的 agent 執行中標記
 
 
@@ -23,6 +25,15 @@ def threshold(name: str) -> int:
         return int(raw) if raw else THRESHOLDS[name]
     except ValueError:
         raise SystemExit(f"{name} 必須是整數：{raw}") from None
+
+
+def worktrunk() -> str | None:
+    """worktrunk 的執行檔路徑；沒裝時回傳 None。Windows Terminal 的 `wt` 不算。"""
+    for name in WORKTRUNK_NAMES:
+        found = shutil.which(name)
+        if found and "WindowsApps" not in Path(found).parts:
+            return found
+    return None
 
 
 class Occupancy:
@@ -99,9 +110,9 @@ class Occupancy:
     @cached_property
     def marker(self) -> tuple[str, int | None]:
         """(wt 標記, 設定後經過秒數)；沒有 wt 或分支時是 ("", None)。"""
-        if not self.branch or shutil.which("wt") is None:
+        if not self.branch or (wt := worktrunk()) is None:
             return "", None
-        r = run(["wt", "config", "state", "marker", "get", "--branch", self.branch, "--format", "json"], cwd=self.path)
+        r = run([wt, "config", "state", "marker", "get", "--branch", self.branch, "--format", "json"], cwd=self.path)
         try:
             data = json.loads(r.stdout) if r.returncode == 0 else {}
         except ValueError:

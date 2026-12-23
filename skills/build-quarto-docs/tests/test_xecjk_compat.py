@@ -57,7 +57,7 @@ def compile_tex(tmp_path: Path, case: str, before: str = "", after: str = "") ->
     (tmp_path / "t.tex").write_text(source, encoding="utf-8")
     run = subprocess.run(
         ["xelatex", "-interaction=nonstopmode", "-halt-on-error", "t.tex"],
-        cwd=tmp_path, capture_output=True, text=True, errors="replace", timeout=240,
+        cwd=tmp_path, capture_output=True, encoding="utf-8", errors="replace", timeout=240,
     )
     return run.returncode == 0, run.stdout[-2000:]
 

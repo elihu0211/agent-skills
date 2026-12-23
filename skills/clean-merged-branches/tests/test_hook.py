@@ -98,7 +98,7 @@ def test_runs_as_a_script(tmp_path: Path, adapter: str, payload: dict | None, co
     """以宿主的方式起 hook：uv 執行、JSON 走 stdin（plain 用 --command）。"""
     cmd = ["uv", "run", "--quiet", "--no-project", str(SCRIPTS / "hook.py"), "--guard", "--adapter", adapter]
     cmd += ["--command", "git branch -D x"] if payload is None else []
-    r = subprocess.run(cmd, input=json.dumps(payload) if payload else "", capture_output=True, text=True, cwd=tmp_path)
+    r = subprocess.run(cmd, input=json.dumps(payload) if payload else "", capture_output=True, encoding="utf-8", cwd=tmp_path)
     assert r.returncode == code, r.stderr
     assert expected in r.stdout + r.stderr
 

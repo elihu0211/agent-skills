@@ -188,5 +188,5 @@ def test_settings_modules_load_without_pptx() -> None:
         "heavy = sorted(m for m in sys.modules if m.split('.')[0] in ('pptx', 'lxml', 'PIL') or m == 'deckstyle.blocks'); "
         "print(heavy); sys.exit(1 if heavy else 0)"
     )
-    run = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=False)
+    run = subprocess.run([sys.executable, "-c", code], capture_output=True, encoding="utf-8", check=False)
     assert run.returncode == 0, run.stdout + run.stderr

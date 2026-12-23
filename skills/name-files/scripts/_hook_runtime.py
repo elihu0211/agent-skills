@@ -89,7 +89,11 @@ class HookContext:
 
 
 def add_host_args(parser: argparse.ArgumentParser, *, files: bool = True, command: bool = False) -> None:
-    """各技能 hook 共用的宿主參數；說明只寫在這裡，命令列介面才不會各說各話。"""
+    """各技能 hook 共用的宿主參數；說明只寫在這裡，命令列介面才不會各說各話。
+
+    順便把標準串流切成 UTF-8：`--help` 與參數錯誤在 `parse_args` 裡就印出中文。
+    """
+    utf8_stdio()
     parser.add_argument(
         "--adapter",
         choices=("auto", *dict.fromkeys(h["adapter"] for h in hosts().values()), "plain"),

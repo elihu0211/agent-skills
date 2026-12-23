@@ -26,7 +26,6 @@ from _hook_runtime import (  # noqa: E402
     emit_fail,
     emit_pass,
     read_context,
-    utf8_stdio,
 )
 from guard import ConfigError, check_skill_links, check_target, find_update_residue  # noqa: E402
 
@@ -57,7 +56,6 @@ def _stop(ctx: HookContext) -> int:
 
 
 def main() -> int:
-    utf8_stdio()
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--guard", action="store_true", help="PreToolUse 守衛：檢查要寫入或編輯的檔案")

@@ -64,7 +64,7 @@ git -C "$TMP" add . && git -C "$TMP" commit -qm "init docs"
 
 # 1. 合規狀態（含 <含空白的路徑> 與 %20 編碼連結）
 OUT_OK=$(python3 check_docs.py --root "$TMP" --json)
-python3 - "$OUT_OK" <<'PY'
+python3 -X utf8 - "$OUT_OK" <<'PY'
 import json, sys
 d = json.loads(sys.argv[1])
 assert d["ok"] is True and d["count"] == 0 and d["doc_count"] == 7, d
@@ -112,7 +112,7 @@ OUT_BAD=$(python3 check_docs.py --root "$TMP" --json 2>/dev/null); RC_BAD=$?
 TEXT_BAD=$(python3 check_docs.py --root "$TMP" --limit 1 2>/dev/null)
 set -e
 [ "$RC_BAD" -eq 1 ]
-python3 - "$OUT_BAD" <<'PY'
+python3 -X utf8 - "$OUT_BAD" <<'PY'
 import json, sys
 d = json.loads(sys.argv[1])
 got = {(f["rule"], f["file"], f["line"]) for f in d["findings"]}
@@ -201,7 +201,7 @@ sgit add . && sgit commit -qm init && sgit branch base
 
 rules() {  # 印出 check_docs 報的 "規則 檔案" 行
   python3 check_docs.py --root "$P" --json "$@" |
-    python3 -c 'import json,sys; [print(f["rule"], f["file"]) for f in json.load(sys.stdin)["findings"]]' | tr -d '\r' || true
+    python3 -X utf8 -c 'import json,sys; [print(f["rule"], f["file"]) for f in json.load(sys.stdin)["findings"]]' | tr -d '\r' || true
 }
 [ -z "$(rules)" ]
 sed -i.bak 's/Use SQLite./Use MySQL./' "$P/docs/adr/001.md" && sed -i.bak 's/用 SQLite。/用 MySQL。/' "$P/docs/adr/002.md"
@@ -265,7 +265,7 @@ set +e
 OUT_REF=$(python3 check_docs.py --root "$R" --json); RC_REF=$?
 set -e
 [ "$RC_REF" -eq 1 ]
-python3 - "$OUT_REF" <<'PY'
+python3 -X utf8 - "$OUT_REF" <<'PY'
 import json, sys
 got = {(f["rule"], f["file"], f["line"]) for f in json.loads(sys.argv[1])["findings"]}
 assert got == {("broken-link", "docs/README.md", 12), ("unindexed-doc", "docs/unused.md", None)}, got
@@ -296,7 +296,7 @@ madr() {  # $1 狀態  $2 日期  $3 決策者  $4 本文
 }
 mrules() {
   python3 check_docs.py --root "$M" --json |
-    python3 -c 'import json,sys; [print(f["rule"], f["file"]) for f in json.load(sys.stdin)["findings"]]' | tr -d '\r' || true
+    python3 -X utf8 -c 'import json,sys; [print(f["rule"], f["file"]) for f in json.load(sys.stdin)["findings"]]' | tr -d '\r' || true
 }
 madr accepted 2026-01-05 "資料組" "單機使用，不需要伺服器。"
 echo '# demo' > "$M/README.md"

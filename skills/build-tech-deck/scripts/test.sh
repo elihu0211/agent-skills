@@ -15,7 +15,7 @@ python3 -c '' >/dev/null 2>&1 || python3() { uv run --quiet --no-project python 
 engine_tests() { uv run --isolated --with pytest --with pytest-xdist --with jsonschema pytest -q -n auto --maxprocesses 4; }
 
 retitle() {  # $1：規格檔；$2：換上的第一頁標題。範本的內容怎麼改都找得到，反向測試不綁範本的句子
-  uv run --no-project python - "$1" "$2" <<'PY'
+  uv run --no-project python -X utf8 - "$1" "$2" <<'PY'
 import sys, pathlib
 p = pathlib.Path(sys.argv[1]); s = p.read_text(encoding="utf-8")
 i = s.index("  title:", s.index("slides:")); j = s.index("\n", i)
@@ -83,7 +83,7 @@ hook --stop <<<"{}"
 [ "$rc" -eq 0 ] || { echo "FAIL: 規格修好後 Stop 應通過（$rc）：$(cat "$tmp/hook.err")" >&2; exit 1; }
 uv run scripts/hook.py --help > /dev/null
 # hook 印的違規清單取自引擎的 `issues`（折行、白話命名、文字互壓一視同仁），不自己逐項格式化而漏掉新檢查
-uv run --isolated --project "$TEMPLATE" python - "$skill" <<'PY'
+uv run --isolated --project "$TEMPLATE" python -X utf8 - "$skill" <<'PY'
 import json, subprocess, sys, tempfile
 from pathlib import Path
 from types import SimpleNamespace

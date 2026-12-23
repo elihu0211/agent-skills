@@ -8,7 +8,7 @@ import sys
 from pathlib import Path
 
 from landed import SAFE
-from occupancy import THRESHOLDS, threshold
+from occupancy import THRESHOLDS, WORKTRUNK_NAMES, threshold
 
 #: `audit.py --busy` 的結束碼。FREE 不用 1：Python 崩潰的結束碼就是 1，不能被當成「沒有佔用」
 BUSY, FREE = 0, 3
@@ -33,14 +33,25 @@ is_free() {
   return 1
 }
 
+# Windows Terminal 也叫 wt（在 WindowsApps 底下），不能當成 worktrunk
+worktrunk() {
+  local NAME FOUND
+  for NAME in "${WT_NAMES[@]}"; do
+    FOUND=$(command -v "$NAME") || continue
+    case "$FOUND" in */WindowsApps/*) continue ;; esac
+    printf '%s' "$NAME"; return
+  done
+}
+
 remove_wt() {
-  local WT="$1" EXPECT="$2" HEAD
+  local WT="$1" EXPECT="$2" HEAD BIN
   is_free "$WT" || { printf 'SKIP worktree %s：%s\n' "$WT" "$WHY"; return; }
   HEAD=$(git -C "$WT" rev-parse --verify --quiet HEAD)
   [ "$HEAD" = "$EXPECT" ] \
     || { printf 'SKIP worktree %s：HEAD 已從 %s 移到 %s，稽核結論失效\n' "$WT" "${EXPECT:0:9}" "${HEAD:0:9}"; return; }
   # 有 wt 就經 wt remove，它的 post-remove hook 才會跑；不加 --force，未提交變更擋下是最後一道防線
-  if command -v wt >/dev/null 2>&1; then run wt remove -y --foreground --no-delete-branch -C "$REPO" "$WT"
+  BIN=$(worktrunk)
+  if [ -n "$BIN" ]; then run "$BIN" remove -y --foreground --no-delete-branch -C "$REPO" "$WT"
   else run git -C "$REPO" worktree remove "$WT"; fi
 }
 
@@ -69,16 +80,18 @@ def write_plan(outdir: Path, repo: Path, audit: Path, verdicts: list[dict], tree
     """`verdicts` 與 `trees` 是 audit.py 報表的同一份資料；`prune`：有目錄已經不在的 worktree 註冊。"""
     q = shlex.quote
     # plan.sh 可能在很窄的 PATH 下執行：沿用跑稽核的直譯器（腳本只用標準函式庫）
-    audit_cmd = " ".join(q(x) for x in (os.path.realpath(sys.executable), str(audit)))
+    # Windows 上由 Git Bash 執行，路徑一律寫正斜線
+    audit_cmd = " ".join(q(Path(x).as_posix()) for x in (os.path.realpath(sys.executable), audit))
     safe = {v["branch"] for v in verdicts if v["verdict"] == SAFE}
     lines = [
         "#!/usr/bin/env bash",
         "# 由 audit.py 產生。人工檢視後自行執行；它是稽核當下的快照，不是授權。",
         "# 不用 set -e：worktree remove 被未提交變更擋下是預期結果之一，不該中斷整批。",
         "set -uo pipefail",
-        f"REPO={q(str(repo))}",
+        f"REPO={q(repo.as_posix())}",
         f"AUDIT=({audit_cmd})",
         f"BUSY={BUSY} FREE={FREE}",
+        f"WT_NAMES=({' '.join(WORKTRUNK_NAMES)})",
         "export " + " ".join(f"{name}={threshold(name)}" for name in THRESHOLDS),
         _FUNCTIONS,
     ]
@@ -102,7 +115,7 @@ def write_plan(outdir: Path, repo: Path, audit: Path, verdicts: list[dict], tree
         else:
             lines.append(_comment(f"跳過分支 {v['branch']}：{v['note']}"))
     plan = outdir / "plan.sh"
-    plan.write_text("\n".join(lines) + "\n", encoding="utf-8", errors="surrogateescape")
+    plan.write_text("\n".join(lines) + "\n", encoding="utf-8", errors="surrogateescape", newline="\n")  # CRLF 的腳本 bash 跑不了
     plan.chmod(0o755)
     return plan
 
