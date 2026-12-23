@@ -4,12 +4,15 @@ set -euo pipefail
 cd "$(dirname "$0")"
 # 宿主帶入的專案根會蓋過測試給的 cwd
 unset CLAUDE_PROJECT_DIR CURSOR_PROJECT_DIR GEMINI_PROJECT_DIR
-uv run --with 'pyyaml>=6' python3 test_audit.py
+# Windows 的 uv 環境只有 python.exe；寫 python3 會掉到 PATH 上的 Microsoft Store 空殼
+uv run --with 'pyyaml>=6' python test_audit.py
 uv run audit.py --help > /dev/null
 uv run hook.py --help > /dev/null
 
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
+# Git Bash 的 /tmp/… 寫進 stdin 的 JSON 後原生 Python 讀不到，Windows 改用 C:/… 形式
+case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) TMP="$(cygpath -m "$TMP")" ;; esac
 
 # 1. 命令列合約：目錄不存在、設定檔格式錯誤都是結束碼 2
 set +e
