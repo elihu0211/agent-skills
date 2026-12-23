@@ -1,0 +1,19 @@
+[project]
+name = "schedulestyle"
+version = "0.1.0"
+description = "時程引擎：宣告式規格（schedule.yml）→ 固定版型的 Excel（進度總覽、每週計畫、甘特圖、待定案事項）與 Markdown。品牌讀 Quarto 的 _brand.yml。"
+requires-python = ">=3.11"
+dependencies = ["xlsxwriter>=3.2", "pydantic>=2.9", "pyyaml>=6"]
+
+[project.scripts]
+schedulestyle = "schedulestyle.cli:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.ruff]
+line-length = 120
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

@@ -1,0 +1,23 @@
+# 品牌（Quarto brand.yml）。複製到專案根後改色與字型；和簡報、文件共用同一份時不必複製。
+color:
+  palette:
+    ink: "#1E293B"
+    slate: "#475569"
+    slate-lite: "#F1F5F9"
+    blue: "#2563EB"
+    green: "#059669"
+    green-text: "#047857"
+    amber: "#D97706"
+    amber-text: "#B45309"
+    rose: "#E11D48"
+    rose-text: "#BE123C"
+  foreground: ink
+  secondary: slate
+  tertiary: slate-lite
+  primary: blue
+  success: green
+  warning: amber
+  danger: rose
+typography:
+  # 「英數字型, 中文字型」；Excel 每格只用一套，取中文那套
+  base: "Source Sans 3, Microsoft JhengHei"

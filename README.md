@@ -8,6 +8,7 @@
 |------|------|
 | [`audit-obsidian-vault`](skills/audit-obsidian-vault) | Obsidian 知識庫唯讀稽核（template／graph／Bases、斷鏈、孤兒） |
 | [`build-knowledge-book`](skills/build-knowledge-book) | 七套 Diátaxis 知識筆記模板、百位 `order` 腳手架與成書工作流 |
+| [`build-project-schedule`](skills/build-project-schedule) | 宣告式 YAML 專案時程（進度總覽、甘特圖 Excel 與 Markdown） |
 | [`build-quarto-docs`](skills/build-quarto-docs) | Quarto＋XeLaTeX 引擎：品牌、TikZ、doclint、環境檢查 |
 | [`build-tech-deck`](skills/build-tech-deck) | 宣告式 YAML 簡報（任何主題，PPTX／可選 PDF）與版面 lint |
 | [`clean-merged-branches`](skills/clean-merged-branches) | 清理遠端已刪、或從未推上已進主幹的本機分支與 worktree（含租約檢查） |
@@ -24,7 +25,7 @@
 
 | 安裝層 | 適用 |
 |--------|------|
-| 專案 | `dispatch-skill-hooks`、`audit-obsidian-vault`、`build-quarto-docs`、`build-tech-deck`、`draw-layered-diagrams`、`guard-tikz-figures`（建置／CI／雲端會呼叫腳本） |
+| 專案 | `dispatch-skill-hooks`、`audit-obsidian-vault`、`build-project-schedule`、`build-quarto-docs`、`build-tech-deck`、`draw-layered-diagrams`、`guard-tikz-figures`（建置／CI／雲端會呼叫腳本） |
 | 全域 | 其餘；同名時專案層蓋過全域；雲端 session 只讀專案層（[說明](https://code.claude.com/docs/en/skills)） |
 
 ## 結構

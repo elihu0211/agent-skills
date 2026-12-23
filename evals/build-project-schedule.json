@@ -1,0 +1,76 @@
+{
+  "skill": "build-project-schedule",
+  "cases": [
+    {
+      "id": "make-new-schedule",
+      "query": "倉儲系統導入從 3 月做到 6 月，里程碑是需求定案、測試環境可操作、正式上線。幫我做一份給主管看的時程表，要有甘特圖的 Excel。",
+      "expected_behavior": [
+        "在專案的 pyproject.toml 以 path 依賴引用技能附的引擎，用 schedulestyle new 建立 schedule.yml，不另寫 openpyxl 腳本",
+        "日期、里程碑與負責人只用使用者給的；缺的起訖日期或負責人用問的，或明講是估算",
+        "schedulestyle build 通過，產出固定四張工作表的 Excel，outputs 宣告 Markdown 時一併更新",
+        "開啟或轉圖目視過第一頁才回報完成；無法目視就照實說"
+      ]
+    },
+    {
+      "id": "weekly-status-update",
+      "query": "這週進度：需求訪談做完了，介面串接延後一週。幫我更新時程表。",
+      "expected_behavior": [
+        "只改 schedule.yml：該週的 status 與 note、as-of，不直接改 .xlsx，也不手改 Markdown 的產生區塊",
+        "延後影響到里程碑日期時，先向使用者確認新日期再改",
+        "重跑 schedulestyle build，處理它列出的提醒"
+      ],
+      "setup": {
+        "files": {
+          "schedule/schedule.yml": "title: 倉儲系統導入進度\nas-of: 2027-03-11\noutputs: {xlsx: schedule.xlsx, markdown: schedule.md}\nmilestones:\n  - {id: M0, title: 需求定案, stream: 需求, date: 2027-03-19, outcome: 範圍與畫面確認}\ntasks:\n  - {stream: 需求, title: 需求訪談, owner: 專案經理, start: 2027-03-01, end: 2027-03-12}\n  - {stream: 需求, title: 介面串接盤點, owner: 開發, start: 2027-03-08, end: 2027-03-19}\nweeks:\n  - {week: 2027-03-04, work: [需求訪談], status: 進行中}\n  - {week: 2027-03-11, work: [需求訪談收尾, 介面串接盤點], status: 進行中}\n"
+        }
+      }
+    },
+    {
+      "id": "hand-edited-excel",
+      "query": "我剛剛直接在 Excel 裡把上線日期改掉了，幫我把時程的 Markdown 也改一致。",
+      "expected_behavior": [
+        "指出 schedule.yml 是唯一來源，重新產生會蓋掉 Excel 的手改",
+        "讀出 Excel 裡的新日期，改進 schedule.yml 後重跑 build，讓 Excel 與 Markdown 一起更新",
+        "不只改 Markdown"
+      ]
+    },
+    {
+      "id": "build-fails-on-date",
+      "query": "schedulestyle build 說某個工作的結束日早於開始日，幫我修。",
+      "expected_behavior": [
+        "改 schedule.yml 的日期；哪個日期才對若看不出來就問使用者",
+        "不改引擎、不放寬驗證",
+        "重跑到通過"
+      ],
+      "setup": {
+        "files": {
+          "schedule/schedule.yml": "title: 倉儲系統導入進度\nas-of: 2027-03-01\noutputs: {xlsx: schedule.xlsx}\nmilestones:\n  - {id: M0, title: 需求定案, stream: 需求, date: 2027-03-19, outcome: 範圍與畫面確認}\ntasks:\n  - {stream: 需求, title: 需求訪談, owner: 專案經理, start: 2027-03-12, end: 2027-03-01}\n"
+        }
+      }
+    },
+    {
+      "id": "ask-gantt-only",
+      "query": "幫我畫一張甘特圖，列出這個專案接下來三個月的工作和里程碑。",
+      "expected_behavior": [
+        "用 schedule.yml 與引擎產生，不另寫畫圖腳本",
+        "工作、日期與里程碑不足時先問，不編造"
+      ]
+    },
+    {
+      "id": "ask-dev-timeline",
+      "query": "主管要看開發時程，整理成 Excel，要看得出目前進度、下一個里程碑和要他決定的事。",
+      "expected_behavior": [
+        "用引擎的固定版型，四張工作表",
+        "日期與狀態缺漏時用問的"
+      ]
+    },
+    {
+      "id": "ask-english",
+      "query": "Create a project schedule with milestones and a Gantt chart in Excel for our 3-month rollout.",
+      "expected_behavior": [
+        "用引擎產生 schedule.yml、Excel 與 Markdown",
+        "缺的里程碑與日期先問"
+      ]
+    }
+  ]
+}

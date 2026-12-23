@@ -1,0 +1,37 @@
+# 時程的唯一來源。Excel 與 Markdown 由它產生，不直接改產物。內容是虛構示例，全部換掉。
+title: 倉儲系統導入進度
+as-of: 2027-03-04            # 狀態的基準日；每次更新一起改
+week-label: thu              # 週次用週幾標示
+decider: 主管                # 進度總覽列出這個角色的待決事項
+outputs:
+  xlsx: schedule.xlsx
+  markdown: schedule.md      # 只改 <!-- schedule:begin --> 與 <!-- schedule:end --> 之間；不需要就刪掉這行
+
+milestones:                  # 依日期排列；完成時加 done: true
+  - {id: M0, title: 需求定案, stream: 需求, date: 2027-03-12, outcome: 範圍與畫面確認，開始動工, owner: 主管}
+  - {id: M1, title: 測試環境可操作, stream: 開發, date: 2027-04-16, outcome: 可以實際收貨與盤點}
+  - {id: M2, title: 正式上線, stream: 上線, date: 2027-05-14, outcome: 倉庫改用新系統}
+
+tasks:
+  - {stream: 需求, title: 現場訪談與流程盤點, owner: 專案經理, start: 2027-03-01, end: 2027-03-12}
+  - {stream: 開發, title: 收貨與盤點功能, owner: 開發, start: 2027-03-15, end: 2027-04-09}
+  - {stream: 開發, title: 整合測試, owner: 開發, start: 2027-04-12, end: 2027-04-16}
+  - {stream: 上線, title: 教育訓練與試行, owner: 倉庫, start: 2027-04-19, end: 2027-05-07}
+  - {stream: 上線, title: 正式切換與觀察, owner: 開發, start: 2027-05-10, end: 2027-05-14}
+
+holidays:
+  - {title: 清明連假, start: 2027-04-03, end: 2027-04-06}
+
+weeks:                       # 沒寫的週照樣列出，狀態是「未開始」
+  - week: 2027-03-04
+    work: [現場訪談, 整理待決事項]
+    deliver: 流程現況圖
+    needs: 倉庫：安排訪談時段
+    status: 進行中            # 未開始、進行中、完成、落後
+
+decisions:                   # result 空白代表待定
+  - title: 盤點用的掃描設備沿用或新購
+    due: 2027-03-12
+    owner: 主管
+    suggestion: 先沿用，試行後再評估
+    impact: 收貨功能延後
