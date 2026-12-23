@@ -1,4 +1,4 @@
-"""派發器：分派、合併各宿主結果、遷移逐技能接線。用假技能（同樣經 _hook_runtime 輸出）實跑。"""
+"""派發器：分派、合併各宿主結果、接線。用假技能（同樣經 _hook_runtime 輸出）實跑。"""
 
 from __future__ import annotations
 
@@ -13,7 +13,6 @@ import pytest
 
 SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
 NAME = "dispatch-skill-hooks"
-MATCHER = "Edit|Write"
 STUB = """\
 import argparse, sys
 from pathlib import Path
@@ -74,6 +73,7 @@ def call(root: Path, *args: str, payload: dict | None = None, **extra) -> subpro
     """跑 `root` 裡的派發器；家目錄換成暫存目錄，測試不碰使用者的設定。"""
     env = {k: v for k, v in os.environ.items() if not k.endswith("_PROJECT_DIR") and k not in ("GEMINI_CLI", "CURSOR_VERSION")}
     env |= {"HOME": str(root / "home"), **UV_DIRS, **extra}
+    env["USERPROFILE"] = env["HOME"]  # Windows 的 Path.home() 讀這個
     return subprocess.run(
         [sys.executable, str(root / ".agents" / "skills" / NAME / "scripts" / "hook.py"), *args],
         input=json.dumps(payload) if payload is not None else "",
@@ -144,14 +144,11 @@ def test_opt_in_skill_runs_only_when_enabled(project):
     assert ran(project, "gamma")
 
 
-def test_unknown_switch_keys_change_nothing_and_survive_a_rewrite(project):
+def test_unknown_switch_keys_are_only_reported(project):
     switches(project, _comment="為什麼停用 beta", skip=["beta"])
     call(project, "--adapter", "claude", payload=edit(project, "a.yml"))
     assert ran(project, "alpha") and not ran(project, "beta")
     assert "_comment" in call(project, "--status").stderr
-    keep_custom_command(project)
-    assert call(project, "--install").returncode == 0
-    assert load_switches(project) == {"_comment": "為什麼停用 beta", "skip": ["beta", "alpha"]}
 
 
 def test_malformed_switches_stop_dispatching(project):
@@ -186,6 +183,7 @@ def test_hook_over_its_own_timeout_is_reported(project):
         ({"event": "pre_tool", "tool": "shell", "files": ["*.sh"]}, "files"),
         ({"event": "post_tool", "tool": "edit", "timeout": {"claude": 300}}, "timeout"),
         ({"event": "post_tool", "tool": "edit", "timeout_seconds": 601}, "timeout_seconds"),
+        ({"event": "stop", "retired_args": []}, "retired_args"),
         ({"event": "post_tool", "tool": "edit", "files": "*.yml"}, "files"),
         ({"event": "after_edit"}, "event"),
     ],
@@ -275,42 +273,6 @@ def test_antigravity_block_replaces_the_tool_result(project):
     assert done.returncode == 0 and "beta 不合格" in json.loads(done.stdout)["overwriteResult"]
 
 
-def old_handler(skill: str, adapter: str, variable: str, extra: str = "", **more) -> dict:
-    command = f'uv run --quiet "${variable}"/.agents/skills/{skill}/scripts/hook.py --adapter {adapter}{extra}'
-    return {"type": "command", "command": command, **more}
-
-
-def wire_the_old_way(project: Path) -> None:
-    claude = lambda skill, extra="", **more: old_handler(skill, "claude", "CLAUDE_PROJECT_DIR", extra, **more)  # noqa: E731
-    settings = {
-        "$schema": "x",
-        "hooks": {
-            "PostToolUse": [
-                {
-                    "matcher": MATCHER,
-                    "hooks": [
-                        claude("alpha", **{"if": "Edit(//**/*.yml)"}),
-                        claude("alpha", **{"if": "Write(//**/*.yml)"}),
-                        claude("beta"),
-                        {"type": "command", "command": "make lint"},
-                    ],
-                }
-            ],
-            "Stop": [{"hooks": [claude("alpha", " --stop")]}],
-        },
-    }
-    gemini = {
-        "hooks": {
-            "AfterTool": [{"matcher": "write_file|replace", "hooks": [old_handler("alpha", "gemini", "GEMINI_PROJECT_DIR")]}]
-        }
-    }
-    grok = {"hooks": {"PostToolUse": [{"matcher": MATCHER, "hooks": [claude("alpha")]}]}}
-    for rel, data in ((".claude/settings.json", settings), (".gemini/settings.json", gemini), (".grok/hooks/alpha.json", grok)):
-        path = project / rel
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps(data), encoding="utf-8")
-
-
 def commands(path: Path) -> list[str]:
     data = json.loads(path.read_text(encoding="utf-8"))
     return [h["command"] for groups in data["hooks"].values() for g in groups for h in g.get("hooks", [g])]
@@ -350,39 +312,38 @@ def test_installed_command_runs_as_written(project):
     assert done.returncode == 2 and "alpha 不合格" in done.stderr
 
 
-def test_migration_keeps_behaviour_and_is_idempotent(project):
-    wire_the_old_way(project)
-    preview = call(project, "--install", "--dry-run")
-    assert preview.returncode == 0 and (project / ".grok/hooks/alpha.json").is_file()
-
-    done = call(project, "--install")
-    assert done.returncode == 0, done.stderr
-    claude = commands(project / ".claude/settings.json")
-    assert claude[0] == "make lint" and len(claude) == 3 and all(NAME in c for c in claude[1:])
-    assert not (project / ".grok/hooks/alpha.json").exists()
-    # Grok 也執行 Claude 接的，所以 beta 的編輯檢查與 alpha 的收尾檢查在 Grok 照舊會跑
-    assert len(commands(project / f".grok/hooks/{NAME}.json")) == 2
-    gemini = json.loads((project / ".gemini/settings.json").read_text(encoding="utf-8"))
-    assert list(gemini["hooks"]) == ["AfterTool"]
-    assert not (project / ".agents/hooks.json").exists()
-    assert sorted(load_switches(project)["skip"]) == ["alpha:stop:gemini", "beta:post_tool:gemini", "beta:stop"]
-    assert "已是最新" in call(project, "--install").stdout
-    assert "還沒接" not in call(project, "--status").stdout
-
-
-def test_migration_reads_every_host_format(project):
-    """`.cursor/hooks.json` 的扁平項目與 Antigravity 的具名掛鉤也換成派發器，其他人的留著。"""
-    cursor = {"version": 1, "hooks": {"afterFileEdit": [old_handler("alpha", "cursor", "CURSOR_PROJECT_DIR"), {"command": "make fmt"}]}}
-    agy_command = "uv run --quiet skills/alpha/scripts/hook.py --adapter antigravity --stop"
-    agy = {"alpha": {"Stop": [{"type": "command", "command": agy_command}]}, "mine": {"Stop": [{"command": "make test"}]}}
-    for rel, data in ((".cursor/hooks.json", cursor), (".agents/hooks.json", agy)):
+def test_install_touches_only_its_own_handlers(project):
+    """使用者自己的掛鉤（包括直接呼叫某個技能的）一條都不動。"""
+    mine = "uv run --quiet .agents/skills/alpha/scripts/hook.py --adapter claude"
+    handlers = [{"type": "command", "command": mine}, {"type": "command", "command": "make lint"}]
+    configs = {
+        ".claude/settings.json": {"$schema": "x", "hooks": {"PostToolUse": [{"matcher": "Edit", "hooks": handlers}]}},
+        ".cursor/hooks.json": {"version": 1, "hooks": {"afterFileEdit": [{"command": "make fmt"}]}},
+        ".agents/hooks.json": {"mine": {"Stop": [{"command": "make test"}]}},
+    }
+    for rel, data in configs.items():
         (project / rel).parent.mkdir(exist_ok=True)
         (project / rel).write_text(json.dumps(data), encoding="utf-8")
     assert call(project, "--install").returncode == 0
-    fmt, dispatcher = commands(project / ".cursor/hooks.json")
-    assert fmt == "make fmt" and dispatcher.endswith("--adapter cursor --host cursor --event post_tool")
-    after = json.loads((project / ".agents/hooks.json").read_text(encoding="utf-8"))
-    assert sorted(after) == [NAME, "mine"] and list(after[NAME]) == ["Stop"]
+    claude = commands(project / ".claude/settings.json")
+    assert claude[:2] == [mine, "make lint"] and len(claude) == 4 and all(NAME in c for c in claude[2:])
+    assert commands(project / ".cursor/hooks.json") == ["make fmt"]  # 讀得到 Claude 的，不主動接
+    agy = json.loads((project / ".agents/hooks.json").read_text(encoding="utf-8"))
+    assert agy["mine"] == configs[".agents/hooks.json"]["mine"] and NAME in agy
+    assert not (project / ".agents/dispatch-hooks.json").exists()
+    assert "已是最新" in call(project, "--install").stdout
+
+
+def test_reinstall_follows_the_enabled_skills(project):
+    for host in ("claude", "grok", "antigravity"):
+        assert call(project, "--install", "--host", host).returncode == 0
+    switches(project, skip=["alpha", "beta"])
+    preview = call(project, "--install", "--dry-run")
+    assert "刪除 .grok/hooks" in preview.stdout and (project / f".grok/hooks/{NAME}.json").is_file()
+    assert call(project, "--install").returncode == 0
+    assert not (project / f".grok/hooks/{NAME}.json").exists()
+    assert json.loads((project / ".claude/settings.json").read_text(encoding="utf-8")) == {"hooks": {}}
+    assert json.loads((project / ".agents/hooks.json").read_text(encoding="utf-8")) == {}
 
 
 def test_a_dispatcher_switched_off_by_the_user_is_left_alone(project):
@@ -395,89 +356,12 @@ def test_a_dispatcher_switched_off_by_the_user_is_left_alone(project):
     assert json.loads(path.read_text(encoding="utf-8")) == data
 
 
-def test_migrating_an_opt_in_skill_enables_it(project):
-    add_skill(project, "gamma", ["*.md"], opt_in=True)
-    path = project / ".claude/settings.json"
-    path.parent.mkdir()
-    old = {"matcher": MATCHER, "hooks": [old_handler("gamma", "claude", "CLAUDE_PROJECT_DIR")]}
-    path.write_text(json.dumps({"hooks": {"PostToolUse": [old]}}), encoding="utf-8")
-    call(project, "--install")
-    assert load_switches(project) == {"skip": ["alpha", "beta", "gamma:stop"], "enable": ["gamma"]}
-
-
 def test_new_skill_needs_no_wiring_change(project):
-    wire_the_old_way(project)
     call(project, "--install")
     settings = (project / ".claude/settings.json").read_bytes()
     add_skill(project, "delta", ["*.csv"])
     call(project, "--adapter", "claude", payload=edit(project, "a.csv"))
     assert ran(project, "delta") and (project / ".claude/settings.json").read_bytes() == settings
-
-
-def keep_custom_command(project: Path) -> str:
-    """在 Claude Code 的設定裡加一條帶自訂參數的 alpha，回傳那條指令。"""
-    path = project / ".claude/settings.json"
-    path.parent.mkdir(parents=True, exist_ok=True)
-    data = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {"hooks": {}}
-    handler = old_handler("alpha", "claude", "CLAUDE_PROJECT_DIR", " --strict")
-    data["hooks"].setdefault("PostToolUse", []).append({"matcher": MATCHER, "hooks": [handler]})
-    path.write_text(json.dumps(data), encoding="utf-8")
-    return handler["command"]
-
-
-def test_custom_command_is_kept_and_not_run_twice(project):
-    command = keep_custom_command(project)
-    done = call(project, "--install")
-    assert "保留自訂指令" in done.stdout and command in commands(project / ".claude/settings.json")
-    assert "alpha" in load_switches(project)["skip"]
-
-
-def test_reinstall_with_a_kept_command_disables_nothing_else(project):
-    """保留的自訂指令每次都會被看到；已經由派發器在跑的技能不能因此被當成原本沒接。"""
-    wire_the_old_way(project)
-    custom = keep_custom_command(project)
-    call(project, "--install")
-    first, wired = load_switches(project), commands(project / ".claude/settings.json")
-    assert custom in wired and sum(NAME in c for c in wired) == 2
-    assert "已是最新" in call(project, "--install").stdout
-    assert (load_switches(project), commands(project / ".claude/settings.json")) == (first, wired)
-    call(project, "--adapter", "claude", "--host", "claude", payload=edit(project, "a.yml"))
-    assert ran(project, "alpha") and ran(project, "beta")
-
-
-def test_custom_command_added_after_install_disables_nothing(project):
-    call(project, "--install", "--host", "claude")
-    keep_custom_command(project)
-    assert "保留自訂指令" in call(project, "--install").stdout
-    assert not (project / ".agents/dispatch-hooks.json").exists()
-
-
-def test_migrating_a_second_host_leaves_the_first_alone(project):
-    add_skill(project, "gamma", ["*.yml"], opt_in=True)
-    switches(project, enable=["gamma"])
-    call(project, "--install", "--host", "claude")
-    for host, adapter, rel, event in (("gemini", "gemini", ".gemini/settings.json", "AfterAgent"), ("cursor", "cursor", ".cursor/hooks.json", "stop")):
-        handler = old_handler("alpha", adapter, f"{host.upper()}_PROJECT_DIR", " --stop")
-        (project / rel).parent.mkdir()
-        (project / rel).write_text(json.dumps({"hooks": {event: [handler] if host == "cursor" else [{"hooks": [handler]}]}}), encoding="utf-8")
-    assert call(project, "--install").returncode == 0
-    # 桌面版 Grok 本來就會執行 Claude 的派發器，所以只有 Gemini 有原本沒接的
-    pairs = ("alpha:post_tool", "beta:post_tool", "beta:stop", "gamma:post_tool", "gamma:stop")
-    assert load_switches(project) == {"skip": [f"{pair}:gemini" for pair in pairs], "enable": ["gamma"]}
-    for host in ("claude", "cursor"):
-        call(project, "--adapter", host, "--host", host, payload=edit(project, "a.yml"))
-    assert len(ran(project, "alpha")) == len(ran(project, "beta")) == 2
-    assert "已是最新" in call(project, "--install").stdout
-
-
-def test_retired_default_arguments_do_not_count_as_custom(project):
-    spec = {"event": "post_tool", "tool": "edit", "files": ["*.yml"], "retired_args": ["--strict"]}
-    declare(project / ".agents/skills/alpha", [spec])
-    command = keep_custom_command(project)
-    done = call(project, "--install")
-    assert "保留自訂指令" not in done.stdout and command not in commands(project / ".claude/settings.json")
-    call(project, "--adapter", "claude", "--host", "claude", payload=edit(project, "a.yml"))
-    assert ran(project, "alpha") == ["--adapter claude"]
 
 
 def test_unreadable_settings_change_nothing(project):

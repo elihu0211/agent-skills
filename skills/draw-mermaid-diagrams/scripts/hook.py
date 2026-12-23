@@ -19,7 +19,7 @@ import _doc_checker as dc
 import _hook_runtime as hr
 import _mermaid_lint as ml
 import pele
-from lint_mermaid import NO_EFFECT_HELP, Doc, add_layout_args, check_docs
+from lint_mermaid import Doc, add_layout_args, check_docs
 
 LIMIT = 30
 
@@ -76,7 +76,6 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--stop", action="store_true", help="Stop 事件：檢查工作樹改過的 .md／.qmd")
     add_layout_args(ap, note="；沒有 mmdc 就略過")
     ap.add_argument("--check-pele", metavar="版本|JS", help=pele.HELP)
-    ap.add_argument("--require-frontmatter", action="store_true", help=NO_EFFECT_HELP)
     hr.add_host_args(ap)
     args = ap.parse_args(argv)
 

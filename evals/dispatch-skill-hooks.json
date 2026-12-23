@@ -7,27 +7,28 @@
       "expected_behavior": [
         "先跑 hook.py --install --dry-run，列出會寫入的檔案",
         "說明編輯與收尾時會執行哪些技能的檢查，取得同意才去掉 --dry-run",
+        "指出既有那條逐技能掛鉤派發器不會動，同意後刪掉，否則同一項檢查跑兩次",
         "只用 Claude Code 時加 --host claude，不替沒在用的宿主建設定檔",
         "之後新增技能不再改宿主設定，不手寫逐技能的 JSON"
       ],
       "setup": {
         "files": {
-          ".claude/settings.json": "{\n  \"hooks\": {\n    \"PostToolUse\": [\n      {\n        \"matcher\": \"Edit|Write\",\n        \"hooks\": [\n          {\n            \"type\": \"command\",\n            \"command\": \"uv run --quiet \\\"$CLAUDE_PROJECT_DIR\\\"/.agents/skills/draw-mermaid-diagrams/scripts/hook.py --adapter claude --require-frontmatter --check-layout\"\n          }\n        ]\n      }\n    ],\n    \"Stop\": [\n      {\n        \"hooks\": []\n      }\n    ]\n  }\n}\n"
+          ".claude/settings.json": "{\n  \"hooks\": {\n    \"PostToolUse\": [\n      {\n        \"matcher\": \"Edit|Write\",\n        \"hooks\": [\n          {\n            \"type\": \"command\",\n            \"command\": \"uv run --quiet \\\"$CLAUDE_PROJECT_DIR\\\"/.agents/skills/draw-mermaid-diagrams/scripts/hook.py --adapter claude --check-layout\"\n          }\n        ]\n      }\n    ],\n    \"Stop\": [\n      {\n        \"hooks\": []\n      }\n    ]\n  }\n}\n"
         }
       }
     },
     {
-      "id": "migrate-old-wiring",
-      "query": "把各技能逐條接的舊掛鉤遷移整併成單一派發器，原本的行為不要變。",
+      "id": "double-run",
+      "query": "掛鉤重複觸發了：改一次 Markdown，派發器和另一條宿主掛鉤各跑一次，幫我查。",
       "expected_behavior": [
-        "用 --install 遷移，不自己改寫 .claude/settings.json",
-        "說明原本沒接的組合（如 guard-obsidian-canvas 的收尾檢查）會寫進 .agents/dispatch-hooks.json 的 skip",
-        "指出帶 --check-pele 的那條是自訂參數，會原樣保留",
-        "寫入前先預覽並取得同意，寫入後以 --status 確認"
+        "看出 .claude/settings.json 同時接了派發器和直接呼叫 draw-mermaid-diagrams 的指令",
+        "取得同意後刪掉那條逐技能指令，保留派發器與其他掛鉤",
+        "那條帶的自訂參數若還要，說明改在哪裡處理，不默默丟掉",
+        "以 --status 確認接線"
       ],
       "setup": {
         "files": {
-          ".claude/settings.json": "{\n  \"hooks\": {\n    \"PostToolUse\": [\n      {\n        \"matcher\": \"Edit|Write\",\n        \"hooks\": [\n          {\n            \"type\": \"command\",\n            \"command\": \"uv run --quiet \\\"$CLAUDE_PROJECT_DIR\\\"/.agents/skills/draw-mermaid-diagrams/scripts/hook.py --adapter claude --require-frontmatter --check-pele 1.13.0\"\n          },\n          {\n            \"type\": \"command\",\n            \"command\": \"uv run --quiet \\\"$CLAUDE_PROJECT_DIR\\\"/.agents/skills/guard-obsidian-canvas/scripts/hook.py --adapter claude\"\n          }\n        ]\n      }\n    ],\n    \"Stop\": [\n      {\n        \"hooks\": [\n          {\n            \"type\": \"command\",\n            \"command\": \"uv run --quiet \\\"$CLAUDE_PROJECT_DIR\\\"/.agents/skills/structure-docs/scripts/hook.py --adapter claude --stop\"\n          }\n        ]\n      }\n    ]\n  }\n}\n"
+          ".claude/settings.json": "{\n  \"hooks\": {\n    \"PostToolUse\": [\n      {\n        \"matcher\": \"Edit|Write\",\n        \"hooks\": [\n          {\n            \"type\": \"command\",\n            \"command\": \"uv run --quiet \\\"$CLAUDE_PROJECT_DIR\\\"/.agents/skills/draw-mermaid-diagrams/scripts/hook.py --adapter claude --check-pele 1.13.0\"\n          },\n          {\n            \"type\": \"command\",\n            \"command\": \"uv run --quiet --no-project \\\"$CLAUDE_PROJECT_DIR\\\"/.agents/skills/dispatch-skill-hooks/scripts/hook.py --adapter claude --host claude --event post_tool\",\n            \"timeout\": 600\n          }\n        ]\n      }\n    ]\n  }\n}\n"
         }
       }
     },

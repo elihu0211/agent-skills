@@ -1,6 +1,6 @@
 ---
 name: dispatch-skill-hooks
-description: "一個事件只接一條宿主掛鉤，由派發器讀各技能的 host-hook.json 分派，技能增減時宿主設定不用跟著改。用於替專案或所有專案接上派發器、把逐條接的舊掛鉤遷移或整併成單一派發器、用派發器停用某個技能或事件的掛鉤，或掛鉤重複觸發、沒有觸發時。"
+description: "一個事件只接一條宿主掛鉤，由派發器讀各技能的 host-hook.json 分派，之後裝新掛鉤不用再改宿主設定。用於替專案或所有專案接上派發器、用派發器停用某個技能或事件的掛鉤，或掛鉤重複觸發、沒有觸發時。"
 license: MIT
 compatibility: 需要 uv（Python 3.11+）。派發器裝在專案的 .agents/skills/，或家目錄的同一位置。
 metadata:
@@ -13,13 +13,13 @@ metadata:
 
 支援的宿主、檢查沒過時各宿主怎麼反應，見 [references/hosts.md](references/hosts.md)；宿主清單本身在 [`scripts/_hook_runtime.toml`](scripts/_hook_runtime.toml)。
 
-## 接上或遷移
+## 接上
 
 改宿主設定前先取得使用者同意：說明會寫入哪些檔案，以及哪些技能會在編輯、收尾時執行專案的程式。
 
-1. 裝本技能到專案層，專案裡的其他技能也更新到最新。宣告格式舊的技能不會執行，只會被點名；`--install` 遇到時什麼都不改。
+1. 裝本技能到專案層，專案裡的其他技能也更新到最新。`host-hook.json` 有不認得的鍵時那個技能不執行、只會被點名，`--install` 遇到時什麼都不改。
 2. 預覽：`uv run .agents/skills/dispatch-skill-hooks/scripts/hook.py --install --dry-run`。預設接 Claude Code、Gemini CLI 與 Antigravity CLI；只要一個宿主時加 `--host <代號>`，再跑一次可以加別的。Grok Build 會執行 Claude Code 的設定檔，不必另接。
-3. 去掉 `--dry-run` 寫入。已有的逐技能接線換成派發器，原本沒接的技能、事件、宿主寫進 `skip`，行為照舊；帶自訂參數的指令原樣保留。
+3. 去掉 `--dry-run` 寫入。`--install` 只改派發器自己那一條，其他掛鉤原樣保留；手接的、直接呼叫某個技能 `scripts/hook.py` 的指令要刪掉，否則同一項檢查跑兩次。
 4. `--status` 確認沒有「還沒接」，改一個檔案實際觸發一次，提交改動。
 
 所有專案都要的檢查（宣告了 `user_args` 的技能）裝在家目錄：從 `~/.agents/skills/` 那一份跑 `--install --user`。專案自己的派發器也有同一個技能時，家目錄那一份讓開，不會跑兩次。

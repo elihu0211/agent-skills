@@ -1,9 +1,9 @@
 # 宿主清單：掛鉤寫在哪個檔、事件與工具叫什麼、逾時的單位、怎麼從輸入認出是誰。
 # 新增或修改宿主只改這份，再跑 `uv run scripts/sync.py`；輸入與輸出的協定（adapter）在 hook_runtime.py。
 #
-# file          專案裡的設定檔；`{skill}` 代表一個技能一個檔
+# file          專案裡的設定檔
 # adapter       用哪一種輸入與輸出協定
-# section       設定檔裡放事件的鍵；`{skill}` 代表以掛鉤名稱當鍵
+# section       設定檔裡放事件的鍵
 # flat          這些事件的 handler 直接列在事件底下，不包 `{matcher, hooks}` 群組
 # root          新建設定檔時最上層必要的鍵
 # skills        指令裡技能目錄的寫法；省略時是 `"$<project_dir>"/.agents/skills`
@@ -37,7 +37,7 @@ shell = ["Bash"]
 # Grok Build 終端版（`grok`）：https://docs.grok.com/build/features/hooks 與 CLI 2.0.21 內附的 10-hooks.md（2026-12-22 核對）。
 # 帶 `if` 的 handler 它整條略過；工作階段結束時會補送一次 `reason` 不是 `end_turn` 的 Stop。
 [grok]
-file = ".grok/hooks/{skill}.json"
+file = ".grok/hooks/dispatch-skill-hooks.json"
 adapter = "claude"
 section = "hooks"
 project_dir = "CLAUDE_PROJECT_DIR"
@@ -102,7 +102,7 @@ shell = ["run_shell_command"]
 [antigravity]
 file = ".agents/hooks.json"
 adapter = "antigravity"
-section = "{skill}"
+section = "dispatch-skill-hooks"
 flat = ["stop", "session_start"]
 skills = "skills"
 payload = [["conversationId", "workspacePaths"]]
