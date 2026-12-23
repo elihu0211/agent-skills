@@ -17,6 +17,9 @@
 auto-merge。檢查沒過、要 review、有衝突、draft 或逾時就留著 PR。開著的更新 PR 再跑一次時（在終端機前，或
 --trust 的條件仍成立）同樣等檢查通過就併入；要暫緩就把 PR 轉成 draft。
 
+更新 worktree 放哪裡：給了 --worktree-dir 就放那裡；否則裝了 worktrunk 就由它建，照使用者的 worktree-path
+設定（不跑 hooks）；再否則和主工作目錄同層。
+
   update_skills.py start [--trust OWNER/REPO]… [-- 更新指令…]  從最新的遠端預設分支開 worktree、更新、提交
   update_skills.py finish                併入後移除更新 worktree，主工作目錄快轉；手動更新擋住快轉時也用它
 
@@ -28,6 +31,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import secrets
 import shlex
 import shutil
 import subprocess
@@ -44,7 +48,8 @@ from _hook_runtime import utf8_stdio  # noqa: E402
 from skill_layout import LOCK_FILE, SKILLS_DIR, locked_skills  # noqa: E402
 
 UPDATE_COMMAND = ("npx", "--yes", "skills", "update", "--project", "--yes")
-#: 更新 worktree 的目錄名是 `<主工作目錄名><MARK><亂數>`；用目錄認，改分支名也找得到
+#: 更新 worktree 靠分支前綴或目錄名 `<主工作目錄名><MARK>…` 認：目錄名由 worktrunk 決定時靠前者，
+#: detached 或改過分支名靠後者
 MARK = ".skills-update-"
 BRANCH_PREFIX = "chore/skills-update-"
 COMMIT_MESSAGE = "chore(skills): update shared skills"
@@ -109,12 +114,44 @@ def open_repo(root: Path) -> Repo:
 def update_worktrees(repo: Repo) -> list[tuple[Path, str]]:
     """（路徑, 分支名；detached 時為空字串）。"""
     found: list[tuple[Path, str]] = []
-    for block in git(repo.primary, "worktree", "list", "--porcelain").split("\n\n"):
+    blocks = git(repo.primary, "worktree", "list", "--porcelain").strip().split("\n\n")
+    for block in blocks[1:]:  # 第一個是主工作目錄：就算停在更新分支上也不是更新 worktree
         fields = dict(line.partition(" ")[::2] for line in block.splitlines())
         path = Path(fields.get("worktree", ""))
-        if path.name.startswith(repo.primary.name + MARK):
-            found.append((path, fields.get("branch", "").removeprefix("refs/heads/")))
+        branch = fields.get("branch", "").removeprefix("refs/heads/")
+        if branch.startswith(BRANCH_PREFIX) or path.name.startswith(repo.primary.name + MARK):
+            found.append((path, branch))
     return found
+
+
+def worktrunk() -> str | None:
+    """worktrunk 的執行檔；沒裝回 None。Windows 上 `wt` 是 Windows Terminal，worktrunk 叫 `git-wt`；
+    別的工具也用這兩個名字，看版本字串確認。"""
+    for name in ("git-wt",) if os.name == "nt" else ("wt", "git-wt"):
+        if program := shutil.which(name):
+            done = subprocess.run([program, "--version"], capture_output=True, encoding="utf-8", errors="replace")
+            if done.stdout.startswith("wt "):
+                return program
+    return None
+
+
+def add_worktree(repo: Repo, worktree_dir: Path | None) -> tuple[Path, str]:
+    """從遠端預設分支開更新 worktree，回傳（路徑, 分支名）。"""
+    if worktree_dir is None and (program := worktrunk()):
+        branch = BRANCH_PREFIX + secrets.token_hex(4)
+        done = subprocess.run(
+            [program, "-C", str(repo.primary), "switch", "--create", branch, "--base", repo.target.ref,
+             "--no-cd", "--no-hooks", "--format", "json"],
+            stdin=subprocess.DEVNULL, capture_output=True, encoding="utf-8", errors="replace",
+        )  # fmt: skip
+        if done.returncode:
+            raise CannotRun(f"worktrunk 建不了 worktree：{done.stderr.strip()}")
+        return Path(json.loads(done.stdout)["path"]), branch
+    parent = worktree_dir or repo.primary.parent  # 和主工作目錄同層，相對路徑查找的結果一致
+    tree = Path(tempfile.mkdtemp(prefix=repo.primary.name + MARK, dir=parent))
+    branch = BRANCH_PREFIX + tree.name.rsplit("-", 1)[1]
+    git(repo.primary, "worktree", "add", "--quiet", "--no-track", "-b", branch, str(tree), repo.target.ref)
+    return tree, branch
 
 
 def fork_point(repo: Repo, tree: Path) -> str:
@@ -498,11 +535,7 @@ def start(repo: Repo, command: Sequence[str], worktree_dir: Path | None, trusted
         return report(problems)
     report(problems)  # 主工作目錄的本機改動不擋更新：併入後再跑 finish 收斂
 
-    parent = worktree_dir or repo.primary.parent  # 預設和主工作目錄同層，相對路徑查找的結果一致
-    tree = Path(tempfile.mkdtemp(prefix=repo.primary.name + MARK, dir=parent))
-    branch = BRANCH_PREFIX + tree.name.rsplit("-", 1)[1]
-    git(repo.primary, "worktree", "add", "--quiet", "--no-track", "-b", branch, str(tree), repo.target.ref)
-
+    tree, branch = add_worktree(repo, worktree_dir)
     done = False
     try:
         failed = run_update(program, command, tree / repo.subdir)
@@ -545,7 +578,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("action", choices=("start", "finish"))
     parser.add_argument("--root", type=Path, default=Path.cwd(), help=f"{LOCK_FILE} 所在目錄（預設目前目錄）")
-    parser.add_argument("--worktree-dir", type=Path, help="更新 worktree 放哪個目錄下（預設主工作目錄的上一層）")
+    parser.add_argument("--worktree-dir", type=Path, help="更新 worktree 放哪個目錄下（預設照 worktrunk 設定；沒裝就放主工作目錄的上一層）")
     parser.add_argument("--trust", action="append", default=[], metavar="OWNER/REPO",
                         help="只動到這個來源的技能且 repo 有 pre-push 守門時，不詢問直接併入（可重複）")  # fmt: skip
     args = parser.parse_args(argv)
