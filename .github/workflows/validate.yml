@@ -116,6 +116,18 @@ jobs:
             uv run $s --help | Out-Null
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           }
+      # Git Bash 的路徑與直譯器差異只在這裡看得出來；清單列的是已在 Windows 跑通的 test.sh
+      - name: 技能腳本測試（Git Bash）
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          failed=""
+          for name in audit-obsidian-vault build-knowledge-book draw-mermaid-diagrams guard-obsidian-canvas; do
+            echo "::group::$name"
+            bash "skills/$name/scripts/test.sh" || failed="$failed $name"
+            echo "::endgroup::"
+          done
+          if [ -n "$failed" ]; then echo "失敗：$failed"; exit 1; fi
       # 平台差異（路徑分隔、字型目錄、檔案鎖、PowerShell 匯出腳本、CRLF）只在真的 Windows 上才看得出來
       - name: 共用模組單元測試
         if: ${{ !cancelled() }}

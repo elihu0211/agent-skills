@@ -256,7 +256,7 @@ python3 "$SCRIPT" "$TMP/types.canvas" >"$TMP/types.out" || true
 
 # --no-file-check 應略過 missing-file
 python3 "$SCRIPT" "$TMP/vault/bad_geo.canvas" --no-file-check --json >"$TMP/nofc.json" || true
-python3 -c 'import json, sys; d = json.load(open(sys.argv[1])); assert "missing-file" not in {f["rule"] for f in d["findings"]}' "$TMP/nofc.json"
+python3 -c 'import json, sys; d = json.load(open(sys.argv[1], encoding="utf-8")); assert "missing-file" not in {f["rule"] for f in d["findings"]}' "$TMP/nofc.json"
 
 # --limit 截斷文字輸出，--limit 0 顯示全部
 python3 "$SCRIPT" "$TMP/vault/bad_geo.canvas" --limit 1 >"$TMP/limit.out" || true
