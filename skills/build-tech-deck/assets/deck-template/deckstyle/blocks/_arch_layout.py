@@ -9,6 +9,7 @@
 
 處理層（`gates`）不占列：它放在兩列之間，那一個列距是它的一行字加上下兩截箭頭（寬裕時各一個 `row-gap`，擠的時候
 各一個 `zone-pad`，分層圖裡正好填在兩條層帶之間）。
+方框裡放不下一行的字先在標點與詞界換行（`linebreak.balance`），換行仍排不下才換小一階字，規格不必手寫換行。
 任何一種都放不下就停在建置並說出差多少；不會畫出字壓在框線上的方框。同一張圖的單列方框共用一種字級，跨列的大方框放得下時
 維持原字級。欄寬同理：字會折行時先把欄距縮到剛好放得下標籤，再換小一階。
 """
@@ -23,6 +24,7 @@ from typing import Any
 
 from ..draw import card_text_height, split, stack_need
 from ..flowlayout import Rect
+from ..linebreak import balance
 from ..measure import text_em, text_line_h
 from ..spec import SpecError, as_lines
 from ..theme import Theme
@@ -75,17 +77,35 @@ def node_text(nd: Node, tier: Tier) -> dict[str, Any]:
     }
 
 
+def fit_node(t: Theme, nd: Node, w: float, tier: Tier, pad: float) -> Node:
+    """寬 `w` 的方框放不下一行時，在標點與詞界換行後的節點；放得下的字原樣不動。
+
+    欄位清單自己驗寬，剪影的內框隨高度變，都不在這裡換行。
+    """
+    if nd.get("fields") or nd.get("shape") in SILHOUETTES:
+        return nd
+    room = (w * DIAMOND_TEXT_W if nd.get("shape") == "decision" else w - 2 * pad) * t.lint.safety
+    text = node_text(nd, tier)
+    title_size = text["tfs"] * (1 + t.lint.bold_extra)
+    out = {**nd, "title": balance(str(text["title"]), title_size, room)}
+    if text["body"]:
+        out["sub"] = [balance(item, text["bfs"], room) for item in as_lines(text["body"])]
+    if text["en"] and not tier.inline:
+        out["en"] = balance(text["en"], t.type.label, room)
+    return out
+
+
 def line_widths(t: Theme, nd: Node, tier: Tier) -> list[float]:
     """方框節點每一行的估寬（英吋，未除安全係數），與零折行檢查同一套估法。"""
     text = node_text(nd, tier)
     widths = [text_em(ln) * text["tfs"] * (1 + t.lint.bold_extra) for ln in str(text["title"]).split("\n")]
     if text["en"]:
-        en = text_em(text["en"]) * t.type.label
+        en = [text_em(ln) * t.type.label for ln in str(text["en"]).split("\n")]
         if tier.inline:
-            widths[-1] += t.type.label + en  # 標題與小字之間空一個全形
+            widths[-1] += t.type.label + en[0]  # 標題與小字之間空一個全形
         else:
-            widths.append(en)
-    widths += [text_em(ln) * text["bfs"] for ln in as_lines(text["body"])]
+            widths += en
+    widths += [text_em(ln) * text["bfs"] for item in as_lines(text["body"]) for ln in item.split("\n")]
     return [w / 72 for w in widths]
 
 
@@ -436,11 +456,12 @@ def fit_rows(
 
 @dataclass(frozen=True)
 class Layout:
-    """一張圖排好的佈局；`tiers` 是每個節點的字級，`pad_top`、`pad_bottom` 是網格上下讓給底帶或分組框外擴的高度。"""
+    """一張圖排好的佈局；`nodes` 是換好行的節點（`fit_node`），`tiers` 是每個節點的字級，`pad_top`、`pad_bottom` 是網格上下讓給底帶或分組框外擴的高度。"""
 
     grid: Grid
     slots: Slots
     rows: Rows
+    nodes: Mapping[str, Node]
     tiers: Mapping[str, Tier]
     header: float
     pad_top: float
@@ -464,6 +485,8 @@ class _Plan:
     gaps: list[float]
     least: list[float]
     fits_width: bool
+    nodes: Mapping[str, Node]  # 這種組合下換好行的節點
+    wrap: bool
 
     @property
     def min_total(self) -> float:
@@ -514,12 +537,14 @@ def gate_h(t: Theme, gate: Mapping[str, Any], w: float, tier: Tier, gap: float) 
 
 
 def _plan(
-    t: Theme, kw: Mapping[str, Any], has_side: bool, graph_w: float, tier: Tier, tight: bool, air: float
+    t: Theme, kw: Mapping[str, Any], has_side: bool, graph_w: float, tier: Tier, tight: bool, air: float, wrap: bool
 ) -> _Plan:
     nodes, rows = kw["nodes"], kw.get("rows", 3)
     grid = _grid(t, kw, has_side, graph_w, tight)
     slots = _slots(t, nodes, kw.get("pyramid"), tier, grid.node_w)
     width = {nd["id"]: grid.node_x(nd, slots)[1] for nd in nodes}
+    if wrap:
+        nodes = [fit_node(t, nd, width[nd["id"]], tier, _text_pad(t, kw)) for nd in nodes]
     gaps, least = _row_gaps(t, kw, grid, slots)
     for gate in kw.get("gates") or ():
         g = gate["above"] - 1
@@ -541,13 +566,15 @@ def _plan(
             if (short := need - sum(floors[r : r + n]) - sum(least[r : r + n - 1])) > 0:
                 floors[r : r + n] = [f + short / n for f in floors[r : r + n]]
     fits = all(_fits_width(t, nd, width[nd["id"]], tier, _text_pad(t, kw)) for nd in nodes)
-    return _Plan(tier, grid, slots, max(natural, *floors), floors, gaps, least, fits)
+    fitted = {nd["id"]: nd for nd in nodes}
+    return _Plan(tier, grid, slots, max(natural, *floors), floors, gaps, least, fits, fitted, wrap)
 
 
 def _plans(t: Theme, kw: Mapping[str, Any], has_side: bool, graph_w: float) -> Iterator[_Plan]:
-    """由最寬鬆到最緊湊的組合：留白、字級、欄距依序收緊。"""
-    for air, tier, tight in product((t.box.air_min, t.diagram.air_tight), tiers(t, kw["nodes"]), (False, True)):
-        yield _plan(t, kw, has_side, graph_w, tier, tight, air)
+    """由最寬鬆到最緊湊的組合：留白、字級依序收緊；同一字級先試整行排、調欄距，仍放不下才換行。"""
+    airs, ways = (t.box.air_min, t.diagram.air_tight), (False, True)
+    for air, tier, wrap, tight in product(airs, tiers(t, kw["nodes"]), ways, ways):
+        yield _plan(t, kw, has_side, graph_w, tier, tight, air, wrap)
 
 
 def _graph_w(t: Theme, kw: Mapping[str, Any]) -> tuple[bool, float, float]:
@@ -577,20 +604,22 @@ def plan(t: Theme, kw: Mapping[str, Any], height: float) -> tuple[Layout, float,
     if spare is None:
         raise too_tall(t, kw, height)
     p, rows = spare
-    return Layout(p.grid, p.slots, rows, _node_tiers(t, kw, p, rows), header, top, bottom, p.tier), graph_w, side_w
+    nodes, node_tiers = _node_tiers(t, kw, p, rows)
+    return Layout(p.grid, p.slots, rows, nodes, node_tiers, header, top, bottom, p.tier), graph_w, side_w
 
 
-def _node_tiers(t: Theme, kw: Mapping[str, Any], p: _Plan, rows: Rows) -> dict[str, Tier]:
-    """每個節點的字級：單列方框一致；圖縮小一階時，跨列的大方框放得下原字級就維持，主從才分得清楚。"""
-    big = tiers(t, kw["nodes"])[0]
-    out = {nd["id"]: p.tier for nd in kw["nodes"]}
+def _node_tiers(t: Theme, kw: Mapping[str, Any], p: _Plan, rows: Rows) -> tuple[Mapping[str, Node], Mapping[str, Tier]]:
+    """每個節點換好行的文字與字級：單列方框一致；圖縮小一階時，跨列的大方框放得下原字級就維持，主從才分得清楚。"""
+    big, pad = tiers(t, kw["nodes"])[0], _text_pad(t, kw)
+    nodes, sizes = dict(p.nodes), {nd["id"]: p.tier for nd in kw["nodes"]}
     if p.tier == big:
-        return out
+        return nodes, sizes
     for nd in (nd for nd in kw["nodes"] if nd.get("row_span", 1) > 1):
         w, h = p.grid.node_x(nd, p.slots)[1], rows.span(nd["row"], nd["row_span"])
-        if node_min_h(t, nd, w, big, t.box.air_min) <= h and _fits_width(t, nd, w, big, _text_pad(t, kw)):
-            out[nd["id"]] = big
-    return out
+        large = fit_node(t, nd, w, big, pad) if p.wrap else nd
+        if node_min_h(t, large, w, big, t.box.air_min) <= h and _fits_width(t, large, w, big, pad):
+            nodes[nd["id"]], sizes[nd["id"]] = large, big
+    return nodes, sizes
 
 
 def too_tall(t: Theme, kw: Mapping[str, Any], room: float) -> SpecError:
@@ -598,7 +627,8 @@ def too_tall(t: Theme, kw: Mapping[str, Any], room: float) -> SpecError:
     has_side, graph_w, _ = _graph_w(t, kw)
     p = min(_plans(t, kw, has_side, graph_w), key=lambda p: p.min_total)
     height = {
-        nd["id"]: node_min_h(t, nd, p.grid.node_x(nd, p.slots)[1], p.tier, t.diagram.air_tight) for nd in kw["nodes"]
+        nd["id"]: node_min_h(t, p.nodes[nd["id"]], p.grid.node_x(nd, p.slots)[1], p.tier, t.diagram.air_tight)
+        for nd in kw["nodes"]
     }
     top = max(kw["nodes"], key=lambda nd: height[nd["id"]] / nd.get("row_span", 1))
     what = f"，{len(top['fields'])} 列欄位" if top.get("fields") else ""
