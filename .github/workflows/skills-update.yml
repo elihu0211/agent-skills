@@ -44,21 +44,33 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 26
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      # 和這支 workflow 同一個版本的重鎖腳本
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .skills-update-tool
+          persist-credentials: false
       - name: 更新已安裝的技能
-        run: npx --yes "skills@${{ inputs.skills-cli-version }}" update -p -y < /dev/null
+        run: |
+          mv .skills-update-tool "$RUNNER_TEMP/skills-update-tool"
+          npx --yes "skills@${{ inputs.skills-cli-version }}" update -p -y < /dev/null
+          uv run "$RUNNER_TEMP/skills-update-tool/skills/maintain-agent-context/scripts/update_skills.py" relock
       - name: 開啟或更新 pull request
         run: |
-          if [ -z "$(git status --porcelain -- .agents skills-lock.json)" ]; then
+          # 有些 repo 忽略 .agents/、只追蹤 lock 檔；對明確指名的被忽略路徑 git add 會失敗，
+          # 所以只有在它被追蹤時才加入。最後的 add -u 收進重鎖改到的鎖定檔。
+          git add -A -- skills-lock.json
+          git check-ignore -q .agents || git add -A -- .agents
+          git add -u
+          if git diff --cached --quiet; then
             echo "技能已是最新。"
             exit 0
           fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git checkout -B "$BRANCH"
-          # 有些 repo 忽略 .agents/、只追蹤 lock 檔；對明確指名的被忽略路徑 git add 會失敗，
-          # 所以只有在它被追蹤時才加入。
-          git add -A -- skills-lock.json
-          git check-ignore -q .agents || git add -A -- .agents
           git commit -m "chore(skills): update shared skills"
           git push --force origin "$BRANCH"
           if [ -z "$(gh pr list --head "$BRANCH" --state open --json number --jq '.[].number')" ]; then

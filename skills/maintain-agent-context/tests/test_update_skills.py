@@ -581,6 +581,20 @@ def test_leaves_locks_that_do_not_depend_on_skills(engine: World) -> None:
     assert engine.trusting() == 0 and (env / "uv.lock").read_text(encoding="utf-8") == before
 
 
+def test_relock_in_place(engine: World) -> None:
+    """自己跑 skills update 的腳本與 CI：--check 只列出，relock 直接改目前的 checkout。"""
+    env = add_uv_project(engine, "env", "../pkg/.agents/skills/demo/engine")
+    engine.push(engine.primary, "uv project")
+    assert engine.run("relock", "--check") == 0
+    write(engine.primary / SKILL / "extra/pyproject.toml", project("extra"))
+    write(engine.primary / SKILL / "engine/pyproject.toml", project("engine", "extra", "../extra"))
+    before = (env / "uv.lock").read_text(encoding="utf-8")
+
+    assert engine.run("relock", "--check") == 1 and "env/uv.lock" in engine.output
+    assert (env / "uv.lock").read_text(encoding="utf-8") == before
+    assert engine.run("relock") == 0 and uv_lock(env, "--check") == 0 and engine.tidy
+
+
 def test_unresolvable_dependency_leaves_nothing(engine: World) -> None:
     add_uv_project(engine, "env", "../pkg/.agents/skills/demo/engine")
     engine.push(engine.primary, "uv project")

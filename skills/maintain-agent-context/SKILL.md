@@ -42,7 +42,7 @@ metadata:
 2. 把 diff 給使用者審，照輸出列的指令併入。遠端規則只接受 PR 時走 PR，否則可直推；PR 怎麼合併由該 repo 的 `AGENTS.md` 決定。使用者自己在終端機執行時，腳本會列出變更並詢問，回答 `y` 才推送或開 PR。開出的 PR 由腳本等檢查全過後併入並收尾（不必再跑第 3 步）；併不了（檢查沒過、要 review、衝突、draft、逾時）就留著 PR 並印原因。已開著的更新 PR，下次在終端機執行（或 `--trust` 條件仍成立）時接著併入。
 3. `uv run <本技能>/scripts/update_skills.py finish`：移除併入完成的 worktree，主工作目錄快轉。
 
-- **技能帶 Python 套件**：專案的 `uv.lock` 以 path 依賴引用到技能目錄（含經連結）時，過期的鎖定檔由 `start` 用 `uv lock` 重鎖、和技能放同一個 commit，`--trust` 視為技能更新的一部分。守門用 `uv run --locked`：鎖定檔過期就直接說明；`--frozen` 不檢查，要到匯入失敗才發現。
+- **技能帶 Python 套件**：專案的 `uv.lock` 以 path 依賴引用到技能目錄（含經連結）時，過期的鎖定檔由 `start` 用 `uv lock` 重鎖、和技能放同一個 commit，`--trust` 視為技能更新的一部分。自己跑 `skills update` 的腳本在提交前跑 `update_skills.py relock`，`relock --check` 只列出過期的。守門用 `uv run --locked`：鎖定檔過期就直接說明；`--frozen` 不檢查，要到匯入失敗才發現。
 - **上一份更新還沒併入**：`start` 不開第二份。那份 worktree 乾淨、沒有開著的 PR 時，在裡面接著更新；併不進去就印出審 diff、併入與捨棄的指令。
 - **更新 worktree 的目錄被手動刪掉**：下次執行清掉 git 裡的登記、分支保留；那個分支還有開著的 PR 會一併列出。被 `git worktree lock` 鎖住時停下並印出解鎖指令。
 - **`git pull` 被手動更新擋住**：直接跑 `finish`。和遠端相同的改動會丟掉並快轉；有任何不同就列出來、一個檔都不動，改走上面三步。

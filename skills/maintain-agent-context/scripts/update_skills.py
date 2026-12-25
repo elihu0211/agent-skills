@@ -25,8 +25,10 @@ auto-merge。檢查沒過、要 review、有衝突、draft 或逾時就留著 PR
 
   update_skills.py start [--trust OWNER/REPO]… [-- 更新指令…]  從最新的遠端預設分支開 worktree、更新、提交
   update_skills.py finish                併入後移除更新 worktree，主工作目錄快轉；手動更新擋住快轉時也用它
+  update_skills.py relock [--check]      在目前的 checkout 重鎖過期的鎖定檔（自己跑 skills update 的腳本與 CI 用）；
+                                         --check 只列出、不改檔
 
-結束碼：0 完成｜1 有東西要人處理（尚未併入的更新、和遠端不同的本機改動）｜2 跑不起來
+結束碼：0 完成｜1 有東西要人處理（尚未併入的更新、和遠端不同的本機改動、過期或鎖不起來的鎖定檔）｜2 跑不起來
 """
 
 from __future__ import annotations
@@ -540,16 +542,34 @@ def skill_locks(tree: Path, subdir: Path) -> list[Path]:
     return found
 
 
+def uv_lock(lock: Path, *options: str, quiet: bool = False) -> int:
+    command = [uv(), "lock", "--project", str(lock.parent), *options]
+    return subprocess.run(command, stdin=subprocess.DEVNULL, capture_output=quiet).returncode
+
+
+def stale_locks(tree: Path, subdir: Path) -> list[Path]:
+    return [lock for lock in skill_locks(tree, subdir) if uv_lock(lock, "--check", quiet=True)]
+
+
 def relock(tree: Path, subdir: Path) -> int:
     """讓過期的技能衍生鎖定檔跟上；回傳第一個失敗的 uv 結束碼。"""
-    for lock in skill_locks(tree, subdir):
-        command = [uv(), "lock", "--project", str(lock.parent)]
-        if not subprocess.run([*command, "--check"], stdin=subprocess.DEVNULL, capture_output=True).returncode:
-            continue
+    for lock in stale_locks(tree, subdir):
         print(f"技能的相依變了，重新鎖定：{lock.relative_to(tree).as_posix()}")
-        if code := subprocess.run(command, stdin=subprocess.DEVNULL).returncode:
+        if code := uv_lock(lock):
             return code
     return 0
+
+
+def relock_here(root: Path, check: bool) -> int:
+    """目前這個 checkout 的重鎖：給自己跑 skills update 的腳本與 CI；check 只列出、不改檔。"""
+    tree = Path(git(root, "rev-parse", "--show-toplevel").strip()).resolve()
+    subdir = root.relative_to(tree)
+    if not check:
+        return 1 if relock(tree, subdir) else 0
+    stale = stale_locks(tree, subdir)
+    for lock in stale:
+        print(lock.relative_to(tree).as_posix())
+    return 1 if stale else 0
 
 
 def run_update(program: str, command: Sequence[str], tree: Path, subdir: Path) -> int:
@@ -634,15 +654,20 @@ def main(argv: Sequence[str] | None = None) -> int:
         cut = argv.index("--")
         argv, command = argv[:cut], argv[cut + 1 :]
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("action", choices=("start", "finish"))
+    parser.add_argument("action", choices=("start", "finish", "relock"))
     parser.add_argument("--root", type=Path, default=Path.cwd(), help=f"{LOCK_FILE} 所在目錄（預設目前目錄）")
     parser.add_argument("--worktree-dir", type=Path, help="更新 worktree 放哪個目錄下（預設照 worktrunk 設定；沒裝就放主工作目錄的上一層）")
     parser.add_argument("--trust", action="append", default=[], metavar="OWNER/REPO",
                         help="只動到這個來源的技能且 repo 有 pre-push 守門時，不詢問直接併入（可重複）")  # fmt: skip
+    parser.add_argument("--check", action="store_true", help="relock 只列出過期的鎖定檔，不改檔")
     args = parser.parse_args(argv)
+    if args.check and args.action != "relock":
+        parser.error("--check 只用在 relock")
     if not command:
         parser.error("`--` 之後沒有指令")
     try:
+        if args.action == "relock":
+            return relock_here(args.root.resolve(), args.check)
         repo = open_repo(args.root.resolve())
         forget_missing_trees(repo)
         trusted = frozenset(args.trust)
