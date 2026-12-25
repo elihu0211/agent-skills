@@ -43,6 +43,7 @@ from ..draw import (
     text_box,
 )
 from ..flowlayout import Rect
+from ..linebreak import balance
 from ..outline import md_edges, md_parts, md_table
 from ..schema import BOOL, INT, NUM, SCALAR, STR, STRS
 from ..spec import KINDS, SEMANTIC, SpecError, as_lines
@@ -119,9 +120,14 @@ def _draw_band(t: Theme, slide: Any, band: Mapping[str, Any], x: float, y: float
     else:
         kind = band.get("kind", "gray")
         rect(t, slide, x, y, w, h, fill=t.tones[kind].tint if kind in t.tones else t.gray_fill)
+    tfs, bfs = t.size("arch-graph", "zone_title"), t.size("arch-graph", "zone_body")
+    label_w = band_label_w(t, [band])
+    room = label_w * t.lint.safety  # 層名欄有上限，超過的層名與副標在詞界換行
+    title = balance(str(band["title"]), tfs * (1 + t.lint.bold_extra), room)
+    sub = [balance(line, bfs, room) for line in as_lines(band.get("sub"))]
     card(
-        t, slide, x + t.diagram.frame_pad_x, y, band_label_w(t, [band]), h, "gray", band["title"], band.get("sub"),
-        tfs=t.size("arch-graph", "zone_title"), bfs=t.size("arch-graph", "zone_body"),
+        t, slide, x + t.diagram.frame_pad_x, y, label_w, h, "gray", title, sub,
+        tfs=tfs, bfs=bfs,
         valign=MSO_ANCHOR.MIDDLE, pad_x=0.0, pad_y=0.0, bare=True,
     )  # fmt: skip
 
@@ -354,7 +360,8 @@ def draw(
         _, ny, _, nh = cell_rect(*cell_of(nd))
         nx, nw = grid.node_x(nd, layout.slots)
         node_boxes[nd["id"]] = (nx, ny, nw, nh)
-        _draw_node(faded if nd["id"] in context else t, slide, nd, node_boxes[nd["id"]], layout.tiers[nd["id"]], align)
+        theme, fitted = faded if nd["id"] in context else t, layout.nodes[nd["id"]]
+        _draw_node(theme, slide, fitted, node_boxes[nd["id"]], layout.tiers[nd["id"]], align)
 
     gate_boxes: list[Rect] = []
     for gate in gates or []:

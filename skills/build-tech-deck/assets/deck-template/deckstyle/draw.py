@@ -28,23 +28,29 @@ _BOLD = re.compile(r"\*\*(.+?)\*\*")
 
 
 def runs(t: Theme, par: Any, text: str, size: float, color: RGBColor, bold: bool = False, keep: bool = False) -> None:
-    """支援 **粗體** 標記解析：粗體文字凸顯，其餘保留指定色。字型繼承主題，語言標 `t.lang`。"""
+    """支援 **粗體** 標記解析：粗體文字凸顯，其餘保留指定色。字型繼承主題，語言標 `t.lang`。
+
+    換行寫成段內換行（`a:br`）：換行字元留在 run 文字裡時，LibreOffice 只把最後一行照段落對齊，前面幾行靠左。
+    """
     title_text = (t.accent_text, t.tones["green"].text)  # 這兩種標題色的卡片裡，粗體改墨色
     for i, part in enumerate(_BOLD.split(text)):
-        if not part:
-            continue
-        r = par.add_run()
-        r.text = part
-        r._r.get_or_add_rPr().set("lang", t.lang)  # 語言標記：拼字檢查與朗讀依它選語言
-        r.font.size = Pt(size)
-        is_bold = bold or (i % 2 == 1)
-        r.font.bold = is_bold
-        if is_bold and not keep and color in title_text:
-            r.font.color.rgb = t.ink  # 標題色卡片裡的粗體段落改墨色；keep=True（語義儲存格）保留語義色
-        elif is_bold and color == t.cards["solid_dark"].ink:
-            r.font.color.rgb = t.white  # 墨底卡片的內文是淺灰，粗體段落改白字
-        else:
-            r.font.color.rgb = color
+        for k, piece in enumerate(part.split("\n")):
+            if k:
+                par.add_line_break()
+            if not piece:
+                continue
+            r = par.add_run()
+            r.text = piece
+            r._r.get_or_add_rPr().set("lang", t.lang)  # 語言標記：拼字檢查與朗讀依它選語言
+            r.font.size = Pt(size)
+            is_bold = bold or (i % 2 == 1)
+            r.font.bold = is_bold
+            if is_bold and not keep and color in title_text:
+                r.font.color.rgb = t.ink  # 標題色卡片裡的粗體段落改墨色；keep=True（語義儲存格）保留語義色
+            elif is_bold and color == t.cards["solid_dark"].ink:
+                r.font.color.rgb = t.white  # 墨底卡片的內文是淺灰，粗體段落改白字
+            else:
+                r.font.color.rgb = color
 
 
 def alt_text(shape: Any, text: str) -> None:
