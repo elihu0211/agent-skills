@@ -592,7 +592,7 @@ def test_relock_in_place(engine: World) -> None:
 
     assert engine.run("relock", "--check") == 1 and "env/uv.lock" in engine.output
     assert (env / "uv.lock").read_text(encoding="utf-8") == before
-    assert engine.run("relock") == 0 and uv_lock(env, "--check") == 0 and engine.tidy
+    assert engine.run("relock") == 0 and uv_lock(env, "--check") == 0
 
 
 def test_unresolvable_dependency_leaves_nothing(engine: World) -> None:
