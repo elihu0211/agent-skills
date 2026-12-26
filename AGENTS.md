@@ -13,6 +13,7 @@
 - **評估先行**：新技能或大改先寫 `evals/`，對照沒有技能時的表現，再寫最少的指示；context 是所有技能共用的預算，模型已經知道的不寫（[Anthropic 技能撰寫建議](https://platform.claude.com/docs/en/agents-and-tools/agent-skills/best-practices)、[agentskills.io 評估指南](https://agentskills.io/skill-creation/evaluating-skills)，2026-12-08 核對）。
 - **事實先核對**：法規、標準、論文回到原始來源，記錄核對程度（全文、摘要、書目）與日期；會漂移的值（版本、筆數、修正日期）寫成「於某日核對」並附可重查的來源。
 - **繁體中文**：本文、參考文件、評估與文件皆用繁體中文；指令、程式碼識別字與技術名詞保留原文。
+- **路徑與平台**：寫進腳本與設定的路徑用相對路徑與 `/`，不寫磁碟代號或家目錄；指令與腳本要能在 Windows、macOS、Linux 上跑。
 
 ## 發布與合併
 
