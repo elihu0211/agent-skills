@@ -29,7 +29,7 @@
 | `spec.py`、`schema.py`、`outline.py` | 驗證規格、輸出 JSON Schema、輸出大綱與故事線，三者都讀區塊的欄位表 |
 | `config.py`、`yamlio.py`、`facts.py` | 分層設定、YAML 載入、佔位數字 |
 | `chartdata.py` | 原生圖表的資料，同樣的輸入寫出同樣的位元組 |
-| `lint.py`、`mathfont.py`、`pdffonts.py`、`export.py`、`preview.py`、`platforms.py`、`verify.py`、`readme.py`、`doctor.py`、`cli.py` | 檢查、數學符號字型、PDF 字型、匯出、預覽、外部工具位置、過期比對、根目錄說明、環境自檢、命令列 |
+| `lint.py`、`mathfont.py`、`pdffonts.py`、`cfffonts.py`、`export.py`、`preview.py`、`platforms.py`、`verify.py`、`readme.py`、`doctor.py`、`cli.py` | 檢查、數學符號字型、PDF 字型、匯出、預覽、外部工具位置、過期比對、根目錄說明、環境自檢、命令列 |
 
 `spec.py`、`design.py`、`config.py`、`yamlio.py`、`facts.py`、`outline.py`、`schema.py`、`flowlayout.py` 匯入時不載入 python-pptx（測試會檢查），只讀設定的工具不必帶簡報套件。
 

@@ -6,7 +6,8 @@ PowerPoint for Mac 把 OpenType（CFF）字型的子集嵌進 PDF 時，會連�
 一份：2026-12-01 實測一份 19 頁、用 Noto Sans CJK 的簡報匯出 13.4 MB，展開（desubroutinize）後 558 KB，
 19 頁逐點相同。展開後每個子集只剩用到字形的輪廓；字形輪廓逐筆不變，畫面與原本相同。
 
-只處理 `FontFile3` 的 CFF 字型；TrueType 或其他字型原樣保留。單一字型解析失敗就保留原樣，不讓瘦身弄壞 PDF。
+PowerPoint for Windows 則把 TrueType 的中日韓字型整套嵌入（見 `cfffonts`），裁到只剩用到的字、字形編號不變。
+其他字型原樣保留。單一字型解析失敗就保留原樣，不讓瘦身弄壞 PDF。
 
 文字層：部首與相容表意文字和一般漢字共用字形，PowerPoint 匯出時常把字形對回部首（「一」記成康熙部首「⼀」），
 畫面看不出來，搜尋與複製卻對不上。把字型的 ToUnicode 對應表改回漢字；簡報原稿本來就用到的那些字不動。
@@ -19,13 +20,14 @@ import logging
 import re
 import unicodedata
 import zipfile
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from pathlib import Path
 
 import fontTools.subset.cff  # noqa: F401 — 註冊 CFFFontSet.desubroutinize
 import pikepdf
 from fontTools.cffLib import CFFFontSet
+from fontTools.subset import Options, Subsetter
 from fontTools.ttLib import TTFont
 
 #: FontFile3 裡裝 CFF 的兩種子型別（CID 字型與一般 Type 1 形式）
@@ -85,13 +87,14 @@ def deck_faces(pptx: Path) -> dict[str, str]:
     return faces | {face: "數學符號" for xml in slides for face in _SYMBOL_FACE.findall(xml)}
 
 
-def substituted(pptx: Path, pdf: Path) -> list[str]:
+def substituted(pptx: Path, pdf: Path, aliases: Mapping[str, str] | None = None) -> list[str]:
     """簡報用到卻沒有內嵌在 `pdf` 的品牌字型：匯出程式找不到字型時會悄悄換成別的（PowerPoint 換成 Arial 或系統黑體、
-    LibreOffice 缺字就留空白），畫面照樣出得來，版面卻不是品牌的樣子。回傳缺的字型名稱（空表示都在）。"""
+    LibreOffice 缺字就留空白），畫面照樣出得來，版面卻不是品牌的樣子。`aliases` 是匯出時改用的替身
+    （見 `cfffonts`）。回傳缺的字型名稱（空表示都在）。"""
     have = embedded_families(pdf)
     missing = []
     for face in deck_faces(pptx):
-        want = _norm(face)
+        want = _norm((aliases or {}).get(face, face))
         if not any(fam == want or ("-" not in whole and whole.startswith(want)) for fam, whole in have):
             missing.append(face)
     return missing
@@ -179,11 +182,105 @@ def desubroutinized(data: bytes) -> bytes:
     return out.getvalue()
 
 
+def _used_codes(doc: pikepdf.Pdf) -> dict[tuple[int, int], set[int]] | None:
+    """每個雙位元組（Identity-H）字型在全部內容串流裡用到的代碼，鍵是字型物件的編號。有串流讀不了就回 None。"""
+    streams = [(page, page.obj.get("/Resources")) for page in doc.pages]
+    streams += [
+        (obj, obj.get("/Resources"))
+        for obj in doc.objects
+        if isinstance(obj, pikepdf.Stream) and (obj.get("/Subtype") == "/Form" or obj.get("/PatternType") == 1)
+    ]
+    used: dict[tuple[int, int], set[int]] = {}
+    for stream, resources in streams:
+        fonts = (resources or {}).get("/Font") or {}
+        try:
+            instructions = pikepdf.parse_content_stream(stream)
+        except pikepdf.PdfError:
+            return None
+        current: set[int] | None = None
+        for operands, operator in instructions:
+            op = str(operator)
+            if op == "Tf":
+                font = fonts.get(str(operands[0]))
+                if font is None:
+                    return None
+                current = used.setdefault(font.objgen, set()) if font.get("/Encoding") == "/Identity-H" else None
+            elif current is not None and op in ("Tj", "TJ", "'", '"'):
+                shown = operands[-1] if op != "TJ" else operands[0]
+                for piece in shown if op == "TJ" else [shown]:
+                    if isinstance(piece, pikepdf.String):
+                        raw = bytes(piece)
+                        current.update(int.from_bytes(raw[i : i + 2], "big") for i in range(0, len(raw), 2))
+    return used
+
+
+def subset_truetype(data: bytes, glyphs: set[int]) -> bytes:
+    """TrueType 字型只留 `glyphs` 這些編號的字形，編號不變（PDF 的代碼就是字形編號）。"""
+    font = TTFont(io.BytesIO(data))
+    options = Options()
+    options.retain_gids = True
+    options.notdef_outline = True
+    options.layout_features = []
+    options.drop_tables += ["GSUB", "GPOS", "GDEF", "BASE"]
+    subsetter = Subsetter(options)
+    subsetter.populate(gids=sorted(g for g in glyphs | {0} if g < font["maxp"].numGlyphs))
+    subsetter.subset(font)
+    out = io.BytesIO()
+    font.save(out)
+    return out.getvalue()
+
+
+def _shrink_truetype(doc: pikepdf.Pdf) -> bool:
+    """PowerPoint 把 TrueType 的中日韓字型整套嵌進 PDF（一份簡報兩個粗細約 22 MB）：裁到只剩用到的字。"""
+    used = _used_codes(doc)
+    if used is None:
+        return False
+    wanted: dict[tuple[int, int], tuple[pikepdf.Object, set[int]]] = {}
+    unsafe: set[tuple[int, int]] = set()
+    for obj in doc.objects:
+        if not isinstance(obj, pikepdf.Dictionary) or obj.get("/Type") != "/Font":
+            continue
+        # 同一份字型檔常同時給簡單字型（英數）與 Type0 用；簡單字型的代碼不是字形編號，這種字型檔整份保留
+        if obj.get("/Subtype") == "/TrueType":
+            stream = obj.get("/FontDescriptor", {}).get("/FontFile2")
+            if stream is not None:
+                unsafe.add(stream.objgen)
+        if obj.get("/Subtype") != "/Type0":
+            continue
+        descendant = obj["/DescendantFonts"][0]
+        stream = descendant.get("/FontDescriptor", {}).get("/FontFile2")
+        if stream is None:
+            continue
+        if obj.get("/Encoding") != "/Identity-H":
+            unsafe.add(stream.objgen)
+            continue
+        if descendant.get("/CIDToGIDMap", pikepdf.Name("/Identity")) != pikepdf.Name("/Identity"):
+            unsafe.add(stream.objgen)
+            continue
+        wanted.setdefault(stream.objgen, (stream, set()))[1].update(used.get(obj.objgen, ()))
+    changed = False
+    for key, (stream, glyphs) in wanted.items():
+        if key in unsafe:
+            continue
+        data = stream.read_bytes()
+        try:
+            new = subset_truetype(data, glyphs)
+        except Exception as exc:  # noqa: BLE001 — 同 CFF：讀不了就保留原樣
+            log.warning("內嵌的 TrueType 字型裁不了，保留原樣：%s", exc)
+            continue
+        if len(new) < len(data):
+            stream.write(new)
+            stream.Length1 = len(new)
+            changed = True
+    return changed
+
+
 def compact(pdf: Path) -> tuple[int, int]:
-    """就地瘦身 `pdf` 的內嵌 CFF 字型；回傳 (原本位元組, 瘦身後位元組)。變小才寫回。"""
+    """就地瘦身 `pdf` 的內嵌 CFF 與 TrueType 字型；回傳 (原本位元組, 瘦身後位元組)。變小才寫回。"""
     before = pdf.stat().st_size
     changed = False
     with pikepdf.open(pdf) as doc, _quiet_fonttools():
+        changed = _shrink_truetype(doc)
         for obj in doc.objects:
             if not isinstance(obj, pikepdf.Dictionary) or obj.get("/Type") != "/FontDescriptor":
                 continue

@@ -182,6 +182,7 @@ cover-figure:
 
 - **不動使用者開著的簡報**：在簡報旁複製一份唯一檔名的副本，只開、只轉這份再刪掉；多個行程以檔案鎖輪流。匯出被強制中止留下的副本，下次匯出時清掉。
 - **失敗就停，不換另一個程式**：PowerPoint 裝了卻匯出失敗（卡在對話框、檔案壞掉）時帶著它的錯誤停下，不默默改用 LibreOffice 產出另一種樣子的 PDF；要改用就自己指定環境變數。`.pptx` 照常產出。
+- **Windows 的 CFF 字型**：PowerPoint for Windows 匯出 PDF 時用不了 CFF 外框的 `.otf`（如 Noto Sans CJK TC 官方版），引擎會轉出 TrueType 版（家族名加「TT」、放在 `%LOCALAPPDATA%/deckstyle/fonts`、登錄成使用者字型），只有匯出用的副本改指它，交付的 `.pptx` 不變；第一次匯出多花約一分鐘。
 - **確認字型真的內嵌**：簡報用到的佈景主題字型沒出現在 PDF 裡，代表匯出程式換了別的字型；此時刪掉那份 PDF 並點名缺的字型。
 - **瘦身內嵌字型**：PowerPoint for Mac 把 OpenType（CFF）字型的共用字形程式整套嵌進每一頁的子集，引擎匯出後只留用到的輪廓，畫面不變、檔案小很多。
 - `preview` 另需 poppler 的 `pdftoppm`。各平台到哪裡找外部工具、執行時要加什麼環境變數、缺了怎麼裝，都寫在引擎的 `deckstyle/platforms.yml`，要多找一個位置改這份資料檔。

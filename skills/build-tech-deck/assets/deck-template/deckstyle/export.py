@@ -338,7 +338,13 @@ def export_pdf(pptx: Path, pdf: Path, *, platform: str = sys.platform, backend: 
     _sweep_stale(pptx.parent)
     copy = pptx.with_name(f"deckstyle-export-{secrets.token_hex(6)}{pptx.suffix}")
     shutil.copyfile(pptx, copy)
+    aliases: dict[str, str] = {}
     try:
+        if chosen.name == "powerpoint" and platform == "win32":
+            from . import cfffonts  # 用到才載入，理由同下面的 pdffonts
+
+            aliases = cfffonts.prepare(copy)
+            cfffonts.retarget(copy, aliases)
         with _exclusive(EXPORT_TIMEOUT_S):
             run = chosen.run(platform, copy, pdf.resolve())
     except FileNotFoundError:
@@ -361,7 +367,7 @@ def export_pdf(pptx: Path, pdf: Path, *, platform: str = sys.platform, backend: 
         raise ExportError(f"PDF 匯出回報成功，但沒有產出 {pdf}。")
     from . import pdffonts  # 用到才載入：命令列的 lint 入口（scripts/lint.py）不帶 fontTools 與 pikepdf
 
-    if missing := pdffonts.substituted(pptx, pdf):
+    if missing := pdffonts.substituted(pptx, pdf, aliases):
         pdf.unlink(missing_ok=True)  # 版面不是品牌的樣子，不留一份看起來像成品的 PDF
         raise ExportError(
             f"{chosen.label} 匯出的 {pdf.name} 沒有內嵌 {'、'.join(missing)}：這台機器找不到它們，"

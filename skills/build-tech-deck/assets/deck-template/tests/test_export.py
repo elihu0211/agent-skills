@@ -19,7 +19,7 @@ from typing import Any
 
 import pytest
 
-from deckstyle import export, pdffonts, platforms
+from deckstyle import cfffonts, export, pdffonts, platforms
 
 PLATFORMS = ("darwin", "win32")
 
@@ -35,8 +35,10 @@ def compacted(monkeypatch: pytest.MonkeyPatch) -> list[Path]:
 
 @pytest.fixture(autouse=True)
 def fonts_fine(monkeypatch: pytest.MonkeyPatch) -> None:
-    """假的 subprocess 寫出的不是真 PDF；品牌字型有沒有內嵌另有測試（test_pdffonts），這裡預設都在。"""
+    """假的 subprocess 寫出的不是真 PDF；品牌字型有沒有內嵌另有測試（test_pdffonts），這裡預設都在。
+    假的 .pptx 也不是真簡報、測試不碰這台機器的字型：字型替身另有測試（test_cfffonts）。"""
     monkeypatch.setattr(pdffonts, "substituted", lambda *_a: [])
+    monkeypatch.setattr(cfffonts, "prepare", lambda *_a: {})
 
 
 @pytest.fixture(autouse=True)
