@@ -9,6 +9,9 @@
 併入後，這些變更會擋住快轉，內容相同 git 也拒絕。技能以 agent 的完整權限執行，diff 要先審：只有人在
 終端機前看過變更、回答 y，才併入遠端預設分支；沒有終端機（agent、排程）不推送。
 
+專案以 path 依賴引用技能裡的套件時，uv.lock 是技能 pyproject.toml 的衍生物：更新後過期的鎖定檔在同一個
+commit 重鎖（uv lock，不升級無關的版本），否則守門拿舊鎖定檔建置，技能新增的相依裝不到。
+
 例外是呼叫端以 --trust OWNER/REPO 指名信任的來源：更新只動到這些來源的技能、worktree 沒有未提交的東西、
 而且 repo 有 pre-push 守門時，不詢問直接併入（有沒有終端機都一樣）；任一項不符就回到上面的規則。
 --trust 是技能擁有者替自己的自動化開的開關，agent 不自行加上。
@@ -22,8 +25,10 @@ auto-merge。檢查沒過、要 review、有衝突、draft 或逾時就留著 PR
 
   update_skills.py start [--trust OWNER/REPO]… [-- 更新指令…]  從最新的遠端預設分支開 worktree、更新、提交
   update_skills.py finish                併入後移除更新 worktree，主工作目錄快轉；手動更新擋住快轉時也用它
+  update_skills.py relock [--check]      在目前的 checkout 重鎖過期的鎖定檔（自己跑 skills update 的腳本與 CI 用）；
+                                         --check 只列出、不改檔
 
-結束碼：0 完成｜1 有東西要人處理（尚未併入的更新、和遠端不同的本機改動）｜2 跑不起來
+結束碼：0 完成｜1 有東西要人處理（尚未併入的更新、和遠端不同的本機改動、過期或鎖不起來的鎖定檔）｜2 跑不起來
 """
 
 from __future__ import annotations
@@ -38,13 +43,14 @@ import subprocess
 import sys
 import tempfile
 import time
+import tomllib
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _git_forge import RemoteBranch, branch_rules, default_branch, first_error, gh  # noqa: E402
-from _hook_runtime import utf8_stdio  # noqa: E402
+from _hook_runtime import utf8_stdio, uv  # noqa: E402
 from skill_layout import LOCK_FILE, SKILLS_DIR, locked_skills  # noqa: E402
 
 UPDATE_COMMAND = ("npx", "--yes", "skills", "update", "--project", "--yes")
@@ -421,7 +427,8 @@ def why_ask(repo: Repo, tree: Path, trusted: frozenset[str]) -> str | None:
     if untrusted := sorted(n for n in changed if not (ok(old.get(n)) and ok(new.get(n)))):
         return f"鎖定檔有不在信任清單的來源，或技能被增刪：{'、'.join(untrusted)}"
     mine = tuple((repo.subdir / SKILLS_DIR / n).as_posix() + "/" for n in new if ok(new[n]) and ok(old.get(n)))
-    if outside := sorted(p for p in names(tree, base, "HEAD") if p != lock and not p.startswith(mine)):
+    derived = {lock, *(p.relative_to(tree).as_posix() for p in skill_locks(tree, repo.subdir))}
+    if outside := sorted(p for p in names(tree, base, "HEAD") if p not in derived and not p.startswith(mine)):
         return f"改到受信任技能以外的檔案：{'、'.join(outside[:3])}"
     return None
 
@@ -516,8 +523,59 @@ def report(problems: list[str]) -> int:
     return 1 if problems else 0
 
 
-def run_update(program: str, command: Sequence[str], cwd: Path) -> int:
-    return subprocess.run([program, *command[1:]], cwd=cwd, stdin=subprocess.DEVNULL).returncode
+def skill_locks(tree: Path, subdir: Path) -> list[Path]:
+    """以 path 依賴引用到技能目錄（含經連結指進去）的 uv.lock。"""
+    skills = (tree / subdir / SKILLS_DIR).resolve()
+    found: list[Path] = []
+    for name in git(tree, "ls-files", "-z", "--", ":(glob)**/uv.lock").split("\0"):
+        if not name:
+            continue
+        lock = tree / name
+        try:
+            packages = tomllib.loads(lock.read_text(encoding="utf-8")).get("package", [])
+        except (OSError, ValueError):
+            continue
+        sources = (package.get("source", {}) for package in packages)
+        paths = (source.get("editable") or source.get("directory") for source in sources)
+        if any(path and (lock.parent / path).resolve().is_relative_to(skills) for path in paths):
+            found.append(lock)
+    return found
+
+
+def uv_lock(lock: Path, *options: str, quiet: bool = False) -> int:
+    command = [uv(), "lock", "--project", str(lock.parent), *options]
+    return subprocess.run(command, stdin=subprocess.DEVNULL, capture_output=quiet).returncode
+
+
+def stale_locks(tree: Path, subdir: Path) -> list[Path]:
+    return [lock for lock in skill_locks(tree, subdir) if uv_lock(lock, "--check", quiet=True)]
+
+
+def relock(tree: Path, subdir: Path) -> int:
+    """讓過期的技能衍生鎖定檔跟上；回傳第一個失敗的 uv 結束碼。"""
+    for lock in stale_locks(tree, subdir):
+        print(f"技能的相依變了，重新鎖定：{lock.relative_to(tree).as_posix()}")
+        if code := uv_lock(lock):
+            return code
+    return 0
+
+
+def relock_here(root: Path, check: bool) -> int:
+    """目前這個 checkout 的重鎖：給自己跑 skills update 的腳本與 CI；check 只列出、不改檔。"""
+    tree = Path(git(root, "rev-parse", "--show-toplevel").strip()).resolve()
+    subdir = root.relative_to(tree)
+    if not check:
+        return 1 if relock(tree, subdir) else 0
+    stale = stale_locks(tree, subdir)
+    for lock in stale:
+        print(lock.relative_to(tree).as_posix())
+    return 1 if stale else 0
+
+
+def run_update(program: str, command: Sequence[str], tree: Path, subdir: Path) -> int:
+    """跑更新指令，再重鎖衍生的鎖定檔：兩者進同一個 commit。"""
+    done = subprocess.run([program, *command[1:]], cwd=tree / subdir, stdin=subprocess.DEVNULL)
+    return done.returncode or relock(tree, subdir)
 
 
 def refresh(repo: Repo, program: str, command: Sequence[str]) -> None:
@@ -531,14 +589,14 @@ def refresh(repo: Repo, program: str, command: Sequence[str]) -> None:
             continue
         done = False
         try:
-            failed = run_update(program, command, tree / repo.subdir)
+            failed = run_update(program, command, tree, repo.subdir)
             done = not failed
         finally:  # 更新前是乾淨的，丟掉的只有這次的半套更新
             if not done:
                 git(tree, "reset", "--quiet", "--hard")
                 git(tree, "clean", "--quiet", "--force", "-d")
         if failed:
-            raise CannotRun(f"更新指令結束碼 {failed}，保留上一份更新：{tree}")
+            raise CannotRun(f"更新或重鎖失敗（結束碼 {failed}），保留上一份更新：{tree}")
         if status(tree):
             git(tree, "add", "--all")
             git(tree, "commit", "--quiet", "--message", COMMIT_MESSAGE)
@@ -558,13 +616,13 @@ def start(repo: Repo, command: Sequence[str], worktree_dir: Path | None, trusted
     tree, branch = add_worktree(repo, worktree_dir)
     done = False
     try:
-        failed = run_update(program, command, tree / repo.subdir)
+        failed = run_update(program, command, tree, repo.subdir)
         done = not failed
     finally:  # 失敗或中斷：裡面只有可重新產生的半套更新
         if not done:
             remove_worktree(repo, tree, branch, force=True)
     if failed:
-        raise CannotRun(f"更新指令結束碼 {failed}，已移除 worktree")
+        raise CannotRun(f"更新或重鎖失敗（結束碼 {failed}），已移除 worktree")
     if not status(tree):
         remove_worktree(repo, tree, branch)
         print("技能已是最新")
@@ -596,15 +654,20 @@ def main(argv: Sequence[str] | None = None) -> int:
         cut = argv.index("--")
         argv, command = argv[:cut], argv[cut + 1 :]
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("action", choices=("start", "finish"))
+    parser.add_argument("action", choices=("start", "finish", "relock"))
     parser.add_argument("--root", type=Path, default=Path.cwd(), help=f"{LOCK_FILE} 所在目錄（預設目前目錄）")
     parser.add_argument("--worktree-dir", type=Path, help="更新 worktree 放哪個目錄下（預設照 worktrunk 設定；沒裝就放主工作目錄的上一層）")
     parser.add_argument("--trust", action="append", default=[], metavar="OWNER/REPO",
                         help="只動到這個來源的技能且 repo 有 pre-push 守門時，不詢問直接併入（可重複）")  # fmt: skip
+    parser.add_argument("--check", action="store_true", help="relock 只列出過期的鎖定檔，不改檔")
     args = parser.parse_args(argv)
+    if args.check and args.action != "relock":
+        parser.error("--check 只用在 relock")
     if not command:
         parser.error("`--` 之後沒有指令")
     try:
+        if args.action == "relock":
+            return relock_here(args.root.resolve(), args.check)
         repo = open_repo(args.root.resolve())
         forget_missing_trees(repo)
         trusted = frozenset(args.trust)
