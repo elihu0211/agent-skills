@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# build-tech-deck 測試：範本引擎的 pytest（建置、零折行、白話命名、字數上限表、schema、命令列），
+# build-deck 測試：範本引擎的 pytest（建置、零折行、白話命名、字數上限表、schema、命令列），
 # 加上 scripts/lint.py 入口的正反向煙霧測試。
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -30,7 +30,7 @@ uvx ruff check --isolated scripts  # 只用 ruff 預設規則，不受本機設�
 (cd "$TEMPLATE" && engine_tests)
 
 # 裝進別的專案：宿主專案根的 _quarto.yml 沒有作者、語言也不同，範本的測試只讀範本自帶的設定，照樣要過
-installed="$tmp/host/.agents/skills/build-tech-deck/assets"
+installed="$tmp/host/.agents/skills/build-deck/assets"
 mkdir -p "$tmp/host/.git" "$installed"
 printf 'project:\n  type: book\n  output-dir: _site\nlang: en\n' > "$tmp/host/_quarto.yml"
 tar -C assets --exclude=.venv --exclude=__pycache__ --exclude=.pytest_cache --exclude=_output -cf - deck-template \

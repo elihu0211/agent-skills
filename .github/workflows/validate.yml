@@ -137,7 +137,7 @@ jobs:
       - name: 簡報引擎單元測試
         if: ${{ !cancelled() }}
         shell: pwsh
-        working-directory: skills/build-tech-deck/assets/deck-template
+        working-directory: skills/build-deck/assets/deck-template
         run: uv run --isolated --with pytest --with jsonschema pytest -q
       - name: 文件守門單元測試
         if: ${{ !cancelled() }}

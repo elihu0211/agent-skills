@@ -1,7 +1,7 @@
 """machine：平台鍵、路徑樣式、外部工具與系統字型目錄的共用找法。
 
 以暫存目錄與假環境變數驗證，不看測試機器裝了什麼；Windows 的路徑寫法與 PATHEXT 在任何系統上都驗得到。
-讀字型檔要 fontTools，由用它的技能測試（build-tech-deck 的 test_doctor、build-quarto-docs 的 test_doctor）。
+讀字型檔要 fontTools，由用它的技能測試（build-deck 的 test_doctor、build-quarto-docs 的 test_doctor）。
 """
 
 from __future__ import annotations

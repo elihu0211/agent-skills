@@ -34,7 +34,7 @@ repos:
     hooks:
       - id: deckstyle
         name: 簡報規格建置與版面檢查
-        entry: uv run --quiet .agents/skills/build-tech-deck/scripts/hook.py --adapter plain --files
+        entry: uv run --quiet .agents/skills/build-deck/scripts/hook.py --adapter plain --files
         language: system
         types: [yaml]
 ```
@@ -44,7 +44,7 @@ pre-commit 把這次涉及的 YAML 檔名接在 `--files` 後面，一次可能�
 全域安裝（技能只在家目錄）時，pre-commit 不經過 shell、不展開 `$HOME`，`entry` 改由 Python 展開家目錄：
 
 ```yaml
-        entry: 'uv run --quiet --no-project --python ">=3.11" python -c "import os, runpy; runpy.run_path(os.path.expanduser(''~/.agents/skills/build-tech-deck/scripts/hook.py''), run_name=''__main__'')" --adapter plain --files'
+        entry: 'uv run --quiet --no-project --python ">=3.11" python -c "import os, runpy; runpy.run_path(os.path.expanduser(''~/.agents/skills/build-deck/scripts/hook.py''), run_name=''__main__'')" --adapter plain --files'
 ```
 
 ## 交付檔有沒有過期

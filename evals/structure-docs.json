@@ -79,6 +79,14 @@
           "docs/old-notes.md": "# 舊筆記\n\n2024 年的會議紀錄。\n"
         }
       }
+    },
+    {
+      "id": "neg-docs-typo-only",
+      "trigger": false,
+      "query": "把 docs/setup.md 第二段裡打錯的資料庫指令拼字改正確。",
+      "expected_behavior": [
+        "僅為單純錯字修正，不應觸發 structure-docs"
+      ]
     }
   ]
 }

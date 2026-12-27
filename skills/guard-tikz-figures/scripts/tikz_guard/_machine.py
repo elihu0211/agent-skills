@@ -8,7 +8,7 @@
 
 只用標準函式庫；讀字型的函式用到時才載入 fontTools，由呼叫的技能宣告這個相依。
 由 repo 的 `scripts/sync.py` 連同資料檔複製成各技能的 `_machine.py` 與 `_machine.toml`
-（目前是 build-quarto-docs、build-tech-deck、draw-layered-diagrams、guard-tikz-figures）。
+（目前是 build-quarto-docs、build-deck、draw-layered-diagrams、guard-tikz-figures）。
 """
 
 from __future__ import annotations

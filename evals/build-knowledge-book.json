@@ -68,6 +68,14 @@
           "專論/檢索/向量資料庫.md": "# 向量資料庫\n\n存放子塊的向量。\n"
         }
       }
+    },
+    {
+      "id": "neg-plain-markdown-typo",
+      "trigger": false,
+      "query": "把筆記 專論/快取/快取失效.md 裡「過期時間」的錯字修好，內容不要動。",
+      "expected_behavior": [
+        "屬於一般文字修正，不應觸發 build-knowledge-book"
+      ]
     }
   ]
 }
