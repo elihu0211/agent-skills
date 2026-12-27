@@ -160,7 +160,7 @@ def run_once(
     timeout: float = 240,
 ) -> set[str]:
     """回傳這次對話裡被呼叫的技能名稱集合；逾時回傳 {"<timeout>"}，出錯回傳 {"<error: …>"}。"""
-    with tempfile.TemporaryDirectory() as tmp:
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
         tmp_path = Path(tmp)
         _stage_skills(tmp_path)
         try:
