@@ -1,12 +1,10 @@
 ---
-name: build-tech-deck
-description: "以 deckstyle 引擎把宣告式 YAML 規格（deck.yml）建成 16:9 簡報（PPTX，可另匯出 PDF）：\
-  先寫結論先行的故事線，每頁一句行動標題配一張主圖（圖表、瀑布圖、2×2 矩陣、系統架構圖、泳道、流程圖、指標算法或截圖），顏色與字型讀 _brand.yml，\
+name: build-deck
+description: "以 deckstyle 引擎把宣告式 YAML 規格（deck.yml）建成 16:9 簡報（PPTX，可另匯出 PDF），顏色與字型讀 _brand.yml，\
   建置時檢查規格、折行、文字互壓與代碼名稱。用於製作任何主題的簡報、投影片或 PPTX（提案、報告、課程、演講、客戶說明）；\
-  改寫簡報：主題式標題與副標改成最有力的論述、不自問自答，刪掉目錄頁、分隔頁、「謝謝」結語與只有條列的空洞頁，去掉 AI 味與自己亂畫的圖表，\
-  放入操作畫面截圖，換品牌色、作者與封面署名，把路徑、識別字與倉庫名稱改成白話；審查 deck.yml 或現成 .pptx 的標題、圖表、版面與數字出處；\
-  除錯：投影片換行太亂、字詞被腰斬、lint.py 回報孤字、流程圖標籤的白底遮擋、deckstyle build 回報某頁區塊（如 arch-graph）規格錯誤或放不下、簡報匯出 PDF 時品牌字型沒有內嵌；\
-  以及替專案接上簡報的自動檢查，或在根 README 寫入簡報與專論產生說明時。"
+  改寫簡報（主題式標題改論述、去問句、刪空洞頁與目錄／分隔／謝謝頁、去 AI 味、換品牌色與作者、補截圖、改白話名稱）；\
+  審查 deck.yml 或現成 .pptx 的標題、圖表、版面與數字出處；除錯投影片換行、lint.py 孤字、流程圖標籤遮擋、deckstyle build 區塊（arch-graph）規格錯誤或放不下、簡報匯出 PDF 時品牌字型沒有內嵌；\
+  或替專案接上簡報的自動檢查時。"
 license: MIT
 compatibility: 需要 uv（python-pptx、pillow、lxml、pyyaml、fonttools、pikepdf 由 uv 依 pyproject 安裝）；檢視與匯出的機器要裝品牌字型；`--pdf` 與 `preview` 支援 macOS／Windows 桌面版 PowerPoint，或任一平台的 LibreOffice（`soffice`）；`preview` 另需 poppler（`pdftoppm`）。
 metadata:
@@ -33,7 +31,7 @@ metadata:
 以下指令在依賴 `deckstyle` 的 `pyproject.toml` 所在的專案執行，`deck/` 是簡報目錄。
 
 1. **接上引擎**（每個專案一次）
-   - 還沒有 `pyproject.toml` 先 `uv init --bare`；`dependencies` 加 `"deckstyle"`，並寫 `[tool.uv.sources]`：`deckstyle = { path = "<到引擎的相對路徑>", editable = true }`，再 `uv sync`。引擎是本技能的 [`assets/deck-template/`](assets/deck-template)（專案層安裝時在 `.agents/skills/build-tech-deck/assets/deck-template`）。以路徑引用，技能更新引擎就跟著更新；只有要改版面參數 `design.yml` 才複製一份。
+   - 還沒有 `pyproject.toml` 先 `uv init --bare`；`dependencies` 加 `"deckstyle"`，並寫 `[tool.uv.sources]`：`deckstyle = { path = "<到引擎的相對路徑>", editable = true }`，再 `uv sync`。引擎是本技能的 [`assets/deck-template/`](assets/deck-template)（專案層安裝時在 `.agents/skills/build-deck/assets/deck-template`）。以路徑引用，技能更新引擎就跟著更新；只有要改版面參數 `design.yml` 才複製一份。
    - 把引擎目錄的 `_brand.yml`（品牌）與 `_quarto.yml`（作者）複製到專案根，改成專案自己的（[declarations.md](references/declarations.md)）；`_quarto.yml` 加上 `project: {output-dir: _output}`，產物才集中在專案根的 `_output/`。
    - `uv run deckstyle doctor` 確認品牌字型已安裝、能匯出 PDF；換一台機器也先跑。PPTX 不內嵌字型，缺字型就先裝好。
 2. **建立簡報目錄**：`uv run deckstyle new deck/` 複製提案範本；流程說明用 `--template flowchart`，系統架構用 `--template architecture`。範本裡的內容全部換掉，用不到的頁刪掉。`--template gallery` 是每種區塊的寫法圖鑑，查寫法用，不拿來交付。建好後跑 `uv run deckstyle readme --write`，把統一的產生說明寫進根 `README.md`，並讓版控忽略 `_output/`；增刪簡報目錄後都要再跑一次，收尾用 `--check` 核對。

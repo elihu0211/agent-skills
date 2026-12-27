@@ -2,11 +2,9 @@
 name: maintain-agent-context
 description: "決定 agent 指示檔放哪裡並維護它們：專案規範放與廠商無關的 AGENTS.md，個人偏好放 ~/.claude/CLAUDE.md，\
   專案技能放 .agents/skills 並逐一軟連結到 .claude/skills，已安裝的技能回到來源修改。\
-  用於要把給 agent 的指令、專案規範或個人偏好寫進 CLAUDE.md、CLAUDE.local.md、AGENTS.md、.cursorrules 或 .cursor/rules，\
-  新增、搬移或整理這些 agent 指示檔，在 .agents/skills 新增、移除專案技能，建立或修正 .claude/skills 的逐技能軟連結\
-  （Claude Code 找不到專案技能、懸空連結、missing-skill-link），\
-  修正 .agents/skills 下已安裝的技能（含錯字、skills-lock.json 登記的技能），\
-  更新專案的已安裝技能（npx skills update），或技能更新後 git pull／快轉被本機變更擋住時。"
+  用於撰寫或整理給 agent 的指令與規範（CLAUDE.md、CLAUDE.local.md、AGENTS.md、.cursorrules、.cursor/rules），\
+  在 .agents/skills 新增或移除專案技能、修正 .claude/skills 的逐技能軟連結（懸空連結、missing-skill-link），\
+  修改或更新已安裝技能（含錯字、skills-lock.json、npx skills update），或技能更新後 git pull／快轉被本機變更擋住時。"
 license: MIT
 compatibility: 需要 uv（腳本只用 Python 3.11 以上的標準函式庫）；hook 的專案根退路與 update_skills.py 使用 git（2.31 以上）；選用 npx skills 管理已安裝技能（update_skills.py 預設呼叫它）；預設分支只接受 PR 的 repo 要 gh（已登入）才能由 update_skills.py 開 PR 並併入。
 metadata:

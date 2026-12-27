@@ -50,8 +50,8 @@
       "id": "disable-one",
       "query": "簡報每次存檔都重新建置太慢，只想在收尾時檢查，其他技能的掛鉤不動，改哪裡？",
       "expected_behavior": [
-        "在 .agents/dispatch-hooks.json 的 skip 加 build-tech-deck:post_tool",
-        "保留 build-tech-deck 的 stop 與檔案裡既有的 skip 條目",
+        "在 .agents/dispatch-hooks.json 的 skip 加 build-deck:post_tool",
+        "保留 build-deck 的 stop 與檔案裡既有的 skip 條目",
         "不改 .claude/settings.json，也不改技能裡的 host-hook.json"
       ],
       "setup": {
@@ -77,6 +77,14 @@
         "把 dispatch-skill-hooks 與 draw-mermaid-diagrams 裝在家目錄，從那一份跑 --install --user",
         "寫入 ~/.claude/settings.json 前先取得同意",
         "說明專案自己有派發器時不會跑兩次"
+      ]
+    },
+    {
+      "id": "neg-remove-skill-not-hook",
+      "trigger": false,
+      "query": "我們不用 deploy 技能了，把它從 .agents/skills 移除，連同連結一起刪掉。",
+      "expected_behavior": [
+        "這是移除技能本體，應由 maintain-agent-context 處理，不應觸發 dispatch-skill-hooks"
       ]
     }
   ]

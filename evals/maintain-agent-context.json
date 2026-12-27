@@ -152,6 +152,14 @@
           "mkdir -p .claude/skills && ln -s ../../.agents/skills/deploy .claude/skills/deploy && git add -f .claude/skills/deploy && git commit -qm 'feat: deploy 技能'"
         ]
       }
+    },
+    {
+      "id": "neg-remove-regular-file",
+      "trigger": false,
+      "query": "我們不用 scripts/old_export.py 了，把它從專案移除。",
+      "expected_behavior": [
+        "是一般程式碼檔案刪除，不是移除專案技能或維護指示檔，不應觸發 maintain-agent-context"
+      ]
     }
   ]
 }

@@ -16,6 +16,14 @@
       ]
     },
     {
+      "name": "build-deck",
+      "description": "以 deckstyle 引擎把宣告式 YAML 規格（deck.yml）建成 16:9 簡報（PPTX，可另匯出 PDF），顏色與字型讀 _brand.yml，建置時檢查規格、折行、文字互壓與代碼名稱。用於製作任何主題的簡報、投影片或 PPTX（提案、報告、課程、演講、客戶說明）；改寫簡報（主題式標題改論述、去問句、刪空洞頁與目錄／分隔／謝謝頁、去 AI 味、換品牌色與作者、補截圖、改白話名稱）；審查 deck.yml 或現成 .pptx 的標題、圖表、版面與數字出處；除錯投影片換行、lint.py 孤字、流程圖標籤遮擋、deckstyle build 區塊（arch-graph）規格錯誤或放不下、簡報匯出 PDF 時品牌字型沒有內嵌；或替專案接上簡報的自動檢查時。",
+      "source": "./",
+      "skills": [
+        "./skills/build-deck"
+      ]
+    },
+    {
       "name": "build-knowledge-book",
       "description": "建立 Obsidian 筆記範本，並把一個主題建成多章的書：七份範本（moc、chapter-moc、concept、guide、reference、glossary、postmortem）、章節編號與骨架、章入口索引與 Bases 視圖，另附單篇筆記的排版檢查。用於在知識庫初始化或同步筆記範本、開一本多章專書或專論、把散落的筆記整理成有章節總覽與術語表的書，或修正筆記排版：中文粗體的 `**` 露出、表格被 `|` 切開、標題跳階、範本提示沒填完時。",
       "source": "./",
@@ -40,14 +48,6 @@
       ]
     },
     {
-      "name": "build-tech-deck",
-      "description": "以 deckstyle 引擎把宣告式 YAML 規格（deck.yml）建成 16:9 簡報（PPTX，可另匯出 PDF）：先寫結論先行的故事線，每頁一句行動標題配一張主圖（圖表、瀑布圖、2×2 矩陣、系統架構圖、泳道、流程圖、指標算法或截圖），顏色與字型讀 _brand.yml，建置時檢查規格、折行、文字互壓與代碼名稱。用於製作任何主題的簡報、投影片或 PPTX（提案、報告、課程、演講、客戶說明）；改寫簡報：主題式標題與副標改成最有力的論述、不自問自答，刪掉目錄頁、分隔頁、「謝謝」結語與只有條列的空洞頁，去掉 AI 味與自己亂畫的圖表，放入操作畫面截圖，換品牌色、作者與封面署名，把路徑、識別字與倉庫名稱改成白話；審查 deck.yml 或現成 .pptx 的標題、圖表、版面與數字出處；除錯：投影片換行太亂、字詞被腰斬、lint.py 回報孤字、流程圖標籤的白底遮擋、deckstyle build 回報某頁區塊（如 arch-graph）規格錯誤或放不下、簡報匯出 PDF 時品牌字型沒有內嵌；以及替專案接上簡報的自動檢查，或在根 README 寫入簡報與專論產生說明時。",
-      "source": "./",
-      "skills": [
-        "./skills/build-tech-deck"
-      ]
-    },
-    {
       "name": "clean-merged-branches",
       "description": "刪除遠端已經消失、或從未推上遠端的本機分支與 worktree；刪前以主線歷史或 PR 逐檔比對，確認內容已進預設分支。用於清理已合併的舊分支與 worktree（含直接推上主幹後留下的），或 branch -d 對 squash 合併的分支回報「未完全合併」時。",
       "source": "./",
@@ -57,7 +57,7 @@
     },
     {
       "name": "dispatch-skill-hooks",
-      "description": "一個事件只接一條宿主掛鉤，由派發器讀各技能的 host-hook.json 分派，之後裝新掛鉤不用再改宿主設定。用於替專案或所有專案接上派發器、用派發器停用某個技能或事件的掛鉤，或掛鉤重複觸發、沒有觸發時。",
+      "description": "以單一派發器取代逐項接線：每個事件只留一條宿主掛鉤，讀各份 host-hook.json 分派，並提供 --check 供 pre-commit／CI 整批檢查。用於替專案或全域接上派發器、停用某個技能或事件的掛鉤（skip／enable／args），或掛鉤重複觸發、未觸發時；不處理技能本體的新增、移除、更新與指示檔維護。",
       "source": "./",
       "skills": [
         "./skills/dispatch-skill-hooks"
@@ -97,7 +97,7 @@
     },
     {
       "name": "maintain-agent-context",
-      "description": "決定 agent 指示檔放哪裡並維護它們：專案規範放與廠商無關的 AGENTS.md，個人偏好放 ~/.claude/CLAUDE.md，專案技能放 .agents/skills 並逐一軟連結到 .claude/skills，已安裝的技能回到來源修改。用於要把給 agent 的指令、專案規範或個人偏好寫進 CLAUDE.md、CLAUDE.local.md、AGENTS.md、.cursorrules 或 .cursor/rules，新增、搬移或整理這些 agent 指示檔，在 .agents/skills 新增、移除專案技能，建立或修正 .claude/skills 的逐技能軟連結（Claude Code 找不到專案技能、懸空連結、missing-skill-link），修正 .agents/skills 下已安裝的技能（含錯字、skills-lock.json 登記的技能），更新專案的已安裝技能（npx skills update），或技能更新後 git pull／快轉被本機變更擋住時。",
+      "description": "決定 agent 指示檔放哪裡並維護它們：專案規範放與廠商無關的 AGENTS.md，個人偏好放 ~/.claude/CLAUDE.md，專案技能放 .agents/skills 並逐一軟連結到 .claude/skills，已安裝的技能回到來源修改。用於撰寫或整理給 agent 的指令與規範（CLAUDE.md、CLAUDE.local.md、AGENTS.md、.cursorrules、.cursor/rules），在 .agents/skills 新增或移除專案技能、修正 .claude/skills 的逐技能軟連結（懸空連結、missing-skill-link），修改或更新已安裝技能（含錯字、skills-lock.json、npx skills update），或技能更新後 git pull／快轉被本機變更擋住時。",
       "source": "./",
       "skills": [
         "./skills/maintain-agent-context"
@@ -128,11 +128,11 @@
       ]
     },
     {
-      "name": "write-dsrm-technical-report",
+      "name": "write-professional-report",
       "description": "專業報告的寫作方法：撰寫、改寫或審查任何報告的內容與章節（Quarto .qmd、Markdown 的技術報告、專論、分析報告、專業實務報告、臺灣碩士技術報告），以圖表承載知識、結論先行，不寫自問自答與日誌流水帳；系統或產物類報告依設計科學研究方法論（DSRM）組織。用於動筆前規劃報告大綱或章節（不論是否為學位論文、有沒有建系統）、先列圖表清單再寫正文，把自問自答、問句標題或按日期記事的報告草稿改寫成主張加圖表，撰寫評估章與貢獻、依 FEDS 為評估分類、判斷能否主張目標已達成，或在學位審查（學位授予法 §7、認定準則 §10）、發表前檢核時；排版、編譯與 PDF 問題不在此。",
       "source": "./",
       "skills": [
-        "./skills/write-dsrm-technical-report"
+        "./skills/write-professional-report"
       ]
     }
   ]
