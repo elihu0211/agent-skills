@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import io
+import re
 import zipfile
 from pathlib import Path
 
@@ -18,6 +19,9 @@ from fontTools.misc.psCharStrings import T2CharString
 from fontTools.pens.recordingPen import RecordingPen
 from fontTools.ttLib import TTFont
 from pptx import Presentation
+from pptx.opc.constants import RELATIONSHIP_TYPE as RT
+from pptx.oxml import parse_xml
+from pptx.oxml.ns import nsdecls, qn
 
 from deckstyle import pdffonts
 
@@ -182,6 +186,50 @@ def test_a_deck_whose_brand_fonts_are_embedded_passes(tmp_path: Path) -> None:
         tmp_path / "a.pdf", "AAAAAA+NotoSans-Regular", "BBBBBB+NotoSansCJKtc-Bold", "CambriaMath", "ArialMT"
     )
     assert pdffonts.substituted(deck, pdf) == []  # 數學符號與少數字元另用別的字型，不算被換掉
+
+
+def _two_face_deck(tmp_path: Path, title: str, body: str, *, head_face: str | None = None) -> Path:
+    """標題與內文用不同的主題字型：標題是版面的 placeholder（字型從母片繼承），內文是一般文字框。
+    `head_face` 改在版面的標題 placeholder 指名字型。"""
+    prs = Presentation()
+    layout = prs.slide_layouts[5]  # 只有標題
+    if head_face:
+        style = layout.placeholders[0]._element.find(f"{qn('p:txBody')}/{qn('a:lstStyle')}")
+        style.append(
+            parse_xml(f'<a:lvl1pPr {nsdecls("a")}><a:defRPr><a:latin typeface="{head_face}"/></a:defRPr></a:lvl1pPr>')
+        )
+    slide = prs.slides.add_slide(layout)
+    slide.shapes.title.text = title
+    slide.shapes.add_textbox(0, 0, 100, 100).text_frame.text = body
+    theme = prs.slide_master.part.part_related_by(RT.THEME)
+    xml = theme.blob.decode("utf-8")
+    for tag, latin, ea in (("majorFont", "Head Sans", "Head CJK"), ("minorFont", "Body Serif", "Body CJK")):
+        start, end = xml.index(f"<a:{tag}>"), xml.index(f"</a:{tag}>")
+        part = re.sub(r"<a:latin [^>]*/>", f'<a:latin typeface="{latin}"/>', xml[start:end])
+        xml = xml[:start] + re.sub(r"<a:ea [^>]*/>", f'<a:ea typeface="{ea}"/>', part) + xml[end:]
+    theme._blob = xml.encode("utf-8")
+    path = tmp_path / "two-face.pptx"
+    prs.save(path)
+    return path
+
+
+def test_each_text_only_asks_for_the_face_it_inherits(tmp_path: Path) -> None:
+    """標題只有中文、英數字都在內文時，標題的英數字型沒有任何字用到，PDF 不嵌它不算被換掉。"""
+    deck = _two_face_deck(tmp_path, "中文標題", "abc 123 內文")
+    assert pdffonts.deck_faces(deck) == {"Head CJK": "中日韓文字", "Body Serif": "英數字", "Body CJK": "中日韓文字"}
+    pdf = _pdf_with_fonts(tmp_path / "a.pdf", "HeadCJK-Bold", "BodySerif-Regular", "BodyCJK-Regular")
+    assert pdffonts.substituted(deck, pdf) == []
+
+
+def test_a_missing_heading_font_is_still_reported_when_the_title_uses_it(tmp_path: Path) -> None:
+    deck = _two_face_deck(tmp_path, "Title 1", "abc")
+    pdf = _pdf_with_fonts(tmp_path / "a.pdf", "ArialMT", "BodySerif-Regular")
+    assert pdffonts.substituted(deck, pdf) == ["Head Sans"]
+
+
+def test_a_face_named_on_the_layout_replaces_the_theme_face(tmp_path: Path) -> None:
+    deck = _two_face_deck(tmp_path, "Title 1", "abc", head_face="Layout Face")
+    assert pdffonts.deck_faces(deck) == {"Layout Face": "英數字", "Body Serif": "英數字"}
 
 
 def test_a_substituted_cjk_font_is_reported_by_name(tmp_path: Path) -> None:
