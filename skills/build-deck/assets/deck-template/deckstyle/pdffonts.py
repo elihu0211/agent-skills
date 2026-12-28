@@ -20,15 +20,20 @@ import logging
 import re
 import unicodedata
 import zipfile
-from collections.abc import Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from pathlib import Path
+from typing import Any
 
 import fontTools.subset.cff  # noqa: F401 — 註冊 CFFFontSet.desubroutinize
 import pikepdf
 from fontTools.cffLib import CFFFontSet
 from fontTools.subset import Options, Subsetter
 from fontTools.ttLib import TTFont
+from lxml import etree
+from pptx import Presentation
+from pptx.opc.constants import RELATIONSHIP_TYPE as RT
+from pptx.oxml.ns import qn
 
 #: FontFile3 裡裝 CFF 的兩種子型別（CID 字型與一般 Type 1 形式）
 CFF_SUBTYPES = ("/CIDFontType0C", "/Type1C")
@@ -52,7 +57,6 @@ _BFRANGE = re.compile(r"<([0-9A-Fa-f]+)>(\s*)<([0-9A-Fa-f]+)>(\s*)(<[0-9A-Fa-f]+
 _SUBSET_PREFIX = re.compile(r"^[A-Z]{6}\+")
 _CJK = re.compile("[\u2e80-\u9fff\uf900-\ufaff\uff00-\uffef]")
 _LATIN = re.compile("[A-Za-z0-9]")
-_THEME_FACE = re.compile(r'<a:(latin|ea) typeface="([^"+][^"]*)"')
 _SYMBOL_FACE = re.compile(r'<a:sym typeface="([^"+][^"]*)"')
 
 
@@ -71,19 +75,94 @@ def embedded_families(pdf: Path) -> list[tuple[str, str]]:
     return sorted(out)
 
 
+def _theme_fonts(master: Any) -> dict[tuple[str, str], str]:
+    """母片佈景主題的字型，鍵是引用名稱裡的（角色, 語系）：`+mj-lt` → ("mj", "lt")。"""
+    root = etree.fromstring(master.part.part_related_by(RT.THEME).blob)
+    out = {}
+    for role, tag in (("mj", "majorFont"), ("mn", "minorFont")):
+        for script, kind in (("lt", "latin"), ("ea", "ea")):
+            found = root.find(f".//{qn('a:fontScheme')}/{qn(f'a:{tag}')}/{qn(f'a:{kind}')}")
+            out[role, script] = "" if found is None else found.get("typeface", "")
+    return out
+
+
+def _placeholder(shapes: Any, match: Callable[[Any], bool]) -> Any | None:
+    return next((p._element for p in shapes if match(p.element.ph)), None)
+
+
+def _master_kind(ph_type: str) -> str:
+    """版面與頁面 placeholder 的類型 → 母片上供它繼承的 placeholder 類型。"""
+    if ph_type in ("title", "ctrTitle"):
+        return "title"
+    return ph_type if ph_type in ("dt", "ftr", "sldNum") else "body"
+
+
+def _inherited_styles(slide: Any, shape: Any | None, defaults: Any | None) -> tuple[list[Any], str]:
+    """`shape`（`p:sp`；表格儲存格傳 None）裡的字段沒指名字型時依序查的樣式（各含 `a:lvlNpPr`），以及都沒有時用的
+    主題角色。placeholder：本身 → 版面 → 母片 placeholder → 母片文字樣式；其他文字：本身 → 形狀樣式的
+    fontRef → 簡報預設文字樣式。"""
+    own = [] if shape is None else shape.findall(f"{qn('p:txBody')}/{qn('a:lstStyle')}")
+    ref = None if shape is None else shape.find(f"{qn('p:style')}/{qn('a:fontRef')}")
+    role = "mj" if ref is not None and ref.get("idx") == "major" else "mn"
+    ph = None if shape is None else shape.find(f"{qn('p:nvSpPr')}/{qn('p:nvPr')}/{qn('p:ph')}")
+    if ph is None:
+        fallback = [] if ref is not None or defaults is None else [defaults]
+        return own + fallback, role
+    layout = slide.slide_layout
+    idx = int(ph.get("idx", "0"))
+    on_layout = _placeholder(layout.placeholders, lambda other: other.idx == idx)
+    ph_type = ph.get("type")
+    if ph_type is None and on_layout is not None:
+        ph_type = on_layout.find(f".//{qn('p:ph')}").get("type")
+    kind = _master_kind(ph_type or "obj")
+    master = layout.slide_master
+    on_master = _placeholder(master.placeholders, lambda other: _master_kind(other.get("type", "obj")) == kind)
+    styles = own
+    if ref is None:
+        for element in (on_layout, on_master):
+            if element is not None:
+                styles += element.findall(f"{qn('p:txBody')}/{qn('a:lstStyle')}")
+        name = {"title": "titleStyle", "body": "bodyStyle"}.get(kind, "otherStyle")
+        styles += master._element.findall(f"{qn('p:txStyles')}/{qn(f'p:{name}')}")
+    return styles, "mj" if kind == "title" and ref is None else role
+
+
+def _used_faces(pptx: Path) -> Iterator[tuple[str, str]]:
+    """投影片上每個字段實際套用的字型：(語系 `latin`／`ea`, 名稱)；只回報字段裡真的有該語系字元的。"""
+    prs = Presentation(str(pptx))
+    defaults = prs.part._element.find(qn("p:defaultTextStyle"))
+    for slide in prs.slides:
+        theme = _theme_fonts(slide.slide_layout.slide_master)
+        for run in slide._element.iter(qn("a:r"), qn("a:fld")):
+            text = run.findtext(qn("a:t")) or ""
+            kinds = [kind for kind, chars in (("latin", _LATIN), ("ea", _CJK)) if chars.search(text)]
+            if not kinds:
+                continue
+            paragraph = run.getparent()
+            assert paragraph is not None  # 字段一定在段落裡
+            props = paragraph.find(qn("a:pPr"))
+            level = 1 + int(props.get("lvl", "0") if props is not None else 0)
+            shape = next(run.iterancestors(qn("p:sp")), None)
+            styles, role = _inherited_styles(slide, shape, defaults)
+            for kind in kinds:
+                named = [run.find(f"{qn('a:rPr')}/{qn(f'a:{kind}')}")]
+                named += [s.find(f"{qn(f'a:lvl{level}pPr')}/{qn('a:defRPr')}/{qn(f'a:{kind}')}") for s in styles]
+                face = next(
+                    (f.get("typeface", "") for f in named if f is not None),
+                    f"+{role}-{'lt' if kind == 'latin' else 'ea'}",
+                )
+                if face.startswith("+"):
+                    face = theme.get((face[1:3], face[4:]), "")
+                if face:
+                    yield kind, face
+
+
 def deck_faces(pptx: Path) -> dict[str, str]:
-    """簡報實際會用到的字型家族：佈景主題的英數 latin 與中日韓 ea（有中日韓字才要求 ea，有英數字才要求 latin），
-    加上投影片裡指名給符號的字型（見 `mathfont`）。傳回 {名稱: 用途}。"""
+    """簡報實際會用到的字型家族：投影片上每個字段套用的 latin（有英數字才算）與 ea（有中日韓字才算），含從版面、
+    母片與佈景主題繼承的；加上投影片裡指名給符號的字型（見 `mathfont`）。傳回 {名稱: 用途}。"""
+    faces = {face: "中日韓文字" if kind == "ea" else "英數字" for kind, face in _used_faces(pptx)}
     with zipfile.ZipFile(pptx) as z:
-        theme = z.read("ppt/theme/theme1.xml").decode("utf-8")
         slides = [z.read(n).decode("utf-8") for n in z.namelist() if re.fullmatch(r"ppt/slides/slide\d+\.xml", n)]
-    text = "".join("".join(re.findall(r"<a:t>([^<]*)</a:t>", xml)) for xml in slides)
-    need = {"latin": bool(_LATIN.search(text)), "ea": bool(_CJK.search(text))}
-    faces = {
-        face: "中日韓文字" if kind == "ea" else "英數字"
-        for kind, face in _THEME_FACE.findall(theme)
-        if need[kind] and face
-    }
     return faces | {face: "數學符號" for xml in slides for face in _SYMBOL_FACE.findall(xml)}
 
 
