@@ -19,7 +19,7 @@ uv run <技能目錄>/scripts/check.py FILE_OR_DIR... [--mode auto|quarto|latex]
 
 | 參數 | 說明 |
 |------|------|
-| `FILE_OR_DIR` | `.qmd`（只抽 `{=latex}`／`{=tex}` raw block 裡的圖）或 `.tex`；目錄遞迴找含 `tikzpicture` 的檔案，略過 `.` 與 `_` 開頭的目錄、`node_modules`、`site_libs`（Quarto 網站的 JS／CSS）、`*_files` 與自己暫放的 `tikz-guard-*` 檔。底線開頭的 `_*.qmd` 片段照常檢查 |
+| `FILE_OR_DIR` | `.qmd`（只抽 `{=latex}`／`{=tex}` raw block 裡的圖）或 `.tex`；目錄遞迴找含 `tikzpicture` 的檔案，略過 `.` 開頭的目錄、`node_modules`、`site_libs`（Quarto 網站的 JS／CSS）、`*_files`、Quarto 的輸出與外掛（`_site`、`_book`、`_manuscript`、`_output`、`_freeze`、`_extensions`）與自己暫放的 `tikz-guard-*` 檔。include 用的片段（`_*.qmd`、`_chapters/` 裡的 `.qmd`）照常檢查；`_` 開頭目錄裡的 `.tex` 可能是輸出或待代入的樣板，要檢查就直接指定 |
 | `--mode` | `auto`（預設）：上層有 `_quarto.yml` 用 `quarto`，否則 `latex` |
 | `--preamble` | `latex` 模式的前置檔，可重複；也可給完整文件（取 `\begin{document}` 之前）。沒給時，來源本身是完整文件就用它的前置，否則只載入 `tikz` 與常用函式庫 |
 | `--engine` | TeX 引擎名稱或路徑；預設 `quarto` 模式沿用專案設定（由 Quarto 產出的 PDF 判斷），`latex` 模式 `xelatex`。PATH 找不到時，另找 [`../assets/platforms.yml`](../assets/platforms.yml) 列的各作業系統標準安裝位置（TinyTeX、TeX Live、MiKTeX、Quarto；Windows 照 `PATHEXT` 試副檔名），要加位置改那份檔案 |
@@ -58,7 +58,7 @@ uv run <技能目錄>/scripts/check.py FILE_OR_DIR... [--mode auto|quarto|latex]
 
 ## 編譯模式與快取
 
-- **quarto**：在來源檔旁暫放 `tikz-guard-<亂數>.qmd`，帶著來源 frontmatter 中會進 LaTeX 前置的鍵（`format`、字型、`geometry`、`include-in-header` 等），以 `quarto render --to pdf -M keep-tex:true` 取得專案實際的前置。暫存檔不能以 `_` 開頭：Quarto 專案略過 `_` 開頭的檔案（[專案文件](https://quarto.org/docs/projects/quarto-projects.html)），明指這種檔名 render 時也不套用 `_quarto.yml` 的 `include-in-header`（2026-12-02 以 Quarto 1.11.9 實測）。結束時刪掉暫存檔、它的 `.tex`／PDF 與 `.quarto/` 下新出現的檔案，並還原 `.quarto/xref/INDEX`。
+- **quarto**：在來源檔旁暫放 `tikz-guard-<亂數>.qmd`，帶著來源 frontmatter 中會進 LaTeX 前置的鍵（`format`、字型、`geometry`、`include-in-header` 等），以 `quarto render --to pdf -M keep-tex:true` 取得專案實際的前置。暫存檔不能以 `_` 開頭：Quarto 專案略過 `_` 開頭的檔案（[專案文件](https://quarto.org/docs/projects/quarto-projects.html)），明指這種檔名 render 時也不套用 `_quarto.yml` 的 `include-in-header`（2026-12-02 以 Quarto 1.11.9 實測）；`_` 或 `.` 開頭的目錄裡的檔案也一樣（2026-12-29 以 Quarto 1.11.10 實測），所以來源在這種目錄（如 `_chapters/`）時，暫存檔改放最近一層不在其中的目錄，也就是 include 它的主文件通常所在的位置。結束時刪掉暫存檔、它的 `.tex`／PDF 與 `.quarto/` 下新出現的檔案，並還原 `.quarto/xref/INDEX`。
 - **前置快取**：依 Quarto 版本（它的 LaTeX 範本隨版本改）、`_quarto*.yml`、沿路的 `_metadata.yml`、它們提到的 `.tex`／`.sty`／`.cls`／`.lua`／`.latex`／`.yml`／`.yaml`（含品牌濾鏡）與 `\input`/`\include`、品牌（`_brand.yml`、`_brand/`）、沿路 `_extensions/` 下的擴充與上述 frontmatter（含它提到的同類檔案）的雜湊快取，都沒變就不再呼叫 Quarto；改品牌色、濾鏡或升級 Quarto 會讓前置與每張圖重新量。
 - **latex**：以前置檔加上大頁面設定直接編譯。
 - 共用同一份前置的圖在一次 TeX 執行裡編完；某張圖編不過就記成 `compile`，拿掉它重編其餘的。

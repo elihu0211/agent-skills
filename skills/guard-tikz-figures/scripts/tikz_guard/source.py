@@ -13,7 +13,8 @@ from .toolchain import EnvError
 # quarto 模式在來源旁暫放的探針與整批編譯的暫存目錄都以這個開頭；消費端的 .gitignore 也靠它
 TEMP_PREFIX = "tikz-guard-"
 SOURCE_SUFFIXES = {".qmd", ".tex"}
-SKIP_DIRS = {"node_modules", "site_libs"}  # site_libs：Quarto 網站輸出的 JS／CSS
+# 不是來源的目錄：site_libs 是 Quarto 網站輸出的 JS／CSS，底線開頭的是 Quarto 的輸出、執行快取與外掛
+SKIP_DIRS = {"node_modules", "site_libs", "_site", "_book", "_manuscript", "_output", "_freeze", "_extensions"}
 ALLOW = re.compile(r"%\s*tikz-guard:\s*allow\s+([^\r\n]+)")
 BEGIN_FIG = re.compile(r"\\begin\{(figure|wrapfigure|subfigure|SCfigure|marginfigure)\*?\}")
 FENCE_ANY = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
@@ -175,8 +176,9 @@ def has_tikz(path: Path) -> bool:
 
 
 def find_sources(paths: list[Path]) -> list[Path]:
-    """展開目錄：遞迴找含 tikzpicture 的 .qmd／.tex，略過 . 與 _ 開頭的目錄（輸出、快取、外掛）、node_modules、
-    site_libs 與 *_files（Quarto 的輸出附件），以及自己暫放的 tikz-guard-* 檔。"""
+    """展開目錄：遞迴找含 tikzpicture 的 .qmd／.tex，略過 . 開頭的目錄、SKIP_DIRS 與 *_files（Quarto 的輸出附件），
+    以及自己暫放的 tikz-guard-* 檔。底線開頭的目錄只收 .qmd：那是 include 用的片段（如 `_chapters/`）；
+    裡面的 .tex 可能是輸出或待代入的樣板，不一定能單獨編譯，要檢查就直接指定。"""
     out: list[Path] = []
     for path in paths:
         if not path.exists():
@@ -185,7 +187,8 @@ def find_sources(paths: list[Path]) -> list[Path]:
             out.append(path)
             continue
         for root, dirs, files in os.walk(path):
-            dirs[:] = sorted(d for d in dirs if not d.startswith((".", "_")) and d not in SKIP_DIRS
-                             and not d.endswith("_files"))
-            out += [p for name in sorted(files) if has_tikz(p := Path(root) / name)]
+            dirs[:] = sorted(d for d in dirs if not d.startswith(".") and d not in SKIP_DIRS and not d.endswith("_files"))
+            fragments = any(part.startswith("_") for part in Path(root).relative_to(path).parts)
+            out += [p for name in sorted(files) if (not fragments or name.lower().endswith(".qmd"))
+                    and has_tikz(p := Path(root) / name)]
     return list(dict.fromkeys(out))

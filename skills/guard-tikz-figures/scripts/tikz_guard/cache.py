@@ -14,7 +14,7 @@ from pathlib import Path
 
 from . import toolchain
 
-MEASURE_VERSION = 3  # 量測輸出格式變更時加一，讓舊快取失效
+MEASURE_VERSION = 4  # 量測輸出格式或取得前置的方式變更時加一，讓舊快取失效
 DIR_NAME = "tikz-guard"
 
 
