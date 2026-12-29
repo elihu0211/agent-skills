@@ -30,6 +30,19 @@ def project_root(path: Path) -> Path | None:
     return None
 
 
+def probe_dir(src: Path, root: Path) -> Path:
+    """探針放哪個目錄：來源所在目錄；來源在 `_` 或 `.` 開頭的目錄裡時，退到最近一層不在其中的目錄。
+
+    Quarto 不把那些目錄當專案內容，放在裡面的檔案 render 時不套用 `_quarto.yml`，前置會少掉專案的套件與樣式。
+    那裡放的通常是 include 用的片段（如 `_chapters/`），真正編譯時用的本來就是外層主文件的設定。"""
+    here = root
+    for part in src.parent.relative_to(root).parts:
+        if part.startswith(("_", ".")):
+            break
+        here /= part
+    return here
+
+
 def quarto_binary() -> str:
     quarto = find_tool("quarto")
     if not quarto:
@@ -143,20 +156,19 @@ def cleanup(root: Path, before: set[Path], stem: str) -> None:
             continue
 
 
-def probe(src: Path, root: Path, front: str, timeout: int) -> dict:
-    """在來源旁 render 一份空白 .qmd，留下 .tex 取前置與正文開頭，並完整還原 `.quarto/xref/INDEX` 等暫存狀態。
+def probe(here: Path, root: Path, front: str, timeout: int) -> dict:
+    """在 here（見 `probe_dir`）render 一份空白 .qmd，留下 .tex 取前置與正文開頭，並完整還原 `.quarto/xref/INDEX` 等暫存狀態。
     探針不能以 _ 開頭：Quarto 專案 render 時略過 _ 開頭的檔案。"""
     quarto = quarto_binary()
     stem = f"{TEMP_PREFIX}{uuid.uuid4().hex[:8]}"
-    probe_file = src.parent / f"{stem}.qmd"
+    probe_file = here / f"{stem}.qmd"
     before = snapshot(root)
     index = root / ".quarto" / "xref" / "INDEX"
     index_backup = index.read_bytes() if index.is_file() else None
     try:
         probe_file.write_text(f"---\n{front}\n---\n\n```{{=latex}}\n{BODY_MARK}\n\\null\n```\n", encoding="utf-8")
-        done = run([quarto, "render", probe_file.name, "--to", "pdf", "-M", "keep-tex:true", "--quiet"], src.parent,
-                   timeout)
-        tex = src.parent / f"{stem}.tex"
+        done = run([quarto, "render", probe_file.name, "--to", "pdf", "-M", "keep-tex:true", "--quiet"], here, timeout)
+        tex = here / f"{stem}.tex"
         if done.returncode != 0 or not tex.is_file():
             tail = "\n".join((done.stderr or done.stdout).strip().splitlines()[-12:])
             raise EnvError(f"quarto render 失敗，取不到專案的 LaTeX 前置：\n{tail}")

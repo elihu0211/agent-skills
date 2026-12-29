@@ -15,7 +15,7 @@
   uv run check.py a.qmd b.tex --json            JSON 輸出
   uv run check.py fig.tex --mode latex --preamble styles.tex
 兩種編譯模式（--mode auto 依來源判斷：上層有 _quarto.yml 就用 quarto，否則 latex）：
-  quarto  在來源檔旁暫放 .qmd，以 quarto render 取得專案實際的 LaTeX 前置（繼承 _quarto.yml 與 _metadata.yml），
+  quarto  在來源檔旁（來源在 _ 開頭的目錄時在其外層）暫放 .qmd，以 quarto render 取得專案實際的 LaTeX 前置（繼承 _quarto.yml 與 _metadata.yml），
           之後每張圖用同一份前置直接編譯；暫存檔與產出在結束時刪除，前置依設定檔與 Quarto 版本的雜湊快取。
   latex   以 --preamble（可多個）當前置；沒給時，來源本身是完整文件就用它自己的前置，否則只載入 tikz。
 每張圖依「前置、引擎、PyMuPDF 版本、來源目錄、圖原始碼、引用的本地檔」的雜湊快取量測結果，只重編改過的圖。
@@ -142,7 +142,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         epilog="結束碼：0 通過｜1 圖有問題（含圖本身編譯失敗）｜2 執行環境問題。規則與修法見 references/rules.md。",
         formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("paths", type=Path, nargs="+", metavar="FILE_OR_DIR",
-                    help=".qmd（從 {=latex}／{=tex} raw block 抽圖）或 .tex；目錄會遞迴找含 tikzpicture 的檔案，略過 . 與 _ 開頭的目錄")
+                    help=".qmd（從 {=latex}／{=tex} raw block 抽圖）或 .tex；目錄會遞迴找含 tikzpicture 的檔案，略過 . 開頭的目錄與 Quarto 的輸出，_ 開頭的目錄只收 .qmd")
     ap.add_argument("--mode", choices=("auto", "quarto", "latex"), default="auto",
                     help="auto（預設）：上層有 _quarto.yml 用 quarto，否則 latex")
     ap.add_argument("--preamble", type=Path, action="append", default=[], metavar="FILE",

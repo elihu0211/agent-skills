@@ -31,21 +31,22 @@ class Context:
 
 def quarto_context(src: Path, engine: str | None, timeout: int, cache: Path | None) -> Context:
     root = quarto.project_root(src) or src.parent
+    here = quarto.probe_dir(src, root)
     text = src.read_text(encoding="utf-8") if src.suffix == ".qmd" else ""
     front = quarto.frontmatter(text)
     binary = quarto.quarto_binary()
     h = hashlib.sha256(
         f"quarto|{measure_cache.MEASURE_VERSION}|{quarto.version(binary, timeout)}|{front}".encode())
-    for f in quarto.config_files(root, src.parent, front):
+    for f in quarto.config_files(root, here, front):
         h.update(f"{f.relative_to(root) if f.is_relative_to(root) else f}".encode())
         h.update(f.read_bytes())
     key = h.hexdigest()
     found = _PROBES.get(key) or measure_cache.read(cache, "preamble", key)
     if found is None:
-        found = quarto.probe(src, root, front, timeout)
+        found = quarto.probe(here, root, front, timeout)
         measure_cache.write(cache, "preamble", key, found)
     _PROBES[key] = found
-    inputs = [src.parent.resolve(), root.resolve()]
+    inputs = list(dict.fromkeys(p.resolve() for p in (src.parent, here, root)))
     refs = references.digest(f"{found['preamble']}\n{found['body_head']}", inputs)
     return Context(engine_binary(engine or found["engine"]), found["preamble"], found["body_head"], inputs,
                    hashlib.sha256(f"{key}|{refs}".encode()).hexdigest())
