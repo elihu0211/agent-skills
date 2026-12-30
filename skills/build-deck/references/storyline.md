@@ -11,7 +11,6 @@
 5. [標題都是論點](#標題都是論點)
 6. [一頁的結構](#一頁的結構)
 7. [依分析問題選展圖](#依分析問題選展圖)
-8. [來源](#來源)
 
 ## 先寫故事線
 
@@ -158,17 +157,4 @@ Minto 金字塔的三條規則：任一層的論點都是下一層的摘要；�
 | 指標怎麼算出來（輔助） | 算式面板 | `formula`，疊在用到這個數字的圖下面 |
 | 取捨、理由與代價（輔助） | 對照欄 | `columns`，疊在比較表下方 |
 
-兩種最常被誤用的形式：
-
-- **2×2 矩陣**：兩軸是可分別量測、彼此獨立的維度，軸名寫出單位；點的位置由數值算出，被問到「為什麼它在這格」時答得出那兩個數字；`split` 的分界依據寫進講稿。
-- **瀑布圖**：用來勾稽差額，起點加各項增減必須等於終點，建置時逐一驗算。增減小到標籤放不進長條時併成「其他」。
-
-## 來源
-
-核對日期 2026-12-22。
-
-- 金字塔三規則與縱向、橫向邏輯出自 Barbara Minto, *The Pyramid Principle*；沒有讀到原書，依 [Will Larson 的摘要](https://lethain.com/pyramid-principle/)（二手）。
-- 標題寫成主要結論、只讀標題就跟得上：[MIT Chemical Engineering Communication Lab, Slideshow](https://mitcommlab.mit.edu/cheme/commkit/slideshow/)（全文）。
-- 斷言句標題配視覺證據：[Assertion-Evidence Approach](https://www.assertion-evidence.com/)（全文）。
-- 依關係選圖型：[Financial Times, Visual Vocabulary](https://github.com/Financial-Times/chart-doctor/tree/main/visual-vocabulary)（全文）。
-- 段落數、摘要與附錄的寫法、不放鋪陳頁，是本技能的經驗規則。
+**2×2 矩陣**最常被誤用：兩軸是可分別量測、彼此獨立的維度，軸名寫出單位；點的位置由數值算出，被問到「為什麼它在這格」時答得出那兩個數字；`split` 的分界依據寫進講稿。

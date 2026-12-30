@@ -13,7 +13,6 @@
 7. [白話命名](#白話命名)
 8. [截圖](#截圖)
 9. [講稿](#講稿)
-10. [來源](#來源)
 
 ## 語義色
 
@@ -31,14 +30,13 @@
 
 - **同一個角色整份同一色**：某個系統在第二頁是靛色，後面每一頁都是；同一色也不代表別的東西。
 - **一頁最多三種語義色**：並列的元件用同一色，不各給一色；不需要區分的留 `gray` 或 `white`，`solid_dark` 一頁只給一個主角。
-- **不只靠顏色**：數值、名稱與狀態都寫成文字。整份宣告一次 `legend`，每頁自動列出用到的幾色（[declarations.md](declarations.md)〈圖例〉）。
+- **不只靠顏色**：數值、名稱與狀態都寫成文字。整份宣告一次 `legend`，每頁自動列出用到的幾色（[deck-yml.md](deck-yml.md)〈圖例〉）。
 - **對比由引擎算**：文字對底色至少 4.5:1，承載資訊的線與色塊至少 3:1（WCAG 2.2 的 1.4.3、1.4.11）；沒寫的 `-text`、`-lite` 色階自動推導，寫死而不達標的由 `uv run deckstyle theme` 列出。圖表裡淡化的長條刻意低於 3:1，讓重點跳出來；它們都印了數值，資訊不只靠那塊灰。
 
 ## 圖解的線條與形狀
 
 - **標籤寫交接物或動作**：「製令↓」「讀寫」，和箭頭方向一致。線條的意思看不出來，就在來源列或欄標題寫明。
 - **來回用一條雙向箭頭**：`arrow: both`，兩個方向各傳什麼寫在同一個標籤（「工單↓ 實績↑」）。C4 建議每條線只表示單向關係；投影片放不下兩條平行線，改由標籤分開方向。
-- **線型不只靠顏色分**：候選是虛線，攔截是虛線加「✕」。
 - **形狀有語意才用**：方框是元件，金字塔表示上下層與範圍，方向箭頭表示貫穿各層的流向，屋頂表示共同目標。只為好看就用方框。
 
 ## 圖表與表格
@@ -46,8 +44,7 @@
 引擎已經做到的（直條與橫條不畫數值軸、長條從 0 起算、表格只畫橫線、數字欄靠右）不必在規格裡處理；要自己決定的是：
 
 - **高亮一處**：直條、橫條與瀑布圖用 `highlight` 列出重點類別；折線與散佈圖把不是重點的系列或點寫 `kind: gray`。一頁只高亮證明標題的那一處。
-- **類別依數值排序**，時間等自然順序除外。
-- **系列不超過四個**：更多就拆成小圖，或留重點系列、其餘 `gray`。圓餅圖最多五類，且要有一個主導類別。
+- **系列不超過四個**：更多就拆成小圖，或留重點系列、其餘 `gray`。
 - **不用雙軸、立體、雷達與儀表圖**。
 - **差異太小看不出來**：不截斷長條的軸，改用折線圖，或把差額畫成瀑布圖。
 - **表格用來查精確數值**：要看趨勢或大小就畫圖。單位寫在欄名，同一欄小數位數相同，要強調的列用 `highlight`，單格判定用 `[文字, green]`。
@@ -112,20 +109,8 @@ lint 只擋幾乎不會誤判的詞，其餘靠目視。
 ## 截圖
 
 - 用示範資料（假租戶、信箱、金鑰）。先把視窗縮到只剩要看的區塊再擷取，投影片上的字才讀得到；以兩倍裝置像素比擷取。
-- 取上緣用 `crop`，裁掉圖檔自帶的標題與頁尾用 `trim`，都不另存裁切檔。
 - 圖說用白話描述畫面，無障礙說明寫 `alt`。
 
 ## 講稿
 
 鋪陳、背景與口頭引導寫進每頁的 `notes`，直接寫要講的話；數字註明實測、示例或估算。講稿是口語，書面用語的規則不適用，白話命名照樣適用。
-
-## 來源
-
-核對日期 2026-12-22；沒有註明的都讀過原文。
-
-- 無障礙：[WCAG 2.2](https://www.w3.org/TR/WCAG22/)（1.4.3、1.4.11）、[WCAG2ICT](https://www.w3.org/TR/wcag2ict-22/)（W3C Group Note，說明如何套用到文件）、Microsoft〈[Make your PowerPoint presentations accessible](https://support.microsoft.com/en-us/office/make-your-powerpoint-presentations-accessible-to-people-with-disabilities-6f7772b2-2f33-4bd2-8ca7-dae3b2b3ef25)〉（替代文字、每頁標題各不相同、不只靠顏色）與〈[Tips for creating and delivering an effective presentation](https://support.microsoft.com/en-us/office/tips-for-creating-and-delivering-an-effective-presentation-f43156b0-20d2-4c51-8345-0c337cefb88b)〉（避免小於 18 pt）。WCAG 的 18 pt 是對比計算的「大字」門檻，與投影可讀的 18 pt 是兩回事。
-- 圖表：英國政府 Analysis Function 的 [charts](https://analysisfunction.civilservice.gov.uk/policy-store/data-visualisation-charts/)（系列與圓餅的上限、長條不斷軸）與 [tables](https://analysisfunction.civilservice.gov.uk/policy-store/data-visualisation-tables/)（數字靠右、同欄同精度、避免底色）；Datawrapper 談[長條從零起算](https://www.datawrapper.de/academy/why-our-column-and-bar-charts-start-at-zero)與[折線圖直接標註](https://www.datawrapper.de/blog/line-charts)。
-- 去雜訊與強調：Ajani et al., "Declutter and Focus", *IEEE TVCG* 28(10), 2022（[摘要](https://ieeexplore.ieee.org/abstract/document/9385921)）。
-- 商務圖表記法：[IBCS Standards](https://www.ibcs.com/standards/) 2.0（2026-06-11，對齊 ISO 24896）；只讀到概述，本檔的規則不引用它的條號。
-- 用色與圖解：Apple〈[Color](https://developer.apple.com/design/human-interface-guidelines/color)〉（同一色不代表不同意思、不只靠顏色）、[C4 model 的記法建議](https://c4model.com/diagrams/notation)（每條線有標籤、每張圖有圖例）。
-- 生成式套路：Anthropic [`pptx` 技能](https://github.com/anthropics/skills/blob/main/skills/pptx/SKILL.md)（標題下的強調線）、Wikipedia〈[Signs of AI writing](https://en.wikipedia.org/wiki/Wikipedia:Signs_of_AI_writing)〉（否定對比、三段排比、總結段）。職場黑話、眉標與版面的其餘各項是本技能的文風規則。

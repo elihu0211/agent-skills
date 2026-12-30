@@ -36,7 +36,7 @@ metadata:
    - `uv run deckstyle doctor` 確認品牌字型已安裝、能匯出 PDF；換一台機器也先跑。PPTX 不內嵌字型，缺字型就先裝好。
 2. **建立簡報目錄**：`uv run deckstyle new deck/` 複製提案範本；流程說明用 `--template flowchart`，系統架構用 `--template architecture`。範本裡的內容全部換掉，用不到的頁刪掉。`--template gallery` 是每種區塊的寫法圖鑑，查寫法用，不拿來交付。讓版控忽略 `_output/`；專案要統一的根 `README.md` 說明時（使用者要求或已有標記）才跑 `uv run deckstyle readme --write`。
 3. **寫故事線**：先只寫封面標題、副標與每頁的 `ref`、`title`，跑 `uv run deckstyle outline --titles deck/`。只讀這份清單就講得完整個論證，才往下填（[storyline.md](references/storyline.md)）。
-4. **填主圖**：每頁依要證明的結論選一張圖、表或圖解（[storyline.md](references/storyline.md)〈依分析問題選展圖〉），欄位與字數上限查 [patterns.md](references/patterns.md)，用色與圖表寫法查 [style.md](references/style.md)。缺的數字問使用者，不編造。
+4. **填主圖**：每頁依要證明的結論選一張圖、表或圖解（[storyline.md](references/storyline.md)〈依分析問題選展圖〉），區塊欄位與字數上限查 [patterns.md](references/patterns.md)，最上層與每頁的欄位查 [deck-yml.md](references/deck-yml.md)，用色與圖表寫法查 [style.md](references/style.md)。缺的數字問使用者，不編造。
 5. **建置**：`uv run deckstyle build deck/`（`--pdf` 另匯出 PDF）。規格寫錯會指出頁碼與區塊；排版後檢查折行、文字互壓、代碼名稱與生成式套路。有違規就改文字，重跑到通過。既有的 `.pptx`（不限本引擎建的）用 `uv run <技能路徑>/scripts/lint.py x.pptx --deny 倉庫名,服務代號`。
 6. **複查**：再跑一次 `outline --titles`，逐一處理行尾的 ⚠，留下的要說得出理由。`uv run deckstyle preview deck/` 轉成逐頁圖片，逐頁確認：視線先落在證明標題的那一處、沒有溢出與重疊、沒有大片空白。lint 以估計的字寬判斷，不能代替目視。
 
@@ -45,7 +45,7 @@ metadata:
 - **答案先行**：封面標題是整份的主張，第一個內容頁是能單獨讀懂的摘要，最後一頁是請求；細節放附錄。
 - **一頁一個結論、一張主圖**：卡片、條列、大數字與算式只當輔助。不放目錄、分隔頁與「謝謝」頁。
 - **標題都是論點**：封面、投影片、卡片與欄位的標題寫成有主詞與結果的斷言，不寫問句、分類標籤或描述頁面自己的話。
-- **數字可追溯**：每個數字都能從頁面資料或 `source` 算出，並標明實測、示例或估算；會變動的數字用 `facts` 由程式供應（[declarations.md](references/declarations.md)）。
+- **數字可追溯**：每個數字都能從頁面資料或 `source` 算出，並標明實測、示例或估算；會變動的數字用 `facts` 由程式供應（[deck-yml.md](references/deck-yml.md)）。
 - **改文字，不調字級**：放不下就縮短、拆頁或移到講稿（`notes`），不寫尺寸、不用字級覆寫硬塞。
 - **顏色只表示語義**：規格只寫 `kind`，色碼只在 `_brand.yml`；同一個角色整份同一色。
 - **畫面用實際截圖**：用示範資料擷取，截不到的狀態寫明，不手繪、不用生成的假畫面。
@@ -67,11 +67,7 @@ metadata:
 
 ## 接上 hook
 
-每個 repo 一次，使用者同意後才裝。接線由 `dispatch-skill-hooks` 技能負責，先和本技能一起裝進專案。
-
-1. 預覽：`uv run .agents/skills/dispatch-skill-hooks/scripts/hook.py --install --dry-run`，列出會寫入的設定檔。
-2. 徵求同意：說明會改哪些檔案，之後改規格與收尾時會自動建置；規格宣告了 `facts` 時，建置會執行專案的那個函式。
-3. 同意後去掉 `--dry-run` 執行，用 `--status` 確認沒有「還沒接」，再改一份規格確認有觸發。沒有同意就不安裝，也不手改這些檔案。
+先把 `dispatch-skill-hooks` 技能裝進專案，照它的流程接線：先 `--install --dry-run` 列出會改的檔案，使用者同意才寫入，也不手改這些檔案；寫入後用 `--status` 確認沒有「還沒接」。徵求同意時說明：之後改規格與收尾會自動建置，規格宣告了 `facts` 時會執行專案的那個函式。
 
 提交前與 CI 的檢查見 [integration.md](references/integration.md)。
 
@@ -80,6 +76,8 @@ metadata:
 - [storyline.md](references/storyline.md)：頁序、標題、一頁的結構、依分析問題選展圖。
 - [style.md](references/style.md)：語義色、圖表與表格寫法、生成式套路、用語與命名。
 - [patterns.md](references/patterns.md)：字數上限、每種區塊的欄位與行為。
-- [declarations.md](references/declarations.md)：品牌、作者、`deck.yml`、設計參數、匯出 PDF、根目錄說明。
+- [deck-yml.md](references/deck-yml.md)：最上層與每頁的欄位、`facts`、圖例、分割封面。
+- [declarations.md](references/declarations.md)：品牌、作者、設計參數、匯出 PDF、根目錄說明。
 - [engine.md](references/engine.md)：引擎分層、PPTX 範本、從程式建置、新增區塊。改引擎後跑 `bash scripts/test.sh`。
 - [integration.md](references/integration.md)：hook 檢查什麼、pre-commit、CI、過期的交付檔。
+- [sources.md](references/sources.md)：規則的出處與核對日期，查證或更新規則時才讀。

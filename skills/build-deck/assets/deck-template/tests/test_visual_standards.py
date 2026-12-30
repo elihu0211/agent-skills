@@ -1,4 +1,4 @@
-"""圖表與表格規則（依據見 style.md〈來源〉）、字級表、WCAG 對比、無框註記與生成式套路的檢查。"""
+"""圖表與表格規則（依據見 sources.md〈用色、圖表與用語〉）、字級表、WCAG 對比、無框註記與生成式套路的檢查。"""
 
 from __future__ import annotations
 

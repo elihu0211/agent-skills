@@ -16,7 +16,7 @@ snake_case，之後引擎、匯出器與驗證都吃同一份形狀。只有一�
 查規格錯誤：訊息的「第 N 頁」從封面算起（封面是第 1 頁，`slides` 的第一項是第 2 頁）。每個區塊的必填與選填欄位
 在它自己的模組（`blocks/<區塊>.py` 的 `BLOCK.fields`）；`deckstyle schema spec -o spec.schema.json` 輸出同一份 JSON Schema，`deck.yml` 檔頭加
 `# yaml-language-server: $schema=spec.schema.json` 就能讓編輯器即時標出寫錯的欄位。各區塊的寫法與範例在技能的
-`SKILL.md` 與 `references/declarations.md`、`references/patterns.md`。
+`SKILL.md` 與 `references/deck-yml.md`、`references/patterns.md`。
 """
 
 from __future__ import annotations
