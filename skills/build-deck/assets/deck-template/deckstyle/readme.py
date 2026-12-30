@@ -4,7 +4,8 @@
   所以要宣告了 `project.render`、`deckstyle.render-command`、`format` 或 `default` 以外的 `project.type`（如 `book`），
   或找得到 `.qmd`，才算有文件。
 - 渲染文件的指令預設 `quarto render`；專案在 `_quarto.yml` 最上層宣告 `deckstyle.render-command` 就改用它
-  （例如整個專案不能直接 `quarto render`、要走自己的建置腳本時）。
+  （例如整個專案不能直接 `quarto render`、要走自己的建置腳本時）。Quarto 把最上層的自訂鍵當成中繼資料，不影響渲染
+  （2026-12-08 以 1.11.9 實測）。
 - `deckstyle` 指令前綴依宣告 deckstyle 依賴的 `pyproject.toml` 決定：簡報目錄往上最近的一份在倉庫根就是
   `uv run`，在子目錄就是 `uv run --project <子目錄>`。
 - 有 deck.yml 宣告 `facts` 才提佔位數字從哪裡來。

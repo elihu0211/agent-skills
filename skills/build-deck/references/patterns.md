@@ -1,6 +1,6 @@
 # 字數上限與區塊欄位
 
-寫 `deck.yml` 時查的表：一行放得下幾個字、每種區塊有哪些欄位、遇到特殊需求怎麼寫。用哪個區塊證明哪種結論見 [storyline.md](storyline.md)，用色與圖表寫法見 [style.md](style.md)，最上層與每頁的欄位見 [declarations.md](declarations.md)，從程式建置與新增區塊見 [engine.md](engine.md)。
+寫 `deck.yml` 時查的表：一行放得下幾個字、每種區塊有哪些欄位、遇到特殊需求怎麼寫。用哪個區塊證明哪種結論見 [storyline.md](storyline.md)，用色與圖表寫法見 [style.md](style.md)，最上層與每頁的欄位見 [deck-yml.md](deck-yml.md)，從程式建置與新增區塊見 [engine.md](engine.md)。
 
 每個欄位的實際用法都在圖鑑範本裡（`uv run deckstyle new <目錄> --template gallery`）。
 

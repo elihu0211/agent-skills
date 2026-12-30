@@ -1,4 +1,4 @@
-# 宣告：品牌、作者、簡報內容與設計參數
+# 宣告：品牌、作者與設計參數
 
 簡報由四份宣告決定外觀與內容，各管一件事。前兩份沿用 Quarto 的官方格式，Quarto 文件與簡報讀同一份，顏色、字型與署名不必維護兩套。
 
@@ -7,10 +7,9 @@
 1. [四份宣告](#四份宣告)
 2. [品牌：`_brand.yml`](#品牌_brandyml)
 3. [作者與中繼資料：`_quarto.yml`、`_metadata.yml`](#作者與中繼資料_quartoyml_metadatayml)
-4. [簡報內容：`deck.yml`](#簡報內容deckyml)
-5. [設計參數：`design.yml`](#設計參數designyml)
-6. [匯出 PDF](#匯出-pdf)
-7. [根目錄說明](#根目錄說明)
+4. [設計參數：`design.yml`](#設計參數designyml)
+5. [匯出 PDF](#匯出-pdf)
+6. [根目錄說明](#根目錄說明)
 
 ## 四份宣告
 
@@ -18,7 +17,7 @@
 | :--- | :--- | :--- |
 | 品牌：色票、語義色、字型 | 專案根的 `_brand.yml` | Quarto 的 [brand.yml](https://quarto.org/docs/authoring/brand.html) |
 | 作者、日期、語言、lint 名單 | 專案根的 `_quarto.yml`，往下各層的 `_metadata.yml` | Quarto 的專案中繼資料，分層合併（與 Quarto 的差別見下） |
-| 簡報內容 | 簡報目錄的 `deck.yml` | YAML，鍵用 kebab-case，附 JSON Schema |
+| 簡報內容 | 簡報目錄的 `deck.yml`（[deck-yml.md](deck-yml.md)） | YAML，鍵用 kebab-case，附 JSON Schema |
 | 版面、字級、區塊高度、lint 門檻 | 引擎內的 `deckstyle/design.yml` | YAML，載入時逐項驗證 |
 
 ## 品牌：`_brand.yml`
@@ -91,80 +90,6 @@ category: "{{< meta course-name >}}｜期末報告"
 - `{{< meta author >}}` 與 `{{< meta author-names >}}` 是例外：作者是清單，前者排成「單位 姓名」一行，後者只列姓名（都含 deck.yml 自己加的作者）。封面署名要接指導教授時用後者，作者就不必在 `meta` 重寫一次：`meta: "{{< meta author-names >}}\n指導教授　{{< meta advisor >}}"`。
 - 找不到鍵或值不是字串、數字就報錯，不會把佔位字原樣印上投影片。
 
-## 簡報內容：`deck.yml`
-
-- **最上層**：`title`、`subtitle`、`category`、`short-title`、`slides` 必填。選填 `output-file`、`meta`（封面左下署名，每行一段；預設印作者姓名與單位；對外簡報不署名寫 `meta: ""`）、`notes`（封面講稿）、`facts`、`cover-figure`、`legend`；`author`、`date`、`lang`、`lint` 可來自分層設定。
-- **每頁**：內容頁收 `title`、`blocks`（必填）與 `ref`、`lede`、`source`、`notes`，區塊寫成 `{block: 名稱, ...欄位}`（[patterns.md](patterns.md)）。`type: divider` 收 `title`、`ref`、`sub`、`notes`；`type: closing` 收 `title`、`sub`、`meta`、`notes`。寫了別的欄位建置就停。
-- **YAML 的布林與數字照 1.2 的核心結構**（[規格 10.3.2 節](https://yaml.org/spec/1.2.2/#1032-tag-resolution)）：`no`、`on` 是字串，`9:30` 是字串，`010` 是 10。
-- **圖片路徑**相對於簡報目錄，缺檔就停。
-- **編輯器補全**：在 `deck.yml` 檔頭加 `# yaml-language-server: $schema=spec.schema.json`，這份 Schema 怎麼產生見 [SKILL.md](../SKILL.md)〈除錯〉。
-
-### 程式供應的數字：`facts`
-
-會變動的數字寫成 `{名稱}` 佔位，最上層宣告供值的函式：
-
-```yaml
-facts: values.py:values        # 相對簡報目錄的檔案；也可寫「套件.模組:函式」
-title: 試點攔下全部 {blocked} 次撞單
-```
-
-函式不帶參數，回傳 `{名稱: 文字}`。引擎解析 YAML 前先代換，所以文字也可以是一段 YAML（如一串表格列）；規格用到卻沒供應、供應了卻沒用到都停下。`{名稱}` 只認小寫英數與底線。建置會執行這個函式，只在信任的專案使用。
-
-### 圖例：`legend`
-
-整份宣告一次「哪個 `kind` 代表什麼」，每頁右上（眉標同一行）只列那一頁用到的幾項，不占內容區：
-
-```yaml
-legend:            # 寫的順序就是圖例的順序
-  blue: 資料
-  dark: 規則
-  green: 程式
-  white: 外部系統
-```
-
-- 項目由引擎看方框的 `kind` 決定，不逐頁寫；色塊照頁上的樣子畫（`blue_fill` 或帶 `fields` 的方框是淡底）。一頁只有一種有說明的顏色就不畫。
-- 宣告了 `legend`，頁上的方框用到沒說明的語義色（含 `dark`）建置就停；`gray`、`white`、`solid_dark` 不強制。連線的 `kind` 另有線條樣式，不列進圖例。
-- 同一頁的兩種方框太像也停：主色是深藍的品牌，`blue` 的框線和 `dark` 分不出來，其中一種改用淡底 `blue_fill`。
-
-### 分割封面：`cover-figure`
-
-宣告 `cover-figure` 時，封面的文字留在左側，右側淡底面板畫一張架構縮影。版型由 `layout` 選：`layers`（預設，由上而下分層）或 `mapping`（左右兩欄的欄位對照）。面板窄，流程用分層加 `link: down` 由上而下表達，橫向流程放內容頁。
-
-```yaml
-cover-figure:
-  layers:                                      # 由上而下，至少兩層
-    - {tag: L4, note: 雲端, title: 工單與主檔, sub: 全廠僅一份}
-    - {title: 工業安全隔離區, style: boundary}
-    - tag: L3 / L2
-      note: 廠內邊緣
-      title: 斷網也能過站
-      style: focus
-      items: [{title: 過站判定, sub: 恢復後補送}, {title: 外掛模組, sub: 依產線擴充}]
-    - {tag: L1 / L0, title: PLC 與產線設備}
-```
-
-- `tag` 寫層級代號，`note`、`sub` 與 `caption`（右下的圖說）補標題沒說的事，不寫標題的英文翻譯與圖號。有 `note` 或 `sub` 的層分兩排，只有 `tag` 與 `title` 的層壓成一列。
-- `style: focus` 是焦點層，墨色反白，可帶 `items` 子方塊；並排放不下就改成直排（標題兩格並排最多九個中文字，三格五個）。
-- `style: boundary` 是虛線框的邊界，標題置中。
-- 相鄰兩層預設畫雙向箭頭。`link: both｜down｜up｜none` 寫在 `cover-figure` 是整張圖的預設，寫在某一層只改它與下一層之間。
-
-欄位對照（`layout: mapping`）每列左右各一格、中間一支箭頭，至少兩列：
-
-```yaml
-cover-figure:
-  layout: mapping
-  headers: [現場資料, 判定項目]                 # 兩欄的欄名，選填
-  rows:
-    - {left: 機台碼, right: 站別核對}
-    - {left: 工單碼, left-sub: 一單一碼, right: 撞單攔截, style: focus}
-    - {left: 完工時間, right: 工時結算, link: both}
-```
-
-- 每列 `left`、`right` 必填，一格最多七個中文字；`left-sub`、`right-sub` 是第二行小字。
-- 箭頭預設向右；`link: right｜left｜both｜none` 寫在 `cover-figure` 或單列。
-
-圖只用墨色與中性灰，不用語義色。放不下時引擎先縮間距，仍放不下就停：減少層數、子方塊或列數。左側只剩六成寬，標題與副標更容易超過一行，縮短或用明確換行斷句。
-
 ## 設計參數：`design.yml`
 
 版心、字級表、間距、線寬、區塊高度上限、圖解與統計圖的佈局、連線樣式、轉場、頁尾與 lint 門檻，每個值的意義寫在旁邊的註解。載入時逐項驗證，缺鍵、未知鍵、型別或版面關係不合就停下並指出位置。
@@ -189,23 +114,16 @@ cover-figure:
 
 ## 根目錄說明
 
-每個專案根 `README.md` 的「簡報與專論」是同一份。文字由 `deckstyle readme` 產生：一個指令區塊，路徑取自 `project.render` 與每一份 `deck.yml`，產出位置只寫一次。指令依倉庫實況填：
-
-- **渲染文件的指令**：有 Quarto 文件（根目錄的 `_quarto.yml` 宣告了 `project.render`、`deckstyle.render-command`、`format` 或 `default` 以外的 `project.type`，或倉庫裡找得到 `.qmd`）才列，預設 `quarto render`；沒有文件時只列簡報指令，不提 Quarto 與 XeLaTeX。專案要走自己的建置腳本時，在專案層 `_quarto.yml` 最上層宣告一行指令；Quarto 把最上層的自訂鍵當成中繼資料，不影響渲染（2026-12-08 以 1.11.9 實測）。
-
-  ```yaml
-  deckstyle:
-    render-command: ./scripts/build render
-  ```
-
-- **`deckstyle` 的前綴**：每份簡報往上（到專案根）最近一份宣告 deckstyle 依賴的 `pyproject.toml`（`project.dependencies`、`[tool.uv.sources]`，或它本身就是 deckstyle）決定。它在專案根就是 `uv run`；在子目錄（如 `slides/`）就是 `uv run --project slides`，仍在倉庫根執行，簡報路徑照樣相對倉庫根。還沒有簡報時，用根目錄或倉庫裡唯一的那份。
-- **佔位數字**：有 `deck.yml` 宣告 `facts` 才說明數字由它供應。
+`deckstyle readme` 依倉庫現況產生根 `README.md` 的「簡報與專論」說明；增刪簡報目錄或改了渲染設定就再跑一次，選項見 `deckstyle readme --help`。
 
 ```bash
-uv run deckstyle readme --write    # 寫進 README.md 的 deckstyle:readme 標記，並在 .gitignore 補上 _output/
-uv run deckstyle readme --check    # 結束碼 0：說明與倉庫一致、project.output-dir 是 _output、.gitignore 有 _output/
+uv run deckstyle readme --write    # 寫進 README.md 的 deckstyle:readme 標記（標記以外不動），並在 .gitignore 補上 _output/
+uv run deckstyle readme --check    # 核對說明有沒有過期
 ```
 
-引擎掛在子專案時，這兩行同樣加 `--project <子目錄>`。`--json` 另列渲染指令（`render_command`）與說明裡的每一行指令（`commands`）。
+有 Quarto 文件（根目錄的 `_quarto.yml` 宣告了 `project.render`、`deckstyle.render-command`、`format` 或 `default` 以外的 `project.type`，或倉庫裡找得到 `.qmd`）才列渲染指令，預設 `quarto render`；專案要走自己的建置腳本時，在 `_quarto.yml` 最上層宣告：
 
-標記以外的 README 不動。標記以內只由 `--write` 更新；改了簡報目錄、`project.render`、`deckstyle.render-command`、建置環境或 `facts` 宣告之後再跑一次。`--check` 結束碼 1 是說明過期或輸出目錄還不是 `_output`，結束碼 2 是標記不成對、`deckstyle.render-command` 不是一行指令或找不到專案根。
+```yaml
+deckstyle:
+  render-command: ./scripts/build render
+```
