@@ -83,7 +83,7 @@ HOOK_IMPORT = re.compile(r"^\s*(import _hook_runtime\b|from _hook_runtime import
 UV_LITERAL = re.compile(r"""\[\s*["']uv["']\s*,|which\(["']uv["']\)""")  # 指令清單的開頭，或自己從 PATH 找
 
 sys.path.insert(0, str(DISPATCHER / "scripts"))
-import hook as dispatcher  # noqa: E402
+import manifest as dispatcher  # noqa: E402
 
 errors: list[str] = []
 warnings: list[str] = []
@@ -246,7 +246,7 @@ def check_hook_manifest(skill: Path, hook_help: str) -> None:
         data = json.loads(path.read_text(encoding="utf-8"))
         hooks = [h for user in (False, True) for h in dispatcher.parse_manifest(skill.name, data, user=user)]
     except FileNotFoundError:
-        errors.append(f"{rel(path)}: 有 scripts/hook.py 就要宣告它在哪些時機執行（格式見 {rel(DISPATCHER)}/scripts/hook.py）")
+        errors.append(f"{rel(path)}: 有 scripts/hook.py 就要宣告它在哪些時機執行（格式見 {rel(DISPATCHER)}/scripts/manifest.py）")
         return
     except ValueError as e:
         errors.append(f"{rel(path)}: {e}")
