@@ -1,6 +1,6 @@
 ---
 name: build-project-schedule
-description: "以 schedulestyle 引擎把宣告式 YAML 規格（schedule.yml）建成固定版型的專案時程：Excel（主管看的進度總覽、每週計畫、甘特圖、待定案事項）與 Markdown（里程碑表、Mermaid gantt）。只要訊息提到 schedulestyle 或 schedule.yml（schedulestyle build 報錯、改工作日期或修開始日與結束日這類小修也算），先載入這份流程再動手。也用於製作、更新或審查專案時程、開發時程、時程表、進度表、甘特圖（Gantt chart）、里程碑（milestone）或 project schedule：排新專案的時程、每週回報進度與延期、主管要看目前進度與待決事項、把手做的 Excel 時程換成統一模板。"
+description: "把專案時程寫成 schedule.yml，由 schedulestyle 引擎產生固定版型的 Excel（主管看的進度總覽、每週計畫、甘特圖、待定案事項）與 Markdown 里程碑表。用於修 schedulestyle build 報錯或改 schedule.yml，製作、更新或審查專案時程、時程表、進度表、甘特圖（Gantt chart）、里程碑（milestone）、project schedule，每週回報進度或延期，或把手做的 Excel 時程換成統一模板時。"
 license: MIT
 compatibility: 需要 uv（xlsxwriter、pydantic、pyyaml 由 uv 依 pyproject 安裝）；目視產出用 Excel、LibreOffice 或任一試算表檢視器。
 metadata:
