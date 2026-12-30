@@ -17,6 +17,7 @@ from pptx.dml.color import RGBColor
 from pptx.enum.shapes import MSO_SHAPE_TYPE
 from pptx.enum.text import MSO_ANCHOR, PP_ALIGN
 
+from deckstyle.blocks._arch_layout import min_height, plan
 from deckstyle.draw import edge_style
 from deckstyle.flowlayout import Rect, Segment, overlaps, segment_rect, shares, simplify
 from deckstyle.measure import text_width_in
@@ -220,6 +221,50 @@ def test_arrow_stops_short_of_a_pill(build_spec: Build, graph: Callable[[str], d
     end = max(y for _, (_, y) in page.segments())
     assert not strikes(page.segments(), pill)
     assert pill[1] - 0.1 < end <= node[1]
+
+
+FOUR = ["推論", "訓練", "部署", "監控"]
+
+
+@pytest.mark.parametrize(
+    ("cols", "extra", "pills"),
+    [
+        (3, {"badges": FOUR}, FOUR),
+        (3, {"badges": FOUR, "shape": "decision"}, FOUR),
+        (8, {"badge": "共用表", "shape": "decision"}, ["共用表"]),
+        (6, {"badge": "主檔", "fields": [{"name": "編號"}]}, ["主檔"]),
+        (6, {"badges": ["甲", "乙", "丙"]}, ["甲", "乙", "丙"]),
+        (6, {"badges": ["甲", "推論", "乙"]}, ["甲", "推論", "乙"]),
+    ],
+    ids=[
+        "badges 的膠囊",
+        "菱形上 badges 的膠囊",
+        "窄菱形的 badge",
+        "欄位清單的兩字膠囊",
+        "排到中線的圓形",
+        "膠囊與圓形混排",
+    ],
+)
+def test_arrow_stops_short_of_every_kind_of_badge(
+    build_spec: Build, theme: Theme, cols: int, extra: dict[str, Any], pills: list[str]
+) -> None:
+    """不管哪一種寫法畫出的徽章，擋在落點上箭頭就停在它上方。"""
+    nodes = [_node("上游", 0, 0), _node("下游", 0, 1, **extra)]
+    page = Drawing(build_spec(_graph(nodes, [_edge("上游", "下游")], cols=cols, rows=2)))
+    boxes, wire = [page.rect(p) for p in pills], page.segments(edge_style(theme, None)[0])
+    end = max(y for _, (_, y) in wire)
+    assert not [p for p, box in zip(pills, boxes, strict=True) if strikes(wire, box)]
+    assert boxes[0][1] - 0.1 < end < boxes[0][1]
+
+
+@pytest.mark.parametrize(
+    "extra", [{"badge": "共用表"}, {"badges": ["推論"]}, {"badge": "主檔", "fields": [{"name": "編號"}]}]
+)
+def test_the_tightest_row_gap_still_clears_a_pill(theme: Theme, extra: dict[str, Any]) -> None:
+    """圖縮到最矮時，騎在方框上緣的膠囊離上一列仍有最小列距，哪一種寫法畫出來的膠囊都一樣。"""
+    kw = {"nodes": [_node("上游", 0, 0), _node("下游", 0, 1, **extra)], "rows": 2}
+    layout, *_ = plan(theme, kw, min_height(theme, kw))
+    assert layout.rows.gaps[0] >= theme.diagram.pill_h / 2 + theme.diagram.row_gap_min - 1e-9
 
 
 # ---- 欄標題 ----

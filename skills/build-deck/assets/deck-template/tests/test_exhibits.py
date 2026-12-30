@@ -91,6 +91,23 @@ def test_waterfall_spec_errors(edit: Callable[[dict[str, Any]], Any], message: s
         build_spec(one_slide([("chart", kw)]))
 
 
+@pytest.mark.parametrize(
+    ("kw", "message"),
+    [
+        ({"categories": ["甲", "乙"], "series": [{"name": "s", "values": [1]}]}, "系列「s」有 1 個值，但有 2 個類別"),
+        ({k: v for k, v in WATERFALL.items() if k != "totals"}, "totals 只用在瀑布圖"),
+        ({**WATERFALL, "series": [{"name": "s", "values": [100, 30, -50, 90]}]}, "瀑布圖不勾稽"),
+        ({"categories": ["甲"], "series": [{"name": "s", "values": [1]}], "vmin": 5, "vmax": 1}, "vmin（5）須小於"),
+    ],
+    ids=["值的個數", "沒寫 totals", "不勾稽", "軸範圍顛倒"],
+)
+@pytest.mark.parametrize("run", [validate, outline.export], ids=["validate", "outline"])
+def test_chart_spec_errors_stop_before_drawing(run: Callable[[Any], Any], kw: dict[str, Any], message: str) -> None:
+    """不畫圖的指令也擋得下寫錯的圖表，並說出是哪一頁的哪個區塊。"""
+    with pytest.raises(SpecError, match=f"^第 2 頁「標題」的 chart 區塊：{message}"):
+        run(one_slide([("chart", kw)]))
+
+
 # ---- 高亮 ----
 
 

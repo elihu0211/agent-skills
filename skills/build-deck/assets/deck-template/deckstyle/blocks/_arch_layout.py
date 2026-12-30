@@ -169,12 +169,27 @@ def dot_fits(t: Theme, text: str) -> bool:
     return text_em(text) * t.type.label * (1 + t.lint.bold_extra) <= t.box.badge_d * 72
 
 
+def badge_items(nd: Node) -> list[tuple[str, str | None]]:
+    """節點 `badges` 的每個徽章 →（文字, kind）；只寫文字的 kind 為 None，沿用節點的顏色。"""
+    return [(str(b[0]), b[1]) if isinstance(b, list) else (str(b), None) for b in nd.get("badges") or ()]
+
+
+def badge_is_pill(nd: Node) -> bool:
+    """節點的 `badge` 畫成膠囊：三個字以上，或寫了欄位清單（不論字數都畫膠囊）。"""
+    text = str(nd.get("badge") or "")
+    return len(text) > 2 or bool(text and nd.get("fields"))
+
+
+def has_pill(t: Theme, nd: Node) -> bool:
+    """方框上緣騎著膠囊：`badge` 那一個，或 `badges` 裡放不進圓形的。"""
+    return badge_is_pill(nd) or any(not dot_fits(t, text) for text, _ in badge_items(nd))
+
+
 def badge_drop(t: Theme, nd: Node) -> float:
     """徽章伸進方框上緣的深度（英吋）：膠囊與圓形並用時取較深的；沒有徽章是 0。"""
-    text = str(nd.get("badge") or "")
-    pill = t.diagram.pill_h / 2 if len(text) > 2 else 0.0
-    dot = t.diagram.badge_inset + t.box.badge_d / 2 if nd.get("badges") or 0 < len(text) <= 2 else 0.0
-    return max(pill, dot)
+    pill = t.diagram.pill_h / 2 if badge_is_pill(nd) else 0.0
+    dot = nd.get("badges") or (nd.get("badge") and not badge_is_pill(nd))
+    return max(pill, t.diagram.badge_inset + t.box.badge_d / 2 if dot else 0.0)
 
 
 def node_min_h(t: Theme, nd: Node, w: float, tier: Tier, air: float) -> float:
@@ -436,7 +451,7 @@ def _row_gaps(t: Theme, kw: Mapping[str, Any], grid: Grid, slots: Slots) -> tupl
             if 0 <= g < rows - 1:
                 least[g] = max(least[g], d.zone_pad + d.row_gap_min)
     for nd in kw["nodes"]:
-        if nd["row"] and len(str(nd.get("badge") or "")) > 2:  # 膠囊徽章騎在方框上緣，伸進上面的列距
+        if nd["row"] and has_pill(t, nd):  # 膠囊徽章騎在方框上緣，伸進上面的列距
             least[nd["row"] - 1] = max(least[nd["row"] - 1], d.pill_h / 2 + d.row_gap_min)
     return normal, [min(lo, hi) for lo, hi in zip(least, normal, strict=True)]
 
@@ -506,11 +521,8 @@ class _Plan:
 
 def _badge_rise(t: Theme, nd: Node) -> float:
     """徽章突出方框上緣的高度（英吋）：膠囊騎在框線上，圓形的圓心在框線附近；沒有徽章是 0。"""
-    text = str(nd.get("badge") or "")
-    has_pill = len(text) > 2 or bool(text and nd.get("fields"))
-    items = [str(b[0] if isinstance(b, list) else b) for b in nd.get("badges") or ()]
-    pill = t.diagram.pill_h / 2 if has_pill or any(not dot_fits(t, b) for b in items) else 0.0
-    if not nd.get("badges") and (has_pill or not text):
+    pill = t.diagram.pill_h / 2 if has_pill(t, nd) else 0.0
+    if not nd.get("badges") and (badge_is_pill(nd) or not nd.get("badge")):
         return pill
     return max(pill, t.box.badge_d / 2 - (0.0 if nd.get("shape") == "decision" else t.diagram.badge_inset))
 
