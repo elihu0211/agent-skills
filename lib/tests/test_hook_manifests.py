@@ -10,7 +10,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "skills" / "dispatch-skill-hooks" / "scripts"))
-import hook as dispatcher  # noqa: E402
+import manifest as dispatcher  # noqa: E402
 
 HOSTS = dispatcher.hr.hosts()
 MANIFESTS = sorted((ROOT / "skills").glob("*/host-hook.json"))

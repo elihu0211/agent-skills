@@ -55,7 +55,7 @@ metadata:
           language: system
           require_serial: true
   ```
-- **專案自己的檢查**：放成專案的本地技能（`.agents/skills/<名稱>/` 的 `host-hook.json` 與 `scripts/hook.py`），和裝來的技能走同一條路。宣告格式見 [`scripts/hook.py`](scripts/hook.py) 開頭，讀輸入、時限與回報用 [`scripts/_hook_runtime.py`](scripts/_hook_runtime.py)。
+- **專案自己的檢查**：放成專案的本地技能（`.agents/skills/<名稱>/` 的 `host-hook.json` 與 `scripts/hook.py`），和裝來的技能走同一條路。宣告格式見 [`scripts/manifest.py`](scripts/manifest.py) 開頭，讀輸入、時限與回報用 [`scripts/_hook_runtime.py`](scripts/_hook_runtime.py)。
 - **沒有觸發**：依序看 `--status`、宿主有沒有信任這個資料夾（見 [references/hosts.md](references/hosts.md)）、工作階段是不是開在這個專案。用 shell 重導向寫出的檔案不經過編輯工具，只有收尾時看得到。
 
 ## 驗證

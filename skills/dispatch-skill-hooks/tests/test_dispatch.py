@@ -418,6 +418,17 @@ def test_unreadable_settings_change_nothing(project):
     assert done.returncode == 2 and ".gemini/settings.json" in done.stderr and not (project / ".claude").exists()
 
 
+def test_linked_dispatcher_serves_the_project_that_links_it(project):
+    """逐技能軟連結時，技能目錄從連結所在的專案算，不從連結指到的本體算。"""
+    link = project / ".agents" / "skills" / NAME
+    body = project / "elsewhere" / NAME
+    body.parent.mkdir()
+    link.rename(body)
+    link.symlink_to(body, target_is_directory=True)
+    call(project, "--adapter", "claude", payload=edit(project, "a.yml"))
+    assert ran(project, "alpha")
+
+
 def test_user_layer_runs_only_what_declares_user_args(tmp_path):
     home, project = tmp_path / "home", tmp_path / "home" / "work"
     shutil.copytree(SCRIPTS, home / ".agents/skills" / NAME / "scripts")
