@@ -37,6 +37,14 @@ def test_stream_without_result_is_an_error_not_a_miss():
     assert run_evals._failure(run_evals._parse_claude_stream([tool("Skill", skill="other")]))
 
 
+@pytest.mark.parametrize(
+    ("kind", "used", "passed"),
+    [("positive", {"a", "x"}, True), ("positive", {"x"}, False), ("negative", {"a"}, False), ("negative", {"x"}, True), ("negative", set(), True)],
+)
+def test_near_miss_passes_when_the_skill_is_not_loaded(kind, used, passed):
+    assert run_evals._passed(kind, used, frozenset({"a"})) is passed
+
+
 def test_claude_loads_only_project_settings():
     """同名技能個人層蓋過專案層；少了這個旗標，量到的是家目錄裡已安裝的版本。"""
     cmd = run_evals._build_runner_cmd("claude", "q", None, None, Path("."))

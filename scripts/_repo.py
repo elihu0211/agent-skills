@@ -65,7 +65,7 @@ def eval_files() -> list[Path]:
     return sorted(p for p in EVALS.glob("*.json") if not p.name.startswith("_"))
 
 
-def negatives() -> list[str]:
+def negatives() -> list[dict[str, Any]]:
     """不該觸發任何技能的對照情境。"""
     data = json.loads(NEGATIVES.read_text(encoding="utf-8"))
-    return [c["query"] for c in data["cases"]]
+    return data["cases"]

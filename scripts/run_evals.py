@@ -4,14 +4,14 @@
 # ///
 """量測每個技能的觸發率：對 evals/<skill>.json 的每個情境執行指定 runner CLI，
 檢查 agent 是否載入了預期的技能（呼叫 Skill 工具，或讀該技能的 SKILL.md）。
-另外跑 evals/_negatives.json 的對照情境，量測誤觸發。
+對照情境量測誤觸發：標了 `"trigger": false` 的不該載入那個技能，evals/_negatives.json 的不該載入任何技能。
 
 每次都在全新的暫時 git repo 裡執行，只放進版控裡的技能檔（與消費端安裝到的內容相同）。
 情境的 `setup`（檔案、分支、遠端、未提交的變更）先建好才開始，格式見 scripts/_eval_setup.py；建不出來那次算錯誤。
 claude 以 plan 模式並禁用 Bash、Edit、Write；codex 以 read-only 沙箱；gemini 與自訂指令沿用該 CLI 的預設。
 claude 只載入專案層設定、不連 MCP：同名技能由個人層蓋過專案層（https://code.claude.com/docs/en/skills，
 2026-12-30 核對），不隔離的話，量到的是家目錄裡已安裝的版本。其他 runner 沒有隔離，執行前先移開全域安裝的同名技能。
-結果確定就結束那次執行：應觸發情境載入預期技能、對照情境載入任何受測技能，所以「實際呼叫」只列到那一刻為止。
+結果確定就結束那次執行：應觸發情境載入預期技能、對照情境載入不該載入的技能，所以「實際呼叫」只列到那一刻為止。
 除 claude 讀串流事件外，其餘 runner 以輸出中出現 `skills/<名稱>/SKILL.md` 判定載入，可能低估。
 
 單次執行逾時（超過 --timeout 秒）或出錯時，那一次另列在「錯誤/逾時」欄，不算進該情境的通過數，
@@ -223,6 +223,11 @@ def run_once(
         return _extract_skills_from_text(proc.stdout + "\n" + proc.stderr)
 
 
+def _passed(kind: str, used: set[str], watched: frozenset[str]) -> bool:
+    """應觸發：載入了 `watched` 裡的技能；對照：一個都沒有載入。"""
+    return bool(used & watched) == (kind == "positive")
+
+
 def _failure(used: set[str]) -> str | None:
     """這次執行逾時或出錯時回傳原因（如 `<timeout>`），正常完成回傳 None。"""
     return next((u for u in sorted(used) if u.startswith(("<error", "<timeout"))), None)
@@ -235,7 +240,7 @@ def main() -> None:
     ap.add_argument("--runner-cmd", default=None, help="當 --runner=cmd 時的命令樣板（支援 {query}、{cwd}、{model}）")
     ap.add_argument("--runs", type=int, default=3, help="每個情境跑幾次（預設 3）")
     ap.add_argument("--model", default=None, help="交給 runner 的模型名稱（預設用該 CLI 自己的預設）")
-    ap.add_argument("--only", metavar="SKILL", help="只跑這個技能的情境（不跑對照組）")
+    ap.add_argument("--only", metavar="SKILL", help="只跑這個技能的情境（不跑 _negatives.json）")
     ap.add_argument("--timeout", type=float, default=240, help="單次執行的上限秒數，超過記為逾時、不計入分母（預設 240）")
     ap.add_argument("--workers", type=int, default=6, help="同時執行幾個 runner（預設 6）")
     args = ap.parse_args()
@@ -246,20 +251,20 @@ def main() -> None:
     if args.timeout <= 0:
         ap.error("--timeout 必須大於 0")
 
-    jobs = []  # (kind, skill, case_id, query, setup)
+    skill_names = frozenset(p.stem for p in eval_files())
+    jobs = []  # (kind, skill, case_id, query, setup, watched)；載入 watched 裡任一技能就有結果
     for f in eval_files():
         data = json.loads(f.read_text(encoding="utf-8"))
         if args.only and data["skill"] != args.only:
             continue
         for c in data["cases"]:
-            jobs.append(("optional" if c.get("trigger") is False else "positive", data["skill"], c["id"], c["query"], c.get("setup")))
+            kind = "negative" if c.get("trigger") is False else "positive"
+            jobs.append((kind, data["skill"], c["id"], c["query"], c.get("setup"), frozenset({data["skill"]})))
     if not args.only:
-        for i, q in enumerate(negatives()):
-            jobs.append(("negative", "-", f"neg-{i + 1}", q, None))
+        jobs += [("negative", "-", c["id"], c["query"], c.get("setup"), skill_names) for c in negatives()]
     if not jobs:
         ap.error(f"evals/ 裡沒有技能 {args.only} 的情境")
 
-    skill_names = frozenset(p.stem for p in eval_files())
     tasks = [(j, r) for j in jobs for r in range(args.runs)]
     with ThreadPoolExecutor(max_workers=args.workers) as pool:
         results = list(
@@ -273,7 +278,7 @@ def main() -> None:
                         runner_cmd=args.runner_cmd,
                         setup=t[0][4],
                         timeout=args.timeout,
-                        stop_on=skill_names if t[0][0] == "negative" else frozenset({t[0][1]}),
+                        stop_on=t[0][5],
                     ),
                 ),
                 tasks,
@@ -290,7 +295,7 @@ def main() -> None:
     table: dict[tuple, list[bool]] = {}
     seen: dict[tuple, set[str]] = {}
     failed: dict[tuple, list[str]] = {}
-    for (kind, skill, cid, _, _s), used in results:
+    for (kind, skill, cid, _, _s, watched), used in results:
         key = (kind, skill, cid)
         table.setdefault(key, [])
         seen.setdefault(key, set())
@@ -298,8 +303,7 @@ def main() -> None:
             # 逾時或出錯的那一次另計，不算通過、也不算進分母
             failed.setdefault(key, []).append(reason)
             continue
-        hit = (skill in used) if kind in ("positive", "optional") else not (used & skill_names)
-        table[key].append(hit)
+        table[key].append(_passed(kind, used, watched))
         seen[key] |= used
 
     w_skill = max(len(k[1]) for k in table) + 2
@@ -316,8 +320,6 @@ def main() -> None:
         )
         if kind == "positive":
             pos_hit += hits; pos_all += done
-        elif kind == "optional":
-            pass
         else:
             neg_hit += hits; neg_all += done
 
