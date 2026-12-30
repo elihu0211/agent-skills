@@ -80,9 +80,9 @@ def main() -> int:
             rows.append({"kind": "positive", "skill": data["skill"], "case": c["id"], "top": r[0][0],
                          "score": round(r[0][1], 3), "margin": round(r[0][1] - r[1][1], 3),
                          "expected_rank": [n for n, _ in r].index(data["skill"]) + 1})
-    for i, q in enumerate(negatives(), 1):
-        r = rank(q)
-        rows.append({"kind": "negative", "skill": "-", "case": f"neg-{i}", "top": r[0][0], "score": round(r[0][1], 3),
+    for c in negatives():
+        r = rank(c["query"])
+        rows.append({"kind": "negative", "skill": "-", "case": c["id"], "top": r[0][0], "score": round(r[0][1], 3),
                      "margin": 0.0, "expected_rank": 0})
 
     pos = [r for r in rows if r["kind"] == "positive"]

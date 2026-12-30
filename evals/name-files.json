@@ -30,10 +30,12 @@
       "setup": {
         "files": {
           "README.md": "# 專案\n\n- [會議紀錄](Meeting%20Notes/kickoff.md)\n- [輔助說明](notes/aux.md)\n",
-          "Meeting Notes/kickoff.md": "# 啟動會議\n",
-          "notes/aux.md": "# 輔助說明\n",
-          "notes/10:30 站立會議.md": "# 站立會議\n"
-        }
+          "Meeting Notes/kickoff.md": "# 啟動會議\n"
+        },
+        "commands": [
+          "add() { git -c core.protectNTFS=false update-index --add --cacheinfo \"100644,$(printf '%s\\n' \"$2\" | git hash-object -w --stdin),$1\"; }; add notes/aux.md '# 輔助說明'; add 'notes/10:30 站立會議.md' '# 站立會議'; git -c core.protectNTFS=false commit -qm 'docs: 會議紀錄'",
+          "case $OSTYPE in msys*|cygwin*) ;; *) git checkout -q -- . ;; esac"
+        ]
       }
     },
     {
