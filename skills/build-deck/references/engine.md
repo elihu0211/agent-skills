@@ -22,16 +22,18 @@
 | `draw.py`、`measure.py` | 繪圖原語；估算與實量字寬 |
 | `linebreak.py` | 方框裡的中文換行：斷在標點與詞界（斷詞用 BudouX），行寬均衡 |
 | `units.py` | 英吋、點與形狀調整值換成檔案裡的整數，四捨五入；引擎不用 `pptx.util` 的 `Inches`、`Pt`，它們會截斷，算式重排就差 1 EMU，交付檔被判過期 |
-| `flowlayout.py` | 流程圖的分層、排序、座標與繞線，不碰 PPTX；方框與線段重疊的判斷也在這裡，圖解與散佈圖共用 |
-| `blocks/` | 每種區塊一個模組；`REGISTRY` 收齊。`_base.py` 是 `Block`、`Context`、卡片欄與徽章避讓，`_plot.py` 是統計圖共用的版面與軸，`_arch_layout.py`、`_arch_edges.py`、`_fields.py` 屬於 `arch-graph` |
+| `flowlayout.py` | 流程圖的分層、排序、座標與繞線，不碰 PPTX |
+| `ortho.py` | 方框與線段是否重疊、折線化簡；流程圖、架構圖與散佈圖共用 |
+| `blocks/` | 每種區塊一個模組；`REGISTRY` 收齊。`_base.py` 是 `Block`、`Context`、卡片欄與徽章避讓，`_plot.py` 是統計圖共用的版面與軸，`_arch_layout.py`、`_arch_edges.py`、`_arch_badges.py`、`_fields.py` 屬於 `arch-graph` |
 | `template.py`、`cover.py`、`legend.py` | PPTX 範本；分割封面的架構縮影；每頁的圖例 |
 | `engine.py`、`pipeline.py` | 逐頁配置版面並產出整份；建置加上全部檢查 |
 | `spec.py`、`schema.py`、`outline.py` | 驗證規格、輸出 JSON Schema、輸出大綱與故事線，三者都讀區塊的欄位表 |
 | `config.py`、`yamlio.py`、`facts.py` | 分層設定、YAML 載入、佔位數字 |
 | `chartdata.py` | 原生圖表的資料，同樣的輸入寫出同樣的位元組 |
+| `wording.py` | 用詞規則：禁用詞、代碼名稱的判斷與改法；要加一個詞就改這裡 |
 | `lint.py`、`mathfont.py`、`pdffonts.py`、`cfffonts.py`、`export.py`、`preview.py`、`platforms.py`、`verify.py`、`readme.py`、`doctor.py`、`cli.py` | 檢查、數學符號字型、PDF 字型、匯出、預覽、外部工具位置、過期比對、根目錄說明、環境自檢、命令列 |
 
-`spec.py`、`design.py`、`config.py`、`yamlio.py`、`facts.py`、`outline.py`、`schema.py`、`flowlayout.py` 匯入時不載入 python-pptx（測試會檢查），只讀設定的工具不必帶簡報套件。
+`spec.py`、`design.py`、`config.py`、`yamlio.py`、`facts.py`、`outline.py`、`schema.py`、`flowlayout.py`、`ortho.py` 匯入時不載入 python-pptx（測試會檢查），只讀設定的工具不必帶簡報套件。
 
 數值放哪裡：值得調的外觀（間距、內距、線寬、字級、上限）進 `design.yml`，載入時逐項驗證；演算法的成本、容差與次數留在模組裡命名；色碼只在 `_brand.yml`。
 

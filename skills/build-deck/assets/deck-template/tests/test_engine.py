@@ -465,7 +465,7 @@ def test_no_hardcoded_color_literals_in_engine_sources() -> None:
     src = Path(engine.__file__).parent
     for path in [
         *(src / "blocks").glob("*.py"),
-        *(src / n for n in ("draw.py", "engine.py", "outline.py", "lint.py", "template.py", "theme.py")),
+        *(src / n for n in ("draw.py", "engine.py", "outline.py", "lint.py", "wording.py", "template.py", "theme.py")),
     ]:
         text, name = path.read_text(encoding="utf-8"), path.name
         assert not re.search(r"""["'#][0-9A-Fa-f]{6}["']""", text), f"{name} 寫死了色碼"

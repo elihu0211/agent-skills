@@ -15,8 +15,8 @@ from typing import Any, Literal
 from pptx.enum.text import PP_ALIGN
 
 from ..draw import badge_reserve, card_text_height, stack_need, stack_too_tall
-from ..flowlayout import Point, Rect, overlaps
 from ..measure import text_em, text_line_h, wrap_count
+from ..ortho import Point, Rect, overlaps
 from ..spec import SpecError, as_lines
 from ..theme import Theme
 

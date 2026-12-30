@@ -16,7 +16,8 @@ from pptx.util import Emu, Inches
 
 from deckstyle import design, flowlayout
 from deckstyle.blocks import REGISTRY
-from deckstyle.flowlayout import Edge, Layout, Node, Rect
+from deckstyle.flowlayout import Edge, Layout, Node
+from deckstyle.ortho import Rect, overlaps
 from deckstyle.spec import SpecError
 
 Build = Callable[..., Path]
@@ -326,7 +327,7 @@ def test_a_label_keeps_clear_of_the_cross_mark(direction: str, build_spec: Build
     shapes = _shapes(build_spec(_flow(nodes=nodes, edges=edges, direction=direction)))
     mark, label = (next(sh for sh in shapes if sh.has_text_frame and sh.text_frame.text == s) for s in ("✕", "逾期"))
     boxes = [(sh.left, sh.top, sh.width, sh.height) for sh in (mark, label)]
-    assert not flowlayout.overlaps(*boxes)
+    assert not overlaps(*boxes)
 
 
 def test_groups_draw_titled_dashed_boxes(build_spec: Build) -> None:
