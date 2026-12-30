@@ -33,6 +33,7 @@ HEADING = re.compile(r"#{1,6}(?: |$)")
 BLOCK_START = re.compile(r" *(?:[-+*] |\d{1,9}[.)] |#{1,6}(?: |$)|>|```|~~~|([-*_])(?: *\1){2,} *$)")
 MERMAID_INFO = re.compile(r"^\{?\s*mermaid\s*\}?$", re.IGNORECASE)
 LEGACY_INIT = re.compile(r"%%\{\s*init(?:ialize)?\s*:", re.IGNORECASE)
+# 擋 look 的原因不是配色：Quarto 1.11.9 內建的 Mermaid 11.12.0 遇到 look: neo 會把線畫得碰不到箭頭（2026-12-22 編譯確認）
 HARDCODED_THEME = re.compile(r"^\s*(theme|themeVariables|look)\s*:")
 SUBGRAPH = re.compile(r"^\s*subgraph\b(.*)$")
 SUBGRAPH_ID = re.compile(r"^([^\s\[\]\"]+)\s*\[")
@@ -43,6 +44,8 @@ COLOR_PROP = re.compile(r"(?<![a-z-])color\s*:\s*([^,\s;]+)", re.IGNORECASE)
 SEQ_RECT = re.compile(r"^\s*rect\s+(?:rgb|rgba)\s*\(", re.IGNORECASE)
 # puppeteer 找不到或開不了瀏覽器的訊息（puppeteer-core 的 BrowserLauncher.js、@puppeteer/browsers 的 launch.js）
 NO_BROWSER = re.compile(r"Could not find chrome|Tried to find the browser at|Failed to launch the browser", re.IGNORECASE)
+# 要連版本一起裝：不指定時 npx 裝的是最新版 puppeteer 配的瀏覽器，mmdc 不認
+MISSING_BROWSER = re.compile(r"Could not find (\S+) \(ver\. ([\d.]+)\)")
 VIEWBOX = re.compile(r'viewBox="[-\d.]+ [-\d.]+ ([\d.]+) ([\d.]+)"')
 # 比欄寬的圖整張等比縮小（Mermaid 預設字級 16px），比欄窄的照原尺寸。欄寬依閱讀器而定，由呼叫端給；
 # 這裡的欄寬預設、最小可讀字級與最大高度（約兩個畫面）是經驗值
@@ -326,6 +329,20 @@ def check_mmdc_file(
     return issues
 
 
+def _mmdc_error(output: str) -> tuple[str, str]:
+    """mmdc 失敗時的輸出 → (規則, 說明)。"""
+    if missing := MISSING_BROWSER.search(output):
+        name, version = missing.groups()
+        # 訊息裡的 Chrome、Firefox 首字大寫，安裝指令只收小寫
+        install = f"npx puppeteer browsers install {name.lower()}@{version}"
+        return "mmdc-env", f"mmdc 開不了瀏覽器，圖沒有渲染（安裝：{install}）：{missing.group()}"
+    # 瀏覽器啟動失敗的原因排在空行與「stderr:」之後
+    err = " | ".join([ln.strip() for ln in output.splitlines() if ln.strip() not in {"", "stderr:"}][:3])
+    if NO_BROWSER.search(output):
+        return "mmdc-env", f"mmdc 開不了瀏覽器，圖沒有渲染：{err}"
+    return "mmdc-syntax", f"mmdc 渲染失敗：{err}"
+
+
 def check_mmdc(
     rel_file: str,
     start_line: int,
@@ -353,12 +370,7 @@ def check_mmdc(
         except subprocess.TimeoutExpired:
             return [Issue(rel_file, start_line, "mmdc-timeout", f"mmdc 渲染超過 {timeout:g} 秒逾時")]
         if proc.returncode != 0:
-            output = (proc.stderr or proc.stdout).strip()
-            err = " | ".join(output.splitlines()[:3])
-            if NO_BROWSER.search(output):
-                install = "npx puppeteer browsers install chrome-headless-shell"
-                return [Issue(rel_file, start_line, "mmdc-env", f"mmdc 開不了瀏覽器，圖沒有渲染（安裝：{install}）：{err}")]
-            return [Issue(rel_file, start_line, "mmdc-syntax", f"mmdc 渲染失敗：{err}")]
+            return [Issue(rel_file, start_line, *_mmdc_error(proc.stderr or proc.stdout))]
         if layout and out.is_file():
             return layout_issues(rel_file, start_line, block, out.read_text(encoding="utf-8"), column_px=column_px)
     return []

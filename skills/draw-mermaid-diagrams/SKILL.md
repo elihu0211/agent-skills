@@ -38,7 +38,7 @@ metadata:
 | `--check-pele 版本｜JS` | 用 [Pele](https://github.com/obsidianmd/pele) 解析每個 `.md` 區塊，確認 Obsidian 畫得出來，回報 `pele-syntax`。給版本號時第一次用 `npm install --ignore-scripts` 下載到使用者快取，之後離線；也可給 Pele 的 IIFE 打包檔路徑 |
 | `--check-layout` | 量畫出來的尺寸：縮到閱讀欄後字太小回報 `layout-wide`，流程圖太高回報 `layout-tall`（門檻見 `--help`）。由畫這份文件的引擎量：給了 `--check-pele` 時 `.md` 用 Pele，其餘用 `mmdc`。閱讀欄寬預設跟著引擎（Pele 700px、`mmdc` 800px），讀者看到的不同時加 `--column-px N` |
 
-其他旗標見 `--help`。問題逐筆印到 stdout（`檔案:行: [規則] 說明`），最後一行是 `OK：…` 或 `FAIL：…`。結束碼：`0` 無問題、`1` 有問題、`2` 用法或環境錯誤（路徑不存在、找不到要用的 `mmdc` 或 Node、`mmdc` 缺瀏覽器、Pele 下載失敗）。給目錄時略過 `.git`、`node_modules`、`_output` 等產物目錄；直接指定的 `.md`／`.qmd` 檔案一律檢查。修改腳本後執行 `bash scripts/test.sh`。
+其他旗標見 `--help`。問題逐筆印到 stdout（`檔案:行: [規則] 說明`），最後一行是 `OK：…` 或 `FAIL：…`。結束碼：`0` 無問題、`1` 有問題、`2` 用法或環境錯誤（路徑不存在、找不到要用的 `mmdc` 或 Node、`mmdc` 缺瀏覽器、Pele 下載失敗）；`mmdc` 缺瀏覽器時，其餘問題照樣列出。給目錄時略過 `.git`、`node_modules`、`_output` 等產物目錄；直接指定的 `.md`／`.qmd` 檔案一律檢查。修改腳本後執行 `bash scripts/test.sh`。
 
 ## 規則
 

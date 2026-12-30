@@ -144,18 +144,19 @@ def main(argv: list[str] | None = None) -> int:
         syntax=args.check_mmdc,
         timeout=args.mmdc_timeout,
     )
-    if env := next((i for i in issues if i.rule == "mmdc-env"), None):
-        raise dc.UsageError(env.message)
     findings.extend(issues)
     block_count = sum(len(d.blocks) for d in docs)
 
-    return dc.emit_report(
+    rc = dc.emit_report(
         findings,
         as_json=args.as_json,
         limit=args.limit,
         summary=f"檢查 {len(files)} 檔、{block_count} 個 Mermaid 區塊，發現 {len(findings)} 個問題",
         extra={"files_checked": len(files), "blocks_checked": block_count},
     )
+    if env := next((i for i in issues if i.rule == "mmdc-env"), None):
+        raise dc.UsageError(f"{env.message}\n修好前可移除 --check-mmdc／--check-layout，只跑靜態規則")
+    return rc
 
 
 if __name__ == "__main__":

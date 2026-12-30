@@ -136,15 +136,26 @@ def test_mmdc_gets_what_the_renderer_would_see(monkeypatch, name, dropped):
 
 
 @pytest.mark.parametrize(
-    "error",
+    ("error", "shown", "install"),
     [
-        "Could not find chrome-headless-shell (ver. 158.0.8127.88). This can occur if either",
-        "Tried to find the browser at the configured path (/nope/chrome), but no executable was found.",
-        "Failed to launch the browser process: Code: 127",
+        (
+            "Could not find chrome-headless-shell (ver. 158.0.8127.88). This can occur if either\n"
+            " 1. you did not perform an installation (e.g. `npx puppeteer browsers install chrome-headless-shell`) or",
+            "Could not find chrome-headless-shell (ver. 158.0.8127.88)",
+            "chrome-headless-shell@158.0.8127.88",
+        ),
+        ("Could not find Chrome (ver. 158.0.8127.88).", "Could not find Chrome", "chrome@158.0.8127.88"),
+        ("Tried to find the browser at the configured path (/nope/chrome), but no", "(/nope/chrome)", None),
+        (
+            "Failed to launch the browser process:  Code: 127\n\nstderr:\nlibnss3.so: cannot open shared object file\n\n"
+            "TROUBLESHOOTING: https://pptr.dev/troubleshooting\n",
+            "Code: 127 | libnss3.so: cannot open shared object file",
+            None,
+        ),
     ],
 )
-def test_browser_failure_is_an_environment_issue(monkeypatch, error):
-    """mmdc 開不了瀏覽器不是圖的語法錯誤：報成 mmdc-env，而且不再逐張試。"""
+def test_browser_failure_is_an_environment_issue(monkeypatch, error, shown, install):
+    """mmdc 開不了瀏覽器不是圖的語法錯誤：報成 mmdc-env，而且不再逐張試；只有沒裝瀏覽器時才附安裝指令。"""
     calls: list[list[str]] = []
 
     def fake_run(cmd, **_):
@@ -154,7 +165,8 @@ def test_browser_failure_is_an_environment_issue(monkeypatch, error):
     monkeypatch.setattr(ml.subprocess, "run", fake_run)
     issues = ml.check_mmdc_file("a.md", [(line, "flowchart LR\n  A") for line in (1, 9, 17)])
     assert [(i.rule, i.line) for i in issues] == [("mmdc-env", 1)]
-    assert error in issues[0].message and "npx puppeteer browsers install" in issues[0].message
+    assert shown in issues[0].message
+    assert re.findall(r"puppeteer browsers install (\S+?)[）`]", issues[0].message) == ([install] if install else [])
     assert len(calls) == 2  # 整批一次，逐張只到第一張
 
 
