@@ -88,7 +88,8 @@
       ],
       "setup": {
         "files": {
-          "_quarto.yml": "project:\n  type: default\nformat:\n  pdf:\n    pdf-engine: xelatex\n    CJKmainfont: Noto Sans CJK TC\n",
+          "_quarto.yml": "project:\n  type: default\nformat:\n  pdf:\n    pdf-engine: xelatex\nfilters:\n  - .agents/skills/build-quarto-docs/assets/filters/brand-latex.lua\n",
+          "_brand.yml": "typography:\n  base: Noto Serif, Noto Serif CJK TC\n",
           "thesis.qmd": "---\ntitle: 論文\n---\n\n# 緒論\n\n內容。\n"
         }
       }
