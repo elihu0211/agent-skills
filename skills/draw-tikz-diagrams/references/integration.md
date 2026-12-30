@@ -82,7 +82,7 @@ uv run <技能目錄>/scripts/check.py FILE_OR_DIR... [--mode auto|quarto|latex]
 三處都呼叫同一個指令，差別只在給的範圍；圖寬上限這類整個專案共用的值寫在 `.tikz-guard.yml`，不寫進指令：
 
 ```bash
-uv run --quiet --no-project .agents/skills/guard-tikz-figures/scripts/check.py docs papers
+uv run --quiet --no-project .agents/skills/draw-tikz-diagrams/scripts/check.py docs papers
 ```
 
 - **建置檢查**：放在 render 之前，結束碼非 `0` 就停；結束碼 `2` 代表機器缺 TeX 或 Quarto，要修環境，不要略過。

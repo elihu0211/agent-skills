@@ -24,11 +24,11 @@
       ]
     },
     {
-      "name": "build-knowledge-book",
+      "name": "build-obsidian-book",
       "description": "建立 Obsidian 筆記範本，並把一個主題建成多章的書：七份範本（moc、chapter-moc、concept、guide、reference、glossary、postmortem）、章節編號與骨架、章入口索引與 Bases 視圖，另附單篇筆記的排版檢查。用於在知識庫初始化或同步筆記範本、開一本多章專書或專論、把散落的筆記整理成有章節總覽與術語表的書，或修正筆記排版：中文粗體的 `**` 露出、表格被 `|` 切開、標題跳階、範本提示沒填完時。",
       "source": "./",
       "skills": [
-        "./skills/build-knowledge-book"
+        "./skills/build-obsidian-book"
       ]
     },
     {
@@ -80,19 +80,19 @@
       ]
     },
     {
+      "name": "draw-tikz-diagrams",
+      "description": "把 .qmd／.tex 裡的每張 TikZ 圖單獨編譯（Quarto 專案沿用它的 LaTeX 前置），從 PDF 量出節點、連線與標籤的實際位置，遇到壓疊就列出位置與修法並以非零結束碼擋下；附跨宿主 hook 與建置、pre-push 接法。用於畫或修改 TikZ 的流程圖、狀態與序列圖（標籤壓到菱形或方框、連線穿過方框），修正 check.py 或 hook 回報的 node-overlap、edge-through-node、label-on-node、label-on-arrow、text-overflow 等問題，把每張 TikZ 圖的寬度限制在版心或雙欄的一欄之內，或替用 TikZ 的 LaTeX／Quarto 文件專案接上圖版面檢查時。",
+      "source": "./",
+      "skills": [
+        "./skills/draw-tikz-diagrams"
+      ]
+    },
+    {
       "name": "guard-obsidian-canvas",
       "description": "檢查並修正 Obsidian Canvas（.canvas）的版面：卡片或群組重疊、檔名與群組標題壓框、連線穿過卡片、標籤被蓋住，以及 JSON 結構錯誤或指到不存在的筆記。用於新增、修改或重排 .canvas 畫布（把筆記分組、用箭頭連起來），處理 check.py、hook 或 CI 回報的 node-overlap、group-overlap、group-containment、edge-through-node、label-on-node、label-on-label、label-wider-than-gap（包括想調門檻或旗標讓它通過），或替知識庫接上畫布檢查時。",
       "source": "./",
       "skills": [
         "./skills/guard-obsidian-canvas"
-      ]
-    },
-    {
-      "name": "guard-tikz-figures",
-      "description": "把 .qmd／.tex 裡的每張 TikZ 圖單獨編譯（Quarto 專案沿用它的 LaTeX 前置），從 PDF 量出節點、連線與標籤的實際位置，遇到壓疊就列出位置與修法並以非零結束碼擋下；附跨宿主 hook 與建置、pre-push 接法。用於畫或修改 TikZ 的流程圖、狀態與序列圖（標籤壓到菱形或方框、連線穿過方框），修正 check.py 或 hook 回報的 node-overlap、edge-through-node、label-on-node、label-on-arrow、text-overflow 等問題，把每張 TikZ 圖的寬度限制在版心或雙欄的一欄之內，或替用 TikZ 的 LaTeX／Quarto 文件專案接上圖版面檢查時。",
-      "source": "./",
-      "skills": [
-        "./skills/guard-tikz-figures"
       ]
     },
     {

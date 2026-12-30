@@ -1,5 +1,5 @@
 ---
-name: guard-tikz-figures
+name: draw-tikz-diagrams
 description: "把 .qmd／.tex 裡的每張 TikZ 圖單獨編譯（Quarto 專案沿用它的 LaTeX 前置），從 PDF 量出節點、連線與標籤的實際位置，\
   遇到壓疊就列出位置與修法並以非零結束碼擋下；附跨宿主 hook 與建置、pre-push 接法。\
   用於畫或修改 TikZ 的流程圖、狀態與序列圖（標籤壓到菱形或方框、連線穿過方框），\

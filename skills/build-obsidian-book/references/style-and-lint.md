@@ -52,5 +52,5 @@ uv run scripts/lint_notes.py <筆記或目錄> --all
 接線交給 `dispatch-skill-hooks`。本技能預設不啟用，因為它會檢查專案裡每一份 `.md`；要用的知識庫在 `.agents/dispatch-hooks.json` 開啟：
 
 ```json
-{ "enable": ["build-knowledge-book"] }
+{ "enable": ["build-obsidian-book"] }
 ```

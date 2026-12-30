@@ -1,5 +1,5 @@
 {
-  "skill": "guard-tikz-figures",
+  "skill": "draw-tikz-diagrams",
   "cases": [
     {
       "id": "flowchart-label-overlap",
@@ -43,7 +43,7 @@
       "setup": {
         "files": {
           "_quarto.yml": "project:\n  type: default\nformat:\n  pdf:\n    pdf-engine: xelatex\n    CJKmainfont: Noto Sans CJK TC\n    include-in-header:\n      - text: |\n          \\usepackage{float}\n          \\usepackage{tikz}\n          \\usetikzlibrary{arrows.meta,positioning,shapes.geometric}\n",
-          ".githooks/pre-push": "#!/bin/sh\nexec uv run --quiet --no-project .agents/skills/guard-tikz-figures/scripts/check.py docs\n",
+          ".githooks/pre-push": "#!/bin/sh\nexec uv run --quiet --no-project .agents/skills/draw-tikz-diagrams/scripts/check.py docs\n",
           "docs/paper.qmd": "---\ntitle: 資料管線\n---\n\n管線分五段（圖 \\ref{fig:pipeline}），由兩種角色維護（圖 \\ref{fig:roles}）。\n\n```{=latex}\n\\begin{figure}[H]\n\\centering\n\\begin{tikzpicture}[node distance=8mm, every node/.style={draw, minimum height=8mm}]\n\\node (a) {擷取來源};\n\\node[right=of a] (b) {清理欄位};\n\\node[right=of b] (c) {合併主檔};\n\\node[right=of c] (d) {計算指標};\n\\node[right=of d] (e) {發布報表};\n\\foreach \\x/\\y in {a/b, b/c, c/d, d/e} \\draw[-{Stealth}] (\\x) -- (\\y);\n\\end{tikzpicture}\n\\caption{管線的五個階段}\n\\label{fig:pipeline}\n\\end{figure}\n\n\\begin{figure}[H]\n\\centering\n\\begin{tikzpicture}[node distance=10mm, every node/.style={draw, minimum height=8mm}]\n\\node (dev) {工程師};\n\\node[right=of dev] (ana) {分析師};\n\\draw[-{Stealth}] (dev) -- (ana);\n\\end{tikzpicture}\n\\caption{維護的角色}\n\\label{fig:roles}\n\\end{figure}\n```\n"
         }
       }

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# guard-tikz-figures 測試入口：ruff、兩支腳本的 --help，以及 scripts/tests 的 pytest。
+# draw-tikz-diagrams 測試入口：ruff、兩支腳本的 --help，以及 scripts/tests 的 pytest。
 # pytest 在有 TeX（xelatex）時重新編譯 fixture、確認夾帶的 PDF 沒有過期，另驗快取、hook 擋下與 quarto 模式不留暫存檔；
 # 沒有 TeX 的機器（CI）改量夾帶的 fixture PDF，規則判斷照樣全部驗到。
 set -euo pipefail

@@ -1,5 +1,5 @@
 ---
-name: build-knowledge-book
+name: build-obsidian-book
 description: "建立 Obsidian 筆記範本，並把一個主題建成多章的書：七份範本（moc、chapter-moc、concept、guide、reference、glossary、postmortem）、章節編號與骨架、章入口索引與 Bases 視圖，另附單篇筆記的排版檢查。\
   用於在知識庫初始化或同步筆記範本、開一本多章專書或專論、把散落的筆記整理成有章節總覽與術語表的書，或修正筆記排版：中文粗體的 `**` 露出、表格被 `|` 切開、標題跳階、範本提示沒填完時。"
 license: MIT
