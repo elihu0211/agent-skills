@@ -188,7 +188,15 @@ def test_needs_column_only_appears_when_some_week_needs_someone(spec):
     assert header(weekly) == ["週（週四）", "本週工作", "本週交付", "里程碑週", "狀態", "本週實況"]
     ranges = {str(f.sqref) for f in weekly.conditional_formatting}
     last = 4 + len(load(spec).mondays())
-    assert ranges == {f"A5:D{last}", f"E5:E{last}"}
+    assert ranges == {f"A5:F{last}", f"E5:E{last}"}
+
+
+def test_current_week_highlight_covers_the_whole_row_below_status_colors(spec):
+    weekly = books(spec)[0]["每週計畫"]
+    last = 4 + len(load(spec).mondays())
+    rules = {str(f.sqref): [r.priority for r in f.rules] for f in weekly.conditional_formatting}
+    row, status = rules[f"A5:G{last}"], rules[f"F5:F{last}"]
+    assert max(status) < min(row)  # 數字小的優先：狀態色蓋過本週底色
 
 
 @pytest.mark.parametrize(
