@@ -3,7 +3,7 @@
 ## 指令
 
 ```bash
-python3 scripts/check_docs.py [--root 專案根] [--docs-dir docs] [--index docs/README.md] [--base REF] [--limit N] [--json]
+uv run <技能目錄>/scripts/check_docs.py [--root 專案根] [--docs-dir docs] [--index docs/README.md] [--base REF] [--limit N] [--json]
 ```
 
 `--docs-dir`、`--index` 與設定檔都相對於 `--root`。只看文件目錄下的 `.md`，略過 `.` 開頭的子目錄。
