@@ -15,7 +15,7 @@ uv run --locked：鎖定檔過期就直接說明；--frozen 不檢查，要到�
 
 例外是呼叫端以 --trust OWNER/REPO 指名信任的來源：更新只動到這些來源的技能、worktree 沒有未提交的東西、
 而且 repo 有 pre-push 守門時，不詢問直接併入（有沒有終端機都一樣）；任一項不符就回到上面的規則。
---trust 是技能擁有者替自己的自動化開的開關，agent 不自行加上。
+--trust 是技能擁有者替自己的自動化開的開關，只指名自己維護、合併前已審過的來源；agent 不自行加上。
 併入方式看遠端規則：預設分支只接受 PR（GitHub ruleset 的 pull_request、required_status_checks、merge_queue）
 就推更新分支並開 PR，否則直推。開 PR 需要 gh；開完等所有檢查通過就併入（repo 允許的方式，squash 優先），不下
 auto-merge。檢查沒過、要 review、有衝突、draft 或逾時就留著 PR。開著的更新 PR 再跑一次時（在終端機前，或
