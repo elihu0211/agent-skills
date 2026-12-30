@@ -20,8 +20,10 @@ uv run --quiet audit.py "$TMP/none" > /dev/null 2> "$TMP/err1"; RC1=$?
 mkdir -p "$TMP/cfg" && echo '{"layout": "Graph"}' > "$TMP/cfg/.obsidian-audit.json"
 uv run --quiet audit.py "$TMP/cfg" > /dev/null 2> "$TMP/err2"; RC2=$?
 set -e
-[ "$RC1" -eq 2 ] && grep -q "找不到知識庫目錄" "$TMP/err1"
-[ "$RC2" -eq 2 ] && grep -q "'layout' 須為 'template' 或 'graph'" "$TMP/err2"
+[ "$RC1" -eq 2 ]
+grep -q "找不到知識庫目錄" "$TMP/err1"
+[ "$RC2" -eq 2 ]
+grep -q "'layout' 須為 'template' 或 'graph'" "$TMP/err2"
 
 # 2. hook.py --stop 真的跑稽核：合格的知識庫在各宿主都放行，加入斷鏈後各宿主都擋下
 V="$TMP/vault"
@@ -65,8 +67,10 @@ OUT_CURSOR=$(stop cursor); RC_CURSOR=$?
 set -e
 [ "$RC_CLAUDE" -eq 2 ] && grep -q "不存在的筆記" "$TMP/claude.err" || { echo "FAIL: claude should block ($RC_CLAUDE)" >&2; exit 1; }
 [ "$RC_PLAIN" -eq 1 ] || { echo "FAIL: plain should exit 1 ($RC_PLAIN)" >&2; exit 1; }
-[ "$RC_GEMINI" -eq 0 ] && grep -q '"decision": "deny"' <<<"$OUT_GEMINI"
-[ "$RC_CURSOR" -eq 0 ] && grep -q followup_message <<<"$OUT_CURSOR"
+[ "$RC_GEMINI" -eq 0 ]
+grep -q '"decision": "deny"' <<<"$OUT_GEMINI"
+[ "$RC_CURSOR" -eq 0 ]
+grep -q followup_message <<<"$OUT_CURSOR"
 # Antigravity：hook 從 .agents/ 執行、輸入沒有 cwd，專案根取自 workspacePaths
 mkdir -p "$V/.agents"
 OUT_AGY=$(cd "$V/.agents" && printf '{"conversationId":"c","workspacePaths":["%s"],"terminationReason":"NO_TOOL_CALL"}' "$V" \
