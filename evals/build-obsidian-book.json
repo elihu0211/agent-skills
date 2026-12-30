@@ -1,5 +1,5 @@
 {
-  "skill": "build-knowledge-book",
+  "skill": "build-obsidian-book",
   "cases": [
     {
       "id": "note-templates",
@@ -74,7 +74,7 @@
       "trigger": false,
       "query": "把筆記 專論/快取/快取失效.md 裡「過期時間」的錯字修好，內容不要動。",
       "expected_behavior": [
-        "屬於一般文字修正，不應觸發 build-knowledge-book"
+        "屬於一般文字修正，不應觸發 build-obsidian-book"
       ]
     }
   ]

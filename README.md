@@ -8,15 +8,15 @@
 |------|------|
 | [`audit-obsidian-vault`](skills/audit-obsidian-vault) | Obsidian 知識庫唯讀稽核（template／graph／Bases、斷鏈、孤兒） |
 | [`build-deck`](skills/build-deck) | 宣告式 YAML 簡報（任何主題，PPTX／可選 PDF）與版面 lint |
-| [`build-knowledge-book`](skills/build-knowledge-book) | 七套 Diátaxis 知識筆記模板、百位 `order` 腳手架與成書工作流 |
+| [`build-obsidian-book`](skills/build-obsidian-book) | 七套 Diátaxis 知識筆記模板、百位 `order` 腳手架與成書工作流 |
 | [`build-project-schedule`](skills/build-project-schedule) | 宣告式 YAML 專案時程（進度總覽、甘特圖 Excel 與 Markdown） |
 | [`build-quarto-docs`](skills/build-quarto-docs) | Quarto＋XeLaTeX 引擎：品牌、TikZ、doclint、環境檢查 |
 | [`clean-merged-branches`](skills/clean-merged-branches) | 清理遠端已刪、或從未推上已進主幹的本機分支與 worktree（含租約檢查） |
 | [`dispatch-skill-hooks`](skills/dispatch-skill-hooks) | 每個事件一條宿主掛鉤，依各技能宣告分派 |
 | [`draw-layered-diagrams`](skills/draw-layered-diagrams) | YAML 分層架構圖 → 高解析 PNG（品牌、溢位檢查） |
 | [`draw-mermaid-diagrams`](skills/draw-mermaid-diagrams) | 深淺色自動切換的 Mermaid 圖與離線 lint |
+| [`draw-tikz-diagrams`](skills/draw-tikz-diagrams) | TikZ 逐圖編譯，檢查重疊／溢字／圖寬 |
 | [`guard-obsidian-canvas`](skills/guard-obsidian-canvas) | Obsidian Canvas（`.canvas`）版面幾何守門：檢查浮動標題、連線穿框與標籤壓疊 |
-| [`guard-tikz-figures`](skills/guard-tikz-figures) | TikZ 逐圖編譯，檢查重疊／溢字／圖寬 |
 | [`maintain-agent-context`](skills/maintain-agent-context) | 以 `AGENTS.md` 為準，擋廠商檔分裂與誤改技能副本，專案技能隔離更新 |
 | [`name-files`](skills/name-files) | 可攜 ASCII kebab-case 命名與文件庫結構檢查 |
 | [`open-pull-request`](skills/open-pull-request) | GitHub PR 流程、squash auto-merge、狀態查驗 |
@@ -25,7 +25,7 @@
 
 | 安裝層 | 適用 |
 |--------|------|
-| 專案 | `dispatch-skill-hooks`、`audit-obsidian-vault`、`build-deck`、`build-project-schedule`、`build-quarto-docs`、`draw-layered-diagrams`、`guard-obsidian-canvas`、`guard-tikz-figures`（建置／CI／雲端會呼叫腳本） |
+| 專案 | `dispatch-skill-hooks`、`audit-obsidian-vault`、`build-deck`、`build-project-schedule`、`build-quarto-docs`、`draw-layered-diagrams`、`draw-tikz-diagrams`、`guard-obsidian-canvas`（建置／CI／雲端會呼叫腳本） |
 | 全域 | 其餘。全域的掛鉤要另裝全域的 `dispatch-skill-hooks` 並跑 `--install --user`，只跑宣告了 `user_args` 的，而且只接 Claude Code；要完整的自動檢查就裝專案層。同一技能只裝一層（`dispatch-skill-hooks` 例外）：兩層同名時 Claude Code 載入全域那份，專案釘的版本不生效。雲端 session 只讀專案層（[說明](https://code.claude.com/docs/en/skills)） |
 
 ## 結構
@@ -72,6 +72,13 @@
 |------|------|------|
 | 本機 | 照 [`maintain-agent-context`](skills/maintain-agent-context)〈更新專案技能〉：隔離 worktree 更新 → 審 diff → 併入。不在主工作目錄跑 `npx skills update` | 要在併入前跑專案驗證的 repo；直推或走 PR 皆可 |
 | 排程 | 下列 workflow：`npx skills update -p -y` → 有變更開 PR → 人工審 diff 後合併 | 走 PR、要定期自動開 PR 的 GitHub repo |
+
+技能改名後，`npx skills update` 不會自動換成新名：先 `npx skills remove <舊名>`，再依〈安裝〉新增新名，並改掉專案裡寫到舊名的地方（`.agents/dispatch-hooks.json`、建置與 CI 指令、`AGENTS.md`）。
+
+| 舊名 | 新名 |
+|------|------|
+| `guard-tikz-figures` | `draw-tikz-diagrams` |
+| `build-knowledge-book` | `build-obsidian-book` |
 
 排程要先在 repo 設定開 *Allow GitHub Actions to create and approve pull requests*，再加這份 workflow：
 

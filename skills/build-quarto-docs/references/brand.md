@@ -70,4 +70,4 @@ typography:
 - 節點用 `right=of`、`below=of` 這類相對定位，不寫 `at (1.2,3)`。
 - 外框用 `\DiagramFit{名稱}{diagram/region-system}{(a)(b)}`，跨欄底條用 `\DiagramSpanBelow`。
 
-`tikz-layout` 檢查守這些原始碼約定；節點、連線與標籤在 PDF 上實際有沒有互壓，由技能 `guard-tikz-figures` 量。
+`tikz-layout` 檢查守這些原始碼約定；節點、連線與標籤在 PDF 上實際有沒有互壓，由技能 `draw-tikz-diagrams` 量。

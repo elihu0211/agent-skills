@@ -32,7 +32,7 @@ metadata:
   ```json
   {
     "skip": ["structure-docs", "build-deck:post_tool"],
-    "enable": ["build-knowledge-book"],
+    "enable": ["build-obsidian-book"],
     "args": { "audit-obsidian-vault": ["--strict"] }
   }
   ```
