@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import pytest
 from conftest import write
 
 from deckstyle import cli, readme
@@ -195,3 +196,17 @@ def test_quarto_yml_without_documents_is_a_deck_only_repo(repo: Path) -> None:
     assert "```bash\nuv run deckstyle build deck --pdf\n```" in text
     assert "產出在 `_output/`" in text
     assert cli.main(["readme", str(repo), "--check"]) == 0
+
+
+@pytest.mark.parametrize(
+    "quarto",
+    [
+        "project:\n  type: book\nbook:\n  chapters: [index.md, ch1.md]\n",
+        "project:\n  type: default\nformat: pdf\n",
+    ],
+)
+def test_quarto_documents_written_in_md_still_count(repo: Path, quarto: str) -> None:
+    write(repo / "_quarto.yml", quarto)
+    write(repo / "index.md", "# 前言\n")
+    facts = readme.collect(repo)
+    assert facts.has_quarto and facts.render_command == "quarto render"

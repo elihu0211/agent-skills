@@ -1,7 +1,8 @@
 """專案根 README 的「簡報與專論」：每個倉庫同一份說明，指令與路徑依這個倉庫的實況填入。
 
 - 沒有 Quarto 文件的倉庫只有簡報：不寫渲染指令，也不要求 Quarto 與 XeLaTeX。`_quarto.yml` 可能只供作者與輸出位置，
-  所以要宣告了 `project.render` 或 `deckstyle.render-command`，或找得到 `.qmd`，才算有文件。
+  所以要宣告了 `project.render`、`deckstyle.render-command`、`format` 或 `default` 以外的 `project.type`（如 `book`），
+  或找得到 `.qmd`，才算有文件。
 - 渲染文件的指令預設 `quarto render`；專案在 `_quarto.yml` 最上層宣告 `deckstyle.render-command` 就改用它
   （例如整個專案不能直接 `quarto render`、要走自己的建置腳本時）。
 - `deckstyle` 指令前綴依宣告 deckstyle 依賴的 `pyproject.toml` 決定：簡報目錄往上最近的一份在倉庫根就是
@@ -69,6 +70,7 @@ def collect(root: Path) -> Facts:
     output_dir: str | None = None
     render: tuple[str, ...] = ()
     render_command: str | None = None
+    declared = False
     if quarto is not None:
         data = yamlio.load(quarto)
         if data is None:
@@ -82,8 +84,10 @@ def collect(root: Path) -> Facts:
         output_dir = raw_dir
         render = tuple(_render_globs(data))
         render_command = _render_command(quarto.name, data)
+        typed = _table(data, "project").get("type") not in (None, "default")
+        declared = bool(render) or render_command is not None or "format" in data or typed
     decks, projects, has_qmd = _scan(root)
-    has_quarto = quarto is not None and (bool(render) or render_command is not None or has_qmd)
+    has_quarto = declared or (quarto is not None and has_qmd)
     if has_quarto and render_command is None:
         render_command = QUARTO_RENDER
     return Facts(has_quarto, output_dir, render, tuple(decks), render_command, tuple(projects))
