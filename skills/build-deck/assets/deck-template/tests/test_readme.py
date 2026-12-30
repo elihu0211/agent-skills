@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import pytest
 from conftest import write
 
 from deckstyle import cli, readme
@@ -49,7 +50,9 @@ def test_render_without_a_deck_tells_you_to_create_one(repo: Path) -> None:
 
 def test_render_says_to_set_output_dir_until_it_is_official(repo: Path) -> None:
     write(repo / "_quarto.yml", "project:\n  type: default\n")
+    write(repo / "docs/guide.qmd", "# 指南\n")
     text = readme.render(repo)
+    assert "`quarto render` 渲染" in text
     assert "先在 `_quarto.yml` 設 `output-dir: _output`" in text
 
 
@@ -180,3 +183,30 @@ def test_without_quarto_yml_the_section_asks_for_no_quarto(repo: Path, capsys) -
     capsys.readouterr()
     assert cli.main(["readme", str(repo), "--json"]) == 0
     assert json.loads(capsys.readouterr().out)["render_command"] is None
+
+
+def test_quarto_yml_without_documents_is_a_deck_only_repo(repo: Path) -> None:
+    """`_quarto.yml` 只供作者與輸出位置：不要求 Quarto，產出位置照 `output-dir` 寫專案根的 `_output/`。"""
+    write(repo / "_quarto.yml", "project:\n  output-dir: _output\nauthor:\n  - name: 作者甲\n")
+    write(repo / "deck/deck.yml", "output-file: talk\n")
+    assert cli.main(["readme", str(repo), "--write"]) == 0
+    text = (repo / "README.md").read_text(encoding="utf-8")
+    for absent in ("quarto render", "Quarto", "XeLaTeX", "_quarto.yml", "project.render", "各簡報目錄"):
+        assert absent not in text, absent
+    assert "```bash\nuv run deckstyle build deck --pdf\n```" in text
+    assert "產出在 `_output/`" in text
+    assert cli.main(["readme", str(repo), "--check"]) == 0
+
+
+@pytest.mark.parametrize(
+    "quarto",
+    [
+        "project:\n  type: book\nbook:\n  chapters: [index.md, ch1.md]\n",
+        "project:\n  type: default\nformat: pdf\n",
+    ],
+)
+def test_quarto_documents_written_in_md_still_count(repo: Path, quarto: str) -> None:
+    write(repo / "_quarto.yml", quarto)
+    write(repo / "index.md", "# 前言\n")
+    facts = readme.collect(repo)
+    assert facts.has_quarto and facts.render_command == "quarto render"
