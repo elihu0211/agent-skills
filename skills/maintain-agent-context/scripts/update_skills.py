@@ -278,6 +278,8 @@ def merge_flags(repo: Repo, tree: Path) -> list[str]:
     for r in rules:
         if r.get("type") == "pull_request":
             allowed &= set(r.get("parameters", {}).get("allowed_merge_methods") or allowed)
+        elif r.get("type") == "required_linear_history":
+            allowed.discard("merge")
     settings = gh_json(tree, "repo", "view", "--json", ",".join(key for _, key in MERGE_METHODS))
     return next(([f"--{m}"] for m, key in MERGE_METHODS if m in allowed and settings.get(key, True)), ["--squash"])
 
