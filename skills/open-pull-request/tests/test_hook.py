@@ -188,6 +188,13 @@ def test_default_branch_renamed_on_the_remote(on_trunk: Path, remote: str) -> No
     assert check(f"git push {remote} feat/x", on_trunk) is None
 
 
+@pytest.mark.parametrize("cmd", ["git commit -m x", "git push origin HEAD:trunk", "git push --all origin"])
+def test_denial_names_the_direct_push_setting(on_trunk: Path, cmd: str) -> None:
+    """repo 規定直接推主幹時，擋下的訊息要說怎麼放行，而且由使用者設定。"""
+    reason = check(cmd, on_trunk) or ""
+    assert "direct_push" in reason and "由使用者" in reason
+
+
 # ---- 指令指到別的目錄 -----------------------------------------------------------
 
 

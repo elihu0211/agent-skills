@@ -15,7 +15,7 @@ metadata:
 
 ## 先讀
 
-- 消費端 repo 的 `AGENTS.md`：commit 格式、分支命名、必要的 trailer、合併方式、要不要開 PR，都優先於本技能。它規定直接 push 就直接 push；接了 `hook.py` 的 repo 要由使用者在 `.agents/open-pull-request.json` 寫 `{"direct_push": true}`（或設 `PR_ALLOW_DIRECT_PUSH=1`），hook 不讀 `AGENTS.md`。
+- 消費端 repo 的 `AGENTS.md`：commit 格式、分支命名、必要的 trailer、合併方式、要不要開 PR，都優先於本技能。它規定直接 push 就直接 push。
 - `gh` 的行為細節（合併規定、auto-merge 等什麼、刪分支、已知失敗）見 [references/github.md](references/github.md)。
 - 要在各 agent harness 中攔截 `git add .`、`--no-verify` 或推上受保護分支，見 [references/integration.md](references/integration.md)。
 

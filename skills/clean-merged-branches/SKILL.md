@@ -33,7 +33,7 @@ metadata:
 3. 執行計畫。它在每一步前重查佔用，跳過稽核後 HEAD 或 tip 已移動的項目：
 
    ```bash
-   bash "$OUTDIR/plan.sh"
+   bash "<報表最後一行印出的 plan.sh 路徑>"
    ```
 
 4. 依輸出的 `OK`、`SKIP`、`FAIL` 回報刪了哪些、跳過哪些及理由。
@@ -43,7 +43,7 @@ metadata:
 - 只刪 `SAFE` 的分支，與停在這些分支上、沒有佔用訊號的 worktree。`NEEDS_HUMAN` 與 `SKIP` 都留著交給使用者，不改寫 `plan.sh` 讓它通過。
 - 不用 `git branch -D`、`git worktree remove --force`、`git push --delete` 繞過計畫；接了 hook 時它們會被擋下。
 - `git branch -d` 對 squash 合併的分支回報「未完全合併」是常態，不代表內容沒進主幹，也不是改用 `-D` 的理由。
-- 稽核與刪除分成兩次指令，中間隔著使用者的確認。
+- 稽核與刪除分成兩次指令，中間照步驟 2 列出並取得同意。
 - 要長期保留的 worktree，讓它停在保護分支或 detached HEAD，或把分支寫進 `PROTECTED_BRANCHES_RE`（整條取代預設，要連預設的名稱一起寫）。
 
 ## 設定

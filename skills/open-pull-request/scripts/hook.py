@@ -27,6 +27,7 @@ from _git_forge import git_aliases, protected_pattern  # noqa: E402
 from _shell_cmd import PUSH_VALUES, Command, commands, has_option, split_options  # noqa: E402
 
 CONFIG = Path(".agents/open-pull-request.json")
+_DIRECT_PUSH_HINT = f'repo 的規範本來就允許直接提交與推送時，由使用者在 `{CONFIG.as_posix()}` 寫 `{{"direct_push": true}}`。'
 
 # 值可以寫成下一個參數的選項；其餘選項不吃值（2026-12-22 以 git 2.56.1 的 `git commit -h`、`git add -h` 核對）
 _COMMIT_VALUES = {
@@ -140,7 +141,7 @@ def _check_push(args: list[str], current: str | None, repo: Path) -> str | None:
     refspecs = operands[1:]  # 第一個運算元是遠端
     # `:` 是 matching refspec：兩邊同名的分支全部推上去
     if has_option(opts, "--all", "--branches", "--mirror") or any(r.removeprefix("+") == ":" for r in refspecs):
-        return "禁止 `git push --all`／`--mirror`／`:`：會一併推上受保護分支，請只推功能分支並開 PR。"
+        return "禁止 `git push --all`／`--mirror`／`:`：會一併推上受保護分支，請只推功能分支並開 PR。" + _DIRECT_PUSH_HINT
     if refspecs:
         targets = [_push_destination(r, current) for r in refspecs]
     elif has_option(opts, "--tags"):
@@ -150,7 +151,7 @@ def _check_push(args: list[str], current: str | None, repo: Path) -> str | None:
         targets = [current, _git(repo, "for-each-ref", "--format=%(push:lstrip=3)", f"refs/heads/{current}")]
     for dst in targets:
         if dst and ("*" in dst or _is_protected(dst, repo)):
-            return f"禁止直接 push 到受保護分支 `{dst}`：請推功能分支並開 PR。"
+            return f"禁止直接 push 到受保護分支 `{dst}`：請推功能分支並開 PR。" + _DIRECT_PUSH_HINT
     return None
 
 
@@ -207,10 +208,7 @@ def _check_branch(c: Command, cmds: list[Command], repo: Path, project_root: Pat
     branch = _branch_at_commit(c, cmds) or current
     if not _is_protected(branch, repo):
         return None
-    return (
-        f"目前位於受保護分支 `{branch}`：請先 `git switch -c <type/desc>` 再提交，同一行時用 `&&` 串接。"
-        f"repo 的規範本來就允許直接提交時，由使用者在 `{CONFIG.as_posix()}` 設定 `direct_push: true`。"
-    )
+    return f"目前位於受保護分支 `{branch}`：請先 `git switch -c <type/desc>` 再提交，同一行時用 `&&` 串接。" + _DIRECT_PUSH_HINT
 
 
 def detect_violation(cmd: str, cwd: Path, project_root: Path) -> str | None:
