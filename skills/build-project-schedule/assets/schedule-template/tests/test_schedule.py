@@ -8,6 +8,7 @@ import openpyxl
 import pytest
 
 from schedulestyle import brand, markdown, xlsx
+from schedulestyle._brand_common import contrast_ratio
 from schedulestyle.cli import TEMPLATE, main
 from schedulestyle.spec import SpecError, load
 
@@ -121,6 +122,22 @@ def test_brand_without_semantic_colors_uses_same_palette_as_deck(spec, tmp_path)
     assert (loaded.ink, loaded.muted, loaded.primary, loaded.success) == ("#0F172A", "#334155", "#1D4ED8", "#166534")
     assert loaded.warning == "#0F172A"  # 寫了語義色就照寫的
     assert (loaded.panel, loaded.danger) == (brand.DEFAULTS["tertiary"], brand.DEFAULTS["danger"])  # 色票也沒有
+
+
+@pytest.mark.parametrize("semantic", ["", "  success: green\n  warning: amber\n  danger: rose\n"])
+def test_status_colors_without_text_variant_stay_readable(spec, tmp_path, semantic):
+    (tmp_path / "_brand.yml").write_text(
+        f'color:\n  palette: {{green: "#059669", amber: "#D97706", rose: "#E11D48"}}\n{semantic}', encoding="utf-8"
+    )
+    loaded = brand.load(spec)
+    for color in (loaded.success, loaded.warning, loaded.danger):
+        assert contrast_ratio(color, loaded.tint(color)) >= 4
+
+
+def test_brand_error_names_the_palette_entry(spec, tmp_path):
+    (tmp_path / "_brand.yml").write_text("color:\n  palette: {blue: royalblue}\n", encoding="utf-8")
+    with pytest.raises(ValueError, match=r"color\.palette\.blue "):
+        brand.load(spec)
 
 
 def test_reminders(spec):
