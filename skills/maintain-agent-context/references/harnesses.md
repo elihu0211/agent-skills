@@ -38,7 +38,7 @@
 
 | Harness | 專案 | 個人 | 來源 |
 |---------|------|------|------|
-| **Claude Code** | `.claude/skills/` | `~/.claude/skills/` | [Skills](https://code.claude.com/docs/en/skills) |
+| **Claude Code** | `.claude/skills/` | `~/.claude/skills/`；同名時個人優先於專案（2026-12-30 核對） | [Skills](https://code.claude.com/docs/en/skills) |
 | **Grok Build**（兩個介面） | `.agents/skills/`、`.cursor/skills/`、`.claude/skills/`；終端版另有 `.grok/skills/` | 家目錄的同名目錄 | 同上表的文件站與 `grok` 2.0.21 內附指南 |
 | **Antigravity** | `.agents/skills/` | `~/.agents/skills/`、`~/.gemini/config/skills/` | [Skills](https://antigravity.google/docs/skills) |
 | **Gemini CLI** | `.agents/skills/`、`.gemini/skills/`（同名時前者優先） | `~/.agents/skills/`、`~/.gemini/skills/` | [Skills](https://geminicli.com/docs/cli/skills/) |
