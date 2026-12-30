@@ -14,7 +14,7 @@ metadata:
 
 路徑給機器看，標題給人看。
 
-消費端 repo 的 `AGENTS.md` 與 `.agents/name-files.json` 自訂的規則與例外優先。Obsidian 知識庫的筆記檔名就是標題與連結，不套規則 1，在這個 JSON 設 `"ignore_globs": ["*.md", "*.canvas", "*.base"]`。
+消費端 repo 的 `AGENTS.md` 與 `.agents/name-files.json` 自訂的規則與例外優先。Obsidian 知識庫的筆記檔名就是標題與連結，不套規則 1，在這個 JSON 設 `"ignore_globs": ["*.md", "*.canvas", "*.base"]`；這些檔案會整個不查，規則 7 要自己看，知識庫在子目錄時樣式寫成 `<知識庫>/*.md`。
 
 ## 規則
 
