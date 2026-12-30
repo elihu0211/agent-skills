@@ -75,7 +75,7 @@ uv run <技能目錄>/scripts/check.py FILE_OR_DIR... [--mode auto|quarto|latex]
 | `--static-on-edit` | 編輯後只跑靜態規則（不啟動 TeX），完整的量測留給 `--stop` |
 | `--limit N` | 最多回饋幾個問題，預設 20 |
 | `--timeout SEC` | 整次檢查的秒數上限。預設照 `host-hook.json` 宣告的時限（提早幾秒收工，逾時以警告收場而不是被砍掉），直接執行時 540；給了只能再縮短 |
-| `-- …` | 之後的參數原樣交給 `check.py`（例如 `-- --mode latex --preamble tex/preamble.tex --max-width 16cm`）。接宿主時寫在 `.agents/dispatch-hooks.json` 的 `args`，相對路徑從專案根算；`plain` 模式從目前目錄算 |
+| `-- …` | 之後的參數原樣交給 `check.py`（例如 `-- --mode latex --preamble tex/preamble.tex`）。接宿主時寫在 `.agents/dispatch-hooks.json` 的 `args`，相對路徑從專案根算；`plain` 模式從目前目錄算 |
 
 ## 接到建置、pre-push 與 CI
 
