@@ -285,7 +285,7 @@ set -e
 python3 -X utf8 -c 'import json, sys; d = json.load(open(sys.argv[1], encoding="utf-8")); assert not d["ok"] and {"legacy-init", "mmdc-env"} <= {f["rule"] for f in d["findings"]}' "$TMP/nobrowser.json" \
   || { echo "FAIL: static issues should still be reported without a browser" >&2; exit 1; }
 [ "$rc_bad" -eq 1 ] && grep -q "legacy-init" "$TMP/nobrowser-hook.err" || { echo "FAIL: hook should still block static issues ($rc_bad)" >&2; exit 1; }
-[ "$rc_good" -eq 0 ] && grep -q "版面沒有量：mmdc 缺瀏覽器" "$TMP/nobrowser-hook.out" \
+[ "$rc_good" -eq 0 ] && grep -q "版面沒有量：mmdc 開不了瀏覽器" "$TMP/nobrowser-hook.out" \
   || { echo "FAIL: hook should pass and say the layout was not measured ($rc_good)" >&2; exit 1; }
 
 echo "draw-mermaid-diagrams tests passed"

@@ -58,7 +58,7 @@ def _check_paths(
         issues = check_docs(docs, pele_spec=check_pele, layout=check_layout, column_px=column_px)
     except dc.UsageError as e:
         return hr.emit_env(ctx, str(e))
-    unmeasured = "版面沒有量：mmdc 缺瀏覽器。" if any(i.rule == "mmdc-env" for i in issues) else ""
+    unmeasured = "版面沒有量：mmdc 開不了瀏覽器。" if any(i.rule == "mmdc-env" for i in issues) else ""
     # mmdc 跑不起來多半是環境問題，不能因此擋下每次編輯：只收它量出的版面結果
     issues = [i for i in issues if not i.rule.startswith("mmdc-")]
     if issues:
