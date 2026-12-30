@@ -36,14 +36,14 @@ metadata:
     "args": { "audit-obsidian-vault": ["--strict"] }
   }
   ```
-- **提交時與 CI 也檢查**：`--check` 不分宿主與事件，每個有編輯後或收尾檢查的技能跑一次，任一個沒過就非零結束。`--staged` 查暫存區（含刪除），`--all` 查全部檔案，`--only <技能>` 只跑一個：
+- **提交時與 CI 也檢查**：`--check` 不分宿主與事件，每個有編輯後或收尾檢查的技能跑一次，任一個沒過就非零結束；`skip` 只關其中一個事件的技能照樣檢查。`--staged` 查暫存區（含刪除），`--all` 查全部檔案，`--only <技能>` 只跑一個：
 
   ```bash
   uv run --quiet --no-project .agents/skills/dispatch-skill-hooks/scripts/hook.py --check --staged
   uv run --quiet --no-project .agents/skills/dispatch-skill-hooks/scripts/hook.py --check --all
   ```
 
-  用 pre-commit 框架時，下面一條就涵蓋上述檢查，各技能自己的 pre-commit 條目不必再接。只在寫入前檢查的技能（如 `name-files`），和編輯後不查、收尾才查的項目（如 `draw-layered-diagrams` 的 PNG 新鮮度）不在內，另接那個技能自己的腳本。
+  用 pre-commit 框架時，下面一條就涵蓋上述檢查，各技能自己的 pre-commit 條目不必再接。以下不在內，另接那個技能自己的腳本：只在寫入前檢查的技能（如 `name-files`）、編輯後不查而收尾才查的項目（如 `draw-layered-diagrams` 的 PNG 新鮮度）、vault 不在專案根的 `audit-obsidian-vault`。
 
   ```yaml
   repos:

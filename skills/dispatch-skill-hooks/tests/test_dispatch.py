@@ -464,6 +464,13 @@ def test_project_args_after_a_double_dash_leave_the_files_to_the_hook(project):
     assert all(line.endswith("-- --mode latex") for line in ran(project, "alpha"))
 
 
+def test_project_args_missing_the_double_dash_fail_the_check(project):
+    """放在 --files 後面的話會被當成檔名，打錯的參數就默默通過。"""
+    switches(project, args={"alpha": ["latex"]})
+    checked = call(project, "--check", "--only", "alpha", "--files", "a.yml")
+    assert checked.returncode == 1 and "unrecognized arguments: latex" in checked.stdout, checked.stdout + checked.stderr
+
+
 def test_args_for_a_missing_skill_are_reported_and_fail_the_check(project):
     switches(project, args={"gone": []})
     done = call(project, "--adapter", "claude", payload=edit(project, "a.yml"))
@@ -478,8 +485,8 @@ def test_check_runs_each_skill_once_with_its_edit_or_stop_args(project):
     switches(project, args={"alpha": ["--strict"]})
     done = call(project, "--check", "--files", "a.py")
     assert done.returncode == 0 and "✓ alpha" in done.stdout and "✓ beta" in done.stdout, done.stdout + done.stderr
-    assert ran(project, "alpha") == ["--adapter plain --files a.py --strict"]
-    assert ran(project, "beta") == ["--adapter plain --files a.py --strict"]
+    assert ran(project, "alpha") == ["--adapter plain --strict --files a.py"]
+    assert ran(project, "beta") == ["--adapter plain --strict --files a.py"]
 
 
 def test_check_fails_when_any_skill_fails(project):
@@ -498,8 +505,15 @@ def test_check_honours_switches_and_only(project):
     assert call(project, "--check", "--files", "a.yml", "--only", "nope").returncode == 2
 
 
+def test_check_keeps_the_edit_hook_when_only_that_event_is_skipped(project):
+    switches(project, skip=["alpha:post_tool"])
+    done = call(project, "--check", "--files", "a.yml", "--only", "alpha")
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert ran(project, "alpha") == ["--adapter plain --files a.yml"]
+
+
 def test_check_without_any_file_check_fails(project):
-    switches(project, skip=["alpha", "beta"])
+    switches(project, skip=["alpha", "beta:post_tool", "beta:stop"])
     assert call(project, "--check", "--files", "a.yml").returncode == 1
 
 
