@@ -37,103 +37,42 @@ from __future__ import annotations
 import argparse
 import json
 import os
-import secrets
-import shlex
 import shutil
 import subprocess
 import sys
-import tempfile
-import time
-import tomllib
 from collections.abc import Sequence
-from dataclasses import dataclass
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from _git_forge import RemoteBranch, branch_rules, default_branch, first_error, gh  # noqa: E402
-from _hook_runtime import utf8_stdio, uv  # noqa: E402
+from _hook_runtime import utf8_stdio  # noqa: E402
 from skill_layout import LOCK_FILE, SKILLS_DIR, locked_skills  # noqa: E402
+from skill_locks import relock, relock_here, skill_locks  # noqa: E402
+from update_pr import (  # noqa: E402
+    merge_pull_request,
+    merged_by_pull_request,
+    open_pull_request,
+    pull_request_url,
+    requires_pull_request,
+)
+from update_tree import (  # noqa: E402
+    COMMIT_MESSAGE,
+    CannotRun,
+    Repo,
+    add_worktree,
+    fork_point,
+    git,
+    is_landed,
+    names,
+    open_repo,
+    quoted,
+    remove_worktree,
+    status,
+    succeeds,
+    sync_primary,
+    update_worktrees,
+)
 
 UPDATE_COMMAND = ("npx", "--yes", "skills", "update", "--project", "--yes")
-#: 更新 worktree 靠分支前綴或目錄名 `<主工作目錄名><MARK>…` 認：目錄名由 worktrunk 決定時靠前者，
-#: detached 或改過分支名靠後者
-MARK = ".skills-update-"
-BRANCH_PREFIX = "chore/skills-update-"
-COMMIT_MESSAGE = "chore(skills): update shared skills"
-#: 預設分支出現這些規則類型時，直推一定被遠端擋下，只能經 PR
-PR_ONLY_RULES = frozenset({"pull_request", "required_status_checks", "merge_queue"})
-#: 等 PR 的檢查最久多久、多久查一次（秒）
-MERGE_TIMEOUT, MERGE_POLL = 30 * 60, 10
-#: PR 剛開時檢查可能還沒登記：一項都沒有時至少等這麼久，才當作這個 repo 沒有 CI
-CHECKS_GRACE = 30
-#: 合併方式依序挑第一個 repo 允許的
-MERGE_METHODS = (("squash", "squashMergeAllowed"), ("merge", "mergeCommitAllowed"), ("rebase", "rebaseMergeAllowed"))
-
-
-class CannotRun(Exception):
-    """前提不成立或 git 失敗（結束碼 2）。"""
-
-
-def git(cwd: Path, *args: str, check: bool = True, stdin: str | None = None, index: Path | None = None) -> str:
-    env = os.environ if index is None else {**os.environ, "GIT_INDEX_FILE": str(index)}
-    done = subprocess.run(
-        ["git", *args], cwd=cwd, env=env, input=stdin, capture_output=True, encoding="utf-8", errors="replace"
-    )
-    if check and done.returncode:
-        raise CannotRun(f"git {' '.join(args)}（{cwd}）：{done.stderr.strip()}")
-    return done.stdout
-
-
-def succeeds(cwd: Path, *args: str) -> bool:
-    return subprocess.run(["git", *args], cwd=cwd, capture_output=True).returncode == 0
-
-
-def names(cwd: Path, *args: str, index: Path | None = None) -> set[str]:
-    out = git(cwd, "diff", "--name-only", "--no-renames", "-z", *args, index=index)
-    return {p for p in out.split("\0") if p}
-
-
-def status(cwd: Path) -> list[tuple[str, str]]:
-    out = git(cwd, "status", "--porcelain", "--no-renames", "--untracked-files=all", "-z")
-    return [(row[:2], row[3:]) for row in out.split("\0") if row]
-
-
-@dataclass(frozen=True)
-class Repo:
-    primary: Path
-    #: 遠端的預設分支：給 git 用 `.ref`（完整 ref，不會被同名 tag 蓋過），顯示用 `str()`
-    target: RemoteBranch
-    #: 指定目錄相對於其工作樹根的位置（技能專案可能在子目錄）
-    subdir: Path
-
-
-def open_repo(root: Path) -> Repo:
-    """找出主工作目錄與遠端預設分支，並 fetch：不在舊基準上做任何事。"""
-    top = Path(git(root, "rev-parse", "--show-toplevel").strip())
-    primary = Path(git(root, "worktree", "list", "--porcelain").splitlines()[0].removeprefix("worktree "))
-    target = default_branch(primary, ask_remote=True)
-    if target is None:
-        raise CannotRun("查不到遠端的預設分支；沒有遠端就不會撞，直接跑 skills update")
-    git(primary, "fetch", "--quiet", target.remote, f"+refs/heads/{target.name}:{target.ref}")
-    return Repo(primary, target, root.resolve().relative_to(top.resolve()))
-
-
-def update_worktrees(repo: Repo) -> list[tuple[Path, str]]:
-    """（路徑, 分支名；detached 時為空字串）。"""
-    found: list[tuple[Path, str]] = []
-    blocks = git(repo.primary, "worktree", "list", "--porcelain").strip().split("\n\n")
-    for block in blocks[1:]:  # 第一個是主工作目錄：就算停在更新分支上也不是更新 worktree
-        fields = dict(line.partition(" ")[::2] for line in block.splitlines())
-        path = Path(fields.get("worktree", ""))
-        branch = fields.get("branch", "").removeprefix("refs/heads/")
-        if branch.startswith(BRANCH_PREFIX) or path.name.startswith(repo.primary.name + MARK):
-            found.append((path, branch))
-    return found
-
-
-def quoted(path: Path) -> str:
-    """貼進指令用的路徑。Windows 也寫正斜線：Git Bash、PowerShell、cmd 都認得。"""
-    return shlex.quote(path.as_posix())
 
 
 def forget_missing_trees(repo: Repo) -> None:
@@ -149,218 +88,6 @@ def forget_missing_trees(repo: Repo) -> None:
         print(f"更新 worktree 的目錄已經不在，清掉登記{f'（分支 {branch} 保留）' if branch else ''}：{tree}")
         if url := branch and pull_request_url(repo.primary, branch):
             print(f"  這個分支還有開著的 PR，不要了就關掉：{url}")
-
-
-def worktrunk() -> str | None:
-    """worktrunk 的執行檔；沒裝回 None。Windows 上 `wt` 是 Windows Terminal，worktrunk 叫 `git-wt`；
-    別的工具也用這兩個名字，看版本字串確認。"""
-    for name in ("git-wt",) if os.name == "nt" else ("wt", "git-wt"):
-        if program := shutil.which(name):
-            done = subprocess.run([program, "--version"], capture_output=True, encoding="utf-8", errors="replace")
-            if done.stdout.startswith("wt "):
-                return program
-    return None
-
-
-def add_worktree(repo: Repo, worktree_dir: Path | None) -> tuple[Path, str]:
-    """從遠端預設分支開更新 worktree，回傳（路徑, 分支名）。"""
-    if worktree_dir is None and (program := worktrunk()):
-        branch = BRANCH_PREFIX + secrets.token_hex(4)
-        done = subprocess.run(
-            [program, "-C", str(repo.primary), "switch", "--create", branch, "--base", repo.target.ref,
-             "--no-cd", "--no-hooks", "--format", "json"],
-            stdin=subprocess.DEVNULL, capture_output=True, encoding="utf-8", errors="replace",
-        )  # fmt: skip
-        if done.returncode:
-            raise CannotRun(f"worktrunk 建不了 worktree：{done.stderr.strip()}")
-        return Path(json.loads(done.stdout)["path"]), branch
-    parent = worktree_dir or repo.primary.parent  # 和主工作目錄同層，相對路徑查找的結果一致
-    tree = Path(tempfile.mkdtemp(prefix=repo.primary.name + MARK, dir=parent))
-    branch = BRANCH_PREFIX + tree.name.rsplit("-", 1)[1]
-    git(repo.primary, "worktree", "add", "--quiet", "--no-track", "-b", branch, str(tree), repo.target.ref)
-    return tree, branch
-
-
-def fork_point(repo: Repo, tree: Path) -> str:
-    return git(tree, "merge-base", "HEAD", repo.target.ref).strip()
-
-
-def is_landed(repo: Repo, tree: Path) -> bool:
-    """更新改過的檔案，是否在遠端預設分支的某個 commit 上一模一樣（直推、squash、rebase 都認得）。"""
-    base = fork_point(repo, tree)
-    changed = names(tree, base, "HEAD")
-    if not changed:
-        return True
-    later = git(tree, "rev-list", f"{base}..{repo.target.ref}").split()
-    return any(not changed & names(tree, "HEAD", commit) for commit in later)
-
-
-def differing(cwd: Path, target: str, paths: set[str]) -> set[str]:
-    """工作目錄內容和 target 不同的路徑。借暫存 index 讓 git 自己比（含未追蹤、刪除、連結、檔案模式）。"""
-    index = Path(git(cwd, "rev-parse", "--path-format=absolute", "--git-path", "index").strip())
-    with tempfile.TemporaryDirectory() as tmp:
-        scratch = Path(tmp) / "index"
-        shutil.copy2(index, scratch)  # 保留 mtime，git 的 racy 判斷才有效
-        git(cwd, "update-index", "--add", "--remove", "-z", "--stdin", stdin="\0".join(paths) + "\0", index=scratch)
-        return paths & names(cwd, "--cached", target, index=scratch)
-
-
-def sync_primary(repo: Repo) -> list[str]:
-    """主工作目錄快轉到遠端；擋路的本機改動只有和遠端內容相同的才丟掉。回傳要人處理的事。"""
-    primary, target = repo.primary, repo.target
-    if git(primary, "rev-parse", "--is-bare-repository").strip() == "true":
-        return []
-    current = git(primary, "branch", "--show-current").strip()
-    if current != target.name:
-        print(f"主工作目錄在 {current or 'detached HEAD'}，不是 {target.name}，沒有動它")
-        return []
-    if not succeeds(primary, "merge-base", "--is-ancestor", "HEAD", target.ref):
-        print(f"主工作目錄有 {target} 沒有的 commit，沒有動它")
-        return []
-
-    incoming = names(primary, "HEAD", target.ref)
-    blocking = [(state, path) for state, path in status(primary) if path in incoming]
-    if blocking:
-        if differ := differing(primary, target.ref, {path for _, path in blocking}):
-            listing = "\n".join(f"  {p}" for p in sorted(differ))
-            return [f"主工作目錄這些改動和 {target} 不同，沒有快轉、也沒有動任何檔案：\n{listing}"]
-        if tracked := [path for state, path in blocking if state != "??"]:
-            spec = "\0".join(tracked) + "\0"
-            git(primary, "--literal-pathspecs", "restore", "--source=HEAD", "--staged", "--worktree",
-                "--pathspec-from-file=-", "--pathspec-file-nul", stdin=spec)  # fmt: skip
-        for state, path in blocking:
-            if state == "??":
-                (primary / path).unlink()
-    git(primary, "merge", "--quiet", "--ff-only", target.ref)
-    print(f"主工作目錄已在 {git(primary, 'log', '-1', '--format=%h %s').strip()}")
-    return []
-
-
-def remove_worktree(repo: Repo, tree: Path, branch: str, *, force: bool = False) -> bool:
-    if not succeeds(repo.primary, "worktree", "remove", *(["--force"] if force else []), str(tree)):
-        return False
-    if branch.startswith(BRANCH_PREFIX):  # 內容已確認併入（或是本腳本剛建的空分支）；squash 併入時 -d 會拒絕
-        git(repo.primary, "branch", "--quiet", "-D", branch)
-    return True
-
-
-def requires_pull_request(repo: Repo, tree: Path) -> bool:
-    """遠端規則是否只接受 PR。查不到（沒有 gh、沒登入、不是 GitHub、方案不開放規則 API）算否，交給推送本身的結果。"""
-    return bool(PR_ONLY_RULES & {rule.get("type") for rule in branch_rules(tree, repo.target.name) or []})
-
-
-def pull_request_url(tree: Path, branch: str) -> str:
-    """更新分支上還開著的 PR 網址；沒有或查不到回空字串。"""
-    done = gh(tree, "pr", "list", "--head", branch, "--state", "open", "--json", "url", "--jq", ".[0].url // empty")
-    return done.stdout.strip() if done.returncode == 0 else ""
-
-
-def merged_by_pull_request(tree: Path, branch: str) -> bool:
-    """目前的 head 是否已由 PR 併入。併入時目標分支動過同一個檔案，is_landed 的內容比對會認不出來。"""
-    done = gh(tree, "pr", "list", "--head", branch, "--state", "merged", "--json", "headRefOid", "--jq", ".[].headRefOid")
-    return done.returncode == 0 and git(tree, "rev-parse", "HEAD").strip() in done.stdout.split()
-
-
-def gh_json(tree: Path, *args: str) -> dict:
-    """`gh … --json` 的物件；查詢失敗回空字典。"""
-    done = gh(tree, *args)
-    try:
-        data = json.loads(done.stdout) if done.returncode == 0 else {}
-    except ValueError:
-        return {}
-    return data if isinstance(data, dict) else {}
-
-
-def merge_flags(repo: Repo, tree: Path) -> list[str]:
-    rules = branch_rules(tree, repo.target.name) or []
-    if any(r.get("type") == "merge_queue" for r in rules):
-        return []  # 合併方式由佇列決定
-    allowed = {method for method, _ in MERGE_METHODS}
-    for r in rules:
-        if r.get("type") == "pull_request":
-            allowed &= set(r.get("parameters", {}).get("allowed_merge_methods") or allowed)
-        elif r.get("type") == "required_linear_history":
-            allowed.discard("merge")
-    settings = gh_json(tree, "repo", "view", "--json", ",".join(key for _, key in MERGE_METHODS))
-    return next(([f"--{m}"] for m, key in MERGE_METHODS if m in allowed and settings.get(key, True)), ["--squash"])
-
-
-def check_results(rollup: list[dict]) -> tuple[list[str], int]:
-    """（沒過的檢查名稱, 還在跑的項數）。同名的檢查重跑過就只看最新一次。"""
-    latest = {
-        (c.get("workflowName"), c.get("name") or c.get("context")): c
-        for c in sorted(rollup, key=lambda c: c.get("startedAt") or "")
-    }
-    failed: list[str] = []
-    pending = 0
-    for (_, name), check in latest.items():
-        # CheckRun 看 status／conclusion，舊式 commit status 只有 state
-        running = check.get("status", "COMPLETED") != "COMPLETED" or check.get("state") in ("PENDING", "EXPECTED")
-        if running:
-            pending += 1
-        elif (check.get("conclusion") or check.get("state")) not in ("SUCCESS", "SKIPPED", "NEUTRAL"):
-            failed.append(str(name))
-    return sorted(failed), pending
-
-
-def merge_pull_request(repo: Repo, tree: Path, url: str) -> str | None:
-    """等 PR 的檢查全過後併入。回傳 None 表示已併入並抓回目標分支；否則是停下來的原因。"""
-    head = git(tree, "rev-parse", "HEAD").strip()
-    fields = "state,isDraft,headRefOid,mergeStateStatus,reviewDecision,statusCheckRollup"
-    print(f"等 PR 的檢查通過後併入（Ctrl-C 中止，下次再接著做）：{url}")
-    started, requested, shown = time.monotonic(), False, 0
-    while True:
-        if not (pr := gh_json(tree, "pr", "view", url, "--json", fields)):
-            return "查不到 PR 的狀態"
-        if pr["headRefOid"] != head:
-            return "PR 上的 commit 和這份更新不同"
-        if pr["state"] == "MERGED":
-            break
-        rollup = pr.get("statusCheckRollup") or []
-        failed, pending = check_results(rollup)
-        elapsed = time.monotonic() - started
-        if pr["state"] != "OPEN":
-            return "PR 已關閉"
-        if pr.get("isDraft"):
-            return "PR 是 draft"
-        if failed:
-            return f"檢查沒過：{'、'.join(failed[:3])}"
-        if pr.get("reviewDecision") in ("REVIEW_REQUIRED", "CHANGES_REQUESTED"):
-            return "PR 要 review 通過"
-        if pr.get("mergeStateStatus") in ("DIRTY", "BEHIND"):
-            return f"更新分支和 {repo.target} 衝突或落後"
-        ready = pr.get("mergeStateStatus") in ("CLEAN", "HAS_HOOKS", "UNSTABLE") and not pending
-        if ready and not requested and (rollup or elapsed >= CHECKS_GRACE):
-            done = gh(tree, "pr", "merge", url, *merge_flags(repo, tree), "--match-head-commit", head)
-            if done.returncode:
-                return first_error(done)
-            requested = True
-            continue
-        if elapsed >= MERGE_TIMEOUT:
-            return f"等了 {int(elapsed // 60)} 分鐘還不能併入"
-        if pending and pending != shown:
-            print(f"  檢查中，剩 {pending} 項")
-            shown = pending
-        time.sleep(MERGE_POLL)
-    git(repo.primary, "fetch", "--quiet", repo.target.remote, f"+refs/heads/{repo.target.name}:{repo.target.ref}")
-    print(f"PR 已併入 {repo.target}：{url}")
-    return None
-
-
-def open_pull_request(repo: Repo, tree: Path, branch: str, stat: str) -> str | None:
-    """推上更新分支並開 PR，回傳網址；失敗回 None（原因已印出）。不下 auto-merge。"""
-    if not shutil.which("gh"):
-        print("開 PR 需要 gh：安裝並 gh auth login，或改用下面的手動指令", file=sys.stderr)
-        return None
-    # 不接管輸出：pre-push 可能跑數分鐘，也可能要人看失敗原因
-    if subprocess.run(["git", "push", "--set-upstream", repo.target.remote, branch], cwd=tree).returncode:
-        return None
-    body = f"更新專案技能（`npx skills update --project`）。\n\n```\n{stat}\n```\n"
-    done = gh(tree, "pr", "create", "--base", repo.target.name, "--head", branch, "--title", COMMIT_MESSAGE, "--body", body)
-    if done.returncode:
-        print(first_error(done), file=sys.stderr)
-        return None
-    return done.stdout.strip().splitlines()[-1]
 
 
 def discard_commands(tree: Path, branch: str) -> str:
@@ -524,55 +251,6 @@ def report(problems: list[str]) -> int:
     for p in problems:
         print(p, file=sys.stderr)
     return 1 if problems else 0
-
-
-def skill_locks(tree: Path, subdir: Path) -> list[Path]:
-    """以 path 依賴引用到技能目錄（含經連結指進去）的 uv.lock。"""
-    skills = (tree / subdir / SKILLS_DIR).resolve()
-    found: list[Path] = []
-    for name in git(tree, "ls-files", "-z", "--", ":(glob)**/uv.lock").split("\0"):
-        if not name:
-            continue
-        lock = tree / name
-        try:
-            packages = tomllib.loads(lock.read_text(encoding="utf-8")).get("package", [])
-        except (OSError, ValueError):
-            continue
-        sources = (package.get("source", {}) for package in packages)
-        paths = (source.get("editable") or source.get("directory") for source in sources)
-        if any(path and (lock.parent / path).resolve().is_relative_to(skills) for path in paths):
-            found.append(lock)
-    return found
-
-
-def uv_lock(lock: Path, *options: str, quiet: bool = False) -> int:
-    command = [uv(), "lock", "--project", str(lock.parent), *options]
-    return subprocess.run(command, stdin=subprocess.DEVNULL, capture_output=quiet).returncode
-
-
-def stale_locks(tree: Path, subdir: Path) -> list[Path]:
-    return [lock for lock in skill_locks(tree, subdir) if uv_lock(lock, "--check", quiet=True)]
-
-
-def relock(tree: Path, subdir: Path) -> int:
-    """讓過期的技能衍生鎖定檔跟上；回傳第一個失敗的 uv 結束碼。"""
-    for lock in stale_locks(tree, subdir):
-        print(f"技能的相依變了，重新鎖定：{lock.relative_to(tree).as_posix()}")
-        if code := uv_lock(lock):
-            return code
-    return 0
-
-
-def relock_here(root: Path, check: bool) -> int:
-    """目前這個 checkout 的重鎖：給自己跑 skills update 的腳本與 CI；check 只列出、不改檔。"""
-    tree = Path(git(root, "rev-parse", "--show-toplevel").strip()).resolve()
-    subdir = root.relative_to(tree)
-    if not check:
-        return 1 if relock(tree, subdir) else 0
-    stale = stale_locks(tree, subdir)
-    for lock in stale:
-        print(lock.relative_to(tree).as_posix())
-    return 1 if stale else 0
 
 
 def run_update(program: str, command: Sequence[str], tree: Path, subdir: Path) -> int:
