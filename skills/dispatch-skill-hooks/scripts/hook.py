@@ -11,7 +11,7 @@
     hook.py --adapter claude --host claude --event post_tool
     hook.py --adapter plain --files a.qmd b.yml          # 對這些檔案跑編輯類檢查
 
-全量檢查（git hook 與 CI 呼叫）：不分事件，每個有檔案檢查的技能跑一次，任一個沒過就非零結束；一次查很多檔案，時限給到上限。
+全量檢查（git hook 與 CI 呼叫）：不分事件，每個有編輯後或收尾檢查的技能跑一次，任一個沒過就非零結束；一次查很多檔案，時限給到上限。
 
     hook.py --check --all                                # 追蹤與未追蹤（未忽略）的全部檔案
     hook.py --check --staged [--only 技能]               # git 暫存區（含刪除）
@@ -137,7 +137,7 @@ def declared() -> tuple[list[Hook], list[str]]:
                 raise ValueError("沒有 scripts/hook.py")
             found += hooks
         except (OSError, ValueError) as e:
-            broken.append(f"{skill}/host-hook.json 用不了：{e}。更新這個技能（npx skills update {skill}）")
+            broken.append(f"{skill}/host-hook.json 用不了：{e}。更新這個技能；專案技能不要在主工作目錄直接跑 skills update")
     return found, broken
 
 
