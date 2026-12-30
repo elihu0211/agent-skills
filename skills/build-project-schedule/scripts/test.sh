@@ -24,7 +24,6 @@ skill=$PWD
 uvx ruff check --line-length 120 scripts/hook.py
 uvx ruff format --check --line-length 120 scripts/hook.py
 hp="$tmp/plan"
-git -C "$hp" init -q
 hook() { # $1：hook 參數；stdin：hook JSON；回傳結束碼存在 rc
   rc=0
   # shellcheck disable=SC2086
@@ -34,6 +33,10 @@ payload() { printf '{"hook_event_name":"PostToolUse","tool_name":"Edit","tool_in
 expect() { # $1：預期結束碼；$2：情境
   [ "$rc" -eq "$1" ] || { echo "FAIL: $2（結束碼 $rc）：$(cat "$tmp/hook.out" "$tmp/hook.err")" >&2; exit 1; }
 }
+
+hook --stop <<< "{}"
+grep -q "無法執行 git status" "$tmp/hook.out" || { echo "FAIL: 不在 git 裡時收尾應說明略過" >&2; exit 1; }
+git -C "$hp" init -q
 
 hook "" <<< "$(payload "$hp/schedule.yml")"
 expect 0 "規格正確應通過"

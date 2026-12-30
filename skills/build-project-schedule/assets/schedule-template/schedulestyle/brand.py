@@ -7,7 +7,14 @@ from pathlib import Path
 
 import yaml
 
-from schedulestyle._brand_common import find_brand, mix_srgb, normalize_hex, parse_font_stack, split_latin_cjk
+from schedulestyle._brand_common import (
+    derive_text_color,
+    find_brand,
+    mix_srgb,
+    normalize_hex,
+    parse_font_stack,
+    split_latin_cjk,
+)
 
 DEFAULTS = {
     "foreground": "#1E293B",
@@ -18,6 +25,17 @@ DEFAULTS = {
     "warning": "#B45309",
     "danger": "#BE123C",
 }
+# 品牌檔沒寫語義色時改取的色票，與簡報引擎同一套；色票也沒有才用 DEFAULTS
+PALETTE_NAMES = {
+    "foreground": "ink",
+    "secondary": "slate",
+    "tertiary": "slate-lite",
+    "primary": "blue",
+    "success": "green",
+    "warning": "amber",
+    "danger": "rose",
+}
+STATUS = ("success", "warning", "danger")
 FONT = "Microsoft JhengHei"
 
 
@@ -36,7 +54,8 @@ class Brand:
     def rule(self) -> str:
         return mix_srgb(self.muted, "#FFFFFF", 0.3)
 
-    def tint(self, color: str) -> str:
+    @staticmethod
+    def tint(color: str) -> str:
         return mix_srgb(color, "#FFFFFF", 0.16)
 
     def streams(self, count: int) -> list[str]:
@@ -52,12 +71,17 @@ def load(spec: Path) -> Brand:
         color = data.get("color") or {}
         palette = color.get("palette") or {}
         for key in DEFAULTS:
-            value = color.get(key)
-            if value is None:
-                continue
-            # 狀態字要在淺底上讀得清楚：調色盤有 `<名稱>-text` 就用它
-            value = palette.get(f"{value}-text", palette.get(value, value))
-            colors[key] = normalize_hex(value, f"{path.name} color.{key}")
+            name = color.get(key)
+            if name is None:
+                name = PALETTE_NAMES[key]
+                if name not in palette:
+                    continue
+            source = next((n for n in (f"{name}-text", name) if n in palette), None)
+            where = f"color.palette.{source}" if source else f"color.{key}"
+            colors[key] = normalize_hex(palette.get(source, name), f"{path.name} {where}")
+            # 狀態字要在自己的淡底上讀得清楚：色票沒寫 `<名稱>-text` 就照簡報引擎的做法往內文色加深
+            if key in STATUS and source != f"{name}-text":
+                colors[key] = derive_text_color(colors[key], Brand.tint(colors[key]), colors["foreground"])
         _, cjk = split_latin_cjk(parse_font_stack((data.get("typography") or {}).get("base")))
         font = cjk or font
     return Brand(

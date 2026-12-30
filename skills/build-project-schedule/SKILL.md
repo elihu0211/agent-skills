@@ -19,7 +19,7 @@ metadata:
 | :--- | :--- | :--- |
 | 製作 | 流程第 1 步 | 建置通過並看過的 Excel |
 | 每週更新 | 流程第 4 步 | 更新後的規格與產物，另列出提醒 |
-| 換成統一模板 | 讀出舊檔內容寫成規格，再從第 3 步 | 同製作，並逐項比對舊檔沒有漏 |
+| 換成統一模板 | 流程第 1 步；第 3 步的內容取自舊檔 | 同製作，並逐項比對舊檔沒有漏 |
 | 審查 | `validate` 與目視 | 逐條列出問題與改法；使用者沒要求就不改檔 |
 
 ## 流程
@@ -40,8 +40,4 @@ metadata:
 
 ## 接上 hook
 
-每個 repo 一次，使用者同意後才裝，接線由 `dispatch-skill-hooks` 技能負責。裝好後改規格會立刻驗證；收尾時跑 `build --check`，產物過期或被直接改過就擋下。提交前與 CI 可直接呼叫 `scripts/hook.py --adapter plain --files <規格…>`。
-
-1. 預覽：`uv run .agents/skills/dispatch-skill-hooks/scripts/hook.py --install --dry-run`。
-2. 說明會改哪些檔案並徵求同意。
-3. 去掉 `--dry-run` 執行，用 `--status` 確認沒有「還沒接」。沒有同意就不安裝，也不手改設定檔。
+每個 repo 一次：先把 `dispatch-skill-hooks` 技能裝進專案，照它的流程接線，先 `--install --dry-run` 列出會改的檔案，使用者同意才寫入。徵求同意時說明：之後改規格會立刻驗證；收尾時跑 `build --check`，產物過期或被直接改過就擋下。提交前與 CI 可直接呼叫 `scripts/hook.py --adapter plain --files <規格…>`。
