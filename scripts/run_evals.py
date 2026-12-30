@@ -52,7 +52,6 @@ def _stage_skills(tmp_dir: Path) -> None:
     受測技能不進 git：情境描述的是專案自己的檔案，混進幾百個技能檔，agent 為了認識專案
     就會去讀它們，被記成載入。
     """
-    subprocess.run(["git", "init", "-q", "-b", "main", str(tmp_dir)], check=True)
     agents_skills = tmp_dir / ".agents" / "skills"
     tracked = subprocess.run(
         ["git", "-C", str(ROOT), "ls-files", "-z", "skills"], capture_output=True, encoding="utf-8", check=True
@@ -74,7 +73,9 @@ def _stage_skills(tmp_dir: Path) -> None:
         except OSError:
             shutil.copytree(item, link)
     ignored = "".join(f"/{base}/skills/{item.name}\n" for item in agents_skills.iterdir() for base in (".agents", ".claude"))
-    (tmp_dir / ".git" / "info" / "exclude").write_text(ignored, encoding="utf-8")
+    exclude = tmp_dir / ".git" / "info" / "exclude"  # 之後 build() 的 git init 會保留既有的這個檔
+    exclude.parent.mkdir(parents=True)
+    exclude.write_text(ignored, encoding="utf-8")
 
 
 def _extract_skills_from_text(text: str) -> set[str]:
