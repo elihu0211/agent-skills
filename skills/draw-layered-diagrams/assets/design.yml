@@ -24,7 +24,9 @@ footer:
   tail: 100           # 最後一層的底到畫布下緣
   tail_empty: 40      # 沒有結論列時
 
-# 估字寬（em）：全形字一字寬，其餘依字元類別折算。取常見無襯線字型裡偏寬的比例，寧可多報溢出
+# 估字寬（em）：全形字一字寬，其餘依字元類別折算。取常見無襯線字型裡偏寬的比例，寧可多報溢出。
+# 仍是近似值：2026-12-02 以 Chrome 量兩組圖（各四張）的每一行字，Source Sans 3＋Noto Sans CJK TC 最多比估寬寬 6%
+# （都是大標題，字距不算進估寬），只用 Noto Sans CJK TC 約 17%，改用蘋方約 19%；最寬的都是粗體大寫縮寫（如 WMS）
 glyph:
   upper: 0.66
   upper_bold: 0.70
@@ -59,7 +61,9 @@ color:
   fill: 0.5           # 層帶底色：面板色再混白
   edge: 0.5           # 沒指定顏色的連線：ink 與 slate 各半
   mute: 0.72          # 品牌沒有 slate-mute 時的說明字：slate 混白
-  text_contrast: 4.5  # 層色文字對面板底色的最低對比（WCAG 2.2 成功準則 1.4.3，一般文字）
+  # 層色文字對面板底色的最低對比：WCAG 2.2 成功準則 1.4.3 的一般字級（https://www.w3.org/TR/WCAG22/#contrast-minimum，
+  # 2026-12-09 以 https://www.w3.org/WAI/WCAG22/Understanding/contrast-minimum.html 收錄的準則原文核對）
+  text_contrast: 4.5
   text_step: 0.05     # 對比不夠時每次往 ink 混多少
 
 # ---------- 層帶模式 ----------

@@ -5,7 +5,7 @@
 
 browser:
   # 找的順序：環境變數（指定執行檔）→ PATH 上的這些名稱 → 下面各平台標準安裝位置的目錄裡的這些名稱。
-  # 環境變數用 CHROME_PATH：Google 的 chrome-launcher、Lighthouse 等工具共用的名稱，設一次各工具都認得
+  # 環境變數用 CHROME_PATH：Google 的 chrome-launcher、Lighthouse 等工具共用的名稱（兩者 README，2026-12-09 核對），設一次各工具都認得
   env: CHROME_PATH
   names:
     - google-chrome
@@ -34,7 +34,8 @@ browser:
       - ${ProgramFiles(x86)}/Google/Chrome/Application
       - ${LOCALAPPDATA}/Google/Chrome/Application
       - ${LOCALAPPDATA}/Chromium/Application
-      # Windows 10、11 預設內建 Edge：前面都沒有時通常還找得到它
+      # Windows 通常內建 Edge，前面都沒有時還找得到它。Windows 10 依
+      # https://support.microsoft.com/en-us/Edge/why-can-t-i-uninstall-microsoft-edge（2026-12-09 核對）；Windows 11 未查到官方明文
       - ${ProgramFiles(x86)}/Microsoft/Edge/Application
       - ${ProgramFiles}/Microsoft/Edge/Application
       - ${LOCALAPPDATA}/Microsoft/Edge/Application
