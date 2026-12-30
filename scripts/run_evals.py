@@ -9,6 +9,9 @@
 每次都在全新的暫時 git repo 裡執行，只放進版控裡的技能檔（與消費端安裝到的內容相同）。
 情境的 `setup`（檔案、分支、遠端、未提交的變更）先建好才開始，格式見 scripts/_eval_setup.py；建不出來那次算錯誤。
 claude 以 plan 模式並禁用 Bash、Edit、Write；codex 以 read-only 沙箱；gemini 與自訂指令沿用該 CLI 的預設。
+claude 只載入專案層設定、不連 MCP：同名技能由個人層蓋過專案層（https://code.claude.com/docs/en/skills，
+2026-12-30 核對），不隔離的話，量到的是家目錄裡已安裝的版本。其他 runner 沒有隔離，執行前先移開全域安裝的同名技能。
+結果確定就結束那次執行：應觸發情境載入預期技能、對照情境載入任何受測技能，所以「實際呼叫」只列到那一刻為止。
 除 claude 讀串流事件外，其餘 runner 以輸出中出現 `skills/<名稱>/SKILL.md` 判定載入，可能低估。
 
 單次執行逾時（超過 --timeout 秒）或出錯時，那一次另列在「錯誤/逾時」欄，不算進該情境的通過數，
@@ -18,7 +21,7 @@ claude 以 plan 模式並禁用 Bash、Edit、Write；codex 以 read-only 沙箱
 
 用法：
   uv run scripts/run_evals.py [--runner claude|gemini|codex|cmd] [--runs 3] [--model <名稱>] [--only <skill>]
-                              [--timeout 240]
+                              [--timeout 240] [--workers 6]
 """
 
 from __future__ import annotations
@@ -31,7 +34,9 @@ import shlex
 import shutil
 import subprocess
 import tempfile
+import threading
 from collections import Counter
+from collections.abc import Iterable
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -69,10 +74,11 @@ def _extract_skills_from_text(text: str) -> set[str]:
     return set(_SKILL_PATH_RE.findall(text))
 
 
-def _parse_claude_stream(out: str) -> set[str]:
+def _parse_claude_stream(lines: Iterable[str], stop_on: frozenset[str] = frozenset()) -> set[str]:
+    """逐行讀 stream-json 事件；載入 `stop_on` 裡任一技能就立刻回傳，不等對話結束。"""
     used: set[str] = set()
     finished = False
-    for line in out.splitlines():
+    for line in lines:
         try:
             ev = json.loads(line)
         except ValueError:
@@ -97,7 +103,32 @@ def _parse_claude_stream(out: str) -> set[str]:
                 parts = Path(str(inp.get("file_path", ""))).parts
                 if "skills" in parts and parts[-1] == "SKILL.md":
                     used.add(parts[-2])
+        if used & stop_on:
+            return used
     return used if finished else {"<error: claude 沒有回傳 result 事件>"}
+
+
+def _run_claude(cmd: list[str], cwd: Path, timeout: float, stop_on: frozenset[str]) -> set[str]:
+    proc = subprocess.Popen(
+        cmd, cwd=cwd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, encoding="utf-8", errors="replace"
+    )
+    timed_out = threading.Event()
+
+    def expire() -> None:
+        timed_out.set()
+        proc.kill()
+
+    timer = threading.Timer(timeout, expire)
+    timer.start()
+    try:
+        used = _parse_claude_stream(proc.stdout, stop_on)
+    finally:
+        timer.cancel()
+        proc.kill()
+        proc.stdout.close()
+        proc.wait()
+    # 判定已出來才到時限的不算逾時
+    return {"<timeout>"} if timed_out.is_set() and not used & stop_on else used
 
 
 def _build_runner_cmd(
@@ -124,6 +155,10 @@ def _build_runner_cmd(
             "NotebookEdit",
             "--max-turns",
             "6",
+            "--setting-sources",
+            "project",
+            "--strict-mcp-config",
+            "--no-session-persistence",
         ]
         if model:
             cmd.extend(["--model", model])
@@ -158,8 +193,12 @@ def run_once(
     runner_cmd: str | None = None,
     setup: dict | None = None,
     timeout: float = 240,
+    stop_on: frozenset[str] = frozenset(),
 ) -> set[str]:
-    """回傳這次對話裡被呼叫的技能名稱集合；逾時回傳 {"<timeout>"}，出錯回傳 {"<error: …>"}。"""
+    """回傳這次對話裡被呼叫的技能名稱集合；逾時回傳 {"<timeout>"}，出錯回傳 {"<error: …>"}。
+
+    `stop_on`：載入其中任一技能就算有結果、提早結束（只有 claude 逐事件回報，其他 runner 會跑完）。
+    """
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
         tmp_path = Path(tmp)
         _stage_skills(tmp_path)
@@ -170,14 +209,14 @@ def run_once(
 
         cmd = _build_runner_cmd(runner, query, model, runner_cmd, tmp_path)
         try:
+            if runner == "claude":
+                return _run_claude(cmd, tmp_path, timeout, stop_on)
             proc = subprocess.run(cmd, check=False, cwd=tmp, capture_output=True, encoding="utf-8", timeout=timeout)
         except FileNotFoundError:
             return {f"<error: 找不到 runner 指令 {cmd[0]}>"}
         except subprocess.TimeoutExpired:
             return {"<timeout>"}
 
-        if runner == "claude":
-            return _parse_claude_stream(proc.stdout)
         if proc.returncode != 0 and not proc.stdout.strip():
             err = (proc.stderr or "").strip()[:80] or f"exit {proc.returncode}"
             return {f"<error: {err}>"}
@@ -198,7 +237,10 @@ def main() -> None:
     ap.add_argument("--model", default=None, help="交給 runner 的模型名稱（預設用該 CLI 自己的預設）")
     ap.add_argument("--only", metavar="SKILL", help="只跑這個技能的情境（不跑對照組）")
     ap.add_argument("--timeout", type=float, default=240, help="單次執行的上限秒數，超過記為逾時、不計入分母（預設 240）")
+    ap.add_argument("--workers", type=int, default=6, help="同時執行幾個 runner（預設 6）")
     args = ap.parse_args()
+    if args.workers < 1:
+        ap.error("--workers 必須至少為 1")
     if args.runs < 1:
         ap.error("--runs 必須至少為 1")
     if args.timeout <= 0:
@@ -217,8 +259,9 @@ def main() -> None:
     if not jobs:
         ap.error(f"evals/ 裡沒有技能 {args.only} 的情境")
 
+    skill_names = frozenset(p.stem for p in eval_files())
     tasks = [(j, r) for j in jobs for r in range(args.runs)]
-    with ThreadPoolExecutor(max_workers=6) as pool:
+    with ThreadPoolExecutor(max_workers=args.workers) as pool:
         results = list(
             pool.map(
                 lambda t: (
@@ -230,6 +273,7 @@ def main() -> None:
                         runner_cmd=args.runner_cmd,
                         setup=t[0][4],
                         timeout=args.timeout,
+                        stop_on=skill_names if t[0][0] == "negative" else frozenset({t[0][1]}),
                     ),
                 ),
                 tasks,
@@ -243,7 +287,6 @@ def main() -> None:
             f"量測中止，{args.runner} 的 {len(results)} 次執行全部失敗：\n  " + "\n  ".join(sorted(set(failures)))
         )
 
-    skill_names = {p.stem for p in eval_files()}
     table: dict[tuple, list[bool]] = {}
     seen: dict[tuple, set[str]] = {}
     failed: dict[tuple, list[str]] = {}

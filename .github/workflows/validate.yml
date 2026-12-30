@@ -48,6 +48,8 @@ jobs:
           uvx ruff check --preview --select PLW1514 lib scripts skills
       - name: 共用模組單元測試
         run: uv run --isolated --with pytest pytest -q lib/tests
+      - name: 維護腳本單元測試
+        run: uv run --isolated --with pytest --with pyyaml pytest -q scripts/tests
       - name: 裝 pandoc
         # build-quarto-docs 檢查沒解析的 Markdown 要讀 pandoc 的 AST；runner 沒有附，缺了那些測試會略過
         run: sudo apt-get update -qq && sudo apt-get install -y -qq pandoc
@@ -134,6 +136,9 @@ jobs:
       - name: 共用模組單元測試
         if: ${{ !cancelled() }}
         run: uv run --isolated --with pytest pytest -q lib/tests
+      - name: 維護腳本單元測試
+        if: ${{ !cancelled() }}
+        run: uv run --isolated --with pytest --with pyyaml pytest -q scripts/tests
       - name: 簡報引擎單元測試
         if: ${{ !cancelled() }}
         shell: pwsh
