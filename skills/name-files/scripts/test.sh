@@ -103,9 +103,12 @@ python3 lint_names.py --root "$TMP/cfgbad" >/dev/null 2>"$TMP/err2"; RC2=$?
 echo '{"allow-names": []}' > "$TMP/cfgbad/.agents/name-files.json"
 python3 lint_names.py --root "$TMP/cfgbad" >/dev/null 2>"$TMP/err3"; RC3=$?
 set -e
-[ "$RC1" -eq 2 ] && grep -q "找不到路徑" "$TMP/err1"
-[ "$RC2" -eq 2 ] && grep -q "JSON 格式錯誤" "$TMP/err2"
-[ "$RC3" -eq 2 ] && grep -q "不認得的鍵 'allow-names'" "$TMP/err3"
+[ "$RC1" -eq 2 ]
+grep -q "找不到路徑" "$TMP/err1"
+[ "$RC2" -eq 2 ]
+grep -q "JSON 格式錯誤" "$TMP/err2"
+[ "$RC3" -eq 2 ]
+grep -q "不認得的鍵 'allow-names'" "$TMP/err3"
 
 # 5. hook.py --guard：新建違規檔案應攔截；修改已存在的歷史遺留檔案放行；壞輸入只提醒
 touch "$TMP/reports/Existing Bad.md"
@@ -205,6 +208,7 @@ echo '{"language_exts": ["graphqls"]}' > "$N/.agents/name-files.json"
 set +e
 python3 lint_names.py --root "$N" >/dev/null 2>"$TMP/err4"; RC4=$?
 set -e
-[ "$RC4" -eq 2 ] && grep -q "要以 . 開頭" "$TMP/err4"
+[ "$RC4" -eq 2 ]
+grep -q "要以 . 開頭" "$TMP/err4"
 
 echo "name-files test.sh OK"

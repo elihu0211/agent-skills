@@ -261,7 +261,8 @@ python3 -X utf8 -c 'import json, sys; d = json.load(open(sys.argv[1], encoding="
 
 # --limit 截斷文字輸出，--limit 0 顯示全部
 python3 "$SCRIPT" "$TMP/vault/bad_geo.canvas" --limit 1 >"$TMP/limit.out" || true
-[ "$(grep -c "bad_geo.canvas" "$TMP/limit.out")" -eq 1 ] && grep -q "另有 .* 筆（--limit 0 顯示全部）" "$TMP/limit.out"
+[ "$(grep -c "bad_geo.canvas" "$TMP/limit.out")" -eq 1 ]
+grep -q "另有 .* 筆（--limit 0 顯示全部）" "$TMP/limit.out"
 python3 "$SCRIPT" "$TMP/vault/bad_geo.canvas" --limit 0 >"$TMP/all.out" || true
 [ "$(grep -c "bad_geo.canvas" "$TMP/all.out")" -gt 1 ]
 
@@ -270,11 +271,12 @@ set +e
 python3 "$SCRIPT" "$TMP/nope.canvas" >/dev/null 2>"$TMP/missing.err"
 rc=$?
 set -e
-[ "$rc" -eq 2 ] && grep -q "找不到路徑" "$TMP/missing.err"
+[ "$rc" -eq 2 ]
+grep -q "找不到路徑" "$TMP/missing.err"
 
 cp "$TMP/vault/bad_geo.canvas" "$TMP/vault/.obsidian/ignored.canvas"
 python3 "$SCRIPT" "$TMP/vault" --limit 0 >"$TMP/walk.out" || true
-! grep -q "ignored.canvas" "$TMP/walk.out"
+if grep -q "ignored.canvas" "$TMP/walk.out"; then exit 1; fi
 
 # 5. 跨宿主 hook.py（Claude / plain）
 printf '{"tool_input":{"file_path":"%s"}}' "$TMP/vault/good.canvas" | python3 "$DIR/hook.py" --adapter claude | grep -q additionalContext
@@ -283,7 +285,8 @@ set +e
 printf '{"tool_input":{"file_path":"%s"}}' "$TMP/vault/bad_geo.canvas" | python3 "$DIR/hook.py" --adapter claude >/dev/null 2>"$TMP/hook.err"
 rc=$?
 set -e
-[ "$rc" -eq 2 ] && grep -q "node-overlap" "$TMP/hook.err"
+[ "$rc" -eq 2 ]
+grep -q "node-overlap" "$TMP/hook.err"
 # hook 收同樣的幾何覆寫
 cat >"$TMP/vault/tight.canvas" <<'EOF'
 {"nodes": [

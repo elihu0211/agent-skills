@@ -140,10 +140,14 @@ OUT_ENV=$(printf '{"cwd":"%s"}' "$TMP" | python3 hook.py --check --adapter claud
 echo '{"docs-dir": "docs"}' > "$TMP/.agents/structure-docs.json"
 python3 check_docs.py --root "$TMP" >/dev/null 2>"$TMP/err4"; RC4=$?
 set -e
-[ "$RC1" -eq 2 ] && grep -q "找不到文件目錄" "$TMP/err1"
-[ "$RC2" -eq 2 ] && grep -q "JSON 格式錯誤" "$TMP/err2"
-[ "$RC3" -eq 0 ] && grep -q systemMessage <<<"$OUT_ENV"
-[ "$RC4" -eq 2 ] && grep -q "不認得的鍵 'docs-dir'" "$TMP/err4"
+[ "$RC1" -eq 2 ]
+grep -q "找不到文件目錄" "$TMP/err1"
+[ "$RC2" -eq 2 ]
+grep -q "JSON 格式錯誤" "$TMP/err2"
+[ "$RC3" -eq 0 ]
+grep -q systemMessage <<<"$OUT_ENV"
+[ "$RC4" -eq 2 ]
+grep -q "不認得的鍵 'docs-dir'" "$TMP/err4"
 
 # 6. 刪除文件觸發 Stop hook、巢狀 ADR 子目錄、混合狀態線、外部索引斷鏈
 git -C "$TMP" checkout -- docs/adr/001-use-sqlite.md docs/README.md
@@ -168,14 +172,16 @@ printf '\nTampered.\n' >> "$TMP/docs/adr/2026/004-nested.md"
 set +e
 OUT_NESTED=$(python3 check_docs.py --root "$TMP" --json 2>/dev/null); RC_NESTED=$?
 set -e
-[ "$RC_NESTED" -eq 1 ] && grep -q '"accepted-adr-modified"' <<<"$OUT_NESTED"
+[ "$RC_NESTED" -eq 1 ]
+grep -q '"accepted-adr-modified"' <<<"$OUT_NESTED"
 git -C "$TMP" checkout -- docs/adr/2026/004-nested.md
 
 printf '\n狀態：規劃中\n' >> "$TMP/docs/adr/2026/004-nested.md"
 set +e
 OUT_MIX=$(python3 check_docs.py --root "$TMP" --json 2>/dev/null); RC_MIX=$?
 set -e
-[ "$RC_MIX" -eq 1 ] && grep -q '"accepted-adr-status-invalid"' <<<"$OUT_MIX"
+[ "$RC_MIX" -eq 1 ]
+grep -q '"accepted-adr-status-invalid"' <<<"$OUT_MIX"
 git -C "$TMP" checkout -- docs/adr/2026/004-nested.md
 
 # docs_dir 之外的索引檔斷鏈也要檢查
@@ -186,7 +192,9 @@ MD
 set +e
 OUT_EXTIDX=$(python3 check_docs.py --root "$TMP" --index INDEX.md --json 2>/dev/null); RC_EXT=$?
 set -e
-[ "$RC_EXT" -eq 1 ] && grep -q '"file": "INDEX.md"' <<<"$OUT_EXTIDX" && grep -q '"broken-link"' <<<"$OUT_EXTIDX"
+[ "$RC_EXT" -eq 1 ]
+grep -q '"file": "INDEX.md"' <<<"$OUT_EXTIDX"
+grep -q '"broken-link"' <<<"$OUT_EXTIDX"
 
 # 7. 段落式 `## Status`／`## 狀態`：改本文要擋、照規則改狀態放行；--base 抓已提交的改寫；root 在 repo 子目錄也比得到
 S="$TMP/s" && P="$S/pkg"
@@ -284,7 +292,8 @@ set +e
 files main.py docs/README.md; RC6=$?
 files docs/deleted.md; RC7=$?
 set -e
-[ "$RC6" -eq 1 ] && [ "$RC7" -eq 1 ]
+[ "$RC6" -eq 1 ]
+[ "$RC7" -eq 1 ]
 
 # 10. MADR 的 frontmatter：標成已取代時 date 一起更新要放行，本文與其他欄位改了照擋；`/` 開頭的連結從專案根算起
 M="$TMP/m"
@@ -323,7 +332,8 @@ echo '{"adr_statuses": {"approved": ["已核准"]}}' > "$M/.agents/structure-doc
 set +e
 python3 check_docs.py --root "$M" >/dev/null 2>"$TMP/err6"; RC8=$?
 set -e
-[ "$RC8" -eq 2 ] && grep -q "不認得 approved" "$TMP/err6"
+[ "$RC8" -eq 2 ]
+grep -q "不認得 approved" "$TMP/err6"
 
 # 12. 狀態行提到別的狀態：已取代、已棄用寫在哪裡都算，其餘以最先出現的為準
 LOCKED='accepted-adr-modified docs/decisions/0001-use-sqlite.md'
@@ -350,6 +360,7 @@ printf '# Docs\n\n[x](%s/a.md)\n' "$(printf 'a%.0s' {1..300})" > "$LONG/docs/REA
 set +e
 python3 check_docs.py --root "$LONG" --json > "$TMP/long.json"; RC9=$?
 set -e
-[ "$RC9" -eq 1 ] && grep -q '"broken-link"' "$TMP/long.json"
+[ "$RC9" -eq 1 ]
+grep -q '"broken-link"' "$TMP/long.json"
 
 echo "structure-docs test.sh OK"
