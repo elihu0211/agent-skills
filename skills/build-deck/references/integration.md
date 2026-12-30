@@ -22,30 +22,19 @@
 
 ## 編輯與收尾時
 
-接線交給 `dispatch-skill-hooks` 技能：裝進專案後，取得使用者同意再執行它的 `scripts/hook.py --install`，每個宿主的設定檔、事件名與輸出格式都由它處理。本技能要在哪些時機檢查，宣告在 [`../host-hook.json`](../host-hook.json)。徵求同意時一併說明 `facts` 函式會被執行（見上）。
+檢查的時機宣告在 [`../host-hook.json`](../host-hook.json)，接線見 [SKILL.md](../SKILL.md)〈接上 hook〉。
 
 整次檢查的上限照 `host-hook.json` 宣告的時限，hook 提早幾秒收工、自己回報逾時，不會被砍掉；直接執行（pre-commit、命令列）時是 240 秒。`--timeout` 只能再縮短。
 
 ## pre-commit 與 CI
 
-```yaml
-repos:
-  - repo: local
-    hooks:
-      - id: deckstyle
-        name: 簡報規格建置與版面檢查
-        entry: uv run --quiet .agents/skills/build-deck/scripts/hook.py --adapter plain --files
-        language: system
-        types: [yaml]
+提交時與 CI 用 `dispatch-skill-hooks` 的 `--check`；只裝本技能時直接呼叫：
+
+```bash
+uv run --quiet .agents/skills/build-deck/scripts/hook.py --adapter plain --files <檔案…>
 ```
 
-pre-commit 把這次涉及的 YAML 檔名接在 `--files` 後面，一次可能好幾份；hook 依內容挑出規格（檔名不必叫 `deck.yml`），逐份檢查後一起回報。結束碼：0 通過，1 有規格沒過（訊息點名是哪一份），2 執行環境有問題（找不到 uv、專案沒有 `uv.lock`、逾時）。CI 與命令列跑同一行，後面接規格路徑。
-
-全域安裝（技能只在家目錄）時，pre-commit 不經過 shell、不展開 `$HOME`，`entry` 改由 Python 展開家目錄：
-
-```yaml
-        entry: 'uv run --quiet --no-project --python ">=3.11" python -c "import os, runpy; runpy.run_path(os.path.expanduser(''~/.agents/skills/build-deck/scripts/hook.py''), run_name=''__main__'')" --adapter plain --files'
-```
+一次可以給好幾份 YAML，hook 依內容挑出規格（檔名不必叫 `deck.yml`），逐份檢查後一起回報。結束碼：0 通過，1 有規格沒過（訊息點名是哪一份），2 執行環境有問題（找不到 uv、專案沒有 `uv.lock`、逾時）。
 
 ## 交付檔有沒有過期
 

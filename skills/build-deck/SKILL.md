@@ -67,11 +67,7 @@ metadata:
 
 ## 接上 hook
 
-每個 repo 一次，使用者同意後才裝。接線由 `dispatch-skill-hooks` 技能負責，先和本技能一起裝進專案。
-
-1. 預覽：`uv run .agents/skills/dispatch-skill-hooks/scripts/hook.py --install --dry-run`，列出會寫入的設定檔。
-2. 徵求同意：說明會改哪些檔案，之後改規格與收尾時會自動建置；規格宣告了 `facts` 時，建置會執行專案的那個函式。
-3. 同意後去掉 `--dry-run` 執行，用 `--status` 確認沒有「還沒接」，再改一份規格確認有觸發。沒有同意就不安裝，也不手改這些檔案。
+先把 `dispatch-skill-hooks` 技能裝進專案，照它的流程接線：先 `--install --dry-run` 列出會改的檔案，使用者同意才寫入，也不手改這些檔案；寫入後用 `--status` 確認沒有「還沒接」。徵求同意時說明：之後改規格與收尾會自動建置，規格宣告了 `facts` 時會執行專案的那個函式。
 
 提交前與 CI 的檢查見 [integration.md](references/integration.md)。
 

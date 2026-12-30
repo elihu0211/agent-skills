@@ -118,7 +118,7 @@ PY
 hook "--adapter plain --files $hp/deck/deck.yml" <<<""
 [ "$rc" -eq 0 ] || { echo "FAIL: plain adapter 應通過（$rc）" >&2; exit 1; }
 
-# pre-commit 的接法（references/integration.md）：檔名接在 --files 後面，一次多份；壞的那份點名、結束碼 1
+# 直接呼叫的接法（references/integration.md）：檔名接在 --files 後面，一次多份；壞的那份點名、結束碼 1
 cp -R "$hp/deck" "$hp/other"
 mv "$hp/other/deck.yml" "$hp/other/talk.yml"
 retitle "$hp/other/talk.yml" "規則改由 load_data 供應"
