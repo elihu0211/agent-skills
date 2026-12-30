@@ -85,8 +85,7 @@ def check(spec: Path, root: Path, command: list[str], timeout: float) -> tuple[s
     return "env", message or f"schedulestyle 結束碼 {r.returncode}"
 
 
-def stop_targets(ctx: hr.HookContext) -> list[Path]:
-    changed = hr.git_changed_files(ctx.project_root) or []
+def stop_targets(ctx: hr.HookContext, changed: list[Path]) -> list[Path]:
     candidates = [p for p in changed if p.suffix.lower() in YAML_SUFFIXES]
     for folder in sorted({p.parent for p in changed if p.suffix.lower() in OUTPUT_SUFFIXES}):
         candidates += sorted(p for p in folder.glob("*") if p.suffix.lower() in YAML_SUFFIXES)
@@ -123,7 +122,10 @@ def main(argv: list[str] | None = None) -> int:
         return hr.emit_env(ctx, ctx.stdin_error)
     timeout = hr.budget(args.timeout, default=TIMEOUT)
     if ctx.event == "stop":
-        return run(ctx, stop_targets(ctx), ["build", "--check"], timeout)
+        changed = hr.git_changed_files(ctx.project_root)
+        if changed is None:
+            return hr.emit_env(ctx, "時程 hook 無法執行 git status，略過收尾檢查")
+        return run(ctx, stop_targets(ctx, changed), ["build", "--check"], timeout)
     specs = [p for p in ctx.files if is_project_spec(p, ctx.project_root)]
     command = ["build", "--check"] if ctx.adapter == "plain" else ["validate"]
     return run(ctx, specs, command, timeout)
