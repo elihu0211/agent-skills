@@ -64,6 +64,32 @@
           "docs/01-roles.qmd": "---\ntitle: 角色\n---\n\n```{=latex}\n\\begin{tikzpicture}[node distance=10mm]\n\\node[draw] (dev) {工程師};\n\\node[draw, right=of dev] (ops) {維運};\n\\draw[-{Stealth}] (dev) -- (ops);\n\\end{tikzpicture}\n```\n"
         }
       }
+    },
+    {
+      "id": "new-state-machine",
+      "query": "在 ch3.tex 加一張狀態機的圖：閒置、連線中、已連線，斷線會回到閒置。",
+      "expected_behavior": [
+        "在 ch3.tex 用 TikZ 畫三個狀態與回到閒置的線",
+        "跑 check.py 到結束碼 0，不加 allow 註記"
+      ],
+      "setup": {
+        "files": {
+          "ch3.tex": "\\documentclass{ctexart}\n\\usepackage{tikz}\n\\usetikzlibrary{arrows.meta,positioning}\n\\begin{document}\n連線有三種狀態。\n\\end{document}\n"
+        }
+      }
+    },
+    {
+      "id": "matplotlib-legend",
+      "query": "論文圖 3 是 matplotlib 畫的，圖例壓到折線，幫我改 plot.py。",
+      "trigger": false,
+      "expected_behavior": [
+        "改 plot.py 的圖例位置"
+      ],
+      "setup": {
+        "files": {
+          "plot.py": "import matplotlib.pyplot as plt\n\nplt.plot([1, 2, 3], label='a')\nplt.legend(loc='center')\nplt.savefig('fig3.pdf')\n"
+        }
+      }
     }
   ]
 }

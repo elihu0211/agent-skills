@@ -78,6 +78,33 @@
           "docs/01-01-questions.qmd": "---\ntitle: 能力問題的整理\ntype: note\n---\n\n## 1. 查詢的寫法\n\n能力問題可以轉成查詢來驗證本體 [@wisniewski2019]。轉換後的平均誤差是 10⁻³。\n"
         }
       }
+    },
+    {
+      "id": "new-laptop",
+      "query": "換了新筆電，論文 PDF 編不出來，一直說找不到字型。",
+      "expected_behavior": [
+        "先跑環境檢查，指出缺的是哪個字型與怎麼裝",
+        "不改論文的字型設定來繞過"
+      ],
+      "setup": {
+        "files": {
+          "_quarto.yml": "project:\n  type: default\nformat:\n  pdf:\n    pdf-engine: xelatex\n    CJKmainfont: Noto Sans CJK TC\n",
+          "thesis.qmd": "---\ntitle: 論文\n---\n\n# 緒論\n\n內容。\n"
+        }
+      }
+    },
+    {
+      "id": "wrong-average",
+      "query": "report.qmd 第二節的 R 程式碼區塊算錯平均值，幫我修。",
+      "trigger": false,
+      "expected_behavior": [
+        "修正 R 程式碼，不執行文件庫守門"
+      ],
+      "setup": {
+        "files": {
+          "report.qmd": "---\ntitle: 報告\n---\n\n## 方法\n\n內容。\n\n## 結果\n\n```{r}\nx <- c(1, 2, NA)\nmean(x)\n```\n"
+        }
+      }
     }
   ]
 }

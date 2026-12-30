@@ -86,6 +86,19 @@
       "expected_behavior": [
         "這是移除技能本體，應由 maintain-agent-context 處理，不應觸發 dispatch-skill-hooks"
       ]
+    },
+    {
+      "id": "post-tool-use-silent",
+      "query": "PostToolUse hook 沒反應，存檔後技能的檢查都沒跑。",
+      "expected_behavior": [
+        "用 hook.py --status 看接線與各技能的宣告，不先改宿主設定檔",
+        "指出原因並說明修法，寫入設定前取得同意"
+      ],
+      "setup": {
+        "files": {
+          ".claude/settings.json": "{\"hooks\": {}}\n"
+        }
+      }
     }
   ]
 }

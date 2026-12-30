@@ -71,6 +71,19 @@
           "docs/flow.md": "# 上傳量測值\n\n手機 App 每分鐘上傳一次量測值。\n"
         }
       }
+    },
+    {
+      "id": "editable-architecture",
+      "query": "幫我畫一張系統架構圖放進 README，之後要能直接改文字。",
+      "expected_behavior": [
+        "在 README.md 寫 Mermaid 程式碼區塊，不輸出圖檔",
+        "跑 lint 到結束碼 0"
+      ],
+      "setup": {
+        "files": {
+          "README.md": "# 訂單系統\n\n網頁前端呼叫 API，API 讀寫 PostgreSQL，並把事件送進佇列，由背景工作寄信。\n"
+        }
+      }
     }
   ]
 }
