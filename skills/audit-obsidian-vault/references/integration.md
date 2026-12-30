@@ -21,13 +21,7 @@ repos:
         entry: uv run --quiet --no-project .agents/skills/audit-obsidian-vault/scripts/audit.py . --strict --limit 20
         language: system
         pass_filenames: false
-        files: \.(md|base)$|\.obsidian-audit\.json$|\.agents/audit\.json$
+        always_run: true
 ```
 
-全域安裝（技能只在家目錄）時，pre-commit 不經過 shell、不展開 `$HOME`，`entry` 改由 Python 展開家目錄；這個寫法不讀腳本裡的相依宣告，所以要自己帶 `--with`：
-
-```yaml
-        entry: 'uv run --quiet --no-project --python ">=3.11" --with "pyyaml>=6" python -c "import os, runpy; runpy.run_path(os.path.expanduser(''~/.agents/skills/audit-obsidian-vault/scripts/audit.py''), run_name=''__main__'')" . --strict --limit 20'
-```
-
-`.base` 檔只有 `graph` 模式會檢查；`template` 模式下它的變更只會讓稽核重跑一次。結束碼 `1` 擋下提交，`2` 表示要先修環境或設定。
+結束碼 `1` 擋下提交，`2` 表示要先修環境或設定。
