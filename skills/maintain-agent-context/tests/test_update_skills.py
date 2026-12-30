@@ -367,12 +367,24 @@ def test_pr_merges_once_checks_pass(world: World) -> None:
     assert args.startswith(f"pr merge {PR_URL} --squash --match-head-commit ")
 
 
-def test_merge_method_follows_the_repo(world: World) -> None:
-    world.github("pull_request")
+@pytest.mark.parametrize(
+    ("rules", "settings", "method"),
+    [
+        (["pull_request"], {"squashMergeAllowed": False, "mergeCommitAllowed": True}, "merge"),
+        (
+            ["pull_request", "required_linear_history"],
+            {"squashMergeAllowed": False, "mergeCommitAllowed": True, "rebaseMergeAllowed": True},
+            "rebase",
+        ),
+    ],
+    ids=["squash 關閉", "線性歷史不收 merge commit"],
+)
+def test_merge_method_follows_the_repo(world: World, rules: list[str], settings: dict[str, bool], method: str) -> None:
+    world.github(*rules)
     world.pull_request()
-    write(world.gh / "repo", json.dumps({"squashMergeAllowed": False, "mergeCommitAllowed": True}))
+    write(world.gh / "repo", json.dumps(settings))
     assert world.start(answer="y") == 0
-    assert " --merge " in (world.gh / "merge-args").read_text(encoding="utf-8")
+    assert f" --{method} " in (world.gh / "merge-args").read_text(encoding="utf-8")
 
 
 def check(**fields: str) -> dict:
