@@ -164,15 +164,26 @@ def node_need_h(t: Theme, nd: Node, w: float, tier: Tier) -> float:
     return card_text_height(t, w, pad_x=t.box.node_pad_x, **text) + 2 * t.box.air
 
 
+def dot_fits(t: Theme, text: str) -> bool:
+    """`badges` 的一項放不放得進圓形：一個中文字或兩個半形字可以，兩個中文字太寬，改畫成膠囊。"""
+    return text_em(text) * t.type.label * (1 + t.lint.bold_extra) <= t.box.badge_d * 72
+
+
+def badge_drop(t: Theme, nd: Node) -> float:
+    """徽章伸進方框上緣的深度（英吋）：膠囊與圓形並用時取較深的；沒有徽章是 0。"""
+    text = str(nd.get("badge") or "")
+    pill = t.diagram.pill_h / 2 if len(text) > 2 else 0.0
+    dot = t.diagram.badge_inset + t.box.badge_d / 2 if nd.get("badges") or 0 < len(text) <= 2 else 0.0
+    return max(pill, dot)
+
+
 def node_min_h(t: Theme, nd: Node, w: float, tier: Tier, air: float) -> float:
     """節點壓到最矮的高度：上下各留 `air`；有徽章時上緣另讓出徽章，與 `pad_top_below_badge` 的放得下條件一致。"""
     if nd.get("shape") == "decision" or nd.get("shape") in SILHOUETTES or nd.get("fields"):
         return node_need_h(t, nd, w, tier)
     need = card_text_height(t, w, pad_x=t.box.node_pad_x, **node_text(nd, tier))
     h = need + 2 * air
-    b_str = str(nd["badge"]) if nd.get("badge") else ""
-    if nd.get("badges") or b_str:
-        drop = t.diagram.pill_h / 2 if len(b_str) > 2 else t.diagram.badge_inset + t.box.badge_d / 2
+    if drop := badge_drop(t, nd):
         h = max(h, need + drop + t.box.badge_clear + t.diagram.node_pad_y)
     return h
 
@@ -496,11 +507,12 @@ class _Plan:
 def _badge_rise(t: Theme, nd: Node) -> float:
     """徽章突出方框上緣的高度（英吋）：膠囊騎在框線上，圓形的圓心在框線附近；沒有徽章是 0。"""
     text = str(nd.get("badge") or "")
-    if len(text) > 2 or (text and nd.get("fields")):
-        return t.diagram.pill_h / 2
-    if not text and not nd.get("badges"):
-        return 0.0
-    return t.box.badge_d / 2 - (0.0 if nd.get("shape") == "decision" else t.diagram.badge_inset)
+    has_pill = len(text) > 2 or bool(text and nd.get("fields"))
+    items = [str(b[0] if isinstance(b, list) else b) for b in nd.get("badges") or ()]
+    pill = t.diagram.pill_h / 2 if has_pill or any(not dot_fits(t, b) for b in items) else 0.0
+    if not nd.get("badges") and (has_pill or not text):
+        return pill
+    return max(pill, t.box.badge_d / 2 - (0.0 if nd.get("shape") == "decision" else t.diagram.badge_inset))
 
 
 def _frame(t: Theme, kw: Mapping[str, Any]) -> tuple[float, float, float]:

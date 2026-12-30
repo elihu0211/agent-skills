@@ -55,9 +55,11 @@ from ._arch_layout import (
     DIAMOND_TEXT_W,
     SILHOUETTES,
     Tier,
+    badge_drop,
     band_label_w,
     cell_of,
     diamond_pad_x,
+    dot_fits,
     gate_h,
     header_lift,
     min_height,
@@ -133,7 +135,9 @@ def _draw_band(t: Theme, slide: Any, band: Mapping[str, Any], x: float, y: float
 
 
 def _draw_node(t: Theme, slide: Any, nd: Mapping[str, Any], box: Rect, tier: Tier, align: str) -> None:
-    """一個節點：卡片、圓形徽章列（`badges`）或單一徽章（`badge`：兩字以內圓形、三字以上膠囊）。"""
+    """一個節點：卡片、徽章列（`badges`）與單一徽章（`badge`：兩字以內圓形、三字以上膠囊）。
+
+    膠囊與徽章列並用時，膠囊在左上、徽章列靠右上；只有徽章列時從左上排起。"""
     nx, ny, nw, nh = box
     b_str = str(nd["badge"]) if nd.get("badge") else ""
     b_kind = nd.get("kind", "dark")
@@ -151,8 +155,7 @@ def _draw_node(t: Theme, slide: Any, nd: Mapping[str, Any], box: Rect, tier: Tie
             _draw_pill(t, slide, nx, ny, nw, b_str, b_kind)
         return
     pad_top = None
-    if dots or b_str:
-        drop = t.diagram.pill_h / 2 if len(b_str) > BADGE_DOT_CHARS else t.diagram.badge_inset + t.box.badge_d / 2
+    if drop := badge_drop(t, nd):
         pad_top = pad_top_below_badge(
             t, f"節點「{nd['title']}」", nw, nh, drop, t.box.node_pad_x, t.diagram.node_pad_y, **text
         )
@@ -164,7 +167,8 @@ def _draw_node(t: Theme, slide: Any, nd: Mapping[str, Any], box: Rect, tier: Tie
         "align": ALIGN[align],
     }
     card(t, slide, *box, nd.get("kind", "gray"), **look, **text)
-    _draw_dots(t, slide, dots, b_kind, nx + t.diagram.badge_inset, ny + t.diagram.badge_inset)
+    left = _dots_beside_pill(t, nd, box, dots) if dots and b_str else nx + t.diagram.badge_inset - t.box.badge_d / 2
+    _draw_dots(t, slide, dots, b_kind, left, ny, ny + t.diagram.badge_inset)
     if len(b_str) > BADGE_DOT_CHARS:
         _draw_pill(t, slide, nx, ny, nw, b_str, b_kind)
     elif b_str:
@@ -180,21 +184,49 @@ def _draw_node(t: Theme, slide: Any, nd: Mapping[str, Any], box: Rect, tier: Tie
         )
 
 
+def _dots_beside_pill(t: Theme, nd: Mapping[str, Any], box: Rect, dots: Sequence[tuple[str, str | None]]) -> float:
+    """徽章列和膠囊並用時徽章列左緣的 x：整列靠方框右緣，內縮與膠囊離左緣相同；碰到膠囊就停在建置時。"""
+    nx, ny, nw, _ = box
+    pill_x, _, pill_width, _ = _pill_box(t, nx, ny, nw, str(nd["badge"]))
+    gap = t.diagram.badge_row_gap
+    left = nx + nw - (pill_x - nx) - sum(_dot_w(t, text) for text, _ in dots) - (len(dots) - 1) * gap
+    if left < pill_x + pill_width + gap - 1e-6:
+        raise SpecError(
+            f"節點「{nd['title']}」的上緣排不下徽章「{nd['badge']}」和 {len(dots)} 個 badges："
+            "縮短 badge、減少 badges，或用 col-span 加寬"
+        )
+    return left
+
+
+def _dot_w(t: Theme, text: str) -> float:
+    """徽章列一項的寬：圓形是直徑，放不進圓形的是膠囊寬。"""
+    return t.box.badge_d if dot_fits(t, text) else pill_w(t, text)
+
+
 def _draw_dots(
     t: Theme,
     slide: Any,
     dots: Sequence[tuple[str, str | None]],
     kind: str,
-    cx: float,
+    x: float,
+    edge: float,
     cy: float,
 ) -> None:
-    """`badges` 的圓形徽章，從圓心 (cx, cy) 起由左往右排；各自取 kind 的顏色，沒寫的沿用節點的 `kind`。"""
-    for i, (text, own) in enumerate(dots):
+    """`badges` 從左緣 x 起由左往右排：圓形的圓心在 cy，放不進圓形的畫成膠囊、騎在方框上緣 edge；
+    各自取 kind 的顏色，沒寫的沿用節點的 `kind`。"""
+    for text, own in dots:
+        w = _dot_w(t, text)
+        left, x = x, x + w + t.diagram.badge_row_gap
+        if not dot_fits(t, text):
+            h = t.diagram.pill_h
+            look = {"kind": pill_kind(own or kind), "fs": t.size("arch-graph", "pill")}
+            pill(t, slide, left, edge - h / 2, w, h, text, **look)
+            continue
         look = badge_look(t, own or kind)
         dot = badge(
             t,
             slide,
-            cx + i * (t.box.badge_d + t.diagram.badge_row_gap),
+            left + w / 2,
             cy,
             text,
             d=t.box.badge_d,
@@ -275,7 +307,7 @@ def _draw_decision(
         )
     look = {"valign": MSO_ANCHOR.MIDDLE, "align": PP_ALIGN.CENTER, "pad_x": pad_x, "pad_y": 0.0}
     card(t, slide, *box, nd.get("kind", "gray"), diamond=True, **look, **text)
-    _draw_dots(t, slide, dots, b_kind, nx + t.box.badge_d / 2, ny)
+    _draw_dots(t, slide, dots, b_kind, nx, ny, ny)
     if len(b_str) > BADGE_DOT_CHARS:
         h, pw = t.diagram.pill_h, max(0.62, min(nw / 2 - 0.08, pill_w(t, b_str)))
         pill(t, slide, nx, ny - h / 2, pw, h, b_str, kind=pill_kind(b_kind), fs=t.size("arch-graph", "pill"))
@@ -462,7 +494,7 @@ def _check_gates(where: str, kw: Mapping[str, Any]) -> None:
 
 
 def _check(where: str, kw: Mapping[str, Any]) -> None:
-    """`badge` 與 `badges` 擇一；`badges` 每項是一兩個字的文字或 [文字, kind]；判斷菱形不跨列。"""
+    """`badge` 與 `badges` 並用時 `badge` 要是膠囊；`badges` 每項是一兩個字的文字或 [文字, kind]；判斷菱形不跨列。"""
     _check_shapes(where, kw)
     _check_bands(where, kw)
     _check_gates(where, kw)
@@ -477,8 +509,12 @@ def _check(where: str, kw: Mapping[str, Any]) -> None:
         if "badges" not in nd:
             continue
         seq = nd["badges"]
-        if "badge" in nd:
-            raise SpecError(f"{at}：badge 與 badges 擇一，一個徽章寫 badge、多個寫 badges")
+        if "badge" in nd and nd.get("shape", "box") != "box":
+            raise SpecError(f"{at}：只有方框能並用 badge 與 badges，{nd['shape']} 請擇一")
+        if "badge" in nd and len(str(nd["badge"] or "")) <= BADGE_DOT_CHARS:
+            raise SpecError(
+                f"{at}：badge 與 badges 並用時，badge 要三個字以上（畫成左上的膠囊）；一兩個字的一起寫進 badges"
+            )
         if not isinstance(seq, list) or not seq:
             raise SpecError(f"{at}：badges 須為非空清單，每項是文字或 [文字, kind]：{seq!r}")
         for j, b in enumerate(seq):
@@ -491,7 +527,7 @@ def _check(where: str, kw: Mapping[str, Any]) -> None:
                 raise SpecError(f"{at}：badges 第 {j + 1} 項須為文字或 [文字, kind]：{b!r}")
             if len(str(text)) > BADGE_DOT_CHARS:
                 raise SpecError(
-                    f"{at}：badges 第 {j + 1} 項「{text}」超過 {BADGE_DOT_CHARS} 個字，圓形徽章放不下；"
+                    f"{at}：badges 第 {j + 1} 項「{text}」超過 {BADGE_DOT_CHARS} 個字；"
                     "改用一兩個字的代號，在圖例或備註說明"
                 )
 
