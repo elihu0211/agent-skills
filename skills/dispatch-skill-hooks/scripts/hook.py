@@ -210,9 +210,10 @@ def project_covers(project: Path, skill: str, host: str, event: str) -> bool:
 def run_one(hook: Hook, raw: str, adapter: str, files: list[str] | None) -> tuple[str, str]:
     """執行一個技能掛鉤，回傳（pass｜block｜warn, 訊息）。"""
     script = SKILLS / hook.skill / "scripts" / "hook.py"
-    command = [hr.uv(), "run", "--quiet", "--no-project", str(script), "--adapter", adapter, *hook.args]
+    command = [hr.uv(), "run", "--quiet", "--no-project", str(script), "--adapter", adapter]
     if files is not None:
         command += ["--files", *files]
+    command += hook.args  # 排在 --files 後面：args 可以含 `--`，它之後的都不歸 hook.py
     limit = min(hook.timeout, TIMEOUT - MARGIN)
     try:
         done = subprocess.run(
@@ -304,13 +305,13 @@ def batches(files: list[str]) -> list[list[str]]:
 def check_one(hook: Hook, files: list[str]) -> tuple[str, bool, str]:
     """回傳（技能, 是否通過, 沒通過時的輸出）。"""
     script = SKILLS / hook.skill / "scripts" / "hook.py"
-    command = [hr.uv(), "run", "--quiet", "--no-project", str(script), "--adapter", "plain", *hook.args]
+    command = [hr.uv(), "run", "--quiet", "--no-project", str(script), "--adapter", "plain"]
     env = {k: v for k, v in os.environ.items() if k != hr.REPORT_ENV} | hr.UTF8_CHILD
     passed, outputs = True, []
     for batch in batches(files):
         try:
             done = subprocess.run(
-                [*command, "--files", *batch], cwd=ROOT, capture_output=True,
+                [*command, "--files", *batch, *hook.args], cwd=ROOT, capture_output=True,
                 encoding="utf-8", errors="replace", timeout=TIMEOUT, check=False,
                 env=env | {hr.DEADLINE_ENV: f"{time.time() + TIMEOUT:.3f}"},  # 全量檢查每批給到上限，不照編輯後的時限
             )
