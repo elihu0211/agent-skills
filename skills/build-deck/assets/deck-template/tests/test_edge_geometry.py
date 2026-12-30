@@ -19,8 +19,8 @@ from pptx.enum.text import MSO_ANCHOR, PP_ALIGN
 
 from deckstyle.blocks._arch_layout import min_height, plan
 from deckstyle.draw import edge_style
-from deckstyle.flowlayout import Rect, Segment, overlaps, segment_rect, shares, simplify
 from deckstyle.measure import text_width_in
+from deckstyle.ortho import Rect, Segment, overlaps, segment_rect, shares, simplify
 from deckstyle.theme import Theme
 
 Build = Callable[..., Path]

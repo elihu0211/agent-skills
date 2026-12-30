@@ -14,8 +14,8 @@ from typing import Any
 from pptx.enum.text import PP_ALIGN
 
 from ..draw import badge, kind_line, line, seg, text_box
-from ..flowlayout import Point, Rect, overlaps
 from ..measure import text_em
+from ..ortho import Point, Rect, overlaps
 from ..outline import md_parts, md_table
 from ..schema import NUM, STR, STRS
 from ..spec import SpecError

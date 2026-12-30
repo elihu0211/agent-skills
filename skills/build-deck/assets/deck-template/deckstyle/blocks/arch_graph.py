@@ -30,8 +30,8 @@ from pptx.enum.text import MSO_ANCHOR, PP_ALIGN
 
 from ..design import EDGE_KINDS
 from ..draw import card, card_stack, card_text_height, outline, rect, stack_need, text_box
-from ..flowlayout import Rect
 from ..linebreak import balance
+from ..ortho import Rect
 from ..outline import md_edges, md_parts, md_table
 from ..schema import BOOL, INT, NUM, SCALAR, STR, STRS
 from ..spec import KINDS, SEMANTIC, SpecError, as_lines

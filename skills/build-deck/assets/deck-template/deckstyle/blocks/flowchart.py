@@ -36,20 +36,9 @@ from ..draw import (
     seg,
     text_box,
 )
-from ..flowlayout import (
-    DIRECTIONS,
-    Edge,
-    Layout,
-    Node,
-    Point,
-    Rect,
-    Segment,
-    layout,
-    overlaps,
-    segment_rect,
-    shares,
-)
+from ..flowlayout import DIRECTIONS, Edge, Layout, Node, layout
 from ..measure import text_em, text_line_h
+from ..ortho import Point, Rect, Segment, overlaps, segment_rect, shares
 from ..outline import md_edges, md_parts, md_table
 from ..schema import INT, STR, STRS
 from ..spec import SpecError, as_lines

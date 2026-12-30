@@ -23,9 +23,9 @@ from itertools import product
 from typing import Any
 
 from ..draw import card_text_height, split, stack_need
-from ..flowlayout import Rect
 from ..linebreak import balance
 from ..measure import text_em, text_line_h
+from ..ortho import Rect
 from ..spec import SpecError, as_lines
 from ..theme import Theme
 from . import _fields

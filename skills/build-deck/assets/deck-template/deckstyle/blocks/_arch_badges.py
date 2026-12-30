@@ -9,8 +9,8 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 from ..draw import badge, badge_look, pill, pill_kind, pill_w
-from ..flowlayout import Rect
 from ..measure import text_em
+from ..ortho import Rect
 from ..spec import KINDS, SpecError
 from ..theme import Theme
 from ..units import Pt

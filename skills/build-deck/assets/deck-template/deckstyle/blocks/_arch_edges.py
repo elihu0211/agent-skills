@@ -18,8 +18,8 @@ from typing import Any
 from pptx.enum.text import MSO_ANCHOR, PP_ALIGN
 
 from ..draw import badge, edge_label_color, edge_style, seg, text_box
-from ..flowlayout import Point, Rect, Segment, overlaps, segment_rect, shares, simplify
 from ..measure import text_em, text_line_h
+from ..ortho import Point, Rect, Segment, overlaps, segment_rect, shares, simplify
 from ..spec import SpecError
 from ..theme import Theme
 from ._arch_layout import horizontal_zone_pads, plumb
