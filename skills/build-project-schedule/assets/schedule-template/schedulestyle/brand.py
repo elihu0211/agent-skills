@@ -18,6 +18,16 @@ DEFAULTS = {
     "warning": "#B45309",
     "danger": "#BE123C",
 }
+# 品牌檔沒寫語義色時改取的色票，與簡報引擎同一套；色票也沒有才用 DEFAULTS
+PALETTE_NAMES = {
+    "foreground": "ink",
+    "secondary": "slate",
+    "tertiary": "slate-lite",
+    "primary": "blue",
+    "success": "green",
+    "warning": "amber",
+    "danger": "rose",
+}
 FONT = "Microsoft JhengHei"
 
 
@@ -54,7 +64,9 @@ def load(spec: Path) -> Brand:
         for key in DEFAULTS:
             value = color.get(key)
             if value is None:
-                continue
+                value = PALETTE_NAMES[key]
+                if value not in palette:
+                    continue
             # 狀態字要在淺底上讀得清楚：調色盤有 `<名稱>-text` 就用它
             value = palette.get(f"{value}-text", palette.get(value, value))
             colors[key] = normalize_hex(value, f"{path.name} color.{key}")

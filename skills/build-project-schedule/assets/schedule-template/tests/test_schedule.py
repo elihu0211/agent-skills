@@ -111,6 +111,18 @@ def test_brand_sets_font_and_colors(spec, tmp_path):
     assert (loaded.ink, loaded.font) == ("#112233", "Noto Sans CJK TC")
 
 
+def test_brand_without_semantic_colors_uses_same_palette_as_deck(spec, tmp_path):
+    (tmp_path / "_brand.yml").write_text(
+        'color:\n  palette: {ink: "#0F172A", slate: "#334155", blue: "#1D4ED8", green: "#16A34A", green-text: "#166534",'
+        ' amber: "#D97706"}\n  warning: ink\n',
+        encoding="utf-8",
+    )
+    loaded = brand.load(spec)
+    assert (loaded.ink, loaded.muted, loaded.primary, loaded.success) == ("#0F172A", "#334155", "#1D4ED8", "#166534")
+    assert loaded.warning == "#0F172A"  # 寫了語義色就照寫的
+    assert (loaded.panel, loaded.danger) == (brand.DEFAULTS["tertiary"], brand.DEFAULTS["danger"])  # 色票也沒有
+
+
 def test_reminders(spec):
     edit(spec, "as-of: 2027-03-04", "as-of: 2027-03-20")
     notes = "\n".join(load(spec).reminders())
