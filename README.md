@@ -26,7 +26,7 @@
 | 安裝層 | 適用 |
 |--------|------|
 | 專案 | `dispatch-skill-hooks`、`audit-obsidian-vault`、`build-deck`、`build-project-schedule`、`build-quarto-docs`、`draw-layered-diagrams`、`guard-obsidian-canvas`、`guard-tikz-figures`（建置／CI／雲端會呼叫腳本） |
-| 全域 | 其餘（含 `build-knowledge-book`，其 hook 預設停用、需 `enable` 才跑）；同名時專案層蓋過全域；雲端 session 只讀專案層（[說明](https://code.claude.com/docs/en/skills)） |
+| 全域 | 其餘。全域的掛鉤要另裝全域的 `dispatch-skill-hooks` 並跑 `--install --user`，只跑宣告了 `user_args` 的，而且只接 Claude Code；要完整的自動檢查就裝專案層。同一技能只裝一層（`dispatch-skill-hooks` 例外）：兩層同名時 Claude Code 載入全域那份，專案釘的版本不生效。雲端 session 只讀專案層（[說明](https://code.claude.com/docs/en/skills)） |
 
 ## 結構
 
@@ -48,7 +48,7 @@
 |--|------|------|
 | 時機 | 單人互動 | 團隊、建置、CI、雲端 |
 | 新增 | `npx skills add elihu0211/agent-skills --skill <name> -g -a universal -a claude-code -y` | 同上，去掉 `-g` |
-| 更新 | `npx skills update -g -y` | `npx skills update -p -y` |
+| 更新 | `npx skills update -g -y` | 見〈更新〉 |
 | Lock | `~/.agents/.skill-lock.json` | 倉庫根 `skills-lock.json` |
 | 目錄 | `~/.agents/skills/` | `.agents/skills/` |
 
@@ -62,7 +62,7 @@
 | marketplace | `/plugin marketplace add elihu0211/agent-skills` |
 | 安裝 | `/plugin install <name>@elihu0211-skills` |
 
-自動檢查（hook）：專案裝 [`dispatch-skill-hooks`](skills/dispatch-skill-hooks) 後執行它的 `scripts/hook.py --install`，每個事件只接一條，之後新增、移除、升級技能不必改宿主設定。各技能檢查什麼、怎麼接 pre-commit 與 CI，見它的 `references/integration.md`（`build-quarto-docs` 是 `references/setup.md`）。
+自動檢查（hook）：專案裝 [`dispatch-skill-hooks`](skills/dispatch-skill-hooks) 後執行它的 `scripts/hook.py --install`，每個事件只接一條，之後新增、移除、升級技能不必改宿主設定。pre-commit 與 CI 用同一支腳本的 `--check`（見該技能的〈日常〉）；各技能檢查什麼、哪些要另外接，見它的 `SKILL.md`。
 
 ## 更新
 
@@ -70,12 +70,10 @@
 
 | 路徑 | 做法 | 適用 |
 |------|------|------|
-| 本機 | [`maintain-agent-context`](skills/maintain-agent-context) 的 `scripts/update_skills.py`：`start`（隔離 worktree 更新並提交）→ 審 diff 並依該 repo 規範併入 → `finish`。`--trust <owner>/<repo>` 指名的來源，在 `pre-push` 守門通過時不詢問直接併入。不在主工作目錄跑 `npx skills update -p -y` | 要在併入前跑專案驗證的 repo；直推或走 PR 皆可（依遠端規則自動選；走 PR 需要 `gh`，檢查全過後自動併入） |
+| 本機 | 照 [`maintain-agent-context`](skills/maintain-agent-context)〈更新專案技能〉：隔離 worktree 更新 → 審 diff → 併入。不在主工作目錄跑 `npx skills update` | 要在併入前跑專案驗證的 repo；直推或走 PR 皆可 |
 | 排程 | 下列 workflow：`npx skills update -p -y` → 有變更開 PR → 人工審 diff 後合併 | 走 PR、要定期自動開 PR 的 GitHub repo |
 
-| 設定 | 引用 |
-|------|------|
-| 開 *Allow GitHub Actions to create and approve pull requests* | `elihu0211/agent-skills/.github/workflows/skills-update.yml@v2` |
+排程要先在 repo 設定開 *Allow GitHub Actions to create and approve pull requests*，再加這份 workflow：
 
 ```yaml
 on:
@@ -95,7 +93,7 @@ jobs:
 |:-:|------|
 | 1 | 先寫 `evals/<name>.json`（≥3 應觸發：`query`、`expected_behavior`），記下沒有技能時 agent 怎麼做 |
 | 2 | 複製 [`template/`](template) → `skills/<name>/`，改名為 `SKILL.md`，只寫補上那些落差所需的指示 |
-| 3 | `uv run scripts/sync.py`（有 hook／共用模組時） |
+| 3 | `uv run scripts/sync.py`（用到 `lib/` 的模組時，先複製成 `_<名稱>.py`） |
 | 4 | `uv run scripts/validate.py`；有腳本再 `bash skills/<name>/scripts/test.sh` |
 | 5 | `uv run scripts/check_descriptions.py --strict`；選做 `run_evals.py --runner claude --runs 3` |
 | 6 | 開 PR |
