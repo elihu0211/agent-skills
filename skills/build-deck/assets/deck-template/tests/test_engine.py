@@ -611,6 +611,39 @@ def test_badges_draw_side_by_side_in_their_own_colors(build_spec: Build, theme: 
     assert fills == [theme.tones["blue"].text, theme.tones["green"].text, theme.white]  # 白字要 4.5:1：取 -text 深色
 
 
+def test_a_pill_and_dots_share_the_top_edge(build_spec: Build) -> None:
+    """膠囊 `badge` 在左上、圓形 `badges` 靠右上，兩者不相碰，也不蓋住緊貼上緣的標題。"""
+    node = _badged_node(en="Field Systems & Gateway", sub="具 REST 的系統直連\n其餘經 nDAS 6000", badge="第二期")
+    node["badges"] = [["雲", "blue"], ["邊", "green"]]
+    out = build_spec(one_slide(_tight(node)))
+    card = _card_of(out, node)
+    shapes = list(Presentation(str(out)).slides)[1].shapes
+    (pill,) = [sh for sh in shapes if sh.has_text_frame and sh.text_frame.text == "第二期"]
+    dots = _dots(out)
+    assert [d.text_frame.text for d in dots] == ["雲", "邊"]
+    assert card.left < pill.left and pill.left + pill.width < dots[0].left
+    assert dots[-1].left + dots[-1].width <= card.left + card.width
+    assert lint.lint_overlap(out) == []
+
+
+def test_two_chinese_characters_become_a_pill_instead_of_overflowing_the_dot(build_spec: Build) -> None:
+    """圓形只放得下一個中文字：「推論」畫成膠囊，單獨寫或和 `badge` 並用都不折行、不互壓。"""
+    for extra in ({}, {"badge": "階段二"}):
+        node = {"id": "n", "col": 0, "row": 0, "title": "語意互通", "kind": "green", "badges": [["推論", "indigo"]]}
+        out = build_spec(one_slide([("arch_graph", {"nodes": [{**node, **extra}], "cols": 3, "rows": 2})]))
+        assert _dots(out) == []
+        assert "推論" in [
+            sh.text_frame.text for sh in list(Presentation(str(out)).slides)[1].shapes if sh.has_text_frame
+        ]
+        assert lint.lint_wrap(out) == [] and lint.lint_overlap(out) == []
+
+
+def test_a_pill_and_dots_that_would_touch_stop_the_build(build_spec: Build) -> None:
+    node = {"id": "n", "col": 0, "row": 0, "title": "模組", "badge": "第二期試營運", "badges": ["雲", "邊", "端", "廠"]}
+    with pytest.raises(SpecError, match="排不下徽章"):
+        build_spec(one_slide([("arch_graph", {"nodes": [node], "cols": 8, "rows": 1})]))
+
+
 def test_badges_have_a_white_ring_to_stand_off_same_colored_cards(build_spec: Build, theme: Theme) -> None:
     """深色徽章壓在深色卡片上也看得出圓形：每個徽章都有白色外圈。"""
     node = {"id": "n", "col": 0, "row": 0, "title": "品質模組", "kind": "solid_dark", "badges": [["共", "dark"]]}
@@ -647,7 +680,8 @@ def test_badge_on_a_solid_dark_node_is_readable(
 @pytest.mark.parametrize(
     ("extra", "match"),
     [
-        ({"badges": ["雲"], "badge": "邊"}, "擇一"),
+        ({"badges": ["雲"], "badge": "邊"}, "三個字以上"),
+        ({"badges": ["雲"], "badge": "第二期", "shape": "decision"}, "擇一"),
         ({"badges": ["第二期"]}, "超過 2 個字"),
         ({"badges": [["雲", "sky"]]}, r"\[文字, kind\] 不合法"),
         ({"badges": []}, "非空清單"),
