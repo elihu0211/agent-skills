@@ -33,7 +33,8 @@ def project_root(path: Path) -> Path | None:
 def probe_dir(src: Path, root: Path) -> Path:
     """探針放哪個目錄：來源所在目錄；來源在 `_` 或 `.` 開頭的目錄裡時，退到最近一層不在其中的目錄。
 
-    Quarto 不把那些目錄當專案內容，放在裡面的檔案 render 時不套用 `_quarto.yml`，前置會少掉專案的套件與樣式。
+    Quarto 不把那些目錄當專案內容，放在裡面的檔案 render 時不套用 `_quarto.yml`，前置會少掉專案的套件與樣式
+    （2026-12-29 以 Quarto 1.11.10 實測）。
     那裡放的通常是 include 用的片段（如 `_chapters/`），真正編譯時用的本來就是外層主文件的設定。"""
     here = root
     for part in src.parent.relative_to(root).parts:
@@ -158,7 +159,8 @@ def cleanup(root: Path, before: set[Path], stem: str) -> None:
 
 def probe(here: Path, root: Path, front: str, timeout: int) -> dict:
     """在 here（見 `probe_dir`）render 一份空白 .qmd，留下 .tex 取前置與正文開頭，並完整還原 `.quarto/xref/INDEX` 等暫存狀態。
-    探針不能以 _ 開頭：Quarto 專案 render 時略過 _ 開頭的檔案。"""
+    探針不能以 _ 開頭：Quarto 專案 render 時略過 _ 開頭的檔案（https://quarto.org/docs/projects/quarto-projects.html），
+    明指這種檔名 render 時也不套用 `_quarto.yml` 的 `include-in-header`（2026-12-02 以 Quarto 1.11.9 實測）。"""
     quarto = quarto_binary()
     stem = f"{TEMP_PREFIX}{uuid.uuid4().hex[:8]}"
     probe_file = here / f"{stem}.qmd"

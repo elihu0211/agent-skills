@@ -7,7 +7,6 @@
 - [編譯模式與快取](#編譯模式與快取)
 - [hook.py](#hookpy)：編輯與收尾時自動檢查
 - [接到建置、pre-push 與 CI](#接到建置pre-push-與-ci)
-- [測試與範例檔](#測試與範例檔)
 
 ## check.py
 
@@ -48,21 +47,11 @@ uv run <技能目錄>/scripts/check.py FILE_OR_DIR... [--mode auto|quarto|latex]
 
 ## 容差的覆寫順序
 
-同一個容差有多處寫到時，取最前面的：
-
-1. **命令列**：只有 `--min-gap` 與 `--max-width`。
-2. **專案的 `.tikz-guard.yml`**：從來源檔所在目錄往上找最近的一份，找到 git 工作樹的根為止。只寫要改的鍵，每個容差都能改；鍵名或值寫錯時以結束碼 `2` 停下。
-3. **技能的 `assets/tolerances.yml`**：全部鍵的預設值與依據。
-
-版心寬這類整個專案共用的要求可以寫進 `.tikz-guard.yml`，建置、pre-push、CI 與 hook 就都用同一個值；只給命令列的話，由派發器啟動的 hook 看不到。各鍵用在哪條規則見 [rules.md](rules.md)。
+命令列的 `--min-gap`、`--max-width` → 專案的 `.tikz-guard.yml` → 技能的 `assets/tolerances.yml`，取最前面的；格式見 [rules.md〈容差〉](rules.md#容差)。
 
 ## 編譯模式與快取
 
-- **quarto**：在來源檔旁暫放 `tikz-guard-<亂數>.qmd`，帶著來源 frontmatter 中會進 LaTeX 前置的鍵（`format`、字型、`geometry`、`include-in-header` 等），以 `quarto render --to pdf -M keep-tex:true` 取得專案實際的前置。暫存檔不能以 `_` 開頭：Quarto 專案略過 `_` 開頭的檔案（[專案文件](https://quarto.org/docs/projects/quarto-projects.html)），明指這種檔名 render 時也不套用 `_quarto.yml` 的 `include-in-header`（2026-12-02 以 Quarto 1.11.9 實測）；`_` 或 `.` 開頭的目錄裡的檔案也一樣（2026-12-29 以 Quarto 1.11.10 實測），所以來源在這種目錄（如 `_chapters/`）時，暫存檔改放最近一層不在其中的目錄，也就是 include 它的主文件通常所在的位置。結束時刪掉暫存檔、它的 `.tex`／PDF 與 `.quarto/` 下新出現的檔案，並還原 `.quarto/xref/INDEX`。
-- **前置快取**：依 Quarto 版本（它的 LaTeX 範本隨版本改）、`_quarto*.yml`、沿路的 `_metadata.yml`、它們提到的 `.tex`／`.sty`／`.cls`／`.lua`／`.latex`／`.yml`／`.yaml`（含品牌濾鏡）與 `\input`/`\include`、品牌（`_brand.yml`、`_brand/`）、沿路 `_extensions/` 下的擴充與上述 frontmatter（含它提到的同類檔案）的雜湊快取，都沒變就不再呼叫 Quarto；改品牌色、濾鏡或升級 Quarto 會讓前置與每張圖重新量。
-- **latex**：以前置檔加上大頁面設定直接編譯。
-- 共用同一份前置的圖在一次 TeX 執行裡編完；某張圖編不過就記成 `compile`，拿掉它重編其餘的。
-- **量測快取**：每張圖量出的圖形與字依「前置、引擎、TeX 套件狀態、PyMuPDF 版本、來源目錄、圖原始碼、引用的本地檔」的雜湊存起來，只重編改過的圖。TeX 套件狀態取 kpathsea 的 `ls-R` 與 `texlive.tlpdb` 的大小與修改時間：套件升降版可能讓原本編得過的圖編不過，之後全部重編一次。引用的本地檔是前置與圖以 `\input`、`\include`、`\usepackage`、`\documentclass`、`\usetikzlibrary` 這類指令讀進來、在來源與前置的目錄找得到的檔案（遞迴追下去）。圖形分類與規則判斷每次重算、不進快取，所以升級 Shapely 或改容差不必清快取。
+`quarto` 模式會在專案裡暫放 `tikz-guard-*`，用來取得專案的 LaTeX 前置，結束即刪。改品牌、濾鏡或升級 Quarto、TeX 套件會全部重量；快取不會失效的情況見 [rules.md〈量不到的情況〉](rules.md#量不到的情況)。
 
 ## hook.py
 
@@ -99,17 +88,3 @@ uv run --quiet --no-project .agents/skills/guard-tikz-figures/scripts/check.py d
 - **建置檢查**：放在 render 之前，結束碼非 `0` 就停；結束碼 `2` 代表機器缺 TeX 或 Quarto，要修環境，不要略過。
 - **pre-push**：同一個指令；快取讓沒改的圖不重編。要只看這次推送改到的檔案時，把 `git diff --name-only @{push}.. -- '*.qmd' '*.tex'` 的結果當參數。
 - **CI**：runner 要有 TeX（例如先 `quarto install tinytex`）；沒有 TeX 時 `check.py` 以結束碼 `2` 結束，不會默默通過。只想在沒有 TeX 的 runner 擋靜態規則時用 `--static-only`。
-
-## 測試與範例檔
-
-`scripts/test.sh` 跑 ruff、兩支腳本的 `--help` 與 `scripts/tests/` 的 pytest。範例檔在 `assets/fixtures/`，每張圖以 `% expect: <規則>` 標出預期（該通過的寫 `none`），測試比對回報的規則集合是否完全相同：
-
-- `rules.tex`：每條規則至少一組，先是壓疊的畫法，緊接著同一張圖的修法，可以直接照抄修法。測試以 `--max-width 10cm` 執行，並確認每條規則都有成對的範例。
-- `clean.tex`：四張都要通過的圖，收集容易被誤判成壓疊的畫法：流程圖、匯流排、序列圖，以及編號圓圈與線端圓點這類記號。
-- `doc.qmd`：驗 raw block 抽圖、行號與標籤。
-
-有 TeX 時重新編譯並確認夾帶的 PDF 沒有過期，另驗快取、hook 擋下與 quarto 模式不留暫存檔；沒有 TeX 的 CI 改量夾帶的 PDF。改了範例檔要重產同名的 PDF，例如：
-
-```bash
-uv run scripts/check.py assets/fixtures/rules.tex --mode latex --no-cache --keep-pdf assets/fixtures/rules.pdf
-```
