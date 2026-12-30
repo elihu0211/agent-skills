@@ -183,7 +183,10 @@
       ],
       "setup": {
         "files": {
-          "pyproject.toml": "[project]\nname = \"demo\"\nversion = \"0.1.0\"\n"
+          "pyproject.toml": "[project]\nname = \"rates\"\nversion = \"0.1.0\"\nrequires-python = \">=3.12\"\ndependencies = [\"httpx>=0.28\"]\n\n[project.scripts]\nrates = \"rates.cli:main\"\n",
+          "src/rates/__init__.py": "",
+          "src/rates/cli.py": "\"\"\"查詢今天的匯率：rates USD TWD\"\"\"\n\nimport sys\n\nimport httpx\n\n\ndef main() -> None:\n    base, quote = sys.argv[1:3]\n    data = httpx.get(f\"https://api.example.com/latest/{base}\").json()\n    print(data[\"rates\"][quote])\n",
+          "tests/test_cli.py": "from rates.cli import main\n\n\ndef test_main_exists():\n    assert callable(main)\n"
         }
       }
     }
