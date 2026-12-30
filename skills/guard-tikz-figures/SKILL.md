@@ -24,8 +24,8 @@ metadata:
 ## 步驟
 
 1. **照版面原則畫**：照下一節〈怎麼畫才不會壓疊〉寫圖。完成：每個節點都以相對定位或 `fit` 放置，每條線的走向都寫得出從哪個錨點到哪個錨點。
-2. **檢查**：`uv run <技能目錄>/scripts/check.py <檔案或目錄>`（純 LaTeX 專案加 `--mode latex --preamble <前置檔>`；無 TeX 環境先跑 `--static-only`）。結束碼：`0` 通過、`1` 圖有問題（訊息含檔案、行號、`\label`、相關節點與修法）、`2` 環境問題（缺 TeX／Quarto 或前置編譯失敗，先修工具鏈，不要改圖硬過）。完成：結束碼 `0`。
-3. **逐條修**：依 [references/rules.md](references/rules.md) 改圖的版面，容差保持不動，重跑到結束碼 `0` 且沒有為了過關新增 `% tikz-guard: allow`。完成：結束碼 `0`。
+2. **檢查**：`uv run <技能目錄>/scripts/check.py <檔案或目錄>`（純 LaTeX 專案裡沒有自己 `\documentclass` 的 `.tex` 片段加 `--preamble <前置檔>`；無 TeX 環境先跑 `--static-only`）。結束碼：`0` 通過、`1` 圖有問題（訊息含檔案、行號、`\label`、相關節點與修法）、`2` 環境問題（缺 TeX／Quarto 或前置編譯失敗，先修工具鏈，不要改圖硬過）。完成：結束碼 `0`。
+3. **逐條修**：依 [references/rules.md](references/rules.md) 改圖的版面，再重跑。完成：結束碼 `0`。
 4. **目視**：結束碼 `0` 只代表沒有壓疊；打開建置出的 PDF 看一遍閱讀順序與箭頭方向。完成：每張改過的圖都看過。
 5. **接上守門**（每個 repo 一次）：建置檢查、pre-push 與跨宿主 hook 照 [references/integration.md](references/integration.md) 接。完成：故意把一張圖的兩個節點疊在一起，三處都擋得下。
 
@@ -35,13 +35,6 @@ metadata:
 - **連線繞開節點**：直線只接相鄰的節點；中間隔著別的節點就用 `-|`／`|-` 經轉折點走外側，例如 `(a.north) -- ++(0,4mm) -| (c.north)`。曲線（`to[out=…,in=…]`、`bend left`）要確認整條弧都不經過第三個節點。兩條線要錯開接點（`.north east`、`.south west`）或轉折位置，不共用同一條通道；從同一個錨點分岔、匯入同一個錨點的共用線段是刻意的，不算疊。
 - **標籤放置**：線上的字一律用帶白底的標籤樣式，放在夠長的線段中段（直線 `pos=0.5`；`-|`、`|-` 的 `0.5` 是轉角，用 `0.25` 或 `0.75`），線段長度至少是「標籤寬 ＋ 箭頭長 ＋ 兩側留白」，不夠就拉開節點，不縮字。上下堆疊的節點之間，標籤放線的一側（`right`）並讓垂直段夠長。標籤寫的是目標節點的身分時（角色名、分支名），改成節點的粗體標題，連線不帶字。
 - **字放得下**：長句加 `text width` 並以 `\\` 換行；菱形可用的寬度只有外框的一半左右，用 `aspect=2.4` 起跳並保留正的 `inner sep`，判斷句太長就改成兩行。
-
-## 規則碼一覽
-
-量法與修法見 [references/rules.md](references/rules.md)：
-
-- **PDF 量測規則**：`node-overlap`、`edge-through-node`、`label-on-node`、`label-on-label`、`label-on-arrow`、`text-overflow`、`edge-overlap`、`figure-width`（有給寬度上限才查）、`compile`（單獨編譯失敗）。
-- **原始碼靜態規則（`--static-only` 可單獨跑）**：`abs-coord`、`pos-near-arrow`、`invalid-allow`。
 
 ## 規則
 
