@@ -3,7 +3,7 @@
 # dependencies = ["pyyaml>=6"]
 # ///
 """量測每個技能的觸發率：對 evals/<skill>.json 的每個情境執行指定 runner CLI，
-檢查 agent 是否載入了預期的技能（呼叫 Skill 工具，或讀該技能的 SKILL.md）。
+檢查 agent 是否載入了預期的技能。
 對照情境量測誤觸發：標了 `"trigger": false` 的不該載入那個技能，evals/_negatives.json 的不該載入任何技能。
 
 每次都在全新的暫時 git repo 裡執行，只放進版控裡的技能檔（與消費端安裝到的內容相同）。
@@ -12,7 +12,8 @@ claude 以 plan 模式並禁用 Bash、Edit、Write；codex 以 read-only 沙箱
 claude 只載入專案層設定、不連 MCP：同名技能由個人層蓋過專案層（https://code.claude.com/docs/en/skills，
 2026-12-30 核對），不隔離的話，量到的是家目錄裡已安裝的版本。其他 runner 沒有隔離，執行前先移開全域安裝的同名技能。
 結果確定就結束那次執行：應觸發情境載入預期技能、對照情境載入不該載入的技能，所以「實際呼叫」只列到那一刻為止。
-除 claude 讀串流事件外，其餘 runner 以輸出中出現 `skills/<名稱>/SKILL.md` 判定載入，可能低估。
+claude 以呼叫 Skill 工具判定載入；翻專案時順手讀到某份 SKILL.md 不算。其餘 runner 以輸出中出現
+`skills/<名稱>/SKILL.md` 判定，兩個方向都可能誤判。
 
 單次執行逾時（超過 --timeout 秒）或出錯時，那一次另列在「錯誤/逾時」欄，不算進該情境的通過數，
 也不算進分母；表格後列出各次失敗的原因，總結行寫出錯誤與逾時各幾次。
@@ -47,7 +48,11 @@ _SKILL_PATH_RE = re.compile(r"skills[/\\]([a-z0-9-]+)[/\\]SKILL\.md")
 
 
 def _stage_skills(tmp_dir: Path) -> None:
-    """以 `.agents/skills/` 為主本，並為只掃 `.claude/skills/` 的工具逐技能建立 symlink。"""
+    """以 `.agents/skills/` 為主本，並為只掃 `.claude/skills/` 的工具逐技能建立 symlink。
+
+    受測技能不進 git：情境描述的是專案自己的檔案，混進幾百個技能檔會讓 agent 把它們當成專案內容。
+    """
+    subprocess.run(["git", "init", "-q", "-b", "main", str(tmp_dir)], check=True)
     agents_skills = tmp_dir / ".agents" / "skills"
     tracked = subprocess.run(
         ["git", "-C", str(ROOT), "ls-files", "-z", "skills"], capture_output=True, encoding="utf-8", check=True
@@ -68,6 +73,8 @@ def _stage_skills(tmp_dir: Path) -> None:
             os.symlink(rel_target, link, target_is_directory=True)
         except OSError:
             shutil.copytree(item, link)
+    ignored = "".join(f"/{base}/skills/{item.name}\n" for item in agents_skills.iterdir() for base in (".agents", ".claude"))
+    (tmp_dir / ".git" / "info" / "exclude").write_text(ignored, encoding="utf-8")
 
 
 def _extract_skills_from_text(text: str) -> set[str]:
@@ -96,13 +103,8 @@ def _parse_claude_stream(lines: Iterable[str], stop_on: frozenset[str] = frozens
         for block in ev.get("message", {}).get("content", []):
             if not (isinstance(block, dict) and block.get("type") == "tool_use"):
                 continue
-            inp = block.get("input", {})
             if block.get("name") == "Skill":
-                used.add(str(inp.get("skill", "")).split(":")[-1])
-            elif block.get("name") == "Read":
-                parts = Path(str(inp.get("file_path", ""))).parts
-                if "skills" in parts and parts[-1] == "SKILL.md":
-                    used.add(parts[-2])
+                used.add(str(block.get("input", {}).get("skill", "")).split(":")[-1])
         if used & stop_on:
             return used
     return used if finished else {"<error: claude 沒有回傳 result 事件>"}

@@ -28,9 +28,16 @@ def test_stops_at_the_expected_skill_without_reading_further():
     assert run_evals._parse_claude_stream(lines(), frozenset({"wanted"})) == {"other", "wanted"}
 
 
-def test_reading_skill_md_counts_but_other_files_do_not():
-    read = [tool("Read", file_path="/r/.agents/skills/a/SKILL.md"), tool("Read", file_path="/r/skills/b/references/x.md"), DONE]
-    assert run_evals._parse_claude_stream(read) == {"a"}
+def test_reading_skill_md_while_exploring_is_not_loading():
+    assert run_evals._parse_claude_stream([tool("Read", file_path="/r/.agents/skills/a/SKILL.md"), DONE]) == set()
+
+
+def test_staged_skills_stay_out_of_git(tmp_path):
+    run_evals._stage_skills(tmp_path)
+    assert (tmp_path / ".claude" / "skills" / "name-files" / "SKILL.md").is_file()
+    run_evals.build(tmp_path, {"files": {"a.txt": "1\n", ".agents/skills/mine/SKILL.md": "x\n"}})
+    listed = run_evals.subprocess.run(["git", "-C", str(tmp_path), "ls-files"], capture_output=True, encoding="utf-8", check=True)
+    assert listed.stdout.split() == [".agents/skills/mine/SKILL.md", "a.txt"]
 
 
 def test_stream_without_result_is_an_error_not_a_miss():
