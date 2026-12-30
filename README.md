@@ -26,7 +26,7 @@
 | 安裝層 | 適用 |
 |--------|------|
 | 專案 | `dispatch-skill-hooks`、`audit-obsidian-vault`、`build-deck`、`build-project-schedule`、`build-quarto-docs`、`draw-layered-diagrams`、`guard-obsidian-canvas`、`guard-tikz-figures`（建置／CI／雲端會呼叫腳本） |
-| 全域 | 其餘（含 `build-knowledge-book`，其 hook 預設停用、需 `enable` 才跑）；兩層同名時 Claude Code 用全域那份，專案釘的版本不生效，同一技能只裝一層；雲端 session 只讀專案層（[說明](https://code.claude.com/docs/en/skills)） |
+| 全域 | 其餘（含 `build-knowledge-book`，其 hook 預設停用、需 `enable` 才跑）；同名時專案層蓋過全域；雲端 session 只讀專案層（[說明](https://code.claude.com/docs/en/skills)） |
 
 ## 結構
 
