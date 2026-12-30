@@ -1,6 +1,6 @@
 ---
 name: clean-merged-branches
-description: "安全刪除本機分支與 worktree：刪前逐檔比對內容已進預設分支，並找出會跟著消失的未提交與被忽略檔案。用於刪除或清理任何本機分支、worktree 之前，包括指名刪某一支、說已經合併不用再問、要求加 --force，以及 branch -d 對 squash 合併的分支回報「未完全合併」時。"
+description: "安全刪除本機分支與 worktree：刪前逐檔比對內容已進預設分支，並找出會跟著消失的未提交與被忽略檔案。用於刪除或清理已合併的本機分支、worktree 之前，包括指名刪某一支、說已經合併不用再問、要求加 --force，以及 branch -d 對 squash 合併的分支回報「未完全合併」時。"
 license: MIT
 compatibility: 需要 git、uv（腳本只用 Python 3.11 以上的標準函式庫），以及已登入的 gh。有 lsof 時會使用；wt CLI（worktrunk；Windows 上是 `git-wt`）為選用。
 metadata:
@@ -25,7 +25,7 @@ metadata:
    uv run scripts/audit.py [--json] [--limit N] [REPO_PATH] [OUTDIR]
    ```
 
-   以錯誤結束時沒有計畫可用：照 stderr 的原因處理（gh 沒登入、遠端不是 GitHub、查不到預設分支），不改用手動判斷。
+   以錯誤結束時沒有計畫可用：照 stderr 的原因處理（gh 沒登入、遠端不是 GitHub、查不到預設分支），不改用手動判斷。使用者指名的分支沒列進候選，代表遠端分支還在，或內容還沒合併：照實說明並停下。
 2. 向使用者列出，並取得同意；使用者已說明全刪時可直接進下一步：
    - `SAFE` 的分支，附 PR 編號。沒有 PR 編號的是從未推上遠端的分支，內容都在主幹，但可能是刻意留的書籤，另外標出。
    - 移除 worktree 會一併刪掉的忽略檔（報表有列）。其中有 `.env` 這類可能只有一份的檔案時，即使已說全刪也要先問。

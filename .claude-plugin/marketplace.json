@@ -49,7 +49,7 @@
     },
     {
       "name": "clean-merged-branches",
-      "description": "安全刪除本機分支與 worktree：刪前逐檔比對內容已進預設分支，並找出會跟著消失的未提交與被忽略檔案。用於刪除或清理任何本機分支、worktree 之前，包括指名刪某一支、說已經合併不用再問、要求加 --force，以及 branch -d 對 squash 合併的分支回報「未完全合併」時。",
+      "description": "安全刪除本機分支與 worktree：刪前逐檔比對內容已進預設分支，並找出會跟著消失的未提交與被忽略檔案。用於刪除或清理已合併的本機分支、worktree 之前，包括指名刪某一支、說已經合併不用再問、要求加 --force，以及 branch -d 對 squash 合併的分支回報「未完全合併」時。",
       "source": "./",
       "skills": [
         "./skills/clean-merged-branches"
@@ -81,7 +81,7 @@
     },
     {
       "name": "guard-obsidian-canvas",
-      "description": "檢查並修正 Obsidian Canvas（.canvas）的版面：卡片或群組重疊、檔名與群組標題壓框、連線穿過卡片、標籤被蓋住。用於新增、修改或重排 .canvas 畫布（把筆記分組、用箭頭連起來），處理 check.py、hook 或 CI 回報的 node-overlap、group-overlap、group-containment、edge-through-node、label-on-node、label-on-label、label-wider-than-gap（包括想調門檻或旗標讓它通過），或替知識庫接上畫布檢查時。",
+      "description": "檢查並修正 Obsidian Canvas（.canvas）的版面：卡片或群組重疊、檔名與群組標題壓框、連線穿過卡片、標籤被蓋住，以及 JSON 結構錯誤或指到不存在的筆記。用於新增、修改或重排 .canvas 畫布（把筆記分組、用箭頭連起來），處理 check.py、hook 或 CI 回報的 node-overlap、group-overlap、group-containment、edge-through-node、label-on-node、label-on-label、label-wider-than-gap（包括想調門檻或旗標讓它通過），或替知識庫接上畫布檢查時。",
       "source": "./",
       "skills": [
         "./skills/guard-obsidian-canvas"
@@ -97,7 +97,7 @@
     },
     {
       "name": "maintain-agent-context",
-      "description": "維護寫給 agent 看的指示檔與技能（給人看的 README、文件不在此）：規範放 AGENTS.md，個人偏好放 ~/.claude/CLAUDE.md，技能放 .agents/skills 並逐一連結到 .claude/skills。用於要 Claude、Codex、Cursor 記住專案規則或個人偏好，寫入或整理 CLAUDE.md、CLAUDE.local.md、AGENTS.md、.cursorrules、.cursor/rules，新增、移除、修改或更新任何技能（含只改一個錯字、skills-lock.json、npx skills update、missing-skill-link、懸空連結），或更新技能後 git pull 被本機變更擋住時。",
+      "description": "維護寫給 agent 看的指示檔與技能（給人看的 README、文件不在此）：規範放 AGENTS.md，個人偏好放 ~/.claude/CLAUDE.md，技能放 .agents/skills 並逐一連結到 .claude/skills。用於要 Claude、Codex、Cursor 記住專案規則或個人偏好，寫入或整理 CLAUDE.md、CLAUDE.local.md、AGENTS.md、.cursorrules、.cursor/rules，新增或移除專案技能、修改或更新已安裝的技能（含只改一個錯字、skills-lock.json、npx skills update、missing-skill-link、懸空連結），或更新技能後 git pull 被本機變更擋住時。",
       "source": "./",
       "skills": [
         "./skills/maintain-agent-context"
