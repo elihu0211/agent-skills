@@ -26,7 +26,7 @@
 | 安裝層 | 適用 |
 |--------|------|
 | 專案 | `dispatch-skill-hooks`、`audit-obsidian-vault`、`build-deck`、`build-project-schedule`、`build-quarto-docs`、`draw-layered-diagrams`、`guard-obsidian-canvas`、`guard-tikz-figures`（建置／CI／雲端會呼叫腳本） |
-| 全域 | 其餘。全域只跑宣告了 `user_args` 的掛鉤，而且只接 Claude Code；要自動檢查就裝專案層。同一技能只裝一層：兩層同名時 Claude Code 用全域那份，專案釘的版本不生效。雲端 session 只讀專案層（[說明](https://code.claude.com/docs/en/skills)） |
+| 全域 | 其餘。全域的掛鉤要另裝全域的 `dispatch-skill-hooks` 並跑 `--install --user`，只跑宣告了 `user_args` 的，而且只接 Claude Code；要完整的自動檢查就裝專案層。同一技能只裝一層（`dispatch-skill-hooks` 例外）：兩層同名時 Claude Code 載入全域那份，專案釘的版本不生效。雲端 session 只讀專案層（[說明](https://code.claude.com/docs/en/skills)） |
 
 ## 結構
 
@@ -62,7 +62,7 @@
 | marketplace | `/plugin marketplace add elihu0211/agent-skills` |
 | 安裝 | `/plugin install <name>@elihu0211-skills` |
 
-自動檢查（hook）：專案裝 [`dispatch-skill-hooks`](skills/dispatch-skill-hooks) 後執行它的 `scripts/hook.py --install`，每個事件只接一條，之後新增、移除、升級技能不必改宿主設定。各技能檢查什麼、怎麼接 pre-commit 與 CI，見它的 `SKILL.md` 連到的整合說明。
+自動檢查（hook）：專案裝 [`dispatch-skill-hooks`](skills/dispatch-skill-hooks) 後執行它的 `scripts/hook.py --install`，每個事件只接一條，之後新增、移除、升級技能不必改宿主設定。pre-commit 與 CI 用同一支腳本的 `--check`（見該技能的〈日常〉）；各技能檢查什麼、哪些要另外接，見它的 `SKILL.md`。
 
 ## 更新
 
