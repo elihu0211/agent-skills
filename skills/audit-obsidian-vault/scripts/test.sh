@@ -53,7 +53,7 @@ stop() {  # $1 adapter；輸出 stdout，stderr 存檔，回傳 hook 的結束�
 # 沒有設定檔就不知道是哪種版面：改了筆記只提醒，不拿預設版面硬查；沒改筆記連提醒都不給
 [ -z "$(stop claude)" ] || { echo "FAIL: unchanged vault without config should stay silent" >&2; exit 1; }
 echo "改了內容" >> "$V/NoteA.md"
-stop claude | grep -q "沒有稽核設定檔" || { echo "FAIL: vault without config should get a reminder" >&2; exit 1; }
+stop claude | grep -q "斷鏈與 frontmatter 都沒查.*沒有稽核設定檔" || { echo "FAIL: vault without config should get a reminder" >&2; exit 1; }
 RC_NOCFG=0; stop plain > /dev/null || RC_NOCFG=$?
 [ "$RC_NOCFG" -eq 2 ] || { echo "FAIL: vault without config should exit 2 in plain ($RC_NOCFG)" >&2; exit 1; }
 echo '{}' > "$V/.obsidian-audit.json" && git -C "$V" add .obsidian-audit.json

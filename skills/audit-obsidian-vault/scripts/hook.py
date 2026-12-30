@@ -64,7 +64,7 @@ def main(argv: list[str] | None = None) -> int:
             return hr.emit_pass(ctx)
 
     if find_config(root) is None:
-        return hr.emit_env(ctx, "Obsidian 知識庫沒有稽核設定檔，不知道該用哪種版面；在 .obsidian-audit.json 寫 layout 後才檢查")
+        return hr.emit_env(ctx, "這次沒有稽核，斷鏈與 frontmatter 都沒查：Obsidian 知識庫沒有稽核設定檔，在 .obsidian-audit.json 寫 layout（template 或 graph）後才會檢查")
 
     strict = ["--strict"] if args.strict else []
     done = hr.run_uv([AUDIT, root, "--limit", "10", *strict], timeout=hr.budget(default=TIMEOUT))
