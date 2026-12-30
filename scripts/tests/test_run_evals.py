@@ -28,8 +28,9 @@ def test_stops_at_the_expected_skill_without_reading_further():
     assert run_evals._parse_claude_stream(lines(), frozenset({"wanted"})) == {"other", "wanted"}
 
 
-def test_reading_skill_md_while_exploring_is_not_loading():
-    assert run_evals._parse_claude_stream([tool("Read", file_path="/r/.agents/skills/a/SKILL.md"), DONE]) == set()
+def test_reading_skill_md_counts_but_other_files_do_not():
+    read = [tool("Read", file_path="/r/.agents/skills/a/SKILL.md"), tool("Read", file_path="/r/skills/b/references/x.md"), DONE]
+    assert run_evals._parse_claude_stream(read) == {"a"}
 
 
 def test_staged_skills_stay_out_of_git(tmp_path):
