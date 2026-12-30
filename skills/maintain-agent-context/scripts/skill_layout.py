@@ -1,4 +1,4 @@
-"""技能與設定檔放在專案根的哪裡；guard.py 與 update_skills.py 共用。"""
+"""技能與設定檔放在專案根的哪裡；guard.py、update_skills.py 與 skill_locks.py 共用。"""
 
 from __future__ import annotations
 
