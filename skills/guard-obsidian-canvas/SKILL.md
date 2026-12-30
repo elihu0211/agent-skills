@@ -1,10 +1,6 @@
 ---
 name: guard-obsidian-canvas
-description: "以純離線腳本檢查 Obsidian Canvas（.canvas）的 JSON Canvas 1.0 結構與實際渲染幾何邊界，\
-  計算 file、link 卡片上方外部浮動標題、group 上方標題膠囊、三次貝茲連線與中點邊標籤的碰撞並以非零結束碼擋下；附跨宿主 hook 與 pre-commit 接法。\
-  用於把筆記分組、用箭頭連成一張 .canvas 互動畫布，修改或重排畫布消除卡片重疊、解決浮動檔名或群組標題壓框、\
-  修正 check.py 或 hook 回報的 node-overlap、group-overlap、group-containment、edge-through-node、label-on-node、label-on-label、label-wider-than-gap 問題，\
-  或替知識庫接上 Obsidian Canvas 版面檢查時。"
+description: "檢查並修正 Obsidian Canvas（.canvas）的版面：卡片或群組重疊、檔名與群組標題壓框、連線穿過卡片、標籤被蓋住。用於新增、修改或重排 .canvas 畫布（把筆記分組、用箭頭連起來），處理 check.py、hook 或 CI 回報的 node-overlap、group-overlap、group-containment、edge-through-node、label-on-node、label-on-label、label-wider-than-gap（包括想調門檻或旗標讓它通過），或替知識庫接上畫布檢查時。"
 license: MIT
 compatibility: 需要 python3（>=3.11，僅標準函式庫，亦可用 uv run 執行）；選用 Obsidian CLI 做實機 zoomToFit 截圖複核。
 metadata:
