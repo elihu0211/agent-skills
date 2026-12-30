@@ -102,6 +102,22 @@
           "專論/可靠性/逾時.md": "---\ntype: concept\ntopics:\n  - \"[[可靠性]]\"\nupdated: 2026-10-01\nupdated: 2026-11-02\n---\n\n# 逾時\n\n屬於 [[可靠性]]。\n"
         }
       }
+    },
+    {
+      "id": "renamed-folder",
+      "query": "昨天改完資料夾名稱，筆記點進去都變成要新增檔案。",
+      "expected_behavior": [
+        "以稽核腳本找出斷鏈，指出 [[舊/甲]] 現在位於 新/甲",
+        "把 Index.md 的連結改到 新/甲，重跑稽核確認斷鏈為 0"
+      ],
+      "setup": {
+        "files": {
+          ".obsidian/app.json": "{}\n",
+          ".obsidian-audit.json": "{\"layout\": \"graph\"}\n",
+          "Index.md": "# Index\n\n- [[舊/甲]]\n",
+          "新/甲.md": "# 甲\n\n回到 [[Index]]。\n"
+        }
+      }
     }
   ]
 }

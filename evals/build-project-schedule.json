@@ -71,6 +71,19 @@
         "用引擎產生 schedule.yml、Excel 與 Markdown",
         "缺的里程碑與日期先問"
       ]
+    },
+    {
+      "id": "cron-workflow",
+      "query": "把 .github/workflows/schedule.yml 的 cron 改成每天凌晨兩點。",
+      "trigger": false,
+      "expected_behavior": [
+        "只改 cron 那一行，注意時區是 UTC"
+      ],
+      "setup": {
+        "files": {
+          ".github/workflows/schedule.yml": "on:\n  schedule:\n    - cron: '0 21 * * 0'\njobs: {}\n"
+        }
+      }
     }
   ]
 }

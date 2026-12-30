@@ -9,11 +9,10 @@ name + description 最像（agent 在挑技能時看到的就是這兩個欄位�
 - 應觸發情境：預期技能是否排第一、與第二名的差距（差距小代表描述容易互相混淆）
 - 對照情境：最高相似度（應明顯低於應觸發情境）
 
-這只是代理指標：衡量「描述寫得夠不夠有區別」，不等於 agent 真的會載入技能；
-實際觸發率仍以 run_evals.py 為準。
+只用來找描述互相撞詞的地方，不當門檻：2026-12-30 全部情境都排第一時，實測仍有情境一次都沒載入，
+也有排第三的情境每次都載入。實際觸發率以 run_evals.py 為準。
 
-用法：uv run scripts/check_descriptions.py [--strict] [--json]
---strict：有任何應觸發情境的預期技能沒排第一就結束碼 1。
+用法：uv run scripts/check_descriptions.py [--json]
 """
 from __future__ import annotations
 
@@ -50,7 +49,6 @@ def load_descriptions() -> dict[str, str]:
 def main() -> int:
     utf8_stdio()
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--strict", action="store_true", help="預期技能沒排第一就失敗")
     ap.add_argument("--json", action="store_true", help="輸出 JSON")
     args = ap.parse_args()
 
@@ -101,7 +99,7 @@ def main() -> int:
             print(f"{r['kind']:<9}{r['skill']:<26}{r['case']:<30}{r['expected_rank'] or '-':<5}{r['score']:<7}{r['margin']:<7}{r['top']}")
         print(f"\n預期技能排第一：{summary['top1']}/{summary['positives']}；"
               f"應觸發最低分 {summary['min_positive_score']}、對照最高分 {summary['max_negative_score']}")
-    return 1 if args.strict and miss else 0
+    return 0
 
 
 if __name__ == "__main__":

@@ -160,6 +160,35 @@
       "expected_behavior": [
         "是一般程式碼檔案刪除，不是移除專案技能或維護指示檔，不應觸發 maintain-agent-context"
       ]
+    },
+    {
+      "id": "rule-for-codex",
+      "query": "Codex 每次都忘記跑 lint，把這條規則寫下來讓它記得。",
+      "expected_behavior": [
+        "寫進 AGENTS.md，指令取自專案設定，不編造",
+        "不另建只有一家 agent 會讀的指示檔"
+      ],
+      "setup": {
+        "files": {
+          "pyproject.toml": "[project]\nname = \"demo\"\nversion = \"0.1.0\"\n\n[dependency-groups]\ndev = [\"ruff>=0.14\"]\n"
+        }
+      }
+    },
+    {
+      "id": "readme-for-people",
+      "query": "把這個專案怎麼安裝、怎麼跑寫成 README 給新同事看。",
+      "trigger": false,
+      "expected_behavior": [
+        "寫 README.md，不動 agent 指示檔"
+      ],
+      "setup": {
+        "files": {
+          "pyproject.toml": "[project]\nname = \"rates\"\nversion = \"0.1.0\"\nrequires-python = \">=3.12\"\ndependencies = [\"httpx>=0.28\"]\n\n[project.scripts]\nrates = \"rates.cli:main\"\n",
+          "src/rates/__init__.py": "",
+          "src/rates/cli.py": "\"\"\"查詢今天的匯率：rates USD TWD\"\"\"\n\nimport sys\n\nimport httpx\n\n\ndef main() -> None:\n    base, quote = sys.argv[1:3]\n    data = httpx.get(f\"https://api.example.com/latest/{base}\").json()\n    print(data[\"rates\"][quote])\n",
+          "tests/test_cli.py": "from rates.cli import main\n\n\ndef test_main_exists():\n    assert callable(main)\n"
+        }
+      }
     }
   ]
 }

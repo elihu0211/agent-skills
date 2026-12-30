@@ -40,8 +40,8 @@ jobs:
           python3 --version
       - name: 驗證技能、評估、共用副本與 marketplace
         run: uv run scripts/validate.py
-      - name: 描述可區分度（離線）
-        run: uv run scripts/check_descriptions.py --strict
+      - name: 描述可區分度（離線，只列報告）
+        run: uv run scripts/check_descriptions.py
       - name: Python 靜態檢查（未定義名稱、沒用到的匯入、讀寫檔案沒指定編碼）
         run: |
           uvx ruff check --select F lib scripts skills
@@ -106,7 +106,7 @@ jobs:
       - name: 規格驗證與描述可區分度
         run: |
           uv run scripts/validate.py
-          uv run scripts/check_descriptions.py --strict
+          uv run scripts/check_descriptions.py
       - name: 命令列腳本冒煙測試
         shell: pwsh
         run: |

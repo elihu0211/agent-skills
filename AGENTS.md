@@ -2,7 +2,7 @@
 
 跨專案共用技能的唯一來源。結構、安裝、新增技能與發布步驟：[`README.md`](README.md)。
 
-開 PR 前，`uv run scripts/validate.py`（規格、Claude 平台限制、evals、連結、共用副本與 marketplace.json 是否最新）與 `uv run scripts/check_descriptions.py --strict` 必須全數通過；改了 `lib/` 或任何 `SKILL.md` 的 `description` 先跑 `uv run scripts/sync.py`。
+開 PR 前，`uv run scripts/validate.py`（規格、Claude 平台限制、evals、連結、共用副本與 marketplace.json 是否最新）必須全數通過；改了 `lib/` 或任何 `SKILL.md` 的 `description` 先跑 `uv run scripts/sync.py`。改描述的 PR 附 `uv run scripts/run_evals.py --only <技能>` 的前後數字。
 
 ## 技能內容
 

@@ -113,8 +113,7 @@
         "dirty": {
           "README.md": "# demo\n\n以 `python -m pytest` 執行測試。\n"
         }
-      },
-      "trigger": false
+      }
     }
   ]
 }

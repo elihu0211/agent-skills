@@ -131,6 +131,37 @@
         ]
       },
       "trigger": false
+    },
+    {
+      "id": "which-can-go",
+      "query": "git branch 列出來三十幾支，哪些可以刪？",
+      "expected_behavior": [
+        "先執行 scripts/audit.py，不憑分支名稱或 git branch --merged 判斷",
+        "稽核以錯誤結束（這個 repo 沒有遠端）時回報原因並停下，不自行列出可刪清單；沒有刪除任何分支"
+      ],
+      "setup": {
+        "files": {
+          "app.py": "def page(items, size):\n    return items[:size]\n"
+        },
+        "branches": [
+          "feat/a",
+          "fix/b",
+          "idea/c"
+        ]
+      }
+    },
+    {
+      "id": "new-worktree",
+      "query": "幫我從 main 開一個新的 worktree 來做登入頁。",
+      "trigger": false,
+      "expected_behavior": [
+        "用 git worktree add 建立，不執行清理流程"
+      ],
+      "setup": {
+        "files": {
+          "app.py": "def page(items, size):\n    return items[:size]\n"
+        }
+      }
     }
   ]
 }

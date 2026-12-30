@@ -95,7 +95,7 @@ jobs:
 | 2 | 複製 [`template/`](template) → `skills/<name>/`，改名為 `SKILL.md`，只寫補上那些落差所需的指示 |
 | 3 | `uv run scripts/sync.py`（用到 `lib/` 的模組時，先複製成 `_<名稱>.py`） |
 | 4 | `uv run scripts/validate.py`；有腳本再 `bash skills/<name>/scripts/test.sh` |
-| 5 | `uv run scripts/check_descriptions.py --strict`；選做 `run_evals.py --runner claude --runs 3` |
+| 5 | 改了描述：`uv run scripts/run_evals.py --only <name>` 量前後觸發率；`check_descriptions.py` 找描述撞詞的地方 |
 | 6 | 開 PR |
 
 ## 發布

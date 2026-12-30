@@ -74,6 +74,21 @@
           "安全報告/refs.bib": "@article{wilson2017,\n  title = {Good enough practices in scientific computing},\n  author = {Wilson, Greg and others},\n  journal = {PLOS Computational Biology},\n  year = {2017}\n}\n"
         }
       }
+    },
+    {
+      "id": "messy-assets",
+      "query": "assets/ 裡的圖檔名好亂，有「最終版(2).png」也有 IMG_0032.JPG，幫我整理。",
+      "expected_behavior": [
+        "先看引用這些圖的檔案，依內容取描述性的 kebab-case 名稱，不留版本字樣",
+        "搬移前給「舊 → 新」對照表，同一個 commit 更新引用"
+      ],
+      "setup": {
+        "files": {
+          "assets/最終版(2).png": "x\n",
+          "assets/IMG_0032.JPG": "y\n",
+          "guide.md": "# 安裝步驟\n\n![設定畫面](assets/最終版(2).png)\n\n![機櫃配線](assets/IMG_0032.JPG)\n"
+        }
+      }
     }
   ]
 }

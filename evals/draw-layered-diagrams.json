@@ -71,6 +71,19 @@
           "docs/stack.yml": "title: 技術堆疊\nbands:\n  - color: blue\n    name: 前端\n    boxes: [[瀏覽器], [行動 App]]\n  - color: teal\n    name: 整合\n    boxes: [[API 閘道]]\n  - color: green\n    name: 後端\n    boxes: [[服務], [資料庫]]\n"
         }
       }
+    },
+    {
+      "id": "words-out-of-box",
+      "query": "docs/stack.yml 這張架構圖有字跑出框外，幫我修好重新出圖。",
+      "expected_behavior": [
+        "縮短字句或拆成多行，不改字級、方塊尺寸或 design.yml",
+        "draw.py --check 結束碼 0 後重新輸出 PNG"
+      ],
+      "setup": {
+        "files": {
+          "docs/stack.yml": "title: 網站技術堆疊\nbands:\n  - color: blue\n    name: 前端\n    boxes:\n      - [以伺服器端元件為主並在瀏覽器端只補上必要互動的頁面框架，商品頁與結帳頁共用同一套]\n      - [設計系統]\n      - [影像最佳化]\n      - [行為分析]\n  - color: green\n    name: 後端\n    boxes: [[訂單服務], [庫存服務], [會員服務]]\n"
+        }
+      }
     }
   ]
 }
