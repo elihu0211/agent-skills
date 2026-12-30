@@ -21,7 +21,6 @@ DOCLINT = Path(__file__).resolve().parent / "doclint.py"
 WATCH_SUFFIXES = frozenset({".qmd", ".md", ".bib"})
 WATCH_NAMES = frozenset({"_quarto.yml", "_quarto.yaml", "_metadata.yml", "_metadata.yaml", "_brand.yml", "_brand.yaml"})
 LIMIT = 30
-TIMEOUT = 60  # 秒；直接執行時的上限，由派發器執行時照宣告的時限
 
 
 def _is_doc_target(path: Path) -> bool:
@@ -73,7 +72,7 @@ def _handle(ctx: hr.HookContext, targets: list[Path], timeout: float) -> int:
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="跨宿主 Quarto 文件來源層 Hook（編輯後／收尾）")
     ap.add_argument("--stop", action="store_true", help="收尾事件：檢查工作樹改動過的庫")
-    ap.add_argument("--timeout", type=float, help=f"doclint 上限秒數（預設照宣告的時限；直接執行時 {TIMEOUT}）")
+    ap.add_argument("--timeout", type=float, help=f"doclint 上限秒數（預設照宣告的時限；直接執行時 {hr.DIRECT_LIMIT}）")
     hr.add_host_args(ap)
     args = ap.parse_args(argv)
 
@@ -81,7 +80,7 @@ def main(argv: list[str] | None = None) -> int:
     ctx = hr.read_context(adapter=args.adapter, event=event, cli_files=args.files)
     if ctx.stdin_error:
         return hr.emit_env(ctx, ctx.stdin_error)
-    timeout = hr.budget(args.timeout, default=TIMEOUT)
+    timeout = hr.budget(args.timeout)
 
     if args.stop:
         changed = hr.git_changed_files(ctx.project_root)

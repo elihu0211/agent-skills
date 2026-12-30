@@ -33,7 +33,6 @@ OUTPUT_SUFFIXES = (".xlsx", ".md")
 # uv 自己的失敗（解析、下載、鎖定檔）和規格沒過同樣以 1 結束，靠訊息開頭分辨
 UV_ERROR = re.compile(r"(?m)^(error:|\s*×)")
 LIMIT = 40
-TIMEOUT = 240  # 秒；直接執行時的上限，由派發器執行時照宣告的時限
 
 
 def is_project_spec(path: Path, root: Path) -> bool:
@@ -114,13 +113,13 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="時程規格的跨宿主 hook")
     hr.add_host_args(ap)
     ap.add_argument("--stop", action="store_true", help="收尾檢查：改過的規格與產物是否一致")
-    ap.add_argument("--timeout", type=float, help=f"整體秒數上限（預設照宣告的時限；直接執行時 {TIMEOUT}）")
+    ap.add_argument("--timeout", type=float, help=f"整體秒數上限（預設照宣告的時限；直接執行時 {hr.DIRECT_LIMIT}）")
     args = ap.parse_args(argv)
 
     ctx = hr.read_context(adapter=args.adapter, event="stop" if args.stop else "post_tool", cli_files=args.files)
     if ctx.stdin_error:
         return hr.emit_env(ctx, ctx.stdin_error)
-    timeout = hr.budget(args.timeout, default=TIMEOUT)
+    timeout = hr.budget(args.timeout)
     if ctx.event == "stop":
         changed = hr.git_changed_files(ctx.project_root)
         if changed is None:

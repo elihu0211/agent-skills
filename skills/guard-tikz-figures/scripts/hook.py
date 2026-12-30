@@ -23,7 +23,6 @@ from tikz_guard.source import has_tikz
 
 HERE = Path(__file__).resolve().parent
 RULES_DOC = HERE.parent / "references" / "rules.md"
-TIMEOUT = 540  # 秒；直接執行時的上限，由派發器執行時照宣告的時限
 
 
 def _run_check(
@@ -54,7 +53,7 @@ def _handle(ctx: hr.HookContext, targets: list[Path], args: argparse.Namespace, 
         return hr.emit_pass(ctx)
     # 接宿主時 `--` 之後的相對路徑從專案根算（宿主的工作目錄可能在子目錄）；plain 模式照命令列的目前目錄
     cwd = ctx.project_root if ctx.adapter != "plain" and ctx.project_root.is_dir() else None
-    timeout = hr.budget(args.timeout, default=TIMEOUT)
+    timeout = hr.budget(args.timeout)
     rc, report, stderr = _run_check(targets, args.limit, timeout, extra, static_only=static_only, cwd=cwd)
     if rc == 0:
         warnings = report.get("warnings") or []
@@ -91,7 +90,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--stop", action="store_true", help="收尾事件：依 git 檢查工作樹改過且含 tikzpicture 的 .qmd／.tex")
     ap.add_argument("--static-on-edit", action="store_true", help="編輯後只跑毫秒級靜態規則，完整 TeX 編譯留給收尾")
     ap.add_argument("--limit", type=int, default=20, help="最多回饋幾個問題（預設 20）")
-    ap.add_argument("--timeout", type=float, help=f"檢查時限秒數（預設照宣告的時限；直接執行時 {TIMEOUT}）")
+    ap.add_argument("--timeout", type=float, help=f"檢查時限秒數（預設照宣告的時限；直接執行時 {hr.DIRECT_LIMIT}）")
     hr.add_host_args(ap)
     args = ap.parse_args(own)
 
