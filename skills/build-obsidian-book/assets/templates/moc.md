@@ -39,7 +39,7 @@ filters:
     - 'file.name != this.file.name'
     - 'file.ext == "md"'
 formulas:
-  chapter: 'if(order < {{chapter_step}}, "總論", "第 " + (order / {{chapter_step}}).floor().toString() + " 章")'
+  chapter: 'if(order < {{chapter_step}}, "00 總論", "第 " + (order / {{chapter_step}}).floor().toString() + " 章")'
 properties:
   formula.chapter:
     displayName: 章

@@ -111,6 +111,14 @@ def test_scaffold_names_orders_and_links():
         assert (topic / "檢索增強生成.md").read_text(encoding="utf-8") == "已經寫好的內容\n"
 
 
+def test_front_matter_group_sorts_before_chapters():
+    """Bases 依分組標題的文字排序；標題以數字開頭才會排在「第 N 章」前面。"""
+    with folder() as d:
+        moc = (make_book(d) / "檢索增強生成.md").read_text(encoding="utf-8")
+        front, chapter = re.search(r"""chapter: 'if\(order < 100, "([^"]+)", "([^"]+)" \+""", moc).groups()
+        assert front == "00 總論" and chapter == "第 "
+
+
 def test_project_overrides_conventions():
     with folder() as d:
         (d / ".agents").mkdir()
