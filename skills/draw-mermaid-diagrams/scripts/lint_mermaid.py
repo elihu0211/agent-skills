@@ -12,7 +12,7 @@
     uv run scripts/lint_mermaid.py docs/ --check-mmdc --check-layout
     uv run scripts/lint_mermaid.py vault/ --check-pele 1.13.0
 
-結束碼：0 無問題；1 有問題；2 用法或環境錯誤（路徑不存在、找不到 mmdc 或 Node、Pele 下載失敗）。
+結束碼：0 無問題；1 有問題；2 用法或環境錯誤（路徑不存在、找不到 mmdc 或 Node、mmdc 缺瀏覽器、Pele 下載失敗）。
 """
 
 from __future__ import annotations
@@ -78,7 +78,7 @@ def check_docs(
         for start_line, block in doc.blocks:
             issues.extend(ml.lint_block(doc.label, start_line, block))
         measure = layout and doc.engine == "mmdc"
-        if syntax or measure:
+        if (syntax or measure) and not any(i.rule == "mmdc-env" for i in issues):
             issues.extend(
                 ml.check_mmdc_file(
                     doc.label, doc.blocks, timeout=timeout, layout=measure, column_px=column_px or ml.COLUMN_PX
@@ -136,16 +136,17 @@ def main(argv: list[str] | None = None) -> int:
             findings.append(dc.Finding("unreadable", str(f), None, f"無法以 UTF-8 讀取：{e}"))
     if (args.check_mmdc or (args.check_layout and any(d.engine == "mmdc" for d in docs))) and not shutil.which("mmdc"):
         raise dc.UsageError("找不到 mmdc 指令，請先安裝 @mermaid-js/mermaid-cli 或移除 --check-mmdc／--check-layout")
-    findings.extend(
-        check_docs(
-            docs,
-            pele_spec=args.check_pele,
-            layout=args.check_layout,
-            column_px=args.column_px,
-            syntax=args.check_mmdc,
-            timeout=args.mmdc_timeout,
-        )
+    issues = check_docs(
+        docs,
+        pele_spec=args.check_pele,
+        layout=args.check_layout,
+        column_px=args.column_px,
+        syntax=args.check_mmdc,
+        timeout=args.mmdc_timeout,
     )
+    if env := next((i for i in issues if i.rule == "mmdc-env"), None):
+        raise dc.UsageError(env.message)
+    findings.extend(issues)
     block_count = sum(len(d.blocks) for d in docs)
 
     return dc.emit_report(

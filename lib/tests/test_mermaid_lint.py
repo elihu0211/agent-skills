@@ -29,8 +29,10 @@ def test_issues_point_at_the_offending_line():
     assert sorted(rules(block)) == [("hardcoded-color", 16), ("legacy-init", 11), ("subgraph-fill", 13)]
 
 
-def test_hardcoded_theme_reported_on_its_frontmatter_line():
-    assert rules("---\nconfig:\n  layout: elk\n  theme: base\n---\nflowchart LR\n  A\n") == [("hardcoded-theme", 14)]
+@pytest.mark.parametrize("setting", ["theme: base", "look: neo"])
+def test_hardcoded_theme_reported_on_its_frontmatter_line(setting):
+    block = f"---\nconfig:\n  layout: elk\n  {setting}\n---\nflowchart LR\n  A\n"
+    assert rules(block) == [("hardcoded-theme", 14)]
 
 
 def test_subgraph_without_an_addressable_id_is_reported():
@@ -131,6 +133,29 @@ def test_mmdc_gets_what_the_renderer_would_see(monkeypatch, name, dropped):
     diagram = FRONTMATTER + "flowchart LR\n  A"
     assert ml.check_mmdc(name, 1, options + diagram) == []
     assert seen == [diagram if dropped else options + diagram]
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        "Could not find chrome-headless-shell (ver. 158.0.8127.88). This can occur if either",
+        "Tried to find the browser at the configured path (/nope/chrome), but no executable was found.",
+        "Failed to launch the browser process: Code: 127",
+    ],
+)
+def test_browser_failure_is_an_environment_issue(monkeypatch, error):
+    """mmdc 開不了瀏覽器不是圖的語法錯誤：報成 mmdc-env，而且不再逐張試。"""
+    calls: list[list[str]] = []
+
+    def fake_run(cmd, **_):
+        calls.append(cmd)
+        return subprocess.CompletedProcess(cmd, 1, "Generating single mermaid chart\n", f"\nError: {error}\n")
+
+    monkeypatch.setattr(ml.subprocess, "run", fake_run)
+    issues = ml.check_mmdc_file("a.md", [(line, "flowchart LR\n  A") for line in (1, 9, 17)])
+    assert [(i.rule, i.line) for i in issues] == [("mmdc-env", 1)]
+    assert error in issues[0].message and "npx puppeteer browsers install" in issues[0].message
+    assert len(calls) == 2  # 整批一次，逐張只到第一張
 
 
 def test_pattern_strokes_are_visible_on_light_and_dark():

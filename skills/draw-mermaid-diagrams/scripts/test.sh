@@ -266,4 +266,23 @@ EOF
   ;;
 esac
 
+# 10. mmdc 開不了瀏覽器是環境問題：命令列結束碼 2；掛鉤照樣擋靜態問題，沒有才放行並說明版面沒有量
+mkdir -p "$TMP/nobrowser"
+printf '#!/bin/sh\necho "Error: Could not find chrome-headless-shell (ver. 1)." >&2\nexit 1\n' >"$TMP/nobrowser/mmdc"
+printf '@echo Error: Could not find chrome-headless-shell (ver. 1). 1>&2\r\n@exit /b 1\r\n' >"$TMP/nobrowser/mmdc.cmd"
+chmod +x "$TMP/nobrowser/mmdc"
+nobrowser() { PATH="$(cd "$TMP/nobrowser" && pwd):$PATH" python3 "$@"; }
+set +e
+nobrowser "$SCRIPT" "$TMP/good.md" --check-mmdc >/dev/null 2>"$TMP/nobrowser.err"
+rc=$?
+nobrowser "$DIR/hook.py" --adapter plain --check-layout --files "$TMP/bad.md" 2>"$TMP/nobrowser-hook.err"
+rc_bad=$?
+nobrowser "$DIR/hook.py" --adapter plain --check-layout --files "$TMP/good.md" >"$TMP/nobrowser-hook.out"
+rc_good=$?
+set -e
+[ "$rc" -eq 2 ] && grep -q "puppeteer browsers install" "$TMP/nobrowser.err" || { echo "FAIL: a missing browser should exit 2 ($rc)" >&2; exit 1; }
+[ "$rc_bad" -eq 1 ] && grep -q "legacy-init" "$TMP/nobrowser-hook.err" || { echo "FAIL: hook should still block static issues ($rc_bad)" >&2; exit 1; }
+[ "$rc_good" -eq 0 ] && grep -q "版面沒有量：mmdc 缺瀏覽器" "$TMP/nobrowser-hook.out" \
+  || { echo "FAIL: hook should pass and say the layout was not measured ($rc_good)" >&2; exit 1; }
+
 echo "draw-mermaid-diagrams tests passed"
