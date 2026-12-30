@@ -84,3 +84,4 @@ metadata:
 - [declarations.md](references/declarations.md)：品牌、作者、設計參數、匯出 PDF、根目錄說明。
 - [engine.md](references/engine.md)：引擎分層、PPTX 範本、從程式建置、新增區塊。改引擎後跑 `bash scripts/test.sh`。
 - [integration.md](references/integration.md)：hook 檢查什麼、pre-commit、CI、過期的交付檔。
+- [sources.md](references/sources.md)：規則的出處與核對日期，查證或更新規則時才讀。
