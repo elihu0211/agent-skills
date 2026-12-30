@@ -3,7 +3,7 @@
 ## 指令
 
 ```bash
-python3 scripts/lint_names.py [路徑 ...] [--root 專案根] [--limit N] [--json]
+uv run <技能目錄>/scripts/lint_names.py [路徑 ...] [--root 專案根] [--limit N] [--json]
 ```
 
 相對路徑以 `--root` 為基準（預設目前目錄），回報的路徑也相對於它。目錄的問題報在目錄路徑上，只報一次。
@@ -16,7 +16,7 @@ python3 scripts/lint_names.py [路徑 ...] [--root 專案根] [--limit N] [--jso
 
 | 規則 | 查什麼 | 工具規定的名稱 | 原始碼 |
 | :--- | :--- | :--- | :--- |
-| `not-kebab-case` | 大寫、底線或其他符號 | 不查 | 不查 |
+| `not-kebab-case` | 大寫、底線或其他符號；`.tar.gz` 這類多段副檔名逐段查 | 不查 | 不查 |
 | `version-word` | 結尾是 `final`、`copy`、`old`、`bak` 或 `v` 加數字；只看結尾，`copy-editing-guide` 不算 | 完整名稱不查 | 不查 |
 | `whitespace`、`non-ascii` | 空白、ASCII 以外的字元 | 不查 | 查 |
 | `windows-reserved` | 裝置名稱，加副檔名也算 | 不查 | 查 |

@@ -16,6 +16,8 @@ import _doc_checker as dc  # noqa: E402
 import _hook_runtime as hr  # noqa: E402
 from lint_names import check_path, load_rules  # noqa: E402
 
+LIMIT = 30
+
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="新建檔案前或編輯後檢查檔名能不能跨平台使用")
@@ -47,9 +49,11 @@ def main() -> int:
     issues = {(f.rule, f.file): f for t in targets for f in check_path(t, ctx.project_root, rules, listings)}
     if not issues:
         return hr.emit_pass(ctx)
-    msg = "檔名不符合可攜規範（小寫 ASCII kebab-case、無空白與版本字樣、符合 Windows 命名限制）：\n" + "\n".join(
-        f"- {dc.format_finding(f)}" for f in issues.values()
-    )
+    lines = ["檔名不符合可攜規範（小寫 ASCII kebab-case、無空白與版本字樣、符合 Windows 命名限制）："]
+    lines.extend(f"- {dc.format_finding(f)}" for f in list(issues.values())[:LIMIT])
+    if len(issues) > LIMIT:
+        lines.append(f"…另有 {len(issues) - LIMIT} 筆")
+    msg = "\n".join(lines)
     return hr.emit_deny(ctx, msg) if event == "pre_tool" else hr.emit_fail(ctx, msg)
 
 

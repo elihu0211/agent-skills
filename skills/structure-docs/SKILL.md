@@ -4,7 +4,7 @@ description: "以 Diátaxis 架構組織 repo 的 docs/。用於規劃、拆分�
   撰寫維運手冊、指南、參考、故障排除或 docs/ 裡的決策紀錄（含改選後更新既有決策），在文件寫入版本或清單這類會漂移的值，\
   或一份文件把操作步驟與背景理由混在一起時。"
 license: MIT
-compatibility: 需要 python3（≥ 3.11）；比對已採用的決策紀錄與收尾檢查時使用 git；搭配 hook 建議使用 uv。
+compatibility: 需要 uv（或 python3 ≥ 3.11）；比對已採用的決策紀錄與收尾檢查時使用 git。
 metadata:
   author: elihu0211
 ---
@@ -30,7 +30,7 @@ metadata:
 4. 跑檢查，修到通過：
 
    ```bash
-   python3 scripts/check_docs.py --root <專案根>
+   uv run <技能目錄>/scripts/check_docs.py --root <專案根>
    ```
 
    它查索引登記、相對連結，以及已採用的決策有沒有被改寫；類型分得對不對、內容有沒有重複，仍要自己讀過。各項規則、設定與結束碼見 [references/checks.md](references/checks.md)，接到收尾檢查或 CI 見 [references/integration.md](references/integration.md)。
