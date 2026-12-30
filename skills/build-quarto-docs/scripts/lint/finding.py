@@ -1,7 +1,7 @@
 """專案自己的檢查（`doc-lint.extra-checks`）取用共用函式的入口：結果的形狀、找庫、讀檔與設定。
 
 這裡只匯集各模組裡給外部檢查用的名稱，實作在 result、files、project、library、settings、pdf；
-技能附的檢查直接從那些模組匯入。名稱與用法見 references/checks.md〈專案自己的檢查〉。
+技能附的檢查直接從那些模組匯入。名稱與用法見 references/extra-checks.md。
 """
 
 from lint.files import Blocked, ConfigError, frontmatter, read_text

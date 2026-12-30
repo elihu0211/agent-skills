@@ -9,11 +9,24 @@
 3. [產物層怎麼找 PDF](#產物層怎麼找-pdf)
 4. [設定](#設定)
 5. [門檻](#門檻)
-6. [專案自己的檢查](#專案自己的檢查)
 
 ## 對象、層與輸出
 
-- **對象**：每個路徑都往上找到所屬的文件庫，再整庫檢查。跨檔的檢查（連結、章節引用、文獻鍵、浮動體）不會因為只給一份檔案而漏看別份。給的目錄不屬於任何庫時（如專案根），就檢查它底下的全部文件庫。給的是設定檔時，檢查它影響的庫：`_quarto.yml`、品牌檔與書目檔（`.bib`）是整個專案，`_metadata.yml` 是它所在目錄底下的庫。給的路徑有些已刪除（hook 的檔案清單常見）時只略過那幾個；全部都不存在才算路徑打錯，回結束碼 2。一批路徑裡有分屬幾個 Quarto 專案的，各專案分開查（庫名前面加上專案目錄）。不屬於任何專案的 `.qmd`／`.md`（如 repo 根的 `README.md`）略過並在 stderr 說明；其他不屬於任何專案的路徑（書目檔、目錄），以及目前目錄的上下都沒有專案時的任何路徑，回 2，但不影響同一批其他路徑的檢查。收在隱藏或非內容目錄裡的另一個 Quarto 專案（如技能附的範本）不算在內：直接給它的路徑（hook 的檔案清單）會略過並在 stderr 說明，要檢查它就到那個目錄裡執行。判斷以目前工作目錄所在的專案為準，所以在隱藏目錄下的 worktree 裡工作照常檢查。
+每個路徑都先對到所屬的文件庫，再整庫檢查，跨檔的檢查（連結、章節引用、文獻鍵、浮動體）才不會漏看別份：
+
+| 給的路徑 | 查什麼 | 結束碼 |
+| --- | --- | --- |
+| 文件庫裡的檔案或目錄 | 那個庫 | 照檢查結果 |
+| 不在任何庫裡的目錄（如專案根） | 底下的全部文件庫 | 照檢查結果 |
+| `_quarto.yml`、品牌檔、書目檔（`.bib`） | 整個專案的文件庫 | 照檢查結果 |
+| `_metadata.yml` | 它所在目錄底下的文件庫 | 照檢查結果 |
+| 已刪除的檔案（hook 的檔案清單常見） | 略過，其餘照查 | 全部都不存在才回 2 |
+| 專案外的 `.qmd`／`.md`（如 repo 根的 `README.md`） | 略過並在 stderr 說明 | 0；目前目錄的上下都沒有專案時 2 |
+| 專案外的其他路徑（書目檔、目錄） | 不查，同一批其他路徑照查 | 2 |
+| 收在隱藏或非內容目錄裡的另一個 Quarto 專案（如技能附的範本） | 略過並在 stderr 說明；要查就到那個目錄裡執行 | 0 |
+
+一批路徑分屬幾個 Quarto 專案時各專案分開查，庫名前面加上專案目錄。「另一個專案」以目前工作目錄所在的專案為準，所以在隱藏目錄下的 worktree 裡工作照常檢查。
+
 - **層**：沒給 `--stage` 時只跑來源層（不需要 PDF，適合 push 前跑）；給了 `--only` 就跑那幾支，不論哪一層。`--stage pdf` 讀編好的 PDF。`--stage` 與 `--only` 都給、而某支檢查不在那一層時回 2，不會什麼都不跑就通過。
 - **結束碼**：0 通過｜1 內容違規｜2 跑不起來，例如路徑或設定錯、PDF 沒產出或比來源舊、缺外部工具、檢查本身出錯。
 - **JSON**：`--json` 印出一個陣列，每個結果都是同一個形狀：`check`、`library`（相對專案根）、`ok`、`summary`（通過時的一句話）、`blocked`（跑不起來的原因）、`skipped`（前提不成立而沒跑的原因）與 `findings`（每筆 `file`、`line`、`message`）。入口本身就跑不起來時（路徑、設定），陣列裡是一筆 `check` 為 `doclint` 的結果。
@@ -44,18 +57,12 @@
 
 不適用的檢查寫進該庫的 `doc-lint.skip`。`skip` 裡寫了不存在的檢查名稱，回結束碼 2，不會默默忽略。
 
-- **路徑從哪裡算**：片段的內容原樣併進主檔，所以 include、Markdown 連結、圖片與 raw LaTeX 的 `\href`、`\includegraphics`，相對路徑一律從主檔所在目錄算，寫在片段裡的（不論第幾層）也一樣（Quarto 1.11.9，2026-12-22 以 HTML 與 XeLaTeX 實際編譯及它的原始碼核對）。所以 `a.qmd` include 的 `_parts/_q.qmd` 要用同目錄的 `_r.qmd` 或 `x.png` 時，寫 `_parts/_r.qmd`、`_parts/x.png`。
-  - 開頭是 `/` 的從專案根算，只限 include、Markdown 連結與圖片。raw LaTeX 的路徑 Quarto 不改寫，`\href{/…}` 在 PDF 裡是檔案系統的絕對路徑，`links` 一律當死連結。
+- **路徑從哪裡算**：include、Markdown 連結、圖片與 raw LaTeX 的 `\href`、`\includegraphics`，相對路徑一律從主檔所在目錄算，寫在第幾層片段裡都一樣（Quarto 1.11.9，2026-12-22 以 HTML 與 XeLaTeX 實際編譯及它的原始碼核對）。
+  - 開頭是 `/` 的從專案根算，只限 include、Markdown 連結與圖片；raw LaTeX 的 `\href{/…}` 一律是死連結。
   - 片段印在幾份文件裡，就要從每一份的目錄都找得到；由不同目錄的主檔共用的片段，用 `/` 開頭最省事。
-  - 主檔只在同一個文件庫裡找；庫裡沒有文件 include 的片段，從它自己的目錄算，等於把它當主檔編譯。
-  - `\includegraphics` 不由 `links` 驗：找不到圖時 XeLaTeX 會讓編譯失敗。
-  - 主檔在程式碼圍欄裡 include 片段來展示原始碼時，片段裡的連結也照「印在主檔裡」驗，不分辨它只是展示。
-- **哪些 include 會展開**：單獨成行、寫成 `{{< include 路徑 >}}`（`<` 之後與 `>` 之前各有空白）的才會；路徑可加引號，含空白時必須加（Quarto 1.11.9，2026-12-22 同上核對）。
+- **哪些 include 會展開**：單獨成行、寫成 `{{< include 路徑 >}}` 的才會，路徑含空白時要加引號（Quarto 1.11.9，2026-12-22 同上核對）。
   - 程式碼圍欄與多行 HTML 註解裡單獨成行的照樣展開，目標不存在就編不過，所以 `links` 也驗。要示範寫法就用三個大括號 `{{{< include 路徑 >}}}`。`{shortcodes=false}` 的圍欄只在主檔裡有效，而且不能併寫別的屬性。
   - 沒有文件 include 的 `.md`，圍欄裡的當示範、不驗：README、AGENTS、CLAUDE（含 `.local`）與 `*.llms.md` Quarto 不編譯，其他 `.md` 看專案的 `project.render`。
-  - 前後還有字、放在 `- ` 或 `> ` 後面、空白寫法不對的，片段的內容不會出現，印出來的是短代碼原文，在清單與引言裡連警告都沒有。`links` 會報出來。
-  - 後面還有字、但那一行以另一個短代碼收尾的（`{{< include a.qmd >}} 結論 {{< pagebreak >}}`），include 照樣展開，後面的字與短代碼全丟掉，沒有警告。`links` 也報，圍欄裡的一樣。
-  - 片段互相 include 繞成一圈時 Quarto 編譯失敗，但訊息多半只有 `Maximum call stack size exceeded`；`links` 會指出是哪幾行。
 - **錨點的範圍**：交叉引用以同一份 PDF 為範圍。主檔 include 進來的片段與主檔彼此引用得到；沒 include 某個片段的文件引用它的錨點，算懸空。錨點可以是 `\label{}`、Pandoc 屬性 `{#id}`（標題、區塊、圖、表、式），或程式碼區塊的 `{#lst-x}` 與 `#| label: fig-x`。
 - **書目的範圍**：照 Quarto 的合併方式，專案 `_quarto.yml`、各層 `_metadata.yml` 與文件 frontmatter 的 `bibliography` 串在一起（各自相對宣告處的目錄，清單裡每一份都算）；文件自己 frontmatter 的書目只算那份文件和它 include 的片段（2026-12-22 以實際編譯核對）。片段印在幾份文件裡，就要在每一份都查得到。
 - **Quarto 交叉引用的型別**：Quarto 內建的（圖表、式、節、callout、定理與證明類），加上專案、庫或文件以 `crossref.custom` 自訂的 `key`；文件宣告的也適用於它 include 的片段。`@` 接這些前綴的是交叉引用、不是文獻。內建清單在 `scripts/lint/quarto_facts.py`，測試會拿它和安裝的 Quarto 比對。
@@ -72,7 +79,7 @@
 | 位置 | 鍵 | 意思 |
 | --- | --- | --- |
 | 文件庫 `_metadata.yml` 的 `doc-lint` | `types`、`paper-type`、`skip` | 文體詞彙、須有文獻的文體、略過的檢查 |
-| 專案 `_quarto.yml` 的 `doc-lint` | `extra-checks` | 專案自己的檢查模組目錄 |
+| 專案 `_quarto.yml` 的 `doc-lint` | `extra-checks` | 專案自己的檢查模組目錄，介面見 [extra-checks.md](extra-checks.md) |
 | | `link-ignore` | 連結例外清單檔：一行一個目標，結尾 `/` 的是前綴，`#` 起是註解 |
 | | `exclude-dirs` | 再加的非內容目錄名稱（預設已有 `references`、`assets`、`_assets`、`scripts`、`_output`、`.quarto`、`.venv`、`node_modules`、`.git` 與常見快取目錄） |
 | | `short-code` | 文件短代號的正規表示式，預設 `\d{2}-(?:\d{2}\|A\d)` |
@@ -96,41 +103,3 @@ doc-lint:
 
 - 只能覆寫預設檔列出的檢查與鍵，型別要相同；寫錯鍵名或型別回 2，不默默沿用預設。
 - 門檻是校準值，不是放行違規的開關：違規先改內容；只有版心或字級不同、預設值確實不適用時才覆寫，並在同一行註解寫理由。
-
-## 專案自己的檢查
-
-在 `extra-checks` 指的目錄放 `.py` 模組，介面和技能附的檢查相同：
-
-```python
-"""每個庫都要有 README.md。"""   # 第一行是 --list 的說明
-from lint.finding import Finding, Result, label
-
-NAME = "readme"          # 不得和既有檢查重名
-STAGE = "source"         # source 或 pdf
-SCOPE = "library"        # library 逐庫（預設）；project 整個專案跑一次
-HINT = "  補上 README.md。"
-
-
-def run(root, args=None):
-    res = Result(NAME, label(root))
-    if not (root / "README.md").is_file():
-        res.findings.append(Finding("缺 README.md", root))
-    return res
-```
-
-`run` 的 `args` 是 `doclint` 解析好的命令列引數；技能附的檢查用不到，介面仍保留它。幾支檢查共用的函式放在同目錄、名稱以 `_` 開頭的模組（如 `_repos.py`），檢查以 `import _repos` 取用；`_` 開頭的不當檢查載入。
-
-專案自己的檢查從 `lint.finding` 匯入共用的東西：
-
-| 名稱 | 用途 |
-| --- | --- |
-| `Finding`、`Result`、`label` | 違規、結果與輸出用的庫名 |
-| `read_text`、`frontmatter` | 讀檔（非法 UTF-8 丟 `Blocked`）與讀 frontmatter |
-| `sources`、`markdown_sources` | 庫裡的 `.qmd`，與 `.qmd`＋`.md` |
-| `library_root`、`libraries_in`、`nearest_library`、`declares_library`、`is_entry` | 找庫與判定庫的規則 |
-| `project_root`、`project_config`、`config` | 專案根、專案層設定、庫的設定 |
-| `pdf_for` | 來源對應的 PDF 位置 |
-| `Blocked`、`ConfigError` | 跑不起來、設定讀不懂（都回 2） |
-| `LIBRARY_MARK`、`NON_CONTENT_DIRS` | 庫設定檔的慣用名稱與預設的非內容目錄 |
-
-檢查丟出 `Blocked`、`ConfigError` 或任何例外都回 2，不會冒充內容違規。模組缺 `NAME`、`STAGE`、`HINT`、`run`，或名稱重複時，整個 `doclint` 都會停下。

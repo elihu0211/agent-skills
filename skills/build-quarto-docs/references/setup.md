@@ -2,24 +2,15 @@
 
 ## 目錄
 
-1. [安裝](#安裝)
-2. [專案的 `_quarto.yml`](#專案的-_quartoyml)
-3. [文件庫的 `_metadata.yml`](#文件庫的-_metadatayml)
-4. [專案自己的前置](#專案自己的前置)
-5. [守門的接法](#守門的接法)
-6. [Windows 與換電腦](#windows-與換電腦)
-
-## 安裝
-
-```bash
-DISABLE_TELEMETRY=1 npx skills add <來源倉庫或路徑> --skill build-quarto-docs -y
-```
-
-單人本機可加 `-g` 裝至 `~/.agents/skills/build-quarto-docs/`，團隊共用或雲端 session 裝進專案 `.agents/skills/build-quarto-docs/`（版本與雜湊記在 `skills-lock.json`）。專案直接引用技能目錄裡的檔案，不複製也不手動連結。
+1. [專案的 `_quarto.yml`](#專案的-_quartoyml)
+2. [文件庫的 `_metadata.yml`](#文件庫的-_metadatayml)
+3. [專案自己的前置](#專案自己的前置)
+4. [守門的接法](#守門的接法)
+5. [Windows 與換電腦](#windows-與換電腦)
 
 ## 專案的 `_quarto.yml`
 
-一個專案只有根目錄這一份。下面的路徑都相對專案根：
+先把技能裝進專案（`npx skills add <來源> --skill build-quarto-docs -y`，不加 `-g`）：設定裡的資產路徑相對專案根，要能進版控並在 CI 生效。一個專案只有根目錄這一份 `_quarto.yml`：
 
 ```yaml
 project:
@@ -43,7 +34,7 @@ format:
       - file: shared/preamble.tex                                             # 專案自己的封面、頁首頁尾
 
 doc-lint:                         # 專案層的守門設定，全部可省略
-  extra-checks: tools/doc-checks  # 專案自己的檢查模組（介面見 checks.md）
+  extra-checks: tools/doc-checks  # 專案自己的檢查模組（介面見 extra-checks.md）
   link-ignore: tools/link-ignore.txt
   exclude-dirs: [sources]         # 加到預設的非內容目錄
   short-code: '\d{2}-(?:\d{2}|A\d)'   # 文件短代號，預設即此
@@ -117,4 +108,3 @@ doc-lint:
 - 先跑 `uv run <技能目錄>/scripts/doctor.py`，缺什麼照它列的指令裝。Windows 的 Quarto、Poppler 可用 `winget` 裝，TeX 用 `quarto install tinytex`。字型建議「為所有使用者安裝」（裝進 `%WINDIR%\Fonts`）：TeX Live（含 TinyTeX）的 XeTeX 在 Windows 經 fontconfig 讀這個目錄（依 TinyTeX 附的 `tlpkg/tlpostcode/xetex.pl`，2026-12-02 核對）；只為目前使用者安裝的字型它讀不讀得到，未在 Windows 實測。
 - 腳本一律以 `uv run` 執行，不依賴 shebang 或系統的 `python3`。輸出固定為 UTF-8，主控台用 cp950 也不會變亂碼。
 - 技能資產的路徑一律用 `/`，Quarto 在 Windows 也認得。
-- Claude Code 的技能入口 `.claude/skills/<名稱>` 是符號連結。Windows 要先開「開發人員模式」並設 `git config --global core.symlinks true`，再 clone。編譯與守門不用符號連結。
