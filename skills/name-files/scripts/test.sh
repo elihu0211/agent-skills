@@ -150,6 +150,12 @@ set -e
 [ "$RC_FILES" -eq 1 ]
 [ "$RC_GUARD" -eq 1 ]
 (cd "$TMP" && python3 "$OLDPWD/hook.py" --files README.md docs/01-getting-started.md)
+# 一次很多檔案時只列前 30 筆，並寫出還有幾筆
+set +e
+OUT_MANY=$(cd "$TMP" && python3 "$OLDPWD/hook.py" --files bad_{1..35}.md 2>&1)
+set -e
+[ "$(grep -c '^- ' <<<"$OUT_MANY")" -eq 30 ]
+grep -q "另有 5 筆" <<<"$OUT_MANY"
 
 # 7. 語言與工具慣例：放原始碼的目錄可用 snake_case、Vue／Svelte 元件、Jenkinsfile
 L="$TMP/lang"
