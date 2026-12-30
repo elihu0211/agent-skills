@@ -22,13 +22,11 @@
 
 ## 受保護分支與例外
 
-受保護分支＝`origin/HEAD` 指向的預設分支，加上分支名符合 `PROTECTED_BRANCHES_RE` 的分支。
+受保護分支＝各遠端 HEAD 指向的預設分支，加上分支名符合 `PROTECTED_BRANCHES_RE` 的分支。
 
 - `PROTECTED_BRANCHES_RE`：受保護分支的 Python 正規表示式（`re.search`），預設 `^(main|master|develop|staging|release(/.*|-.*)?)$`；預設分支不論是否符合都受保護。
-- `.agents/open-pull-request.json` 寫 `{"direct_push": true}`（放在專案根），或環境變數 `PR_ALLOW_DIRECT_PUSH=1`：repo 允許直接提交與推上受保護分支。
+- `.agents/open-pull-request.json` 寫 `{"direct_push": true}`（放在專案根；用 `git -C` 或 `cd` 指到別的 repo 時，那個 repo 也要寫），或環境變數 `PR_ALLOW_DIRECT_PUSH=1`：repo 允許直接提交與推上受保護分支。
 - `ALLOW_NO_VERIFY=1`：放行 `--no-verify`／`commit -n`。
-
-hook 不讀 `AGENTS.md`：repo 的 `AGENTS.md` 寫了可以直接推，也要設上面其中一項才會放行。
 
 ## 命令列
 
