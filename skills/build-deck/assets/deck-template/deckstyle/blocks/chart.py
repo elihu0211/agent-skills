@@ -1,6 +1,6 @@
 """`chart`：原生圖表（直條、橫條、折線、圓餅、瀑布），可在 PowerPoint 裡編輯資料，可帶右側卡片欄。
 
-瀑布圖建置時勾稽：總計須等於前面的累加（`waterfall_steps`）。`highlight` 讓重點類別保留系列色、其餘淡化。
+瀑布圖驗證規格時勾稽：總計須等於前面的累加（`waterfall_steps`）。`highlight` 讓重點類別保留系列色、其餘淡化。
 
 橫條圖的繪圖區由引擎釘位：左側類別標籤欄、右側資料標籤，同頁疊放的橫條圖共用最寬的標籤欄（`Context.label_min`）。
 繪圖區位置已知，橫條圖與直條圖因此能在指定數值畫貫穿全部長條的參考線（`refs`，如及格門檻）：數值軸範圍須由 `vmax` 釘死。"""
@@ -104,6 +104,54 @@ def _signed(v: float, fmt: str) -> str:
     return ("+" if v >= 0 else "−") + format_value(abs(v), fmt)
 
 
+def _check_data(
+    *,
+    categories: Sequence[str],
+    series: Sequence[dict[str, Any]],
+    type: str = "column",
+    labels: bool = True,
+    vmin: float | None = None,
+    vmax: float | None = None,
+    highlight: Sequence[str] | None = None,
+    totals: Sequence[str] | None = None,
+    refs: Sequence[dict[str, Any]] | None = None,
+    **_: Any,
+) -> None:
+    """圖表的資料與軸合不合規則（各欄位的意思見 `plot`）；瀑布圖連同勾稽。"""
+    for it in series:
+        if len(it["values"]) != len(categories):
+            raise SpecError(f"系列「{it['name']}」有 {len(it['values'])} 個值，但有 {len(categories)} 個類別")
+    if type in ("pie", "waterfall") and len(series) != 1:
+        raise SpecError(f"{_CHART_NAMES[type]}只收一個系列，拿到 {len(series)} 個")
+    if vmin is not None and vmax is not None and vmin >= vmax:
+        raise SpecError(f"vmin（{vmin}）須小於 vmax（{vmax}）")
+    if vmin is not None and vmin > 0 and type in _BARS:
+        raise SpecError(
+            f"{_CHART_NAMES[type]}的長度就是數值，軸要從 0 起算（vmin 拿到 {vmin}）；"
+            "差異太小看不出來時改用折線圖（type: line），或把差額畫成瀑布圖"
+        )
+    if type == "pie" and len(categories) > _PIE_MAX:
+        raise SpecError(
+            f"圓餅圖有 {len(categories)} 類，超過 {_PIE_MAX} 類就比不出大小；改用依數值排序的橫條圖（type: bar）"
+        )
+    if highlight and type not in _BARS:
+        raise SpecError(f"highlight 只用在 {', '.join(_BARS)}；折線圖要突顯一條線，其餘系列寫 kind: gray")
+    if unknown := [c for c in highlight or () if c not in categories]:
+        raise SpecError(f"highlight 有不在 categories 的類別：{'、'.join(unknown)}")
+    if (type == "waterfall") != bool(totals):
+        raise SpecError("totals 只用在瀑布圖，而瀑布圖一定要寫 totals（起點、終點與小計的類別）")
+    check_refs(type, refs, vmin, vmax, labels)
+    if type == "waterfall":
+        waterfall_steps(categories, series[0]["values"], totals or ())
+
+
+def _check(where: str, kw: Mapping[str, Any]) -> None:
+    try:
+        _check_data(**kw)
+    except SpecError as e:
+        raise SpecError(f"{where}：{e}") from None
+
+
 def draw(
     t: Theme,
     slide: Any,
@@ -159,31 +207,6 @@ def plot(
     數值軸必須也釘死，所以要寫 `vmax`（`vmin` 省略時為 0），`at` 須落在軸的範圍內；直條圖另須印資料標籤（`labels` 不可關）。
     資料標籤印在長條外側，數值貼近參考線的長條，標籤可能壓到線，調 `vmax` 前先看成品。
     """
-    if type not in _CHART_TYPES:
-        raise SpecError(f"chart 的 type 須為 {', '.join(_CHART_TYPES)}：{type!r}")
-    for it in series:
-        if len(it["values"]) != len(categories):
-            raise SpecError(f"系列「{it['name']}」有 {len(it['values'])} 個值，但有 {len(categories)} 個類別")
-    if type in ("pie", "waterfall") and len(series) != 1:
-        raise SpecError(f"{_CHART_NAMES[type]}只收一個系列，拿到 {len(series)} 個")
-    if vmin is not None and vmax is not None and vmin >= vmax:
-        raise SpecError(f"vmin（{vmin}）須小於 vmax（{vmax}）")
-    if vmin is not None and vmin > 0 and type in _BARS:
-        raise SpecError(
-            f"{_CHART_NAMES[type]}的長度就是數值，軸要從 0 起算（vmin 拿到 {vmin}）；"
-            "差異太小看不出來時改用折線圖（type: line），或把差額畫成瀑布圖"
-        )
-    if type == "pie" and len(categories) > _PIE_MAX:
-        raise SpecError(
-            f"圓餅圖有 {len(categories)} 類，超過 {_PIE_MAX} 類就比不出大小；改用依數值排序的橫條圖（type: bar）"
-        )
-    if highlight and type not in _BARS:
-        raise SpecError(f"highlight 只用在 {', '.join(_BARS)}；折線圖要突顯一條線，其餘系列寫 kind: gray")
-    if unknown := [c for c in highlight or () if c not in categories]:
-        raise SpecError(f"highlight 有不在 categories 的類別：{'、'.join(unknown)}")
-    if (type == "waterfall") != bool(totals):
-        raise SpecError("totals 只用在瀑布圖，而瀑布圖一定要寫 totals（起點、終點與小計的類別）")
-    check_refs(type, refs, vmin, vmax, labels)
     steps = waterfall_steps(categories, series[0]["values"], totals or ()) if type == "waterfall" else []
     top = y
     if title:
@@ -471,6 +494,7 @@ BLOCK = chart_block(
     },
     draw=draw,
     outline=_outline,
+    check=_check,
     floor=_floor,
     label=lambda t, kw: bar_label_need(t, kw["categories"]) if kw.get("type") == "bar" else 0.0,
 )
