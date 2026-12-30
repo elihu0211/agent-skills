@@ -245,7 +245,7 @@ def _weekly(book: _Book, s: Schedule) -> None:
     columns += [("里程碑週", 14), ("狀態", 16), ("本週實況", 40)]
     widths = [width for _, width in columns]
     last = len(columns) - 1
-    marks_col, status_col = chr(ord("A") + last - 2), chr(ord("A") + last - 1)
+    status_col, last_col = chr(ord("A") + last - 1), chr(ord("A") + last)
     ws = book.sheet("每週計畫", widths)
     book.heading(ws, f"{s.title}：每週計畫", s.stamp(), last)
     book.header(ws, 3, [name for name, _ in columns])
@@ -258,15 +258,16 @@ def _weekly(book: _Book, s: Schedule) -> None:
         book.row(ws, row, values, widths)
         _date(book, ws, row, 0, s.label(week_monday))
     end = 4 + len(s.mondays())
+    # 先加的規則優先：狀態色蓋過本週整列的底色
+    book.color_status(ws, f"{status_col}5:{status_col}{end}")
     ws.conditional_format(
-        f"A5:{marks_col}{end}",
+        f"A5:{last_col}{end}",
         {
             "type": "formula",
             "criteria": "=AND(TODAY()-WEEKDAY(TODAY(),3)=$A5-WEEKDAY($A5,3))",
             "format": book.wb.add_format({"bg_color": book.brand.tint(book.brand.primary)}),
         },
     )
-    book.color_status(ws, f"{status_col}5:{status_col}{end}")
     ws.freeze_panes(4, 1)
     ws.repeat_rows(3)
 
