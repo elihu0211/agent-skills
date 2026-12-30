@@ -137,7 +137,9 @@ def declared() -> tuple[list[Hook], list[str]]:
                 raise ValueError("沒有 scripts/hook.py")
             found += hooks
         except (OSError, ValueError) as e:
-            broken.append(f"{skill}/host-hook.json 用不了：{e}。更新這個技能：在另開的 worktree 跑 npx skills update {skill}，經 PR 併入")
+            update = f"npx skills update {skill}"
+            how = f"{update} -g" if user_layer() else f"在另開的 worktree 跑 {update}，經 PR 併入"
+            broken.append(f"{skill}/host-hook.json 用不了：{e}。更新這個技能：{how}")
     return found, broken
 
 
