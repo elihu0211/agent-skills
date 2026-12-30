@@ -11,7 +11,7 @@
     hook.py --adapter claude --host claude --event post_tool
     hook.py --adapter plain --files a.qmd b.yml          # 對這些檔案跑編輯類檢查
 
-全量檢查（git hook 與 CI 呼叫）：不分事件，每個有檔案檢查的技能跑一次，任一個沒過就非零結束；一次查很多檔案，時限給到上限。
+全量檢查（git hook 與 CI 呼叫）：不分事件，每個有編輯後或收尾檢查的技能跑一次，任一個沒過就非零結束；一次查很多檔案，時限給到上限。
 
     hook.py --check --all                                # 追蹤與未追蹤（未忽略）的全部檔案
     hook.py --check --staged [--only 技能]               # git 暫存區（含刪除）
@@ -137,7 +137,9 @@ def declared() -> tuple[list[Hook], list[str]]:
                 raise ValueError("沒有 scripts/hook.py")
             found += hooks
         except (OSError, ValueError) as e:
-            broken.append(f"{skill}/host-hook.json 用不了：{e}。更新這個技能（npx skills update {skill}）")
+            update = f"npx skills update {skill}"
+            how = f"{update} -g" if user_layer() else f"在另開的 worktree 跑 {update}，經 PR 併入"
+            broken.append(f"{skill}/host-hook.json 用不了：{e}。更新這個技能：{how}")
     return found, broken
 
 
@@ -207,16 +209,24 @@ def project_covers(project: Path, skill: str, host: str, event: str) -> bool:
     )
 
 
+def hook_command(hook: Hook, adapter: str, files: list[str] | None) -> list[str]:
+    """`--` 之後的參數歸技能的檢查腳本，所以檔案清單放在它前面；其他參數不往後移，免得被 --files 當成檔名。"""
+    script = SKILLS / hook.skill / "scripts" / "hook.py"
+    cut = hook.args.index("--") if "--" in hook.args else len(hook.args)
+    names = [] if files is None else ["--files", *files]
+    return [
+        hr.uv(), "run", "--quiet", "--no-project", str(script), "--adapter", adapter,
+        *hook.args[:cut], *names, *hook.args[cut:],
+    ]
+
+
 def run_one(hook: Hook, raw: str, adapter: str, files: list[str] | None) -> tuple[str, str]:
     """執行一個技能掛鉤，回傳（pass｜block｜warn, 訊息）。"""
-    script = SKILLS / hook.skill / "scripts" / "hook.py"
-    command = [hr.uv(), "run", "--quiet", "--no-project", str(script), "--adapter", adapter, *hook.args]
-    if files is not None:
-        command += ["--files", *files]
     limit = min(hook.timeout, TIMEOUT - MARGIN)
     try:
         done = subprocess.run(
-            command, input=raw, capture_output=True, encoding="utf-8", errors="replace", timeout=limit, check=False,
+            hook_command(hook, adapter, files), input=raw, capture_output=True,
+            encoding="utf-8", errors="replace", timeout=limit, check=False,
             env={**os.environ, **hr.UTF8_CHILD, hr.REPORT_ENV: "1", hr.DEADLINE_ENV: f"{time.time() + limit:.3f}"},
         )
     except subprocess.TimeoutExpired:
@@ -263,13 +273,15 @@ def dispatch(args: argparse.Namespace) -> int:
 
 
 def file_checks(hooks: list[Hook], switches: Switches) -> list[Hook]:
-    """每個技能挑一個掛鉤代表它的檔案檢查：有編輯後掛鉤就用它的參數，否則用收尾的。"""
+    """每個技能挑一個掛鉤代表它的檔案檢查：有編輯後掛鉤就用它的參數，否則用收尾的。
+
+    兩個都停用才算停用這個技能；只停用編輯後的，也不改用收尾的：收尾掛鉤多半只看工作樹的改動，不看檔案清單。
+    """
+    hooks = [h for h in hooks if h.event == "stop" or (h.event, h.tool) == ("post_tool", "edit")]
+    enabled = {h.skill for h in hooks if switches.on(h)}
     picked: dict[str, Hook] = {}
     for hook in hooks:
-        edits = hook.event == "post_tool" and hook.tool == "edit"
-        if not (edits or hook.event == "stop") or not switches.on(hook):
-            continue
-        if edits or hook.skill not in picked:
+        if hook.skill in enabled and (hook.event == "post_tool" or hook.skill not in picked):
             picked[hook.skill] = hook
     return [switches.apply(hook) for hook in picked.values()]
 
@@ -303,14 +315,12 @@ def batches(files: list[str]) -> list[list[str]]:
 
 def check_one(hook: Hook, files: list[str]) -> tuple[str, bool, str]:
     """回傳（技能, 是否通過, 沒通過時的輸出）。"""
-    script = SKILLS / hook.skill / "scripts" / "hook.py"
-    command = [hr.uv(), "run", "--quiet", "--no-project", str(script), "--adapter", "plain", *hook.args]
     env = {k: v for k, v in os.environ.items() if k != hr.REPORT_ENV} | hr.UTF8_CHILD
     passed, outputs = True, []
     for batch in batches(files):
         try:
             done = subprocess.run(
-                [*command, "--files", *batch], cwd=ROOT, capture_output=True,
+                hook_command(hook, "plain", batch), cwd=ROOT, capture_output=True,
                 encoding="utf-8", errors="replace", timeout=TIMEOUT, check=False,
                 env=env | {hr.DEADLINE_ENV: f"{time.time() + TIMEOUT:.3f}"},  # 全量檢查每批給到上限，不照編輯後的時限
             )

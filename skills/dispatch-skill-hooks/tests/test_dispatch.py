@@ -25,7 +25,8 @@ ap = argparse.ArgumentParser()
 ap.add_argument("--stop", action="store_true")
 ap.add_argument("--strict", action="store_true")
 hr.add_host_args(ap)
-args = ap.parse_args()
+argv = sys.argv[1:]
+args = ap.parse_args(argv[: argv.index("--")] if "--" in argv else argv)  # `--` 之後的留給檢查腳本
 ctx = hr.read_context(adapter=args.adapter, event="stop" if args.stop else "post_tool", cli_files=args.files)
 here = Path(__file__).resolve().parents[1]
 with (here / "ran.log").open("a", encoding="utf-8") as log:
@@ -454,6 +455,22 @@ def test_project_args_reach_the_hook(project):
     assert "--strict" in ran(project, "alpha")[0] and "--strict" not in ran(project, "beta")[0]
 
 
+def test_project_args_after_a_double_dash_leave_the_files_to_the_hook(project):
+    """`--` 之後的參數歸技能的檢查腳本；檔案清單跟著被切過去的話，沒有檔案可查就變成假通過。"""
+    switches(project, args={"alpha": ["--", "--mode", "latex"]})
+    checked = call(project, "--check", "--only", "alpha", "--files", "bad.yml")
+    assert checked.returncode == 1 and "✗ alpha" in checked.stdout, checked.stdout + checked.stderr
+    assert "alpha 不合格" in call(project, "--adapter", "plain", "--files", "bad.yml").stderr
+    assert all(line.endswith("-- --mode latex") for line in ran(project, "alpha"))
+
+
+def test_project_args_missing_the_double_dash_fail_the_check(project):
+    """放在 --files 後面的話會被當成檔名，打錯的參數就默默通過。"""
+    switches(project, args={"alpha": ["latex"]})
+    checked = call(project, "--check", "--only", "alpha", "--files", "a.yml")
+    assert checked.returncode == 1 and "unrecognized arguments: latex" in checked.stdout, checked.stdout + checked.stderr
+
+
 def test_args_for_a_missing_skill_are_reported_and_fail_the_check(project):
     switches(project, args={"gone": []})
     done = call(project, "--adapter", "claude", payload=edit(project, "a.yml"))
@@ -488,8 +505,15 @@ def test_check_honours_switches_and_only(project):
     assert call(project, "--check", "--files", "a.yml", "--only", "nope").returncode == 2
 
 
+def test_check_keeps_the_edit_hook_when_only_that_event_is_skipped(project):
+    switches(project, skip=["alpha:post_tool"])
+    done = call(project, "--check", "--files", "a.yml", "--only", "alpha")
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert ran(project, "alpha") == ["--adapter plain --files a.yml"]
+
+
 def test_check_without_any_file_check_fails(project):
-    switches(project, skip=["alpha", "beta"])
+    switches(project, skip=["alpha", "beta:post_tool", "beta:stop"])
     assert call(project, "--check", "--files", "a.yml").returncode == 1
 
 
