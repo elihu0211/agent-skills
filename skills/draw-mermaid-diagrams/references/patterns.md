@@ -7,10 +7,6 @@
 - [語意邊框色票](#語意邊框色票)
 - [分層系統架構圖（flowchart LR）](#分層系統架構圖flowchart-lr)
 - [分層帶狀（flowchart TB、層內 LR）](#分層帶狀flowchart-tb層內-lr)
-- [端對端時序圖（sequenceDiagram）](#端對端時序圖sequencediagram)
-- [實體關聯圖（erDiagram）](#實體關聯圖erdiagram)
-- [狀態機圖（stateDiagram-v2）](#狀態機圖statediagram-v2)
-- [品牌靜態雙圖切換（HTML picture）](#品牌靜態雙圖切換html-picture)
 
 ## 語意邊框色票
 
@@ -111,65 +107,4 @@ flowchart TB
     style Read fill:transparent,stroke:#D97706,stroke-width:1.5px
     style Direct fill:transparent,stroke:#7C3AED,stroke-width:1.5px
     style Keep fill:transparent,stroke:#059669,stroke-width:1.5px
-```
-
-## 端對端時序圖（sequenceDiagram）
-
-```mermaid
-sequenceDiagram
-    autonumber
-    participant Client as 來源端
-    participant API as 接入服務
-    participant Store as 資料庫
-
-    Client->>API: 送出請求
-    API->>Store: 驗證並落盤
-
-    alt 驗證通過
-        Store-->>API: 寫入成功
-        API-->>Client: 回傳 200 OK
-    else 驗證失敗
-        API-->>Client: 回傳違規明細
-    end
-```
-
-## 實體關聯圖（erDiagram）
-
-```mermaid
-erDiagram
-    identities ||--o{ events : "關聯事件"
-
-    identities {
-        text shared_id PK "共享代號"
-        text display_name "顯示名稱"
-    }
-
-    events {
-        uuid event_id PK "事件編號"
-        text shared_id FK "對應共享代號"
-        timestamptz received_at "接收時間"
-    }
-```
-
-## 狀態機圖（stateDiagram-v2）
-
-```mermaid
-stateDiagram-v2
-    [*] --> Pending: 接收事件
-    Pending --> Persisted: 檢核通過
-    Pending --> Blocked: 檢核失敗
-    Persisted --> [*]
-    Blocked --> [*]
-```
-
-## 品牌靜態雙圖切換（HTML picture）
-
-圖表必須呈現精確品牌色、不能跟隨主題時，輸出深／淺兩張 SVG，以 `<picture>` 切換：
-
-```html
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="assets/architecture-dark.svg">
-  <source media="(prefers-color-scheme: light)" srcset="assets/architecture-light.svg">
-  <img alt="系統架構圖" src="assets/architecture-light.svg">
-</picture>
 ```

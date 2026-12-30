@@ -58,6 +58,7 @@ def _check_paths(
         issues = check_docs(docs, pele_spec=check_pele, layout=check_layout, column_px=column_px)
     except dc.UsageError as e:
         return hr.emit_env(ctx, str(e))
+    unmeasured = "版面沒有量：mmdc 開不了瀏覽器。" if any(i.rule == "mmdc-env" for i in issues) else ""
     # mmdc 跑不起來多半是環境問題，不能因此擋下每次編輯：只收它量出的版面結果
     issues = [i for i in issues if not i.rule.startswith("mmdc-")]
     if issues:
@@ -67,7 +68,7 @@ def _check_paths(
             lines.append(f"…另有 {len(issues) - LIMIT} 筆")
         return hr.emit_fail(ctx, "\n".join(lines))
     blocks_seen = sum(len(d.blocks) for d in docs)
-    return hr.emit_pass(ctx, f"Mermaid 檢查通過：{len(docs)} 份文件共 {blocks_seen} 個區塊符合深／淺色切換規範。")
+    return hr.emit_pass(ctx, f"Mermaid 檢查通過：{len(docs)} 份文件共 {blocks_seen} 個區塊符合深／淺色切換規範。{unmeasured}")
 
 
 def main(argv: list[str] | None = None) -> int:
