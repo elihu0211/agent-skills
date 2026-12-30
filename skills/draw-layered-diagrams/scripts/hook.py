@@ -25,7 +25,6 @@ import specs
 BRAND_NAMES = ("_brand.yml", "_brand.yaml")
 DRAW = Path(__file__).resolve().parent / "draw.py"
 LIMIT = 30
-TIMEOUT = 240  # 秒；直接執行時的上限，由派發器執行時照宣告的時限
 
 
 def draw(args: list[str], timeout: float) -> tuple[int, list[dict], str]:
@@ -141,13 +140,13 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="編輯後立即呼叫瀏覽器重畫 PNG（預設編輯後只跑純 CPU --check）",
     )
-    ap.add_argument("--timeout", type=float, help=f"draw.py 上限秒數（預設照宣告的時限；直接執行時 {TIMEOUT}）")
+    ap.add_argument("--timeout", type=float, help=f"draw.py 上限秒數（預設照宣告的時限；直接執行時 {hr.DIRECT_LIMIT}）")
     hr.add_host_args(ap)
     args = ap.parse_args(argv)
 
     event = "stop" if args.stop else "post_tool"
     ctx = hr.read_context(adapter=args.adapter, event=event, cli_files=args.files)
-    timeout = hr.budget(args.timeout, default=TIMEOUT)
+    timeout = hr.budget(args.timeout)
     return stop(ctx, timeout) if args.stop else post_tool_use(ctx, timeout, render_on_edit=args.render_on_edit)
 
 

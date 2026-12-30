@@ -41,7 +41,6 @@ ENGINE = SKILL_DIR / "assets" / "deck-template"
 SKIP_DIRS = {"node_modules", "_output"}
 LIMIT = 40
 CACHE_MAX = 200
-TIMEOUT = 240  # 秒；直接執行時的上限，由派發器執行時照宣告的時限
 BRAND_NAMES = ("_brand.yml", "_brand.yaml")
 LAYER_NAMES = ("_quarto.yml", "_quarto.yaml", "_metadata.yml", "_metadata.yaml")
 
@@ -320,13 +319,13 @@ def stop(ctx: hr.HookContext, timeout: float) -> int:
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="跨宿主簡報 Hook（編輯後／收尾）")
     ap.add_argument("--stop", action="store_true", help="收尾事件：檢查工作樹裡改過、還沒提交的規格")
-    ap.add_argument("--timeout", type=float, help=f"總檢查上限秒數（預設照宣告的時限；直接執行時 {TIMEOUT}）")
+    ap.add_argument("--timeout", type=float, help=f"總檢查上限秒數（預設照宣告的時限；直接執行時 {hr.DIRECT_LIMIT}）")
     hr.add_host_args(ap)
     args = ap.parse_args(argv)
 
     event = "stop" if args.stop else "post_tool"
     ctx = hr.read_context(adapter=args.adapter, event=event, cli_files=args.files)
-    timeout = hr.budget(args.timeout, default=TIMEOUT)
+    timeout = hr.budget(args.timeout)
     return stop(ctx, timeout) if args.stop else post_tool_use(ctx, timeout)
 
 

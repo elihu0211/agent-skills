@@ -414,7 +414,7 @@ def test_uv_is_the_one_that_started_us(monkeypatch: pytest.MonkeyPatch) -> None:
 @pytest.mark.parametrize(
     ("left", "requested", "expected"),
     [
-        (None, None, 240),  # 直接執行：技能自己的預設
+        (None, None, hr.DIRECT_LIMIT),  # 直接執行
         (None, 30, 30),
         (300, None, 300 - hr.GRACE),  # 派發器給的期限，留時間收尾
         (300, 30, 30),  # 命令列只能再縮短
@@ -427,12 +427,12 @@ def test_budget_comes_from_the_dispatcher_deadline(monkeypatch, left, requested,
     monkeypatch.delenv(hr.DEADLINE_ENV, raising=False)
     if left is not None:
         monkeypatch.setenv(hr.DEADLINE_ENV, str(1000 + left))
-    assert hr.budget(requested, default=240) == expected
+    assert hr.budget(requested) == expected
 
 
 def test_budget_ignores_a_deadline_it_cannot_read(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv(hr.DEADLINE_ENV, "soon")
-    assert hr.budget(default=60) == 60
+    assert hr.budget() == hr.DIRECT_LIMIT
 
 
 def test_run_uv_returns_output_as_utf8(tmp_path: Path) -> None:

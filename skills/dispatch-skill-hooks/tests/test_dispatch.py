@@ -183,7 +183,7 @@ def budget_of(project: Path, *args: str, **extra) -> float:
     (alpha / "scripts/hook.py").write_text(
         "import _hook_runtime as hr\n"
         "from pathlib import Path\n"
-        "Path(__file__).with_name('budget.log').write_text(str(hr.budget(default=999)), encoding='utf-8')\n"
+        "Path(__file__).with_name('budget.log').write_text(str(hr.budget()), encoding='utf-8')\n"
         "raise SystemExit(hr.emit_pass(hr.read_context()))\n",
         encoding="utf-8",
     )
