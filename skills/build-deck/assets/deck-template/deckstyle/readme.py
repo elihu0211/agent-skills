@@ -1,6 +1,7 @@
 """專案根 README 的「簡報與專論」：每個倉庫同一份說明，指令與路徑依這個倉庫的實況填入。
 
-- 沒有 `_quarto.yml` 的倉庫只有簡報：不寫渲染指令，也不要求 Quarto 與 XeLaTeX。
+- 沒有 Quarto 文件的倉庫只有簡報：不寫渲染指令，也不要求 Quarto 與 XeLaTeX。`_quarto.yml` 可能只供作者與輸出位置，
+  所以要宣告了 `project.render` 或 `deckstyle.render-command`，或找得到 `.qmd`，才算有文件。
 - 渲染文件的指令預設 `quarto render`；專案在 `_quarto.yml` 最上層宣告 `deckstyle.render-command` 就改用它
   （例如整個專案不能直接 `quarto render`、要走自己的建置腳本時）。
 - `deckstyle` 指令前綴依宣告 deckstyle 依賴的 `pyproject.toml` 決定：簡報目錄往上最近的一份在倉庫根就是
@@ -47,13 +48,19 @@ class Deck:
 @dataclass(frozen=True)
 class Facts:
     has_quarto: bool
+    """有 Quarto 文件要渲染，不只是有一份 `_quarto.yml`。"""
     output_dir: str | None
     render: tuple[str, ...]
     decks: tuple[Deck, ...]
     render_command: str | None = None
-    """渲染文件的指令：`_quarto.yml` 的 `deckstyle.render-command`，沒宣告就是 `quarto render`；沒有 `_quarto.yml` 為 None。"""
+    """渲染文件的指令：`_quarto.yml` 的 `deckstyle.render-command`，沒宣告就是 `quarto render`；沒有 Quarto 文件為 None。"""
     projects: tuple[Path, ...] = ()
     """宣告 deckstyle 依賴的 pyproject.toml 所在目錄（相對專案根，排序）。"""
+
+    @property
+    def beside_decks(self) -> bool:
+        """產物放在各簡報旁：只有簡報，又沒設 `project.output-dir`。"""
+        return not self.has_quarto and self.output_dir is None
 
 
 def collect(root: Path) -> Facts:
@@ -75,8 +82,11 @@ def collect(root: Path) -> Facts:
         output_dir = raw_dir
         render = tuple(_render_globs(data))
         render_command = _render_command(quarto.name, data)
-    decks, projects = _scan(root)
-    return Facts(quarto is not None, output_dir, render, tuple(decks), render_command, tuple(projects))
+    decks, projects, has_qmd = _scan(root)
+    has_quarto = quarto is not None and (bool(render) or render_command is not None or has_qmd)
+    if has_quarto and render_command is None:
+        render_command = QUARTO_RENDER
+    return Facts(has_quarto, output_dir, render, tuple(decks), render_command, tuple(projects))
 
 
 def runner(project: Path | None) -> str:
@@ -113,14 +123,15 @@ def render(root: Path) -> str:
         "，`{名稱}` 佔位的數字由 `deck.yml` 的 `facts` 宣告的函式供應" if any(d.facts for d in facts.decks) else ""
     )
     build = f"`deckstyle build` 建簡報{numbers}。`--pdf` 要 PowerPoint 或 LibreOffice。"
+    needs = ""
+    outro = build
     if facts.has_quarto:
-        setup = "先在 `_quarto.yml` 設 `output-dir: _output`。" if facts.output_dir != OFFICIAL_OUTPUT else ""
+        needs = "，需要 [Quarto](https://quarto.org) 1.7+ 與 XeLaTeX"
         shown = "、".join(f"`{item}`" for item in facts.render) if facts.render else "`project.render`"
-        intro = f"字型色票在 `_brand.yml`，需要 [Quarto](https://quarto.org) 1.7+ 與 XeLaTeX。{setup}產出在 `_output/`，不進版控。"
         outro = f"`{facts.render_command}` 渲染 {shown}。{build}"
-    else:
-        intro = "字型色票在 `_brand.yml`。產出在各簡報目錄的 `_output/`，不進版控。"
-        outro = build
+    setup = "" if facts.output_dir == OFFICIAL_OUTPUT else "先在 `_quarto.yml` 設 `output-dir: _output`。"
+    where = "產出在各簡報目錄的 `_output/`" if facts.beside_decks else f"{setup}產出在 `_output/`"
+    intro = f"字型色票在 `_brand.yml`{needs}。{where}，不進版控。"
     lines = [
         "## 簡報與專論",
         "",
@@ -183,7 +194,7 @@ def problems(root: Path) -> list[str]:
     root = root.resolve()
     facts = collect(root)
     found: list[str] = []
-    if facts.has_quarto and facts.output_dir != OFFICIAL_OUTPUT:
+    if not facts.beside_decks and facts.output_dir != OFFICIAL_OUTPUT:
         shown = facts.output_dir if facts.output_dir else "未設定"
         found.append(f"_quarto.yml 的 project.output-dir 是{shown}，要設為 {OFFICIAL_OUTPUT}")
     if facts.output_dir == OFFICIAL_OUTPUT and not gitignore_ignores_output(root):
@@ -221,16 +232,16 @@ def _render_globs(data: dict[str, Any]) -> list[str]:
     return []
 
 
-def _render_command(name: str, data: dict[str, Any]) -> str:
-    """`_quarto.yml` 最上層 `deckstyle.render-command`；沒宣告就是 `quarto render`。"""
+def _render_command(name: str, data: dict[str, Any]) -> str | None:
+    """`_quarto.yml` 最上層 `deckstyle.render-command`；沒宣告是 None。"""
     declared = data.get("deckstyle")
     if declared is None:
-        return QUARTO_RENDER
+        return None
     if not isinstance(declared, dict):
         raise ReadmeError(f"{name}：deckstyle 須為對應表")
     command = declared.get("render-command")
     if command is None:
-        return QUARTO_RENDER
+        return None
     if not isinstance(command, str) or not command.strip() or "\n" in command.strip():
         raise ReadmeError(f"{name}：deckstyle.render-command 須為一行指令")
     return command.strip()
@@ -268,13 +279,15 @@ def _normalized(name: object) -> str | None:
     return re.sub(r"[-_.]+", "-", name).lower() if isinstance(name, str) else None
 
 
-def _scan(root: Path) -> tuple[list[Deck], list[Path]]:
-    """走過倉庫（略過點開頭的目錄與產物目錄，不跟隨連結）：每份簡報目錄，與宣告 deckstyle 依賴的專案目錄。"""
+def _scan(root: Path) -> tuple[list[Deck], list[Path], bool]:
+    """走過倉庫（略過點開頭的目錄與產物目錄，不跟隨連結）：每份簡報目錄、宣告 deckstyle 依賴的專案目錄、有沒有 `.qmd`。"""
     found: list[tuple[Path, bool]] = []
     projects: list[Path] = []
+    has_qmd = False
     for dirpath, dirnames, filenames in os.walk(root):
         dirnames[:] = sorted(name for name in dirnames if name not in _SKIP and not name.startswith("."))
         directory = Path(dirpath).relative_to(root)
+        has_qmd = has_qmd or any(name.endswith(".qmd") for name in filenames)
         if "pyproject.toml" in filenames and _declares_deckstyle(Path(dirpath) / "pyproject.toml"):
             projects.append(directory)
         spec_name = next((name for name in ("deck.yml", "deck.yaml") if name in filenames), None)
@@ -283,7 +296,7 @@ def _scan(root: Path) -> tuple[list[Deck], list[Path]]:
         text = (Path(dirpath) / spec_name).read_text(encoding="utf-8")
         found.append((directory, bool(_FACTS.search(text))))
     decks = [Deck(directory, _nearest(directory, projects), has_facts) for directory, has_facts in found]
-    return decks, sorted(projects)
+    return decks, sorted(projects), has_qmd
 
 
 def _nearest(directory: Path, projects: list[Path]) -> Path | None:
