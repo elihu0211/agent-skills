@@ -21,7 +21,7 @@ from dataclasses import dataclass, field
 from itertools import pairwise
 
 from .design import Flowchart
-from .ortho import _EPS, _TOL, Point, Rect, overlaps, segment_rect, simplify
+from .ortho import EPS, TOL, Point, Rect, overlaps, segment_rect, simplify
 from .spec import SpecError
 
 DIRECTIONS = ("TB", "BT", "LR", "RL")
@@ -231,7 +231,7 @@ def _pav(desired: Sequence[float], weights: Sequence[float], seps: Sequence[floa
     blocks: list[list[float]] = []  # [值, 權重, 個數]
     for d, w, c in zip(desired, weights, offset, strict=True):
         blocks.append([d - c, w, 1.0])
-        while len(blocks) > 1 and blocks[-2][0] > blocks[-1][0] + _EPS:
+        while len(blocks) > 1 and blocks[-2][0] > blocks[-1][0] + EPS:
             v2, w2, n2 = blocks.pop()
             v1, w1, n1 = blocks.pop()
             blocks.append([(v1 * w1 + v2 * w2) / (w1 + w2), w1 + w2, n1 + n2])
@@ -244,21 +244,19 @@ def _pav(desired: Sequence[float], weights: Sequence[float], seps: Sequence[floa
 
 def _crosses(a: Point, b: Point, c: Point, d: Point) -> bool:
     """兩段正交線段是否交叉（端點相接不算）或共線重疊。"""
-    a_u = abs(a[0] - b[0]) < _EPS  # u 固定、沿 v 走
-    c_u = abs(c[0] - d[0]) < _EPS
+    a_u = abs(a[0] - b[0]) < EPS  # u 固定、沿 v 走
+    c_u = abs(c[0] - d[0]) < EPS
     if a_u != c_u:
         (p, q), (r, s) = ((a, b), (c, d)) if a_u else ((c, d), (a, b))
         u, v = p[0], r[1]
-        return (
-            min(r[0], s[0]) + _TOL < u < max(r[0], s[0]) - _TOL and min(p[1], q[1]) + _TOL < v < max(p[1], q[1]) - _TOL
-        )
+        return min(r[0], s[0]) + TOL < u < max(r[0], s[0]) - TOL and min(p[1], q[1]) + TOL < v < max(p[1], q[1]) - TOL
     axis = 0 if a_u else 1  # 固定的那一軸
-    if abs(a[axis] - c[axis]) > _TOL:
+    if abs(a[axis] - c[axis]) > TOL:
         return False
     run = 1 - axis
     lo = max(min(a[run], b[run]), min(c[run], d[run]))
     hi = min(max(a[run], b[run]), max(c[run], d[run]))
-    return hi - lo > _TOL
+    return hi - lo > TOL
 
 
 class _Plan:
@@ -514,7 +512,7 @@ class _Router:
             e = p.edges[k]
             if side == "down" and e.label:
                 r = p.rank[e.src]
-                straight = downs[e.src] == 1 and abs(p.pos[p.chains[k][1]] - p.pos[e.src]) < _TOL
+                straight = downs[e.src] == 1 and abs(p.pos[p.chains[k][1]] - p.pos[e.src]) < TOL
                 room = sp.rank if straight else sp.rank / 2
                 label_ext[r] = max(label_ext[r], p.label_size(k)[0] + 2 * sp.label_gap - room)
         length = [max((p.length(k) for k in layer if not p.items[k].virtual), default=0.0) for layer in p.layers]
@@ -661,12 +659,12 @@ class _Router:
         for k, pts in enumerate(routes):
             e = p.edges[k]
             tu0 = self._box(e.dst, starts)[0]
-            enters_top = abs(pts[-1][1] - p.pos[e.dst]) < _EPS and abs(pts[-1][0] - (tu0 - sp.inset)) < _EPS
+            enters_top = abs(pts[-1][1] - p.pos[e.dst]) < EPS and abs(pts[-1][0] - (tu0 - sp.inset)) < EPS
             found = []
             for idx, (a, b) in enumerate(pairwise(pts)):
-                if abs(a[0] - b[0]) < _EPS and abs(a[1] - b[1]) > _EPS:
+                if abs(a[0] - b[0]) < EPS and abs(a[1] - b[1]) > EPS:
                     for c, cu in enumerate(chans):
-                        if abs(a[0] - cu) < _EPS:
+                        if abs(a[0] - cu) < EPS:
                             found.append((c, idx, (a[1], b[1])))
                             break
             for n, (c, idx, span) in enumerate(found):
@@ -736,7 +734,7 @@ class _Router:
                         score = sum(abs(a[0] - b[0]) + abs(a[1] - b[1]) for a, b in pairwise(pts))
                         score += 0.1 * (len(pts) - 2)
                         edge_chan = any(
-                            abs(a[0] - chans[c]) < _EPS and abs(b[0] - chans[c]) < _EPS
+                            abs(a[0] - chans[c]) < EPS and abs(b[0] - chans[c]) < EPS
                             for c in (0, last)
                             for a, b in pairwise(pts)
                         )
@@ -746,10 +744,10 @@ class _Router:
                             for a, b in pairwise(pts):
                                 for c, d in pairwise(other):
                                     if _crosses(a, b, c, d) and not (
-                                        merge and abs(b[0] - d[0]) + abs(b[1] - d[1]) < _EPS
+                                        merge and abs(b[0] - d[0]) + abs(b[1] - d[1]) < EPS
                                     ):
                                         score += 1.0
-                        if best is None or score < best[0] - _EPS:
+                        if best is None or score < best[0] - EPS:
                             best = (score, pts, side, side_in)
             if best is None:
                 raise SpecError(f"回頭邊 {e.src}→{e.dst} 找不到不穿過節點的路線：把回頭邊接到別的節點或調整邊的順序")

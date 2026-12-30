@@ -26,7 +26,7 @@ from pptx.util import Emu
 from . import design
 from .measure import FIELDS, REFLOW, text_em
 from .units import Inches
-from .wording import _LABEL_LINE, _LABEL_PREFIX, ADVICE, BOLD_LEAD_MAX, IDENTIFIER, SLIDE_ONLY, scan_names
+from .wording import ADVICE, BOLD_LEAD_MAX, IDENTIFIER, LABEL_LINE, LABEL_PREFIX, SLIDE_ONLY, scan_names
 
 DEFAULT_PT = 18.0  # run 沒指定字級時的預設
 _DEFAULT_MARGIN = Emu(91440)  # 文字框沒指定邊距時，PowerPoint 的預設 0.1 英吋
@@ -217,7 +217,7 @@ def _label_titles(prs: Any) -> Iterator[tuple[int, str]]:
                 continue
             for par in shape.text_frame.paragraphs:
                 line = par.text.strip().lstrip("・•‧-").strip()
-                if _LABEL_PREFIX.match(line) or (not title and _LABEL_LINE.match(line)):
+                if LABEL_PREFIX.match(line) or (not title and LABEL_LINE.match(line)):
                     yield no, line
 
 

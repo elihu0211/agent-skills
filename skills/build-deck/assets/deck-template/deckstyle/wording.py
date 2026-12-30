@@ -56,8 +56,8 @@ _LABEL = re.compile(
     r"(?:已驗證|未驗證|最大來源|未計入|要留意|注意|重點|結論|說明|小結|總結|備註|優點|缺點"
     r"|選它的理由|要接受的代價|理由|代價)"
 )
-_LABEL_LINE = re.compile(rf"^{_LABEL.pattern}$")
-_LABEL_PREFIX = re.compile(
+LABEL_LINE = re.compile(rf"^{_LABEL.pattern}$")
+LABEL_PREFIX = re.compile(
     r"^(?:請求|結論|重點|說明|注意|小結|總結|背景|目的|目標|問題|方法|做法|現況|成效|比較|摘要|提醒|備註|建議|實測明細|三案比較)[：:]"
 )
 
