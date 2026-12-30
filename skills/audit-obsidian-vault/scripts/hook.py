@@ -7,7 +7,8 @@
 只在專案根存在 `.obsidian/`、`.obsidian-audit.json` 或 `.agents/audit.json` 時動作，
 且若屬 `--stop` 事件，僅當工作樹有改動 `.md`／`.base` 或稽核設定檔時才執行
 （獨立 `.base` 檔只有 graph 模式會檢查）。給了 `--files` 時改看這份清單：裡面沒有知識庫內的這類檔案就放行，
-有的話仍稽核整個知識庫（斷鏈與孤兒筆記要看全部）。`audit.py` 的結束碼 1 交給 agent 修，2（設定檔錯誤等）只提醒。
+有的話仍稽核整個知識庫（斷鏈與孤兒筆記要看全部）。`audit.py` 的結束碼 1 交給 agent 修，2（設定檔錯誤等）只提醒；
+沒有設定檔時不知道是哪種版面，也只提醒。
 """
 
 from __future__ import annotations
@@ -18,7 +19,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import _hook_runtime as hr
-from vault_audit.config import CONFIG_CANDIDATES
+from vault_audit.config import CONFIG_CANDIDATES, find_config
 
 AUDIT = Path(__file__).resolve().parent / "audit.py"
 MARKERS = (".obsidian", *CONFIG_CANDIDATES)
@@ -61,6 +62,9 @@ def main(argv: list[str] | None = None) -> int:
             return hr.emit_env(ctx, "audit-obsidian-vault hook 無法執行 git status，略過檢查")
         if not any(_relevant_change(p) for p in changed):
             return hr.emit_pass(ctx)
+
+    if find_config(root) is None:
+        return hr.emit_env(ctx, "Obsidian 知識庫沒有稽核設定檔，不知道該用哪種版面；在 .obsidian-audit.json 寫 layout 後才檢查")
 
     strict = ["--strict"] if args.strict else []
     done = hr.run_uv([AUDIT, root, "--limit", "10", *strict], timeout=hr.budget(default=TIMEOUT))

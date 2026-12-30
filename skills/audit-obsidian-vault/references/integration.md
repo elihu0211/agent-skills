@@ -6,9 +6,9 @@
 
 接線交給 `dispatch-skill-hooks` 技能：裝進專案後，取得使用者同意再執行它的 `scripts/hook.py --install`，每個宿主的設定檔、事件名與輸出格式都由它處理。本技能要在哪些時機檢查，宣告在 [`../host-hook.json`](../host-hook.json)。
 
-**前提：專案根就是 vault 根。** hook 只在專案根有 `.obsidian/`、`.obsidian-audit.json` 或 `.agents/audit.json` 時檢查，其他情況直接放行、沒有任何訊息。vault 放在子目錄時改用下面的 pre-commit，把 `entry` 裡的 `.` 換成 vault 路徑。
+**前提：專案根就是 vault 根，而且設定檔已寫 `layout`、`audit.py . --strict` 已通過。** 專案根沒有 `.obsidian/` 也沒有設定檔時直接放行、沒有任何訊息。vault 放在子目錄時改用下面的 pre-commit，把 `entry` 裡的 `.` 換成 vault 路徑。
 
-稽核有發現（`audit.py` 結束碼 `1`）就交給 agent 修；目錄不存在或設定檔格式錯誤（`2`）只提醒、不擋。直接執行 `hook.py --adapter plain --stop --strict` 時結束碼相同。
+稽核有發現就交給 agent 修；沒有設定檔或設定檔格式錯誤只提醒、不擋。直接執行 `hook.py --adapter plain --stop --strict` 時，前者結束碼是 `1`，後者是 `2`。
 
 ## pre-commit
 
