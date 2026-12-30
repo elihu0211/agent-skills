@@ -162,7 +162,7 @@ def test_links_can_be_turned_off(linked: Path) -> None:
 
 def cli(root: Path, *args: str) -> subprocess.CompletedProcess[str]:
     cmd = ["uv", "run", "--quiet", "--no-project", str(SCRIPTS / "guard.py"), "--root", str(root), *args]
-    return subprocess.run(cmd, capture_output=True, encoding="utf-8")
+    return subprocess.run(cmd, capture_output=True, encoding="utf-8", check=False)
 
 
 def test_cli(project: Path, linked: Path) -> None:
@@ -185,7 +185,7 @@ def test_cli_reports_a_broken_lock_file(project: Path) -> None:
 def test_documented_ci_commands(root: Path) -> None:
     """取 integration.md〈獨立 CLI 與 CI〉的第一個 bash 區塊，在裝了本技能的專案根照跑。"""
     section = (SKILL / "references/integration.md").read_text(encoding="utf-8").split("\n## 獨立 CLI 與 CI", 1)[1]
-    block = re.search(r"```bash\n(.*?)```", section, re.S).group(1)
+    block = re.search(r"```bash\n(.*?)```", section, re.DOTALL).group(1)
     project, name = root / "ci", "maintain-agent-context"
     installed = project / ".agents/skills" / name
     (installed / "scripts").mkdir(parents=True)
@@ -200,7 +200,7 @@ def test_documented_ci_commands(root: Path) -> None:
 
     def passes() -> bool:
         git(project, "add", "-A")
-        return subprocess.run([BASH, "-eo", "pipefail", "-c", block], cwd=project, capture_output=True).returncode == 0
+        return subprocess.run([BASH, "-eo", "pipefail", "-c", block], cwd=project, capture_output=True, check=False).returncode == 0
 
     assert passes()
     write(project / "CLAUDE.md", "# 規範\n")

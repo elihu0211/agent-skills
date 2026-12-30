@@ -12,14 +12,14 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
-import _eval_setup as es  # noqa: E402
+import _eval_setup as es
 
 FILES = [p for p in sorted((ROOT / "evals").glob("*.json")) if not p.name.startswith("_")]
 SETUPS = {f"{p.stem}:{c['id']}": c["setup"] for p in FILES for c in json.loads(p.read_text(encoding="utf-8"))["cases"] if "setup" in c}
 needs_bash = pytest.mark.skipif(sys.platform == "win32", reason="Windows 的 bash 可能是 WSL，路徑對不上")
 needs_posix_names = pytest.mark.skipif(sys.platform == "win32", reason="情境刻意用了 Windows 建不出來的檔名")
 # https://learn.microsoft.com/en-us/windows/win32/fileio/naming-a-file
-NOT_ON_WINDOWS = re.compile(r'[<>:"|?*\\\x00-\x1f]|(?:^|/)(?:con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])(?:[./]|$)|[ .](?:/|$)', re.I)
+NOT_ON_WINDOWS = re.compile(r'[<>:"|?*\\\x00-\x1f]|(?:^|/)(?:con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])(?:[./]|$)|[ .](?:/|$)', re.IGNORECASE)
 
 
 def git(repo: Path, *args: str) -> str:

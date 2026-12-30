@@ -245,6 +245,7 @@ def _git(root: Path, *args: str) -> str | None:
             encoding="utf-8",
             errors="replace",
             timeout=5,
+            check=False,
         )
         return r.stdout if r.returncode == 0 else None
     except (OSError, subprocess.TimeoutExpired):

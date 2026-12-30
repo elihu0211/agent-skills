@@ -13,7 +13,7 @@ import pytest
 
 SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
 sys.path.insert(0, str(SCRIPTS))
-import _hook_runtime as hr  # noqa: E402
+import _hook_runtime as hr
 
 NAME = "dispatch-skill-hooks"
 STUB = """\

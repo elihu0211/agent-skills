@@ -44,17 +44,17 @@ from collections.abc import Sequence
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from _hook_runtime import utf8_stdio  # noqa: E402
-from skill_layout import LOCK_FILE, SKILLS_DIR, locked_skills  # noqa: E402
-from skill_locks import relock, relock_here, skill_locks  # noqa: E402
-from update_pr import (  # noqa: E402
+from _hook_runtime import utf8_stdio
+from skill_layout import LOCK_FILE, SKILLS_DIR, locked_skills
+from skill_locks import relock, relock_here, skill_locks
+from update_pr import (
     merge_pull_request,
     merged_by_pull_request,
     open_pull_request,
     pull_request_url,
     requires_pull_request,
 )
-from update_tree import (  # noqa: E402
+from update_tree import (
     COMMIT_MESSAGE,
     CannotRun,
     Repo,
@@ -173,13 +173,13 @@ def land(repo: Repo, tree: Path, branch: str, by_pr: bool) -> str | None:
     if by_pr:
         url = open_pull_request(repo, tree, branch, git(tree, "diff", "--stat", fork_point(repo, tree), "HEAD").rstrip())
         return merge_or_wait(repo, tree, branch, url) if url else pending_message(repo, tree, branch, by_pr)
-    if not succeeds(tree, "merge-base", "--is-ancestor", repo.target.ref, "HEAD"):
-        if not succeeds(tree, "rebase", "--quiet", repo.target.ref):
-            succeeds(tree, "rebase", "--abort")
-            print(f"rebase 到 {repo.target} 有衝突，沒有推送")
-            return pending_message(repo, tree, branch, by_pr)
+    up_to_date = succeeds(tree, "merge-base", "--is-ancestor", repo.target.ref, "HEAD")
+    if not up_to_date and not succeeds(tree, "rebase", "--quiet", repo.target.ref):
+        succeeds(tree, "rebase", "--abort")
+        print(f"rebase 到 {repo.target} 有衝突，沒有推送")
+        return pending_message(repo, tree, branch, by_pr)
     # 不接管輸出：pre-push 可能跑數分鐘，也可能要人看失敗原因
-    if subprocess.run(["git", "push", repo.target.remote, f"HEAD:refs/heads/{repo.target.name}"], cwd=tree).returncode:
+    if subprocess.run(["git", "push", repo.target.remote, f"HEAD:refs/heads/{repo.target.name}"], cwd=tree, check=False).returncode:
         return pending_message(repo, tree, branch, by_pr)
     return None
 
@@ -214,7 +214,7 @@ def offer_landing(repo: Repo, tree: Path, branch: str) -> str | None:
             break
         if answer != "d":
             return pending_message(repo, tree, branch, by_pr)
-        subprocess.run(["git", "diff", base, "HEAD"], cwd=tree)
+        subprocess.run(["git", "diff", base, "HEAD"], cwd=tree, check=False)
     return land(repo, tree, branch, by_pr)
 
 
@@ -255,7 +255,7 @@ def report(problems: list[str]) -> int:
 
 def run_update(program: str, command: Sequence[str], tree: Path, subdir: Path) -> int:
     """跑更新指令，再重鎖衍生的鎖定檔：兩者進同一個 commit。"""
-    done = subprocess.run([program, *command[1:]], cwd=tree / subdir, stdin=subprocess.DEVNULL)
+    done = subprocess.run([program, *command[1:]], cwd=tree / subdir, stdin=subprocess.DEVNULL, check=False)
     return done.returncode or relock(tree, subdir)
 
 

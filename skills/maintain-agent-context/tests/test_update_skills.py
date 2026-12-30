@@ -145,9 +145,9 @@ def test_trusted_source_lands_unattended(gated: World) -> None:
         (f"{BUMP}; echo x >> ../README.md", "README.md"),
         (f"{BUMP}; mkdir -p .agents/skills/demo2; echo x > .agents/skills/demo2/SKILL.md", "demo2"),
         (
-            f"{BUMP}; mkdir -p .agents/skills/extra; echo x > .agents/skills/extra/SKILL.md; "
+            (f"{BUMP}; mkdir -p .agents/skills/extra; echo x > .agents/skills/extra/SKILL.md; "
             "sed 's#\"demo\"#\"extra\":{\"source\":\"acme/skills\",\"sourceType\":\"github\"},\"demo\"#' skills-lock.json > l"
-            " && mv l skills-lock.json",
+            " && mv l skills-lock.json"),
             "或技能被增刪：extra",
         ),
         (f"{BUMP}; sed 's#acme/skills#evil/skills#' skills-lock.json > l && mv l skills-lock.json", "信任清單的來源"),

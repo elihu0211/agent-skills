@@ -26,7 +26,7 @@ from collections import Counter
 from _repo import eval_files, frontmatter, negatives, skill_dirs, utf8_stdio
 
 CJK = re.compile(r"[\u3400-\u9fff]")
-WORD = re.compile(r"[a-z0-9][a-z0-9.\-_]+", re.I)
+WORD = re.compile(r"[a-z0-9][a-z0-9.\-_]+", re.IGNORECASE)
 
 
 def tokens(text: str) -> list[str]:

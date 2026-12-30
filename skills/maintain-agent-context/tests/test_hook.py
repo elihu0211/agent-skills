@@ -14,7 +14,7 @@ from conftest import SCRIPTS, git, write
 def hook(mode: str, adapter: str, payload: object, cwd: Path) -> subprocess.CompletedProcess[str]:
     cmd = ["uv", "run", "--quiet", "--no-project", str(SCRIPTS / "hook.py"), mode, "--adapter", adapter]
     text = payload if isinstance(payload, str) else json.dumps(payload)
-    return subprocess.run(cmd, cwd=cwd, input=text, capture_output=True, encoding="utf-8")
+    return subprocess.run(cmd, cwd=cwd, input=text, capture_output=True, encoding="utf-8", check=False)
 
 
 def write_event(root: Path, tool: str, file: str, content: str | None = None) -> dict[str, object]:
@@ -50,7 +50,7 @@ def test_guard(project: Path, adapter: str, tool: str, file: str, content: str |
 
 def test_guard_plain(project: Path) -> None:
     cmd = ["uv", "run", "--quiet", "--no-project", str(SCRIPTS / "hook.py"), "--guard", "--adapter", "plain"]
-    assert subprocess.run([*cmd, "--files", "CLAUDE.md"], cwd=project, capture_output=True).returncode == 1
+    assert subprocess.run([*cmd, "--files", "CLAUDE.md"], cwd=project, capture_output=True, check=False).returncode == 1
 
 
 def test_guard_reminds_when_it_cannot_judge(project: Path) -> None:

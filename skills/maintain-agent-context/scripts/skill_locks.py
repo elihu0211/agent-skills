@@ -32,7 +32,7 @@ def skill_locks(tree: Path, subdir: Path) -> list[Path]:
 
 def uv_lock(lock: Path, *options: str, quiet: bool = False) -> int:
     command = [uv(), "lock", "--project", str(lock.parent), *options]
-    return subprocess.run(command, stdin=subprocess.DEVNULL, capture_output=quiet).returncode
+    return subprocess.run(command, stdin=subprocess.DEVNULL, capture_output=quiet, check=False).returncode
 
 
 def stale_locks(tree: Path, subdir: Path) -> list[Path]:

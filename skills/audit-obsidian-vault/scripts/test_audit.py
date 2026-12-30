@@ -9,10 +9,10 @@ from contextlib import redirect_stdout
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
-from _doc_checker import UsageError  # noqa: E402
-from audit import diagnose, load_rules, run_audit  # noqa: E402
-from vault_audit.config import OPTIONS  # noqa: E402
-from vault_audit.report import RULES  # noqa: E402
+from _doc_checker import UsageError
+from audit import diagnose, load_rules, run_audit
+from vault_audit.config import OPTIONS
+from vault_audit.report import RULES
 
 FM = "---\ntype: moc\nupdated: 2026-01-01\ntags: [moc]\n---\n"
 
@@ -938,7 +938,7 @@ def test_rules_are_listed_and_documented():
     assert [r for r in sorted(reported) if f"`{r}`" not in documented] == []
     documented = (here.parent / "references" / "config.md").read_text(encoding="utf-8")
     assert [k for k in OPTIONS if f"`{k}`" not in documented] == []
-    for block in re.findall(r"```json\n(.*?)```", documented, re.S):
+    for block in re.findall(r"```json\n(.*?)```", documented, re.DOTALL):
         with tempfile.TemporaryDirectory() as d:
             (Path(d) / ".obsidian-audit.json").write_text(block, encoding="utf-8")
             load_rules(Path(d))

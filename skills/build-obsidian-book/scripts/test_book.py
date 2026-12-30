@@ -12,8 +12,8 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-import book  # noqa: E402
-import lint_notes  # noqa: E402
+import book
+import lint_notes
 
 SKILLS = HERE.parents[1]
 AUDIT = SKILLS / "audit-obsidian-vault" / "scripts" / "audit.py"
@@ -29,13 +29,13 @@ def folder() -> Iterator[Path]:
 
 def run(script: Path, *args: object, stdin: str = "", env: dict[str, str] | None = None) -> subprocess.CompletedProcess:
     command = [sys.executable, str(script), *map(str, args)]
-    return subprocess.run(command, input=stdin, capture_output=True, encoding="utf-8", env=env)
+    return subprocess.run(command, input=stdin, capture_output=True, encoding="utf-8", env=env, check=False)
 
 
 def uv_run(script: Path, *args: object) -> subprocess.CompletedProcess:
     """相依由腳本的 inline metadata 安裝。"""
     command = ["uv", "run", "--quiet", str(script), *map(str, args)]
-    return subprocess.run(command, capture_output=True, encoding="utf-8")
+    return subprocess.run(command, capture_output=True, encoding="utf-8", check=False)
 
 
 def rules(text: str, *checks: str) -> list[tuple[int, str]]:
@@ -96,7 +96,7 @@ def test_scaffold_names_orders_and_links():
         dry = make_book(d, "--dry-run")
         assert not dry.exists()
         topic = make_book(d)
-        orders = {p.stem: re.findall(r"^order: (.*)$", p.read_text(encoding="utf-8"), re.M) for p in topic.glob("*.md")}
+        orders = {p.stem: re.findall(r"^order: (.*)$", p.read_text(encoding="utf-8"), re.MULTILINE) for p in topic.glob("*.md")}
         assert orders == {
             "檢索增強生成": ["1"],
             "檢索增強生成 資料準備總覽": ["100"],

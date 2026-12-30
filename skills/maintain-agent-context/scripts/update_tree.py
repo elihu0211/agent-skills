@@ -31,7 +31,8 @@ class CannotRun(Exception):
 def git(cwd: Path, *args: str, check: bool = True, stdin: str | None = None, index: Path | None = None) -> str:
     env = os.environ if index is None else {**os.environ, "GIT_INDEX_FILE": str(index)}
     done = subprocess.run(
-        ["git", *args], cwd=cwd, env=env, input=stdin, capture_output=True, encoding="utf-8", errors="replace"
+        ["git", *args], cwd=cwd, env=env, input=stdin, capture_output=True, encoding="utf-8", errors="replace",
+        check=False,
     )
     if check and done.returncode:
         raise CannotRun(f"git {' '.join(args)}（{cwd}）：{done.stderr.strip()}")
@@ -39,7 +40,7 @@ def git(cwd: Path, *args: str, check: bool = True, stdin: str | None = None, ind
 
 
 def succeeds(cwd: Path, *args: str) -> bool:
-    return subprocess.run(["git", *args], cwd=cwd, capture_output=True).returncode == 0
+    return subprocess.run(["git", *args], cwd=cwd, capture_output=True, check=False).returncode == 0
 
 
 def names(cwd: Path, *args: str, index: Path | None = None) -> set[str]:
@@ -95,7 +96,7 @@ def worktrunk() -> str | None:
     別的工具也用這兩個名字，看版本字串確認。"""
     for name in ("git-wt",) if os.name == "nt" else ("wt", "git-wt"):
         if program := shutil.which(name):
-            done = subprocess.run([program, "--version"], capture_output=True, encoding="utf-8", errors="replace")
+            done = subprocess.run([program, "--version"], capture_output=True, encoding="utf-8", errors="replace", check=False)
             if done.stdout.startswith("wt "):
                 return program
     return None
@@ -109,6 +110,7 @@ def add_worktree(repo: Repo, worktree_dir: Path | None) -> tuple[Path, str]:
             [program, "-C", str(repo.primary), "switch", "--create", branch, "--base", repo.target.ref,
              "--no-cd", "--no-hooks", "--format", "json"],
             stdin=subprocess.DEVNULL, capture_output=True, encoding="utf-8", errors="replace",
+            check=False,
         )  # fmt: skip
         if done.returncode:
             raise CannotRun(f"worktrunk 建不了 worktree：{done.stderr.strip()}")

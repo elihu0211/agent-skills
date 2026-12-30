@@ -15,10 +15,10 @@ SKILL = Path(__file__).resolve().parents[1]
 SCRIPTS = SKILL / "scripts"
 sys.path.insert(0, str(SCRIPTS))
 sys.dont_write_bytecode = True
-import _hook_runtime as hr  # noqa: E402
-import update_pr  # noqa: E402
-import update_skills  # noqa: E402
-import update_tree  # noqa: E402
+import _hook_runtime as hr
+import update_pr
+import update_skills
+import update_tree
 
 # 宿主帶給掛鉤的變數（名稱取自宿主清單）與本技能自己讀的變數
 _CLEARED = (*hr.host_env(), "ALLOW_CLAUDE_MD")
@@ -51,7 +51,7 @@ def executable(path: Path, script: str) -> None:
 
 
 def git(cwd: Path, *args: str) -> str:
-    r = subprocess.run(["git", *args], cwd=cwd, capture_output=True, encoding="utf-8")
+    r = subprocess.run(["git", *args], cwd=cwd, capture_output=True, encoding="utf-8", check=False)
     assert r.returncode == 0, f"git {' '.join(args)}：{r.stderr}"
     return r.stdout.strip()
 

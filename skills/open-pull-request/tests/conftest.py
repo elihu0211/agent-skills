@@ -14,14 +14,14 @@ import pytest
 SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
 sys.path.insert(0, str(SCRIPTS))
 sys.dont_write_bytecode = True
-import _hook_runtime as hr  # noqa: E402
+import _hook_runtime as hr
 
 # 宿主帶給掛鉤的變數（名稱取自宿主清單）與本技能自己讀的變數
 _CLEARED = (*hr.host_env(), "PR_ALLOW_DIRECT_PUSH", "ALLOW_NO_VERIFY", "PROTECTED_BRANCHES_RE")
 
 
 def git(cwd: Path, *args: str) -> str:
-    r = subprocess.run(["git", *args], cwd=cwd, capture_output=True, encoding="utf-8")
+    r = subprocess.run(["git", *args], cwd=cwd, capture_output=True, encoding="utf-8", check=False)
     assert r.returncode == 0, f"git {' '.join(args)}：{r.stderr}"
     return r.stdout.strip()
 

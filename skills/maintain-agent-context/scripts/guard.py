@@ -34,9 +34,15 @@ from pathlib import Path
 from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from _git_forge import default_branch  # noqa: E402
-from _hook_runtime import utf8_stdio  # noqa: E402
-from skill_layout import CLAUDE_SKILLS_DIR, CONFIG_FILE, LOCK_FILE, SKILLS_DIR, locked_skills  # noqa: E402
+from _git_forge import default_branch
+from _hook_runtime import utf8_stdio
+from skill_layout import (
+    CLAUDE_SKILLS_DIR,
+    CONFIG_FILE,
+    LOCK_FILE,
+    SKILLS_DIR,
+    locked_skills,
+)
 
 
 class ConfigError(ValueError):

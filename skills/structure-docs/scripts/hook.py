@@ -15,9 +15,9 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import _doc_checker as dc  # noqa: E402
-import _hook_runtime as hr  # noqa: E402
-import check_docs as cd  # noqa: E402
+import _doc_checker as dc
+import _hook_runtime as hr
+import check_docs as cd
 
 LIMIT = 30
 

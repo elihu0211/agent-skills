@@ -22,7 +22,17 @@ import json
 import sys
 from pathlib import Path
 
-from _repo import LIB, MARKETPLACE, MARKETPLACE_NAME, OWNER, ROOT, SKILLS, frontmatter, skill_dirs, utf8_stdio
+from _repo import (
+    LIB,
+    MARKETPLACE,
+    MARKETPLACE_NAME,
+    OWNER,
+    ROOT,
+    SKILLS,
+    frontmatter,
+    skill_dirs,
+    utf8_stdio,
+)
 
 MARKETPLACE_DESCRIPTION = "跨專案共用、與廠商無關的 Agent Skills"
 

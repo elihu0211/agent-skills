@@ -36,9 +36,9 @@ CODE_SPAN = re.compile(r"(?<!`)(`+)(?!`).+?(?<!`)\1(?!`)")
 MATH = re.compile(r"(?<!\\)\$\$.+?(?<!\\)\$\$|(?<!\\)\$(?![\s$])[^$]*?(?<![\s\\])\$")
 THEMATIC_BREAK = re.compile(r"^\s*(?:\*\s*){3,}$")
 WIKILINK_IN_TABLE = re.compile(r"\[\[([^\]]*[^\]\\]\|[^\]]*)\]\]")
-RAW_HTML = re.compile(r"</?(?:br|hr|div|span|p|b|i|strong|em|table|tr|td|th)\b[^>]*>", re.I)
+RAW_HTML = re.compile(r"</?(?:br|hr|div|span|p|b|i|strong|em|table|tr|td|th)\b[^>]*>", re.IGNORECASE)
 VARIABLE = re.compile(r"\{\{[a-z_]+\}\}")
-STATUS = re.compile(r"^status:[ \t]*[\"']?([^\"'\n]*?)[\"']?[ \t]*$", re.M)
+STATUS = re.compile(r"^status:[ \t]*[\"']?([^\"'\n]*?)[\"']?[ \t]*$", re.MULTILINE)
 # 日期詞後面直接是動作，或「把／將…」加動作；不跨子句。版本日、樣本日、日本日照裡的「本日」不是今天
 CHANGELOG = re.compile(
     r"(?:(?<![版樣基日文成資原副標腳範])本日|今天|今日)(?:我們|又|再|也|已)*"
@@ -46,9 +46,9 @@ CHANGELOG = re.compile(
 )
 SHELL_LANGS = {"bash", "sh", "zsh", "shell"}
 CALLOUT_PREFIX = re.compile(r"^\s*(?:>[ \t]?)+")
-SCRIPT_BLOCK = re.compile(r"\A\s*#!|^\s*(?:function\s+)?[\w-]+\s*\(\)\s*\{", re.M)
+SCRIPT_BLOCK = re.compile(r"\A\s*#!|^\s*(?:function\s+)?[\w-]+\s*\(\)\s*\{", re.MULTILINE)
 HEREDOC = re.compile(r"(?<!<)<<(?!<)-?\s*\\?['\"]?([A-Za-z_]\w*)")
-PLATFORMS = re.compile(r"^platforms:[ \t]*(\[.*?\]|(?:\n[ \t]+-[ \t]+\S+)+)", re.M)
+PLATFORMS = re.compile(r"^platforms:[ \t]*(\[.*?\]|(?:\n[ \t]+-[ \t]+\S+)+)", re.MULTILINE)
 
 Problem = tuple[int, str, str]  # (1-based 行號, 規則, 說明)
 

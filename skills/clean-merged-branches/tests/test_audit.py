@@ -250,7 +250,7 @@ def test_text_report_and_help_run_as_a_script(repo: Repo, prs, tmp_path: Path) -
     landed(repo, prs, "feat/x")
     repo.git("worktree", "add", "-q", str(tmp_path / "wt"), "feat/x")
     cmd = ["uv", "run", "--quiet", "--no-project", str(SCRIPTS / "audit.py")]
-    text = subprocess.run([*cmd, str(repo.path), str(tmp_path / "out")], capture_output=True, encoding="utf-8")
+    text = subprocess.run([*cmd, str(repo.path), str(tmp_path / "out")], capture_output=True, encoding="utf-8", check=False)
     assert text.returncode == 0, text.stderr
     assert "feat/x" in text.stdout and "沒有佔用訊號" in text.stdout and "plan.sh" in text.stdout
     assert "DEFAULT_BRANCH" in subprocess.run([*cmd, "--help"], capture_output=True, encoding="utf-8", check=True).stdout

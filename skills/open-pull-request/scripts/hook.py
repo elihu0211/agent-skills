@@ -22,9 +22,9 @@ from collections.abc import Iterator
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from _hook_runtime import add_host_args, emit_deny, emit_pass, read_context  # noqa: E402
-from _git_forge import git_aliases, protected_pattern  # noqa: E402
-from _shell_cmd import PUSH_VALUES, Command, commands, has_option, split_options  # noqa: E402
+from _git_forge import git_aliases, protected_pattern
+from _hook_runtime import add_host_args, emit_deny, emit_pass, read_context
+from _shell_cmd import PUSH_VALUES, Command, commands, has_option, split_options
 
 CONFIG = Path(".agents/open-pull-request.json")
 _DIRECT_PUSH_HINT = f'repo 的規範本來就允許直接提交與推送時，由使用者在 `{CONFIG.as_posix()}` 寫 `{{"direct_push": true}}`。'
@@ -52,7 +52,7 @@ _KEEPS_BRANCH = frozenset({"add", "stage", "rm", "mv", "status", "diff", "log", 
 
 def _git(cwd: Path, *args: str) -> str | None:
     try:
-        r = subprocess.run(["git", "-C", str(cwd), *args], capture_output=True, encoding="utf-8", errors="replace", timeout=5)
+        r = subprocess.run(["git", "-C", str(cwd), *args], capture_output=True, encoding="utf-8", errors="replace", timeout=5, check=False)
     except (OSError, subprocess.TimeoutExpired):
         return None
     return r.stdout.strip() if r.returncode == 0 else None

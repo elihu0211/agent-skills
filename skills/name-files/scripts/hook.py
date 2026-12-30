@@ -12,9 +12,9 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import _doc_checker as dc  # noqa: E402
-import _hook_runtime as hr  # noqa: E402
-from lint_names import check_path, load_rules  # noqa: E402
+import _doc_checker as dc
+import _hook_runtime as hr
+from lint_names import check_path, load_rules
 
 LIMIT = 30
 

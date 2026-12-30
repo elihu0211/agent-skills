@@ -45,6 +45,7 @@ def run(
         return subprocess.run(
             cmd, cwd=cwd, stdin=subprocess.DEVNULL, capture_output=True, text=True, encoding="utf-8",
             errors=errors, timeout=timeout, env={**os.environ, "GIT_TERMINAL_PROMPT": "0", **(env or {})},
+            check=False,
         )  # fmt: skip
     except subprocess.TimeoutExpired:
         return subprocess.CompletedProcess(cmd, 124, "", f"{cmd[0]} 超過 {timeout} 秒沒有回應")
