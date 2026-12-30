@@ -72,9 +72,9 @@ def _label_findings(vault: Vault, themes: set[str], rule: dict[str, Any]) -> Ite
         topic = next((folder.name for folder in note.path.parents if folder.as_posix() in themes), None)
         if rule["require_topic_tag"] and topic and note.path.name != home and topic not in tags:
             yield warning("missing-topic-tag", note.rel, f"缺所屬主題標籤 {topic}")
-        if note.path.name == home and note.path.parent.as_posix() in themes:
-            if lacking := [key for key in rule["home_keys"] if not note.values(key)]:
-                yield warning("missing-home-keys", note.rel, f"缺 {', '.join(lacking)}")
+        is_home = note.path.name == home and note.path.parent.as_posix() in themes
+        if is_home and (lacking := [key for key in rule["home_keys"] if not note.values(key)]):
+            yield warning("missing-home-keys", note.rel, f"缺 {', '.join(lacking)}")
     minimum = rule["min_tag_uses"]
     exempt = {Path(theme).name for theme in themes} | {"moc"}
     for tag, users in sorted(tag_users.items()):

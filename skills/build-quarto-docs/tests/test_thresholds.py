@@ -7,7 +7,6 @@ from pathlib import Path
 
 import pytest
 from conftest import SCRIPTS, run_check, write
-
 from lint import thresholds
 
 PAPER = "---\ntitle: 論文\ntype: paper\n---\n\n## 1. 前言\n\n依 [@a] 所述。\n"

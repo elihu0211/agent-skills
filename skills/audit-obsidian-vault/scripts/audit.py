@@ -20,7 +20,13 @@ from typing import Any
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import _doc_checker as dc
 import _hook_runtime as hr
-from vault_audit.config import CONFIG_CANDIDATES, DEFAULTS, LAYOUTS, NAME_KEYS, load_rules
+from vault_audit.config import (
+    CONFIG_CANDIDATES,
+    DEFAULTS,
+    LAYOUTS,
+    NAME_KEYS,
+    load_rules,
+)
 from vault_audit.graph import graph_findings
 from vault_audit.notes import common_findings
 from vault_audit.report import Report, render_text

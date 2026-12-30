@@ -260,7 +260,7 @@ def test_product_checks_are_blocked_until_the_pdf_exists(repo: Path, lib: Path):
 
 
 def test_layout_detects_crushed_columns_and_off_page_text():
-    crushed = "正文\n" + "\n".join(["欄", "被", "壓", "扁", "了"]) + "\n正文\n"
+    crushed = "正文\n" + "欄\n被\n壓\n扁\n了" + "\n正文\n"
     assert layout._crushed(Path("x.pdf"), crushed)
     assert not layout._crushed(Path("x.pdf"), "一行很長的正常中文句子，不會被判成壓扁。\n" * 6)
 

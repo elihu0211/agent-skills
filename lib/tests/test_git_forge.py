@@ -9,9 +9,14 @@ from pathlib import Path
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-import git_forge  # noqa: E402
-from git_forge import RemoteBranch, default_branch, default_remote, git_aliases, protected_pattern  # noqa: E402
-
+import git_forge
+from git_forge import (
+    RemoteBranch,
+    default_branch,
+    default_remote,
+    git_aliases,
+    protected_pattern,
+)
 
 POSIX_ONLY = pytest.mark.skipif(sys.platform == "win32", reason="假的 gh 是 shell 腳本")
 

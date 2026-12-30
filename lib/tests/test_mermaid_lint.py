@@ -10,8 +10,8 @@ from pathlib import Path
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-import brand_common as bc  # noqa: E402
-import mermaid_lint as ml  # noqa: E402
+import brand_common as bc
+import mermaid_lint as ml
 
 PATTERNS = Path(__file__).resolve().parents[2] / "skills" / "draw-mermaid-diagrams" / "references" / "patterns.md"
 
@@ -139,16 +139,16 @@ def test_mmdc_gets_what_the_renderer_would_see(monkeypatch, name, dropped):
     ("error", "shown", "install"),
     [
         (
-            "Could not find chrome-headless-shell (ver. 158.0.8127.88). This can occur if either\n"
-            " 1. you did not perform an installation (e.g. `npx puppeteer browsers install chrome-headless-shell`) or",
+            ("Could not find chrome-headless-shell (ver. 158.0.8127.88). This can occur if either\n"
+            " 1. you did not perform an installation (e.g. `npx puppeteer browsers install chrome-headless-shell`) or"),
             "Could not find chrome-headless-shell (ver. 158.0.8127.88)",
             "chrome-headless-shell@158.0.8127.88",
         ),
         ("Could not find Chrome (ver. 158.0.8127.88).", "Could not find Chrome", "chrome@158.0.8127.88"),
         ("Tried to find the browser at the configured path (/nope/chrome), but no", "(/nope/chrome)", None),
         (
-            "Failed to launch the browser process:  Code: 127\n\nstderr:\nlibnss3.so: cannot open shared object file\n\n"
-            "TROUBLESHOOTING: https://pptr.dev/troubleshooting\n",
+            ("Failed to launch the browser process:  Code: 127\n\nstderr:\nlibnss3.so: cannot open shared object file\n\n"
+            "TROUBLESHOOTING: https://pptr.dev/troubleshooting\n"),
             "Code: 127 | libnss3.so: cannot open shared object file",
             None,
         ),

@@ -268,11 +268,11 @@ def test_protected_branches_re(repo: Path, monkeypatch: pytest.MonkeyPatch) -> N
 def test_host_output(repo: Path, adapter: str, tool: str, expected: str) -> None:
     payload = {"cwd": str(repo), "tool_name": tool, "tool_input": {"command": "git push origin trunk"}}
     cmd = ["uv", "run", "--quiet", "--no-project", str(SCRIPTS / "hook.py"), "--guard", "--adapter", adapter]
-    r = subprocess.run(cmd, input=json.dumps(payload), capture_output=True, encoding="utf-8")
+    r = subprocess.run(cmd, input=json.dumps(payload), capture_output=True, encoding="utf-8", check=False)
     assert r.returncode == 0 and expected in r.stdout, r.stderr
 
 
 @pytest.mark.parametrize(("command", "code"), [("git add .", 1), ("git add hi.txt", 0)])
 def test_plain_exit_code(repo: Path, command: str, code: int) -> None:
     cmd = ["uv", "run", "--quiet", "--no-project", str(SCRIPTS / "hook.py"), "--guard", "--adapter", "plain"]
-    assert subprocess.run([*cmd, "--command", command], cwd=repo, capture_output=True).returncode == code
+    assert subprocess.run([*cmd, "--command", command], cwd=repo, capture_output=True, check=False).returncode == code

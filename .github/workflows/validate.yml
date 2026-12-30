@@ -42,9 +42,9 @@ jobs:
         run: uv run scripts/validate.py
       - name: 描述可區分度（離線，只列報告）
         run: uv run scripts/check_descriptions.py
-      - name: Python 靜態檢查（未定義名稱、沒用到的匯入、讀寫檔案沒指定編碼）
+      - name: Python 靜態檢查（ruff 預設規則、讀寫檔案沒指定編碼）
         run: |
-          uvx ruff check --select F lib scripts skills
+          uvx ruff@0.17.8 check .  # 釘版本：預設規則會隨 ruff 改版增加
           uvx ruff check --preview --select PLW1514 lib scripts skills
       - name: 共用模組單元測試
         run: uv run --isolated --with pytest pytest -q lib/tests

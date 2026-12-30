@@ -71,7 +71,7 @@ def parse_manifest(skill: str, data: object, *, user: bool = False) -> list[Hook
     if unknown := data.keys() - {"hooks", "opt_in"}:
         raise ValueError(f"最上層有不認得的鍵 {', '.join(sorted(unknown))}")
     if not isinstance(data.get("opt_in", False), bool):
-        raise ValueError("opt_in 須為 true 或 false")
+        raise ValueError("opt_in 須為 true 或 false")  # noqa: TRY004 呼叫端統一接 ValueError
     found: list[Hook] = []
     seen: set[str] = set()
     for spec in data["hooks"]:
@@ -130,11 +130,11 @@ class Switches:
             return cls()
         data = json.loads(CONFIG.read_text(encoding="utf-8"))
         if not isinstance(data, dict):
-            raise ValueError("最上層須是物件")
+            raise ValueError("最上層須是物件")  # noqa: TRY004 呼叫端統一接 ValueError
         lists = {key: data.pop(key) for key in ("skip", "enable") if key in data}
         args = data.pop("args", {})
         if not isinstance(args, dict):
-            raise ValueError("args 須是物件（技能 → 參數清單）")
+            raise ValueError("args 須是物件（技能 → 參數清單）")  # noqa: TRY004 呼叫端統一接 ValueError
         for key, value in [*lists.items(), *((f"args.{k}", v) for k, v in args.items())]:
             if not isinstance(value, list) or not all(isinstance(v, str) for v in value):
                 raise ValueError(f"{key} 須為字串清單")

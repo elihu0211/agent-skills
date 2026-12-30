@@ -22,12 +22,18 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from _git_forge import DEFAULT_PROTECTED_RE, default_branch, default_remote, github_problem, protected_pattern  # noqa: E402
-from _hook_runtime import utf8_stdio  # noqa: E402
-from gitcmd import git, git_out  # noqa: E402
-from landed import SAFE, find_pr, judge  # noqa: E402
-from occupancy import THRESHOLDS, Occupancy  # noqa: E402
-from plan import BUSY, FREE, summarize_ignored, write_plan  # noqa: E402
+from _git_forge import (
+    DEFAULT_PROTECTED_RE,
+    default_branch,
+    default_remote,
+    github_problem,
+    protected_pattern,
+)
+from _hook_runtime import utf8_stdio
+from gitcmd import git, git_out
+from landed import SAFE, find_pr, judge
+from occupancy import THRESHOLDS, Occupancy
+from plan import BUSY, FREE, summarize_ignored, write_plan
 
 ENV_HELP = f"""\
 環境變數：
@@ -131,9 +137,9 @@ def audit(repo_arg: str, outdir_arg: str | None, limit: int) -> dict[str, object
     ]
     picked = every[:limit] if limit > 0 else every
     # 有分支要靠 PR 判定才需要 gh；不能查就在逐支查詢前停下，而不是整批報「查 PR 失敗」
-    if not os.environ.get("PR_QUERY") and any(tip not in mainline for _, _, tip in picked):
-        if why := github_problem(repo):
-            raise CannotAudit(why)
+    needs_pr = not os.environ.get("PR_QUERY") and any(tip not in mainline for _, _, tip in picked)
+    if needs_pr and (why := github_problem(repo)):
+        raise CannotAudit(why)
 
     verdicts: list[dict[str, str]] = []
     for name, unpushed, tip in picked:

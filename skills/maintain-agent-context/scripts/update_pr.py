@@ -131,7 +131,7 @@ def open_pull_request(repo: Repo, tree: Path, branch: str, stat: str) -> str | N
         print("開 PR 需要 gh：安裝並 gh auth login，或改用下面的手動指令", file=sys.stderr)
         return None
     # 不接管輸出：pre-push 可能跑數分鐘，也可能要人看失敗原因
-    if subprocess.run(["git", "push", "--set-upstream", repo.target.remote, branch], cwd=tree).returncode:
+    if subprocess.run(["git", "push", "--set-upstream", repo.target.remote, branch], cwd=tree, check=False).returncode:
         return None
     body = f"更新專案技能（`npx skills update --project`）。\n\n```\n{stat}\n```\n"
     done = gh(tree, "pr", "create", "--base", repo.target.name, "--head", branch, "--title", COMMIT_MESSAGE, "--body", body)

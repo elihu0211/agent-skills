@@ -10,11 +10,11 @@ import json
 import re
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any
+from typing import Any, ClassVar
 
 import yaml
 
-FRONTMATTER = re.compile(r"\A---\n(.*?)^---[ \t]*$", re.M | re.S)
+FRONTMATTER = re.compile(r"\A---\n(.*?)^---[ \t]*$", re.MULTILINE | re.DOTALL)
 TIMESTAMP = re.compile(r"^\d{4}-\d{2}-\d{2}[Tt ]\d")
 DATE_OR_DATETIME = re.compile(r"^\d{4}-\d{2}-\d{2}([T ]\d{2}:\d{2}(:\d{2})?)?$")
 
@@ -22,7 +22,7 @@ DATE_OR_DATETIME = re.compile(r"^\d{4}-\d{2}-\d{2}([T ]\d{2}:\d{2}(:\d{2})?)?$")
 class PropertyLoader(yaml.SafeLoader):
     """YAML 1.2 core schema：`yes`、`on`、日期、`1:30` 都是字串（PyYAML 預設是 1.1），鍵重複是錯誤。"""
 
-    yaml_implicit_resolvers: dict = {}
+    yaml_implicit_resolvers: ClassVar[dict] = {}
 
     def construct_mapping(self, node, deep=False):
         keys = [k.value for k, _ in node.value if isinstance(k, yaml.ScalarNode)]

@@ -8,7 +8,17 @@ import sys
 from pathlib import Path
 
 import _hook_runtime as hr
-from manifest import NAME, ROOT, SKILLS, TIMEOUT, TOOLS, Hook, Switches, declared, user_layer
+from manifest import (
+    NAME,
+    ROOT,
+    SKILLS,
+    TIMEOUT,
+    TOOLS,
+    Hook,
+    Switches,
+    declared,
+    user_layer,
+)
 
 
 def wired(root: Path, host: str, event: str) -> bool:
@@ -105,7 +115,7 @@ def rewire(
         try:
             data = json.loads(path.read_text(encoding="utf-8"))
             if not isinstance(data, dict):
-                raise ValueError("最上層須是物件")
+                raise ValueError("最上層須是物件")  # noqa: TRY004 呼叫端統一接 ValueError
         except (OSError, ValueError) as e:
             raise Unreadable(f"{host['file']} 讀不了，什麼都沒改：{e}") from e
         files[name] = data

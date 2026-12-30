@@ -26,7 +26,7 @@ ADD_DEPENDENCY = (
 
 
 def uv_lock(directory: Path, *args: str) -> int:
-    return subprocess.run(["uv", "lock", "--project", str(directory), *args], capture_output=True).returncode
+    return subprocess.run(["uv", "lock", "--project", str(directory), *args], capture_output=True, check=False).returncode
 
 
 def add_uv_project(world: World, directory: str, source: str) -> Path:

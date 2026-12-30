@@ -34,7 +34,7 @@ CASES = {
 
 
 def found(name: str) -> bool:
-    return bool(shutil.which("kpsewhich")) and subprocess.run(["kpsewhich", name], capture_output=True).returncode == 0
+    return bool(shutil.which("kpsewhich")) and subprocess.run(["kpsewhich", name], capture_output=True, check=False).returncode == 0
 
 
 pytestmark = pytest.mark.skipif(
@@ -44,7 +44,7 @@ pytestmark = pytest.mark.skipif(
 
 
 def compat_block() -> str:
-    blocks = re.findall(r"^\\ExplSyntaxOn$.*?^\\ExplSyntaxOff$", STYLES.read_text(encoding="utf-8"), re.M | re.S)
+    blocks = re.findall(r"^\\ExplSyntaxOn$.*?^\\ExplSyntaxOff$", STYLES.read_text(encoding="utf-8"), re.MULTILINE | re.DOTALL)
     assert len(blocks) == 1, "tikz-styles.tex 應該只有相容段這一個 expl3 區塊"
     return blocks[0]
 
@@ -58,6 +58,7 @@ def compile_tex(tmp_path: Path, case: str, before: str = "", after: str = "") ->
     run = subprocess.run(
         ["xelatex", "-interaction=nonstopmode", "-halt-on-error", "t.tex"],
         cwd=tmp_path, capture_output=True, encoding="utf-8", errors="replace", timeout=240,
+        check=False,
     )
     return run.returncode == 0, run.stdout[-2000:]
 
@@ -70,7 +71,7 @@ def test_compiles_with_compat_block(tmp_path, position, case):
 
 
 def test_report_when_block_is_no_longer_needed(tmp_path):
-    if all([compile_tex(tmp_path, case)[0] for case in CASES]):
+    if all(compile_tex(tmp_path, case)[0] for case in CASES):
         warnings.warn(
             "這台的 xeCJK 不加相容段也編得過；CTAN 最新版也如此時，可刪掉 tikz-styles.tex 的相容段與本測試",
             stacklevel=1,

@@ -35,12 +35,12 @@ def test_the_pandoc_we_run_is_the_one_quarto_runs():
 
 def test_crossref_types_match_quarto(quarto_share):
     lua = (quarto_share / "filters" / "main.lua").read_text(encoding="utf-8")
-    theorems = re.search(r"^theorem_types = \{\n(.*?)^\}", lua, re.M | re.S).group(1)
-    listed = re.search(r"^function valid_ref_types\(\)\n(.*?)^end", lua, re.M | re.S).group(1)
+    theorems = re.search(r"^theorem_types = \{\n(.*?)^\}", lua, re.MULTILINE | re.DOTALL).group(1)
+    listed = re.search(r"^function valid_ref_types\(\)\n(.*?)^end", lua, re.MULTILINE | re.DOTALL).group(1)
     upstream = [
-        *re.findall(r"^  (\w+) = \{", theorems, re.M),
+        *re.findall(r"^  (\w+) = \{", theorems, re.MULTILINE),
         *re.findall(r"""\bref_type\s*=\s*["'](\w+)["']""", lua),
-        *re.findall(r'^\s*table\.insert\(types, "(\w+)"\)', listed, re.M),
+        *re.findall(r'^\s*table\.insert\(types, "(\w+)"\)', listed, re.MULTILINE),
     ]
     assert set(quarto_facts.CROSSREF_TYPES) == set(upstream)
 
@@ -59,7 +59,7 @@ def test_the_latex_template_keeps_spaces_between_cjk_characters(quarto_share):
 
 def _codepoints(sty: str, name: str) -> set[int]:
     """xeCJK.sty 裡一張字元清單的碼位；清單可以引用別張清單（\\exp_not:V）。"""
-    body = re.search(rf"\\clist_const:N[ne] \\c__xeCJK_{name}_chars_clist\s*\{{(.*?)\}}", sty, re.S).group(1)
+    body = re.search(rf"\\clist_const:N[ne] \\c__xeCJK_{name}_chars_clist\s*\{{(.*?)\}}", sty, re.DOTALL).group(1)
     points: set[int] = set()
     for lo, hi in re.findall(r'"([0-9A-F]+)\s*(?:->\s*"([0-9A-F]+))?', body):
         points |= set(range(int(lo, 16), int(hi or lo, 16) + 1))

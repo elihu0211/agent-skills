@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from shell_cmd import Command, commands, has_option, split_options  # noqa: E402
+from shell_cmd import Command, commands, has_option, split_options
 
 
 def git(*args: str, cwd: str | None = None) -> Command:

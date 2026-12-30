@@ -56,7 +56,7 @@ def frontmatter(path: Path) -> tuple[dict[str, Any], str]:
         raise ValueError("YAML frontmatter 沒有結束的 ---")
     data = yaml.safe_load(head)
     if not isinstance(data, dict):
-        raise ValueError("frontmatter 不是對應表")
+        raise ValueError("frontmatter 不是對應表")  # noqa: TRY004 呼叫端統一接 ValueError
     return data, body
 
 

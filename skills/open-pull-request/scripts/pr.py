@@ -20,8 +20,16 @@ from pathlib import Path
 from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from _git_forge import branch_rules, default_remote, first_error, gh, gh_api, github_problem, run  # noqa: E402
-from _hook_runtime import utf8_stdio  # noqa: E402
+from _git_forge import (
+    branch_rules,
+    default_remote,
+    first_error,
+    gh,
+    gh_api,
+    github_problem,
+    run,
+)
+from _hook_runtime import utf8_stdio
 
 STRATEGIES = ("squash", "merge", "rebase")
 #: `gh repo view --json` 的欄位 → 合併方式

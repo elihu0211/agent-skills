@@ -18,7 +18,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from _hook_runtime import (  # noqa: E402
+from _hook_runtime import (
     HookContext,
     add_host_args,
     emit_deny,
@@ -27,7 +27,7 @@ from _hook_runtime import (  # noqa: E402
     emit_pass,
     read_context,
 )
-from guard import ConfigError, check_skill_links, check_target, find_update_residue  # noqa: E402
+from guard import ConfigError, check_skill_links, check_target, find_update_residue
 
 
 def _residue_note(paths: list[str]) -> str:

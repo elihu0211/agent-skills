@@ -26,8 +26,8 @@ SCHEMA = {
 # 範本變數。`{{title}}` 與 `{{date}}` 是 Obsidian 核心外掛 Templates 的內建變數，在 app 裡插入範本時會自動代入
 VARIABLE = re.compile(r'"\{\{([a-z_]+)\}\}"|\{\{([a-z_]+)\}\}')
 HINT = "%% 填："  # 給作者的提示；Obsidian 閱讀檢視不顯示，Mermaid 區塊裡是註解
-HEADING2 = re.compile(r"^## (.+?)\s*$", re.M)
-TYPE = re.compile(r"^type: (\S+)$", re.M)
+HEADING2 = re.compile(r"^## (.+?)\s*$", re.MULTILINE)
+TYPE = re.compile(r"^type: (\S+)$", re.MULTILINE)
 
 
 def load_book(start: Path) -> dict[str, Any]:

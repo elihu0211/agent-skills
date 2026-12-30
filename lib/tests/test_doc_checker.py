@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-import doc_checker as dc  # noqa: E402
+import doc_checker as dc
 
 
 def test_fences_backtick_tilde_nested_and_unclosed():

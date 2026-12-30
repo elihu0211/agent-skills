@@ -30,7 +30,6 @@ import _hook_runtime as hr
 import _mermaid_lint as ml
 import pele
 
-
 LAYOUT_HELP = (
     f"量畫出來的尺寸：縮到閱讀欄寬（見 --column-px）後字小於 {ml.MIN_TEXT_PX:g}px 報 layout-wide，"
     f"流程圖高過 {ml.MAX_SHOWN_HEIGHT_PX}px 報 layout-tall；由畫這份文件的引擎量（.md 給了 --check-pele 就用 Pele，其餘用 mmdc）"

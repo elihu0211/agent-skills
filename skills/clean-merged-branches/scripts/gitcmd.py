@@ -46,7 +46,7 @@ def git_exact(repo: Path, *args: str) -> str:
     """
     cmd = ["git", "-c", "core.precomposeunicode=false", *args]
     env = {**os.environ, "GIT_TERMINAL_PROMPT": "0", "LC_ALL": "C"}
-    r = subprocess.run(cmd, cwd=repo, stdin=subprocess.DEVNULL, capture_output=True, env=env)
+    r = subprocess.run(cmd, cwd=repo, stdin=subprocess.DEVNULL, capture_output=True, env=env, check=False)
     out, err = r.stdout.decode("utf-8", "surrogateescape"), r.stderr.decode("utf-8", "replace")
     return _checked(subprocess.CompletedProcess(cmd, r.returncode, out, err), args)
 

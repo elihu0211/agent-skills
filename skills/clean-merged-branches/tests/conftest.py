@@ -14,7 +14,7 @@ import pytest
 SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
 sys.path.insert(0, str(SCRIPTS))
 sys.dont_write_bytecode = True
-import _hook_runtime as hr  # noqa: E402
+import _hook_runtime as hr
 
 # 只留系統指令與 git：看不到 wt
 
@@ -48,7 +48,7 @@ class Repo:
         self.path = path
 
     def git(self, *args: str, cwd: Path | None = None) -> str:
-        r = subprocess.run(["git", *args], cwd=cwd or self.path, capture_output=True, encoding="utf-8")
+        r = subprocess.run(["git", *args], cwd=cwd or self.path, capture_output=True, encoding="utf-8", check=False)
         assert r.returncode == 0, f"git {' '.join(args)}：{r.stderr}"
         return r.stdout.strip()
 

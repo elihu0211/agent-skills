@@ -83,7 +83,7 @@ HOOK_IMPORT = re.compile(r"^\s*(import _hook_runtime\b|from _hook_runtime import
 UV_LITERAL = re.compile(r"""\[\s*["']uv["']\s*,|which\(["']uv["']\)""")  # 指令清單的開頭，或自己從 PATH 找
 
 sys.path.insert(0, str(DISPATCHER / "scripts"))
-import manifest as dispatcher  # noqa: E402
+import manifest as dispatcher
 
 errors: list[str] = []
 warnings: list[str] = []
@@ -118,7 +118,7 @@ def check_frontmatter(skill: Path, meta: dict, body: str) -> None:
     else:
         if len(desc) > DESCRIPTION_MAX:
             errors.append(f"{where}: description 有 {len(desc)} 字元（上限 {DESCRIPTION_MAX}）")
-        if not re.search(r"用於|use when", desc, re.I):
+        if not re.search(r"用於|use when", desc, re.IGNORECASE):
             warnings.append(f"{where}: description 應寫明使用時機（「用於…」）")
         if PERSON.search(desc):
             warnings.append(f"{where}: description 應用第三人稱，不寫我、你、您")
@@ -150,7 +150,7 @@ def check_frontmatter(skill: Path, meta: dict, body: str) -> None:
     if actual != expected:
         errors.append(f"{where}: frontmatter 欄位順序應為 {' → '.join(expected)}，現為 {' → '.join(actual)}")
 
-    h1 = re.search(r"^# (.+)$", body, re.M)
+    h1 = re.search(r"^# (.+)$", body, re.MULTILINE)
     if h1 and isinstance(name, str) and (f"({name})" in h1.group(1) or f"（{name}）" in h1.group(1)):
         errors.append(f"{where}: H1 標題不應重複附加技能代稱（{name}）")
     if body.count("\n") > BODY_LINES_MAX:
@@ -176,7 +176,7 @@ def check_content(skill: Path) -> None:
         if f"references/{ref.name}" not in skill_md:
             errors.append(f"{rel(ref)}: 沒有被 SKILL.md 連結")
         text = ref.read_text(encoding="utf-8").replace("\r\n", "\n")
-        if text.count("\n") > REFERENCE_TOC_LINES and not re.search(r"^#+\s*(contents|目錄)", text, re.I | re.M):
+        if text.count("\n") > REFERENCE_TOC_LINES and not re.search(r"^#+\s*(contents|目錄)", text, re.IGNORECASE | re.MULTILINE):
             warnings.append(f"{rel(ref)}: 超過 {REFERENCE_TOC_LINES} 行卻沒有「目錄」段落")
 
 
@@ -189,6 +189,7 @@ def _run_help(script: Path, cwd: Path) -> subprocess.CompletedProcess[str]:
         encoding="utf-8",
         errors="replace",
         env={**os.environ, **LEGACY_STDIO},
+        check=False,
     )
 
 

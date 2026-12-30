@@ -16,7 +16,7 @@ from pathlib import Path
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-import hook_runtime as hr  # noqa: E402
+import hook_runtime as hr
 
 
 def ctx(adapter: str, event: str, *, retry: bool = False) -> hr.HookContext:

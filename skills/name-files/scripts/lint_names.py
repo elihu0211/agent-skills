@@ -91,7 +91,7 @@ def segment_issues(seg: str, *, is_file: bool, rules: Rules, source_dir: bool = 
         return out
 
     # 開頭的 `_` 是工具標記（Quarto 片段、_extensions、Jekyll 的 _posts），其後照常檢查
-    parts = (seg[1:] if seg.startswith("_") else seg).split(".")
+    parts = (seg.removeprefix("_")).split(".")
     tokens = re.split(r"[-_ ]+", parts[0].lower())
     named = [p for p in parts if p in rules.allow_names]
     marked = len(tokens) > 1 and _VERSION_MARK.match(tokens[-1])

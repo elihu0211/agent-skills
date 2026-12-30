@@ -38,7 +38,7 @@ def plan(repo: Repo, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, no_wt: Non
 def execute(plan: Path, *, path: str = SYSTEM_PATH, cwd: Path | None = None) -> str:
     # UTF-8 地區設定：bash 3.2 在這裡會把緊接變數的全形標點併進變數名
     env = {**os.environ, "PATH": path, "LC_ALL": "en_US.UTF-8"}
-    r = subprocess.run([BASH, str(plan)], capture_output=True, encoding="utf-8", errors="replace", cwd=cwd, env=env)
+    r = subprocess.run([BASH, str(plan)], capture_output=True, encoding="utf-8", errors="replace", cwd=cwd, env=env, check=False)
     return r.stdout + r.stderr
 
 

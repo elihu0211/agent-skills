@@ -36,7 +36,17 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).absolute().parent))  # 不 resolve：manifest.py 以自己的路徑找技能目錄
 import _hook_runtime as hr
-from manifest import CONFIG, EVENTS, ROOT, SKILLS, TIMEOUT, Hook, Switches, declared, user_layer
+from manifest import (
+    CONFIG,
+    EVENTS,
+    ROOT,
+    SKILLS,
+    TIMEOUT,
+    Hook,
+    Switches,
+    declared,
+    user_layer,
+)
 from wiring import install, status, wired
 
 MARGIN = 10  # 秒；單一技能逾時要早於宿主，才來得及把其他結果交回去

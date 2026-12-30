@@ -21,11 +21,11 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from _hook_runtime import HookContext, add_host_args, emit_deny, emit_pass, read_context  # noqa: E402
-from _git_forge import git_aliases  # noqa: E402
-from _shell_cmd import PUSH_VALUES, commands, has_option, split_options  # noqa: E402
-from gitcmd import git_common_dir, git_out  # noqa: E402
-from occupancy import LEASE_DIR, threshold  # noqa: E402
+from _git_forge import git_aliases
+from _hook_runtime import HookContext, add_host_args, emit_deny, emit_pass, read_context
+from _shell_cmd import PUSH_VALUES, commands, has_option, split_options
+from gitcmd import git_common_dir, git_out
+from occupancy import LEASE_DIR, threshold
 
 _BRANCH_LONG_VALUES = ("--set-upstream-to", "--sort", "--format", "--contains", "--no-contains", "--points-at")
 _WT_GLOBAL_WITH_VALUE = {"-C", "--config", "--config-set"}

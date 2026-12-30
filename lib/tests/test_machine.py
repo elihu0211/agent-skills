@@ -13,7 +13,7 @@ from pathlib import Path
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-import machine  # noqa: E402
+import machine
 
 KEYS = {"darwin", "windows", "linux"}
 POSIX_ONLY = pytest.mark.skipif(sys.platform == "win32", reason="以 POSIX 的執行權限位元區分能不能執行")
