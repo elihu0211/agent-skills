@@ -97,7 +97,7 @@ category: "{{< meta course-name >}}｜期末報告"
 - **每頁**：內容頁收 `title`、`blocks`（必填）與 `ref`、`lede`、`source`、`notes`，區塊寫成 `{block: 名稱, ...欄位}`（[patterns.md](patterns.md)）。`type: divider` 收 `title`、`ref`、`sub`、`notes`；`type: closing` 收 `title`、`sub`、`meta`、`notes`。寫了別的欄位建置就停。
 - **YAML 的布林與數字照 1.2 的核心結構**（[規格 10.3.2 節](https://yaml.org/spec/1.2.2/#1032-tag-resolution)）：`no`、`on` 是字串，`9:30` 是字串，`010` 是 10。
 - **圖片路徑**相對於簡報目錄，缺檔就停。
-- **編輯器補全**：`uv run deckstyle schema spec -o spec.schema.json`，在 `deck.yml` 檔頭加 `# yaml-language-server: $schema=spec.schema.json`。
+- **編輯器補全**：在 `deck.yml` 檔頭加 `# yaml-language-server: $schema=spec.schema.json`，這份 Schema 怎麼產生見 [SKILL.md](../SKILL.md)〈除錯〉。
 
 ### 程式供應的數字：`facts`
 
@@ -180,14 +180,12 @@ cover-figure:
 | PowerPoint | macOS 用 AppleScript，第一次執行時系統會詢問是否允許控制 PowerPoint；Windows 用 PowerShell 的 COM 自動化，另存格式是 [`ppSaveAsPDF`](https://learn.microsoft.com/en-us/office/vba/api/powerpoint.ppsaveasfiletype)。網頁版不能自動化 |
 | LibreOffice | 任何平台，`soffice --headless --convert-to pdf`，另用一份暫存的使用者設定檔 |
 
-- **不動使用者開著的簡報**：在簡報旁複製一份唯一檔名的副本，只開、只轉這份再刪掉；多個行程以檔案鎖輪流。匯出被強制中止留下的副本，下次匯出時清掉。
 - **失敗就停，不換另一個程式**：PowerPoint 裝了卻匯出失敗（卡在對話框、檔案壞掉）時帶著它的錯誤停下，不默默改用 LibreOffice 產出另一種樣子的 PDF；要改用就自己指定環境變數。`.pptx` 照常產出。
 - **Windows 的 CFF 字型**：PowerPoint for Windows 匯出 PDF 時用不了 CFF 外框的 `.otf`（如 Noto Sans CJK TC 官方版），引擎會轉出 TrueType 版（家族名加「TT」、放在 `%LOCALAPPDATA%/deckstyle/fonts`、登錄成使用者字型），只有匯出用的副本改指它，交付的 `.pptx` 不變；第一次匯出多花約一分鐘。
 - **確認字型真的內嵌**：投影片上的文字實際套用的字型（含從版面、母片與佈景主題繼承的，依字元分英數與中日韓）沒出現在 PDF 裡，代表匯出程式換了別的字型；此時刪掉那份 PDF 並點名缺的字型。
-- **瘦身內嵌字型**：PowerPoint for Mac 把 OpenType（CFF）字型的共用字形程式整套嵌進每一頁的子集，引擎匯出後只留用到的輪廓，畫面不變、檔案小很多。
 - `preview` 另需 poppler 的 `pdftoppm`。各平台到哪裡找外部工具、執行時要加什麼環境變數、缺了怎麼裝，都寫在引擎的 `deckstyle/platforms.yml`，要多找一個位置改這份資料檔。
 
-驗證狀態：macOS 的 PowerPoint 路徑於 2026-12-22 實測（品牌字型內嵌）。LibreOffice 路徑最後一次實測是 2026-12-08（26.8，macOS），2026-12-22 這台機器沒有安裝、未重測。Windows 路徑只有單元測試鎖住送出的指令，沒有在實機跑過。
+實測：macOS PowerPoint 2026-12-22；Windows PowerPoint 2026-12-26（Microsoft 365 版本 16.0.17932），只實測字型內嵌；LibreOffice 2026-12-08（26.8，macOS）。
 
 ## 根目錄說明
 

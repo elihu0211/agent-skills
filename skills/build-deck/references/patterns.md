@@ -2,7 +2,7 @@
 
 寫 `deck.yml` 時查的表：一行放得下幾個字、每種區塊有哪些欄位、遇到特殊需求怎麼寫。用哪個區塊證明哪種結論見 [storyline.md](storyline.md)，用色與圖表寫法見 [style.md](style.md)，最上層與每頁的欄位見 [declarations.md](declarations.md)，從程式建置與新增區塊見 [engine.md](engine.md)。
 
-每個欄位的實際用法都在圖鑑範本裡（`uv run deckstyle new <目錄> --template gallery`）；完整欄位表由 `uv run deckstyle schema spec` 輸出。
+每個欄位的實際用法都在圖鑑範本裡（`uv run deckstyle new <目錄> --template gallery`）。
 
 ## 目錄
 
@@ -125,7 +125,7 @@
 - **同一格並排**：幾個節點寫同一組 `col`、`row`，在那一格左右平分，彼此不能連線。
 - **寬窄節點上下相鄰**（如中介層接三套系統）：寬的寫 `col-span`，每條邊自動落在窄的那一端的中心。
 - **`en`**：標題下一行小字原文，整張圖要嘛都寫、要嘛都不寫。
-- **`badge`、`badges`**：`badge` 是一個徽章；一個節點要標好幾種屬性時寫 `badges: [[雲, blue], [邊, green]]`，每項最多兩個字（一個中文字畫成圓形，兩個中文字畫成膠囊），意思寫進 `legend` 或來源列。方框可以兩者並用：三個字以上的 `badge`（如「第二期」）在左上、`badges` 靠右上，排不下就停在建置時。
+- **`badge`、`badges`**：`badge` 是一個徽章；一個節點要標好幾種屬性時寫 `badges: [[雲, blue], [邊, green]]`，每項最多兩個字（一個中文字畫成圓形，兩個中文字畫成長方小標），意思寫進 `legend` 或來源列。方框可以兩者並用：三個字以上的 `badge`（如「第二期」）在左上、`badges` 靠右上，排不下就停在建置時。
 - **`fields`**：資料表或類別的欄位清單 `[{name, key, type, note}]`，`title` 寫白話名稱、`en` 寫表名。只留和這頁結論有關的欄位；連線由外鍵指向主鍵，標籤寫兩張表靠什麼相接。不能和 `sub`、`shape`、`badges` 並用。
 
 ## 流程圖與泳道圖

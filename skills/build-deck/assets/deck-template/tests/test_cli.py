@@ -145,7 +145,9 @@ def test_build_uses_the_layered_deny_list(project: Path) -> None:
 def test_build_reports_spec_errors(project: Path, capsys: pytest.CaptureFixture[str]) -> None:
     spec = one_slide([("note", {})])
     assert cli.main(["build", str(_deck(project / "d", spec)), "-o", str(project / "o.pptx")]) == 1
-    assert "規格有誤" in capsys.readouterr().err
+    err = capsys.readouterr().err
+    assert "規格有誤" in err and "從封面算起" in err
+    assert "schema spec" not in err, "不帶 -o 會把整份 JSON Schema 印出來"
 
 
 def test_build_without_brand_says_where_to_put_it(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:

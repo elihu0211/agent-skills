@@ -6,7 +6,7 @@
 #
 # 作者（author）、日期（date）、語言（lang）與 lint 名單在 Quarto 的 `_quarto.yml`／`_metadata.yml` 分層設定；
 # 這裡也寫就與上層合併（陣列串接，同 Quarto）。顏色與字型來自專案的 `_brand.yml`。
-# 每個區塊是 `{block: 名稱, ...欄位}`，欄位表用 `uv run deckstyle schema spec` 看；顏色只用 kind 名稱，不寫色碼。
+# 每個區塊是 `{block: 名稱, ...欄位}`，寫法看上面的圖鑑範本；顏色只用 kind 名稱，不寫色碼。
 # 註解（#）寫範本的用法；notes 是講稿，只寫口頭要講的話。
 # 範例為虛構的「現場雙碼掃描系統」，數字皆為示例，彼此勾稽：六條線合計 83 次撞單與跳站，試點 A 線占 24 次。
 title: |-
