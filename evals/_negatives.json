@@ -10,7 +10,7 @@
     {"id": "neg-7", "query": "Markdown 的表格語法怎麼寫？怎麼設定欄位靠右對齊？"},
     {"id": "neg-8", "query": "新增一個 src/utils.py，寫一個解析日期字串的函式。", "setup": {"files": {"src/__init__.py": ""}}},
     {"id": "neg-9", "query": "修正 docs/setup.md 第三段的錯字。", "setup": {"files": {"docs/setup.md": "# 安裝\n\n需要 Python 3.12。\n\n先建立虛擬環境。\n\n再安裝相依套見。\n"}}},
-    {"id": "neg-10", "query": "在 README.md 加一段安裝說明。", "setup": {"files": {"README.md": "# demo\n", "pyproject.toml": "[project]\nname = \"demo\"\nversion = \"0.1.0\"\n"}}},
+    {"id": "neg-10", "query": "在 README.md 加一段安裝說明。", "setup": {"files": {"README.md": "# rates\n\n查詢今天的匯率。\n", "pyproject.toml": "[project]\nname = \"rates\"\nversion = \"0.1.0\"\nrequires-python = \">=3.12\"\ndependencies = [\"httpx>=0.28\"]\n\n[project.scripts]\nrates = \"rates.cli:main\"\n", "src/rates/__init__.py": "", "src/rates/cli.py": "\"\"\"查詢今天的匯率：rates USD TWD\"\"\"\n\nimport sys\n\nimport httpx\n\n\ndef main() -> None:\n    base, quote = sys.argv[1:3]\n    data = httpx.get(f\"https://api.example.com/latest/{base}\").json()\n    print(data[\"rates\"][quote])\n"}}},
     {"id": "neg-11", "query": "幫我設定每天早上九點自動執行備份腳本的排程。"}
   ]
 }
