@@ -139,6 +139,7 @@ layouts = [
     (60, 59, "node-overlap", lambda gap: (stacked("file", gap),)),
     (60, 59, "node-overlap", lambda gap: (stacked("link", gap),)),
     (20, 19, "node-overlap", lambda gap: (stacked("text", gap),)),
+    (20, 19, "node-overlap", lambda gap: (side_by_side(gap),)),
     (80, 67, "group-containment", lambda gap: (in_group("file", top=gap),)),
     (40, 27, "group-containment", lambda gap: (in_group("text", top=gap),)),
     (20, 19, "group-containment", lambda gap: (in_group("text", side=gap),)),
