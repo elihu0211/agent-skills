@@ -20,6 +20,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import replace
+from itertools import zip_longest
 from types import MappingProxyType
 from typing import Any
 
@@ -56,6 +57,8 @@ from ._arch_layout import (
     SILHOUETTES,
     Tier,
     badge_drop,
+    badge_is_pill,
+    badge_items,
     band_label_w,
     cell_of,
     diamond_pad_x,
@@ -141,10 +144,9 @@ def _draw_node(t: Theme, slide: Any, nd: Mapping[str, Any], box: Rect, tier: Tie
     nx, ny, nw, nh = box
     b_str = str(nd["badge"]) if nd.get("badge") else ""
     b_kind = nd.get("kind", "dark")
-    dots = badge_items(nd)
     text = node_text(nd, tier)
     if nd.get("shape") == "decision":
-        _draw_decision(t, slide, nd, box, text, b_str, b_kind, dots)
+        _draw_decision(t, slide, nd, box, text, b_str, b_kind)
         return
     if nd.get("shape") in SILHOUETTES:
         _draw_silhouette(t, slide, nd, box, text)
@@ -152,7 +154,7 @@ def _draw_node(t: Theme, slide: Any, nd: Mapping[str, Any], box: Rect, tier: Tie
     if nd.get("fields"):
         _fields.draw(t, slide, nd, box, t.box.node_pad_x)
         if b_str:
-            _draw_pill(t, slide, nx, ny, nw, b_str, b_kind)
+            _draw_pill(t, slide, nd, box)
         return
     pad_top = None
     if drop := badge_drop(t, nd):
@@ -167,10 +169,9 @@ def _draw_node(t: Theme, slide: Any, nd: Mapping[str, Any], box: Rect, tier: Tie
         "align": ALIGN[align],
     }
     card(t, slide, *box, nd.get("kind", "gray"), **look, **text)
-    left = _dots_beside_pill(t, nd, box, dots) if dots and b_str else nx + t.diagram.badge_inset - t.box.badge_d / 2
-    _draw_dots(t, slide, dots, b_kind, left, ny, ny + t.diagram.badge_inset)
-    if len(b_str) > BADGE_DOT_CHARS:
-        _draw_pill(t, slide, nx, ny, nw, b_str, b_kind)
+    _draw_dots(t, slide, nd, box, ny + t.diagram.badge_inset)
+    if badge_is_pill(nd):
+        _draw_pill(t, slide, nd, box)
     elif b_str:
         badge(
             t,
@@ -186,8 +187,8 @@ def _draw_node(t: Theme, slide: Any, nd: Mapping[str, Any], box: Rect, tier: Tie
 
 def _dots_beside_pill(t: Theme, nd: Mapping[str, Any], box: Rect, dots: Sequence[tuple[str, str | None]]) -> float:
     """徽章列和膠囊並用時徽章列左緣的 x：整列靠方框右緣，內縮與膠囊離左緣相同；碰到膠囊就停在建置時。"""
-    nx, ny, nw, _ = box
-    pill_x, _, pill_width, _ = _pill_box(t, nx, ny, nw, str(nd["badge"]))
+    nx, _, nw, _ = box
+    pill_x, _, pill_width, _ = _pill_box(t, nd, box)
     gap = t.diagram.badge_row_gap
     left = nx + nw - (pill_x - nx) - sum(_dot_w(t, text) for text, _ in dots) - (len(dots) - 1) * gap
     if left < pill_x + pill_width + gap - 1e-6:
@@ -203,24 +204,31 @@ def _dot_w(t: Theme, text: str) -> float:
     return t.box.badge_d if dot_fits(t, text) else pill_w(t, text)
 
 
-def _draw_dots(
-    t: Theme,
-    slide: Any,
-    dots: Sequence[tuple[str, str | None]],
-    kind: str,
-    x: float,
-    edge: float,
-    cy: float,
-) -> None:
-    """`badges` 從左緣 x 起由左往右排：圓形的圓心在 cy，放不進圓形的畫成膠囊、騎在方框上緣 edge；
-    各自取 kind 的顏色，沒寫的沿用節點的 `kind`。"""
-    for text, own in dots:
+def _dot_spans(t: Theme, nd: Mapping[str, Any], box: Rect) -> list[tuple[float, float]]:
+    """`badges` 每一項的（左緣, 寬）：由左往右排；和膠囊 `badge` 並用時整列靠方框右緣，判斷菱形從外框左緣排起。"""
+    dots = badge_items(nd)
+    if nd.get("shape") == "decision":
+        x = box[0]
+    elif dots and nd.get("badge"):
+        x = _dots_beside_pill(t, nd, box, dots)
+    else:
+        x = box[0] + t.diagram.badge_inset - t.box.badge_d / 2
+    spans = []
+    for text, _ in dots:
         w = _dot_w(t, text)
-        left, x = x, x + w + t.diagram.badge_row_gap
+        spans.append((x, w))
+        x = x + w + t.diagram.badge_row_gap
+    return spans
+
+
+def _draw_dots(t: Theme, slide: Any, nd: Mapping[str, Any], box: Rect, cy: float) -> None:
+    """`badges`：圓形的圓心在 cy，放不進圓形的畫成膠囊、騎在方框上緣；各自取 kind 的顏色，沒寫的沿用節點的 `kind`。"""
+    kind = nd.get("kind", "dark")
+    for (text, own), (left, w) in zip(badge_items(nd), _dot_spans(t, nd, box), strict=True):
         if not dot_fits(t, text):
             h = t.diagram.pill_h
             look = {"kind": pill_kind(own or kind), "fs": t.size("arch-graph", "pill")}
-            pill(t, slide, left, edge - h / 2, w, h, text, **look)
+            pill(t, slide, left, box[1] - h / 2, w, h, text, **look)
             continue
         look = badge_look(t, own or kind)
         dot = badge(
@@ -239,20 +247,24 @@ def _draw_dots(
             dot.line.width = Pt(t.line_strong)
 
 
-def _pill_box(t: Theme, nx: float, ny: float, nw: float, text: str) -> Rect:
-    """三字以上的徽章：膠囊壓在方框上緣的左側。"""
+def _pill_box(t: Theme, nd: Mapping[str, Any], box: Rect) -> Rect:
+    """`badge` 畫成膠囊時的框：壓在方框上緣的左側；判斷菱形從外框左緣起、寬不過半，讓出上方的頂點。"""
+    nx, ny, nw, _ = box
+    left, room = (0.0, nw / 2 - 0.08) if nd.get("shape") == "decision" else (0.06, nw - 0.16)
     h = t.diagram.pill_h
-    return nx + 0.06, ny - h / 2, max(0.62, min(nw - 0.16, pill_w(t, text))), h
+    return nx + left, ny - h / 2, max(0.62, min(room, pill_w(t, str(nd["badge"])))), h
 
 
-def _draw_pill(t: Theme, slide: Any, nx: float, ny: float, nw: float, text: str, kind: str) -> None:
-    pill(t, slide, *_pill_box(t, nx, ny, nw, text), text, kind=pill_kind(kind), fs=t.size("arch-graph", "pill"))
+def _draw_pill(t: Theme, slide: Any, nd: Mapping[str, Any], box: Rect) -> None:
+    look = {"kind": pill_kind(nd.get("kind", "dark")), "fs": t.size("arch-graph", "pill")}
+    pill(t, slide, *_pill_box(t, nd, box), str(nd["badge"]), **look)
 
 
-def _pill_of(t: Theme, nd: Mapping[str, Any], box: Rect) -> Rect | None:
-    """節點 `nd` 上緣的膠囊徽章；圓形徽章、沒有徽章或不是方框（徽章不在箭頭的落點）回 None。"""
-    b_str = str(nd.get("badge") or "")
-    return None if len(b_str) <= BADGE_DOT_CHARS or nd.get("shape", "box") != "box" else _pill_box(t, *box[:3], b_str)
+def _pills_of(t: Theme, nd: Mapping[str, Any], box: Rect) -> list[Rect]:
+    """節點 `nd` 上緣的全部膠囊：`badge` 那一個，與 `badges` 裡放不進圓形的。"""
+    h, spans = t.diagram.pill_h, zip(badge_items(nd), _dot_spans(t, nd, box), strict=True)
+    pills = [(x, box[1] - h / 2, w, h) for (text, _), (x, w) in spans if not dot_fits(t, text)]
+    return [*pills, _pill_box(t, nd, box)] if badge_is_pill(nd) else pills
 
 
 def _draw_silhouette(t: Theme, slide: Any, nd: Mapping[str, Any], box: Rect, text: Mapping[str, Any]) -> None:
@@ -294,7 +306,6 @@ def _draw_decision(
     text: Mapping[str, Any],
     b_str: str,
     b_kind: str,
-    dots: Sequence[tuple[str, str | None]],
 ) -> None:
     """判斷菱形：文字置中在內接矩形裡；徽章放在外框左上角的空白處，不擋上方頂點進出的連線與標籤。"""
     nx, ny, nw, nh = box
@@ -307,10 +318,9 @@ def _draw_decision(
         )
     look = {"valign": MSO_ANCHOR.MIDDLE, "align": PP_ALIGN.CENTER, "pad_x": pad_x, "pad_y": 0.0}
     card(t, slide, *box, nd.get("kind", "gray"), diamond=True, **look, **text)
-    _draw_dots(t, slide, dots, b_kind, nx, ny, ny)
-    if len(b_str) > BADGE_DOT_CHARS:
-        h, pw = t.diagram.pill_h, max(0.62, min(nw / 2 - 0.08, pill_w(t, b_str)))
-        pill(t, slide, nx, ny - h / 2, pw, h, b_str, kind=pill_kind(b_kind), fs=t.size("arch-graph", "pill"))
+    _draw_dots(t, slide, nd, box, ny)
+    if badge_is_pill(nd):
+        _draw_pill(t, slide, nd, box)
     elif b_str:
         badge(
             t,
@@ -424,8 +434,11 @@ def draw(
         layered=bool(bands),
     )
     for wire in through(routed, gate_boxes, node_boxes):
-        pills = [_pill_of(t, nodes_by_id[wire.edge[end]], node_boxes[wire.edge[end]]) for end in ("from", "to")]
-        draw_wire(t, slide, replace(wire, points=stop_at_pill(wire.points, *pills, gap=t.diagram.edge_inset)))
+        points = wire.points
+        ends = (_pills_of(t, nodes_by_id[wire.edge[end]], node_boxes[wire.edge[end]]) for end in ("from", "to"))
+        for start, end in zip_longest(*ends):  # 落點上有哪一個膠囊，就停在那一個上方
+            points = stop_at_pill(points, start, end, gap=t.diagram.edge_inset)
+        draw_wire(t, slide, replace(wire, points=points))
 
     # 4. 右側結構化論證面板（side_thesis）
     if side_thesis:
@@ -433,11 +446,6 @@ def draw(
         card_stack(t, slide, t.layout.left + graph_w + t.layout.side_gap, y, side_w, used, side_thesis, bullet=True)
 
     return used
-
-
-def badge_items(node: Mapping[str, Any]) -> list[tuple[str, str | None]]:
-    """節點 `badges` 的每個徽章 →（文字, kind）；只寫文字的 kind 為 None，沿用節點的顏色。"""
-    return [(str(b[0]), b[1]) if isinstance(b, list) else (str(b), None) for b in node.get("badges") or ()]
 
 
 def _check_shapes(where: str, kw: Mapping[str, Any]) -> None:
