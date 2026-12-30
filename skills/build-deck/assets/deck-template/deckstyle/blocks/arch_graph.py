@@ -260,11 +260,14 @@ def _draw_pill(t: Theme, slide: Any, nd: Mapping[str, Any], box: Rect) -> None:
     pill(t, slide, *_pill_box(t, nd, box), str(nd["badge"]), **look)
 
 
-def _pills_of(t: Theme, nd: Mapping[str, Any], box: Rect) -> list[Rect]:
-    """節點 `nd` 上緣的全部膠囊：`badge` 那一個，與 `badges` 裡放不進圓形的。"""
-    h, spans = t.diagram.pill_h, zip(badge_items(nd), _dot_spans(t, nd, box), strict=True)
-    pills = [(x, box[1] - h / 2, w, h) for (text, _), (x, w) in spans if not dot_fits(t, text)]
-    return [*pills, _pill_box(t, nd, box)] if badge_is_pill(nd) else pills
+def _badge_boxes(t: Theme, nd: Mapping[str, Any], box: Rect) -> list[Rect]:
+    """節點 `nd` 上緣會擋到箭頭的徽章外框：`badges` 的每一項，與畫成膠囊的 `badge`；單一圓形只在左上角，不擋。"""
+    d, cy = t.box.badge_d, box[1] + (0.0 if nd.get("shape") == "decision" else t.diagram.badge_inset)
+    boxes = []
+    for (text, _), (x, w) in zip(badge_items(nd), _dot_spans(t, nd, box), strict=True):
+        mid, h = (cy, d) if dot_fits(t, text) else (box[1], t.diagram.pill_h)
+        boxes.append((x, mid - h / 2, w, h))
+    return [*boxes, _pill_box(t, nd, box)] if badge_is_pill(nd) else boxes
 
 
 def _draw_silhouette(t: Theme, slide: Any, nd: Mapping[str, Any], box: Rect, text: Mapping[str, Any]) -> None:
@@ -435,8 +438,8 @@ def draw(
     )
     for wire in through(routed, gate_boxes, node_boxes):
         points = wire.points
-        ends = (_pills_of(t, nodes_by_id[wire.edge[end]], node_boxes[wire.edge[end]]) for end in ("from", "to"))
-        for start, end in zip_longest(*ends):  # 落點上有哪一個膠囊，就停在那一個上方
+        ends = (_badge_boxes(t, nodes_by_id[wire.edge[end]], node_boxes[wire.edge[end]]) for end in ("from", "to"))
+        for start, end in zip_longest(*ends):  # 落點上有哪一個徽章，就停在那一個上方
             points = stop_at_pill(points, start, end, gap=t.diagram.edge_inset)
         draw_wire(t, slide, replace(wire, points=points))
 

@@ -233,13 +233,22 @@ FOUR = ["推論", "訓練", "部署", "監控"]
         (3, {"badges": FOUR, "shape": "decision"}, FOUR),
         (8, {"badge": "共用表", "shape": "decision"}, ["共用表"]),
         (6, {"badge": "主檔", "fields": [{"name": "編號"}]}, ["主檔"]),
+        (6, {"badges": ["甲", "乙", "丙"]}, ["甲", "乙", "丙"]),
+        (6, {"badges": ["甲", "推論", "乙"]}, ["甲", "推論", "乙"]),
     ],
-    ids=["badges 的膠囊", "菱形上 badges 的膠囊", "窄菱形的 badge", "欄位清單的兩字膠囊"],
+    ids=[
+        "badges 的膠囊",
+        "菱形上 badges 的膠囊",
+        "窄菱形的 badge",
+        "欄位清單的兩字膠囊",
+        "排到中線的圓形",
+        "膠囊與圓形混排",
+    ],
 )
-def test_arrow_stops_short_of_every_kind_of_pill(
+def test_arrow_stops_short_of_every_kind_of_badge(
     build_spec: Build, theme: Theme, cols: int, extra: dict[str, Any], pills: list[str]
 ) -> None:
-    """不管哪一種寫法畫出的膠囊，擋在落點上箭頭就停在它上方。"""
+    """不管哪一種寫法畫出的徽章，擋在落點上箭頭就停在它上方。"""
     nodes = [_node("上游", 0, 0), _node("下游", 0, 1, **extra)]
     page = Drawing(build_spec(_graph(nodes, [_edge("上游", "下游")], cols=cols, rows=2)))
     boxes, wire = [page.rect(p) for p in pills], page.segments(edge_style(theme, None)[0])
