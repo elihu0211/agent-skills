@@ -1,0 +1,62 @@
+---
+title: 訂單服務 API 參考
+subtitle: 串接步驟、端點、資料格式與錯誤處理
+type: reference
+version: "1.0.0"
+updated: "2026-01-01"
+status: active
+---
+
+```{=latex}
+\makecover[1]{訂單服務 API 參考}
+```
+
+# 總覽
+
+訂單服務提供建立與查詢訂單兩個端點，一律以 HTTPS 傳送 JSON。第一次串接先照〈快速開始〉送出一個請求，再查端點與錯誤碼。
+
+| 項目 | 內容 |
+| :--- | :--- |
+| 基底網址 | `https://api.example.com/v1` |
+| 認證 | 請求標頭 `Authorization: Bearer <金鑰>` |
+| 編碼 | UTF-8 |
+
+# 快速開始
+
+向管理者取得金鑰，設成環境變數 `API_KEY`，再查詢一筆訂單：
+
+```bash
+curl https://api.example.com/v1/orders/A1001 \
+  -H "Authorization: Bearer $API_KEY"
+```
+
+成功時回 `200` 與訂單內容：
+
+```json
+{ "id": "A1001", "status": "paid", "amount": 1200 }
+```
+
+# 端點
+
+| 方法與路徑 | 用途 | 成功回應 |
+| :--- | :--- | :--- |
+| `POST /orders` | 建立訂單 | `201` |
+| `GET /orders/{id}` | 查詢單筆訂單 | `200` |
+
+# 資料格式
+
+| 欄位 | 型別 | 必填 | 說明 |
+| :--- | :--- | :--- | :--- |
+| `id` | 字串 | 回應才有 | 訂單編號 |
+| `status` | 字串 | 回應才有 | `pending`、`paid` 或 `cancelled` |
+| `amount` | 整數 | 是 | 金額，單位為元 |
+
+# 錯誤處理
+
+錯誤回應帶 `code` 與 `message`。程式依 `code` 判斷，`message` 只給人看。
+
+| 狀態碼 | `code` | 原因 | 呼叫端怎麼做 |
+| :--- | :--- | :--- | :--- |
+| `401` | `invalid_key` | 金鑰錯誤或已停用 | 換金鑰，不重試 |
+| `404` | `not_found` | 訂單不存在 | 檢查訂單編號 |
+| `429` | `rate_limited` | 請求過於頻繁 | 依 `Retry-After` 等待後重試 |

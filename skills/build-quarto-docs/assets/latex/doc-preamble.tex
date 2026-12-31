@@ -44,6 +44,7 @@
 \AtBeginDocument{%
   \@ifundefinedcolor{cBlue}{\colorlet{bqdAccent}{black!85}}{\colorlet{bqdAccent}{cBlue}}%
   \@ifundefinedcolor{cSlate}{\colorlet{bqdMuted}{black!55}}{\colorlet{bqdMuted}{cSlate}}%
+  \@ifundefinedcolor{cInk}{\colorlet{bqdInk}{black!90}}{\colorlet{bqdInk}{cInk}}%
 }
 \makeatother
 
@@ -130,11 +131,92 @@
 
 \newcommand{\bqdCoverRow}[2]{\if\relax\detokenize\expandafter{#2}\relax\else #1 & #2 \\\fi}
 
-\newcommand{\makecover}[2][2]{%
-  \date{}%
-  \begin{titlepage}%
-    \thispagestyle{empty}%
-    \setlength{\parindent}{0pt}%
+% ---------- 現代封面（doc-template.layout.cover-style：lines、display；預設 classic）----------
+% 不用色塊，只靠細線與字級；只用品牌主色、深色與次要灰；資訊由上往下排、每項只出現一次，空欄位不佔位。
+\usepackage{tikz}
+\usetikzlibrary{calc}
+\providecommand*{\bqdCoverStyle}{classic}
+\newlength{\bqdCoverLeft}
+\newlength{\bqdCoverUnit}
+
+% 版次資訊排成一行：「標籤 值」成對不拆開，項目之間留兩個全形寬；值是空的就整項不印。
+% 狀態用 \bqdDocStatusNotable：現行（active）是常態，不印；草稿與已停用才印。
+\providecommand*{\bqdDocStatusNotable}{\bqdDocStatus}
+\newcommand{\bqdCoverItem}[2]{%
+  \if\relax\detokenize\expandafter{#2}\relax\else
+    \bqdCoverSep\mbox{{\color{bqdMuted}#1}\enspace{\color{bqdInk}#2}}%
+    \gdef\bqdCoverSep{\hskip 2em plus 0pt\relax}%
+  \fi}
+\newcommand{\bqdCoverFooter}{%
+  \gdef\bqdCoverSep{}%
+  \node[anchor=south west, inner sep=0pt, text width=\textwidth]
+    at ($(current page.south west)+(\bqdCoverLeft,\bqdCoverLeft)$)
+    {\raggedright\sffamily\fontsize{11pt}{18pt}\selectfont
+      \bqdCoverItem{\bqdCoverAuthor}{\bqdDocAuthor}%
+      \bqdCoverItem{\bqdCoverVersion}{\bqdDocVersion}%
+      \bqdCoverItem{\bqdCoverUpdated}{\bqdDocUpdated}%
+      \bqdCoverItem{\bqdCoverStatus}{\bqdDocStatusNotable}\par};}
+
+\providecommand*{\bqdCoverTitleSize}{\fontsize{34pt}{46pt}}
+% {類別色}{標題色}{副標色}{標題}
+\newcommand{\bqdCoverHeading}[4]{%
+  \raggedright
+  \ifx\bqdReportNo\empty
+    \ifx\bqdDocKind\empty\else{\sffamily\fontsize{14pt}{20pt}\selectfont\color{#1}\bqdDocKind\par\vspace{14pt}}\fi
+  \else
+    {\sffamily\large\color{#1}\bqdCoverReportKind\par\vspace{0.3em}%
+     \normalsize\bqdCoverReportNo　\bqdReportNo\par\vspace{1em}}%
+  \fi
+  \ifdefined\xeCJKsetup\xeCJKsetup{CJKecglue={\hskip 0.3em}}\fi % 大字級的中英間距要明寫才看得出來
+  {\sffamily\bfseries\bqdCoverTitleSize\selectfont\color{#2}#4\par}%
+  \ifx\bqdDocSubtitle\empty\else
+    \vspace{18pt}{\fontsize{16pt}{26pt}\selectfont\color{#3}\bqdDocSubtitle\par}\fi
+  \ifx\bqdReportEn\empty\else
+    \vspace{1em}{\large\color{#3}\bqdReportEn\par}\fi}
+
+% lines：上緣細線幾何（5 欄 3 列的四分之一圓與圓，只描線不填色），下方排版
+\newcommand{\bqdCoverArc}[3]{% {欄}{列}{圖形：q0–q3 四分之一圓、c 圓、s 只有格線}
+  \begin{scope}[shift={($(current page.north west)+(#1\bqdCoverUnit,-#2\bqdCoverUnit-\bqdCoverUnit)$)}]
+    \draw (0,0) rectangle (\bqdCoverUnit,\bqdCoverUnit);
+    \ifnum\strcmp{#3}{q0}=0 \draw (\bqdCoverUnit,0) arc[start angle=0,end angle=90,radius=\bqdCoverUnit];\fi
+    \ifnum\strcmp{#3}{q1}=0 \draw (\bqdCoverUnit,\bqdCoverUnit) arc[start angle=90,end angle=180,radius=\bqdCoverUnit];\fi
+    \ifnum\strcmp{#3}{q2}=0 \draw (0,\bqdCoverUnit) arc[start angle=180,end angle=270,radius=\bqdCoverUnit];\fi
+    \ifnum\strcmp{#3}{q3}=0 \draw (0,0) arc[start angle=270,end angle=360,radius=\bqdCoverUnit];\fi
+    \ifnum\strcmp{#3}{c}=0 \draw (.5\bqdCoverUnit,.5\bqdCoverUnit) circle[radius=.32\bqdCoverUnit];\fi
+  \end{scope}}
+\newcommand{\bqdCoverLines}[1]{%
+  \setlength{\bqdCoverUnit}{0.2\paperwidth}%
+  \begin{scope}[draw=bqdAccent, line width=0.5pt]
+    \foreach \x/\y/\shape in {%
+      0/0/q0, 1/0/c, 2/0/q2, 3/0/q1, 4/0/s,
+      0/1/q2, 1/1/q1, 2/1/q3, 3/1/q0, 4/1/q3,
+      0/2/s, 1/2/q3, 2/2/q1, 3/2/c, 4/2/q2}
+      {\bqdCoverArc{\x}{\y}{\shape}}
+  \end{scope}
+  \node[anchor=north west, inner sep=0pt, text width=\textwidth]
+    at ($(current page.north west)+(\bqdCoverLeft,-3\bqdCoverUnit-1.4cm)$)
+    {\raggedright{\sffamily\fontsize{12pt}{18pt}\selectfont\color{bqdMuted}\bqdDocOrg\par\vspace{2.4em}}%
+     \bqdCoverHeading{bqdAccent}{bqdInk}{bqdMuted}{#1}};}
+
+% display：只用超大標題與留白
+\newcommand{\bqdCoverDisplay}[1]{%
+  \renewcommand*{\bqdCoverTitleSize}{\fontsize{40pt}{54pt}}%
+  \node[anchor=north west, inner sep=0pt, text width=\textwidth]
+    at ($(current page.north west)+(\bqdCoverLeft,-\bqdCoverLeft)$)
+    {\raggedright\sffamily\fontsize{12pt}{18pt}\selectfont\color{bqdMuted}\bqdDocOrg\par};
+  \node[anchor=north west, inner sep=0pt, text width=\textwidth]
+    at ($(current page.north west)+(\bqdCoverLeft,-0.27\paperheight)$)
+    {\bqdCoverHeading{bqdAccent}{bqdInk}{bqdMuted}{#1}};}
+
+\newcommand{\bqdCoverModern}[2]{% {版型巨集}{標題}
+  \setlength{\bqdCoverLeft}{\dimexpr 1in+\hoffset+\oddsidemargin\relax}%
+  \begin{tikzpicture}[remember picture, overlay]
+    #1{#2}
+    \bqdCoverFooter
+  \end{tikzpicture}\null}
+
+\newcommand{\bqdCoverClassic}[1]{%
+%
     {\color{bqdAccent}\rule{\linewidth}{\bqdCoverRuleWidth}\par}%
     \vspace{0.8em}%
     \ifx\bqdDocOrg\empty\else{\normalsize \bqdDocOrg\par}\fi%
@@ -147,7 +229,7 @@
       {\normalsize \bqdCoverReportNo　\bqdReportNo\par}%
       \vspace{0.8em}%
     \fi%
-    {\fontsize{24pt}{34pt}\selectfont\bfseries\raggedright #2\par}%
+    {\fontsize{24pt}{34pt}\selectfont\bfseries\raggedright #1\par}%
     \ifx\bqdDocSubtitle\empty\else%
       \vspace{0.8em}%
       {\large\color{bqdMuted}\raggedright \bqdDocSubtitle\par}%
@@ -166,6 +248,16 @@
       \bqdCoverRow{\bqdCoverVersion}{\bqdDocVersion}%
       \bqdCoverRow{\bqdCoverStatus}{\bqdDocStatus}%
     \end{tabular}\par}%
+}
+
+\newcommand{\makecover}[2][2]{%
+  \date{}%
+  \begin{titlepage}%
+    \thispagestyle{empty}%
+    \setlength{\parindent}{0pt}%
+    \ifnum\strcmp{\bqdCoverStyle}{lines}=0 \bqdCoverModern{\bqdCoverLines}{#2}%
+    \else\ifnum\strcmp{\bqdCoverStyle}{display}=0 \bqdCoverModern{\bqdCoverDisplay}{#2}%
+    \else\bqdCoverClassic{#2}\fi\fi
   \end{titlepage}%
   \pagestyle{plain}%
   \ifx\bqdReportNo\empty%

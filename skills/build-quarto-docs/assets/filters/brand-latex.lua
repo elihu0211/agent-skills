@@ -245,7 +245,10 @@ local DEFAULT_LAYOUT = {
   ["foot-rule"] = "0.4pt",
   ["cover-rule"] = "2.4pt",
   emergencystretch = "3em",
+  ["cover-style"] = "classic",
 }
+
+local COVER_STYLES = { classic = true, lines = true, display = true }
 
 local function meta_text(meta, key)
   local val = meta and meta[key]
@@ -334,6 +337,13 @@ local function define_doc_meta(meta)
 
   local layout_map = merge_str_map(DEFAULT_LAYOUT, table_get(tpl, "layout"))
 
+  -- 現代版型的內文不縮排首行、以段距分段；doc-template.layout 自己寫了就照它的
+  if layout_map["cover-style"] == "lines" or layout_map["cover-style"] == "display" then
+    local own = table_get(tpl, "layout")
+    layout_map.parindent = table_get(own, "parindent") and layout_map.parindent or "0pt"
+    layout_map.parskip = table_get(own, "parskip") and layout_map.parskip or "6pt"
+  end
+
   local org = meta_text(meta, "org")
   if org == "" then
     org = meta_text(meta, "organization")
@@ -353,6 +363,7 @@ local function define_doc_meta(meta)
     { "Version", meta_text(meta, "version") },
     { "Updated", meta_text(meta, "updated") },
     { "Status", status_map[status_raw] or status_raw },
+    { "StatusNotable", status_raw ~= "active" and (status_map[status_raw] or status_raw) or "" },
   }
 
   local lines = { "% brand-latex：集中配置與 frontmatter 文件資訊（由 Quarto 濾鏡產生，不手改）" }
@@ -402,6 +413,13 @@ local function define_doc_meta(meta)
   for _, pair in ipairs(dimen_defs) do
     lines[#lines + 1] = string.format("\\def\\bqd%s{%s}", pair[1], pair[2])
   end
+
+  local style = layout_map["cover-style"]
+  if not COVER_STYLES[style] then
+    quarto.log.warning("brand-latex：cover-style 只有 classic、lines、display，「" .. style .. "」改用 classic")
+    style = "classic"
+  end
+  lines[#lines + 1] = string.format("\\def\\bqdCoverStyle{%s}", style)
 
   quarto.doc.include_text("in-header", table.concat(lines, "\n"))
 end

@@ -118,3 +118,34 @@
 
 % --- 寬表格容忍度 ---
 \setlength{\emergencystretch}{\bqdEmergencyStretch}
+
+% ---------- 現代版型（cover-style 為 lines、display）的內文：全部靠左、不用色塊與橫線 ----------
+\providecommand*{\bqdCoverStyle}{classic}
+\makeatletter
+\newcommand{\bqdModernBody}{%
+  \setlength{\parindent}{\bqdParIndent}%
+  \setlength{\parskip}{\bqdParSkip}%
+  % 表格靠左、三線表、表頭不鋪底色
+  \setlength{\LTleft}{0pt}\setlength{\LTright}{\fill}%
+  \let\toprule\bqdTopRule \let\bottomrule\bqdBottomRule
+  \setlength{\aboverulesep}{0.4ex}\setlength{\belowrulesep}{0.65ex}%
+  % 章節標題只靠字級與留白
+  \renewcommand{\sectionlinesformat}[4]{\@hangfrom{\hskip ##2##3}{##4}}%
+  \setkomafont{section}{\sffamily\bfseries\fontsize{16pt}{22pt}\selectfont}%
+  \setkomafont{subsection}{\sffamily\bfseries\fontsize{13pt}{18pt}\selectfont}%
+  % 頁首、頁碼靠左，不畫線
+  \KOMAoptions{headsepline=false,footsepline=false,plainfootsepline=false}%
+  \clearpairofpagestyles
+  \ihead{\small\color{bqdMuted}\ifx\bqdDocOrg\empty\bqdDocTitle\else\bqdDocOrg\fi}%
+  \ifoot*{\small\color{bqdMuted}\bqdFormatPage}%
+  % 表格不和它的導言分頁；目錄連結用內文深色
+  \AddToHook{env/longtable/before}{\Needspace{8\baselineskip}}%
+  \AddToHook{cmd/section/before}{\Needspace{12\baselineskip}}%
+  % 程式碼區塊不鋪底色
+  \ifdefined\Shaded\renewenvironment{Shaded}{\par\addvspace{6pt}}{\par\addvspace{6pt}}\fi
+  \let\bqdOrigToc\tableofcontents
+  \renewcommand{\tableofcontents}{{\ifdefined\hypersetup\hypersetup{linkcolor=bqdInk}\fi\bqdOrigToc}}%
+}
+\AddToHook{begindocument/end}{%
+  \ifnum\strcmp{\bqdCoverStyle}{classic}=0 \else\expandafter\bqdModernBody\fi}
+\makeatother
