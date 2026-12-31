@@ -1,0 +1,161 @@
+% =====================================================================
+% 文件庫共用的 KOMA-Script (scrartcl) 版面與封面巨集（build-quarto-docs 技能）。
+% 由專案根的 _quarto.yml 以 include-in-header 載入，排在 tikz-layout.tex 之後、
+% doc-packages.tex 之前。
+%
+% 原則：不寫死機關名稱、字型名稱或色碼。
+%   - 色票讀自品牌（brand-latex.lua → tikz-styles.tex 的 cBlue/cSlate；未載入時自動退回預設）。
+%   - 文件資訊讀自 frontmatter（brand-latex.lua 輸出 \bqdDoc*）。
+% =====================================================================
+
+% ---------- 章節標題的中文字型 ----------
+% 章節標題英數走 KOMA 預設的無襯線（品牌 headings），中文用正文的明體（品牌 base 的中文字型）。
+% \CJKrmdefault 由濾鏡 brand-latex 填進 CJKmainfont；不載 xeCJK 時不做切換。
+\newcommand*{\HeadingCJK}{\ifdefined\CJKrmdefault\CJKfamily{\CJKrmdefault}\fi}
+
+% ---------- 封面與頁首資訊（由 brand-latex.lua 寫出；無濾鏡時為空）----------
+\ifdefined\bqdDocOrg\else\def\bqdDocOrg{}\fi
+\ifdefined\bqdDocKind\else\def\bqdDocKind{}\fi
+\ifdefined\bqdDocVersion\else\def\bqdDocVersion{}\fi
+\ifdefined\bqdDocUpdated\else\def\bqdDocUpdated{}\fi
+\ifdefined\bqdDocStatus\else\def\bqdDocStatus{}\fi
+\ifdefined\bqdDocAuthor\else\def\bqdDocAuthor{}\fi
+\ifdefined\bqdDocSubtitle\else\def\bqdDocSubtitle{}\fi
+\ifdefined\bqdDocTitle\else\def\bqdDocTitle{}\fi
+
+% 品牌色安全取得（未載入 tikz-styles.tex 時也不炸）
+\makeatletter
+\AtBeginDocument{%
+  \@ifundefinedcolor{cBlue}{\definecolor{bqdAccent}{HTML}{2563EB}}{\colorlet{bqdAccent}{cBlue}}%
+  \@ifundefinedcolor{cSlate}{\definecolor{bqdMuted}{HTML}{475569}}{\colorlet{bqdMuted}{cSlate}}%
+}
+\makeatother
+
+% ---------- 頁首 / 頁尾（scrlayer-scrpage，KOMA 原生）----------
+% 不用 fancyhdr：\fancypagestyle{plain} 裡的 \fancyhf{} 不是區域性的，
+% \makecover 為目錄頁下 \pagestyle{plain} 時會把頁首內容永久抹掉。
+\usepackage[headsepline=0.4pt, footsepline=0.4pt, plainfootsepline]{scrlayer-scrpage}
+\clearpairofpagestyles
+\chead[]{\small\ifx\bqdDocOrg\empty\bqdDocTitle\else\bqdDocOrg\fi}
+\cfoot[\small 第 \thepage\ 頁]{\small 第 \thepage\ 頁}
+% KOMA 預設把頁首頁尾排成斜體：中文沒有斜體，只有英數與頁碼被傾斜。
+\setkomafont{pageheadfoot}{\normalfont\small}
+\setkomafont{pagenumber}{\normalfont\small}
+\pagestyle{scrheadings}
+
+% ---------- 段落縮排 ----------
+\setlength{\parindent}{2em}
+\setlength{\parskip}{3pt}
+
+% ---------- 章節樣式（KOMA-Script 原生，避免 titlesec 衝突）----------
+\setkomafont{section}{\bfseries\HeadingCJK\fontsize{14pt}{18pt}\selectfont}
+\setkomafont{subsection}{\bfseries\fontsize{13pt}{17pt}\selectfont}
+\setkomafont{subsubsection}{\bfseries\fontsize{12pt}{16pt}\selectfont}
+\usepackage{xpatch}
+\xpretocmd{\sectionlinesformat}{%
+  \Ifstr{#1}{section}{\vspace{2pt}}{}%
+}{}{}
+\xapptocmd{\sectionlinesformat}{%
+  \Ifstr{#1}{section}{\vspace{2pt}\hrule\vspace{4pt}}{}%
+}{}{}
+
+% ---------- 列舉縮排（enumitem）----------
+\usepackage{enumitem}
+\setlist[enumerate,1]{label=\arabic*.,leftmargin=2em,itemsep=2pt,parsep=0pt}
+\setlist[enumerate,2]{label=（\arabic*）,leftmargin=3em,itemsep=2pt,parsep=0pt}
+\setlist[itemize,1]{label=\textbullet,leftmargin=2em,itemsep=2pt,parsep=0pt}
+
+% ---------- 避免標題孤懸頁尾 ----------
+\usepackage{needspace}
+\AddToHook{cmd/subsection/before}{\Needspace{8\baselineskip}}
+\AddToHook{cmd/subsubsection/before}{\Needspace{4\baselineskip}}
+
+% ---------- 圖表預設緊接宣告位置 [H] ----------
+% 超過半頁高的長表請改用 xltabular（可跨頁），不要塞進 table+tabularx。
+\usepackage{float}
+\let\latexfigure\figure
+\let\endlatexfigure\endfigure
+\renewenvironment{figure}[1][]{\latexfigure[H]}{\endlatexfigure}
+\let\latextable\table
+\let\endlatextable\endtable
+\renewenvironment{table}[1][]{\latextable[H]}{\endlatextable}
+
+% ---------- 長表隨文跨頁排版 ----------
+\usepackage{xltabular}
+
+% ---------- 目錄標題在地化（繁體中文）----------
+\AddToHook{begindocument/end}{%
+  \renewcommand*{\contentsname}{目錄}%
+  \renewcommand*{\listfigurename}{圖目錄}%
+  \renewcommand*{\listtablename}{表目錄}%
+}
+
+% ---------- 抑制 Pandoc 自動注入的 \maketitle（消除雙封面）----------
+\renewcommand{\maketitle}{}
+
+% ---------- 封面巨集 ----------
+% 一般文件：\makecover[tocdepth]{文件標題}
+% 技術報告：\reportcover{報告編號}{英文題名} 緊接在 \makecover 之前；摘要後呼叫 \makereportlists[tocdepth]。
+\def\bqdReportNo{}
+\def\bqdReportEn{}
+\newcommand{\reportcover}[2]{\def\bqdReportNo{#1}\def\bqdReportEn{#2}}
+\newcommand{\makereportlists}[1][2]{%
+  \clearpage%
+  \setcounter{tocdepth}{#1}%
+  \tableofcontents%
+  \listoffigures%
+  \listoftables%
+  \clearpage%
+  \pagenumbering{arabic}%
+  \pagestyle{scrheadings}%
+}
+
+\newcommand{\bqdCoverRow}[2]{\if\relax\detokenize\expandafter{#2}\relax\else #1 & #2 \\\fi}
+
+\newcommand{\makecover}[2][2]{%
+  \date{}%
+  \begin{titlepage}%
+    \thispagestyle{empty}%
+    \setlength{\parindent}{0pt}%
+    {\color{bqdAccent}\rule{\linewidth}{2.4pt}\par}%
+    \vspace{0.8em}%
+    \ifx\bqdDocOrg\empty\else{\normalsize \bqdDocOrg\par}\fi%
+    \ifx\bqdReportNo\empty\vspace*{5.0cm}\else\vspace*{3.8cm}\fi%
+    \ifx\bqdReportNo\empty%
+      \ifx\bqdDocKind\empty\else{\large\color{bqdAccent}\bqdDocKind\par}\vspace{0.8em}\fi%
+    \else%
+      {\large\color{bqdAccent}技術報告　Technical Report\par}%
+      \vspace{0.4em}%
+      {\normalsize 報告編號　\bqdReportNo\par}%
+      \vspace{0.8em}%
+    \fi%
+    {\fontsize{24pt}{34pt}\selectfont\bfseries\raggedright #2\par}%
+    \ifx\bqdDocSubtitle\empty\else%
+      \vspace{0.8em}%
+      {\large\color{bqdMuted}\raggedright \bqdDocSubtitle\par}%
+    \fi%
+    \ifx\bqdReportEn\empty\else%
+      \vspace{1em}%
+      {\large\raggedright \bqdReportEn\par}%
+    \fi%
+    \vfill%
+    {\color{bqdMuted}\rule{\linewidth}{0.4pt}\par}%
+    \vspace{0.6em}%
+    {\normalsize\renewcommand{\arraystretch}{1.15}%
+    \begin{tabular}{@{}l@{\hspace{2em}}l@{}}%
+      \bqdCoverRow{作者}{\bqdDocAuthor}%
+      \bqdCoverRow{修訂日期}{\bqdDocUpdated}%
+      \bqdCoverRow{版次}{\bqdDocVersion}%
+      \bqdCoverRow{狀態}{\bqdDocStatus}%
+    \end{tabular}\par}%
+  \end{titlepage}%
+  \pagestyle{plain}%
+  \ifx\bqdReportNo\empty%
+    \setcounter{tocdepth}{#1}%
+    \tableofcontents%
+    \clearpage%
+    \pagestyle{scrheadings}%
+  \else%
+    \pagenumbering{roman}%
+  \fi%
+}

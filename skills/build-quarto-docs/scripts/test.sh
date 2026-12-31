@@ -87,7 +87,49 @@ else
   grep -q 'setCJKmainfont\[BoldFont=\* Bold\]{Noto Serif CJK TC}' "$tex" || { echo "FAIL: 中文字型沒有指名粗體" >&2; exit 1; }
   grep -q 'setCJKmonofont\[BoldFont=\* Bold\]{Noto Sans CJK TC}' "$tex" || { echo "FAIL: 等寬的中文沒有取 monospace 的第二個" >&2; exit 1; }
   grep -q 'setmainfont\[BoldFont=\* Bold\]{Noto Serif CJK TC}' "$tex" || { echo "FAIL: 單一字型組的英數粗體沒有指名 Bold" >&2; exit 1; }
+  grep -q 'def\\bqdDocKind{規格與附錄}' "$tex" || { echo "FAIL: 濾鏡沒有寫出 bqdDocKind" >&2; exit 1; }
   [ -s "$proj/_output/docs/a.pdf" ] || { echo "FAIL: 沒有產出 PDF" >&2; exit 1; }
+  # 通用版面模板：doc-preamble.tex + doc-packages.tex + \makecover + Markdown 表格 + 程式碼區塊
+  cat > "$proj/docs/full.qmd" <<'EOF'
+---
+title: 操作手冊測試
+subtitle: "R&D 系統"
+org: "AI Gateway Team"
+author: "測試作者"
+type: runbook
+version: "1.0.0"
+updated: "2026-12-31"
+status: active
+format:
+  pdf:
+    documentclass: scrartcl
+    classoption:
+      - pagesize
+    papersize: a4
+    include-in-header:
+      - file: ../.agents/skills/build-quarto-docs/assets/latex/doc-preamble.tex
+      - file: ../.agents/skills/build-quarto-docs/assets/latex/doc-packages.tex
+---
+
+```{=latex}
+\makecover{操作手冊測試}
+```
+
+## 1. 總覽
+
+| 項目 | 說明 |
+| :--- | :--- |
+| 狀態 | 正常 |
+
+```bash
+echo "hello world"
+```
+EOF
+  (cd "$proj" && quarto render docs/full.qmd --quiet) || { echo "FAIL: 通用版面模板編不過" >&2; exit 1; }
+  [ -s "$proj/_output/docs/full.pdf" ] || { echo "FAIL: 通用版面模板沒有產出 PDF" >&2; exit 1; }
+  grep -q 'textbf{項目}' "$proj/docs/full.tex" || { echo "FAIL: Markdown 表頭沒有自動加粗" >&2; exit 1; }
+  grep -q 'R\\&D' "$proj/docs/full.tex" || { echo "FAIL: frontmatter 特殊字元沒有跳脫" >&2; exit 1; }
+  rm "$proj/docs/full.qmd" "$proj/docs/full.tex"
   # 沒有中文字型（不載 xeCJK）的文件也要編得過：節點的中文字距設定只在有 xeCJK 時生效
   printf -- '---\ntitle: Latin\nformat:\n  pdf:\n    CJKmainfont: ""\n    CJKsansfont: ""\n    CJKmonofont: ""\n---\n\n```{=latex}\n\\begin{tikzpicture}[diagram/layout]\\node[box-system] {System};\\end{tikzpicture}\n```\n' > "$proj/docs/latin.qmd"
   (cd "$proj" && quarto render docs/latin.qmd --quiet) || { echo "FAIL: 不載 xeCJK 的文件編不過" >&2; exit 1; }

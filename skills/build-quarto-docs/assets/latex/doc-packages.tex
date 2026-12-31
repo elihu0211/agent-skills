@@ -1,0 +1,110 @@
+% =====================================================================
+% 文件庫共用的 LaTeX 套件與排版預設（build-quarto-docs 技能）。
+% 由專案根的 _quarto.yml 以 include-in-header 載入，排在 doc-preamble.tex 之後。
+% 顏色取自品牌（cSlateLite 等由 tikz-styles.tex 對應；未載入時自動退回淺灰）。
+% =====================================================================
+
+% --- Float placement ---
+\usepackage{float}
+
+% --- Sub-figures ---
+\usepackage{subcaption}
+
+% --- Landscape pages (for wide TikZ figures or tables) ---
+% pdflscape 需明確指定 [xetex] driver 才會寫入 PDF /Rotate flag，
+% 否則 PDF viewer 會把橫向頁顯示成直立。
+\usepackage[xetex]{pdflscape}
+
+% --- Table utilities ---
+\usepackage{tabularx}
+\usepackage{booktabs}
+% 全庫表格外觀：表頭淡底、每列上緣多留一點空，讓折成兩三行的儲存格容易分辨。
+% booktabs 的線距歸零是為了讓底色貼齊線，留白改由 \extrarowheight 給。
+\usepackage{colortbl}
+\setlength{\aboverulesep}{0pt}
+\setlength{\belowrulesep}{0pt}
+\setlength{\extrarowheight}{3pt}
+\makeatletter
+\AtBeginDocument{%
+  \@ifundefinedcolor{cSlateLite}{\definecolor{bqdTableHeadBg}{HTML}{F1F5F9}}{\colorlet{bqdTableHeadBg}{cSlateLite}}%
+  \let\bqdTopRule\toprule
+  \def\toprule{\bqdTopRule\rowcolor{bqdTableHeadBg}}%
+  \let\bqdBottomRule\bottomrule
+  \def\bottomrule{\noalign{\vskip 2.5pt}\bqdBottomRule}%
+}
+\makeatother
+% xltabular：longtable + tabularx 整合，跨頁長表文字欄用 X
+\usepackage{xltabular}
+
+% --- Image width safety net ---
+\makeatletter
+\def\maxwidth#1{\ifdim\Gin@nat@width>#1 #1\else\Gin@nat@width\fi}
+\makeatother
+\setkeys{Gin}{width=\maxwidth{\linewidth},keepaspectratio}
+
+% --- Code block long-line wrapping (fvextra) ---
+\usepackage{fvextra}
+\DefineVerbatimEnvironment{Highlighting}{Verbatim}{
+  commandchars=\\\{\},
+  breaklines, breakanywhere, breaknonspaceingroup,
+  breakautoindent=true,
+  fontsize=\small,
+}
+% Inline code wrapping
+\usepackage{xpatch}
+\xpretocmd{\Verb}{\sloppy}{}{}
+
+% --- caption 前綴（繁體中文）---
+% 不用 Quarto 的 lang: zh-Hant：pandoc 該語言的本地化字串表給的是簡體「图/表」。
+\usepackage{caption}
+\captionsetup{labelsep=quad}
+\captionsetup[figure]{name=圖}
+\captionsetup[table]{name=表}
+
+% --- 數字與單位（siunitx）---
+\usepackage{siunitx}
+\sisetup{group-separator={,}, group-minimum-digits=4, detect-all}
+
+% --- 表格腳註（threeparttable / threeparttablex）---
+\usepackage{threeparttable}
+\usepackage[referable]{threeparttablex}
+
+% --- 定理環境（amsthm）---
+\usepackage{amsthm}
+\theoremstyle{definition}
+\newtheorem{proposition}{命題}
+\newtheorem{lemma}{引理}
+\newtheorem{theorem}{定理}
+
+% --- 智慧交叉引用（cleveref）---
+% cleveref 須在 hyperref 之後載入，故用 KOMA 的 \AfterPackage 延後。
+\usepackage{scrlfile}
+\AfterPackage{hyperref}{%
+  \usepackage[nameinlink]{cleveref}%
+  \crefname{table}{表}{表}\Crefname{table}{表}{表}%
+  \crefname{figure}{圖}{圖}\Crefname{figure}{圖}{圖}%
+  \crefname{algorithm}{演算法}{演算法}\Crefname{algorithm}{演算法}{演算法}%
+  \crefname{proposition}{命題}{命題}\Crefname{proposition}{命題}{命題}%
+  \crefname{section}{第}{第}\Crefname{section}{第}{第}%
+  \AtBeginDocument{%
+    \def\crefrangeconjunction{至}%
+    \def\crefpairconjunction{與}%
+    \def\crefmiddleconjunction{、}%
+    \def\creflastconjunction{與}%
+  }%
+}
+
+% --- 演算法環境（algorithm2e）---
+% algorithm 環境維持一般浮動置放，不做 [H] 改寫，以免近整頁高演算法留下大片空白。
+\usepackage[ruled,vlined,linesnumbered]{algorithm2e}
+\SetKwInOut{KwIn}{輸入}
+\SetKwInOut{KwOut}{輸出}
+\SetAlgorithmName{演算法}{演算法}{演算法目錄}
+
+% --- 避免孤行與寡行 ---
+\widowpenalty=10000
+\clubpenalty=10000
+\displaywidowpenalty=10000
+
+% --- 寬表格容忍度 ---
+\setlength{\emergencystretch}{3em}
