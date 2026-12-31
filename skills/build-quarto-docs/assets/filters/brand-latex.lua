@@ -178,10 +178,98 @@ if not quarto.doc.is_format("latex") then
   return {}
 end
 
+local DOC_KIND = {
+  business = "業務規格",
+  architecture = "系統架構",
+  manual = "使用手冊",
+  runbook = "維運手冊",
+  report = "評估與驗收報告",
+  paper = "學術論文",
+  spec = "規格與附錄",
+  reference = "總覽參考",
+  techreport = "技術報告",
+  guide = "操作指南",
+}
+
+local DOC_STATUS = {
+  active = "現行",
+  draft = "草稿",
+  deprecated = "已停用",
+}
+
+local function meta_text(meta, key)
+  local val = meta[key]
+  return val and pandoc.utils.stringify(val) or ""
+end
+
+local function latex_escape(s)
+  if s == "" then
+    return ""
+  end
+  local map = {
+    ["\\"] = "\\textbackslash{}",
+    ["&"] = "\\&",
+    ["%"] = "\\%",
+    ["$"] = "\\$",
+    ["#"] = "\\#",
+    ["_"] = "\\_",
+    ["{"] = "\\{",
+    ["}"] = "\\}",
+    ["~"] = "\\textasciitilde{}",
+    ["^"] = "\\textasciicircum{}",
+  }
+  return (s:gsub("[\\&%%$#_{}~^]", map))
+end
+
+local function define_doc_meta(meta)
+  local org = meta_text(meta, "org")
+  if org == "" then
+    org = meta_text(meta, "organization")
+  end
+  local kind_raw = meta_text(meta, "type")
+  local status_raw = meta_text(meta, "status")
+  local fields = {
+    { "Title", meta_text(meta, "title") },
+    { "Subtitle", meta_text(meta, "subtitle") },
+    { "Author", meta_text(meta, "author") },
+    { "Org", org },
+    { "Kind", DOC_KIND[kind_raw] or "" },
+    { "Version", meta_text(meta, "version") },
+    { "Updated", meta_text(meta, "updated") },
+    { "Status", DOC_STATUS[status_raw] or status_raw },
+  }
+  local lines = { "% brand-latex：frontmatter 文件資訊（由 Quarto 濾鏡產生，不手改）" }
+  for _, pair in ipairs(fields) do
+    lines[#lines + 1] = string.format("\\def\\bqdDoc%s{%s}", pair[1], latex_escape(pair[2]))
+  end
+  quarto.doc.include_text("in-header", table.concat(lines, "\n"))
+end
+
+local function bold_table_head(tbl)
+  if not tbl.head or not tbl.head.rows then
+    return tbl
+  end
+  for _, row in ipairs(tbl.head.rows) do
+    for _, cell in ipairs(row.cells) do
+      cell.contents = cell.contents:map(function(block)
+        if (block.t == "Plain" or block.t == "Para") and #block.content > 0 then
+          if not (#block.content == 1 and block.content[1].t == "Strong") then
+            block.content = pandoc.Inlines({ pandoc.Strong(block.content) })
+          end
+        end
+        return block
+      end)
+    end
+  end
+  return tbl
+end
+
 return {
   {
+    Table = bold_table_head,
     Meta = function(meta)
       define_colors()
+      define_doc_meta(meta)
       return set_fonts(meta)
     end,
   },

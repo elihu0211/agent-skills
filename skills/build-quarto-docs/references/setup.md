@@ -27,11 +27,17 @@ csl: .agents/skills/build-quarto-docs/assets/csl/chicago-author-date.csl   # 或
 
 format:
   pdf:
+    documentclass: scrartcl
+    classoption:
+      - pagesize
     pdf-engine: xelatex
+    papersize: a4
     include-in-header:
-      - file: .agents/skills/build-quarto-docs/assets/latex/tikz-styles.tex   # 先樣式
-      - file: .agents/skills/build-quarto-docs/assets/latex/tikz-layout.tex   # 再佈局
-      - file: shared/preamble.tex                                             # 專案自己的封面、頁首頁尾
+      - file: .agents/skills/build-quarto-docs/assets/latex/tikz-styles.tex    # 先樣式
+      - file: .agents/skills/build-quarto-docs/assets/latex/tikz-layout.tex    # 再佈局
+      - file: .agents/skills/build-quarto-docs/assets/latex/doc-preamble.tex   # 通用封面、頁首頁尾、章節樣式
+      - file: .agents/skills/build-quarto-docs/assets/latex/doc-packages.tex   # 通用表格、程式碼換行、圖表標籤與交叉引用
+      - file: shared/preamble.tex                                              # 專案自己的額外覆寫（選用）
 
 doc-lint:                         # 專案層的守門設定，全部可省略
   extra-checks: tools/doc-checks  # 專案自己的檢查模組（介面見 extra-checks.md）
@@ -64,7 +70,10 @@ doc-lint:
 
 ## 專案自己的前置
 
-封面、頁首頁尾與機關或課程名稱屬於專案，放在專案自己的前置檔，排在技能的兩個 TikZ 檔之後。這類字串改讀 Quarto 的中繼資料（`title`、`author`，或自訂鍵配上 `template-partials`），不要寫死在前置裡。標題字型用 `\sffamily`，它對應品牌的 `headings`；不要另外宣告字型家族。
+通用封面、頁首頁尾、`scrlayer-scrpage`、中文目錄與表格外觀已內建在 `assets/latex/doc-preamble.tex` 與 `assets/latex/doc-packages.tex`：
+- 濾鏡 `brand-latex.lua` 會把 frontmatter 的 `title`、`subtitle`、`author`、`org`（或 `organization`）、`type`、`version`、`updated`、`status` 轉成 `\bqdDoc*` 巨集，並自動加粗 Markdown 管線表表頭。
+- 一般文件在開頭呼叫 `\makecover{標題}`（可選 `\makecover[tocdepth]{標題}`）；技術報告先呼叫 `\reportcover{編號}{英文題名}` 再接 `\makecover{標題}`，摘要後呼叫 `\makereportlists`。
+- 只有需要專案客製封面或額外套件時，才在 `doc-packages.tex` 之後掛專案自己的 `shared/preamble.tex`。標題字型用 `\sffamily`（對應品牌的 `headings`），不要另外宣告字型家族。
 
 ## 守門的接法
 
