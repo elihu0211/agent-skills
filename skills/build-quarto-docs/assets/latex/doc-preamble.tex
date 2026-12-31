@@ -161,9 +161,8 @@
 % {類別色}{標題色}{副標色}{標題}
 \newcommand{\bqdCoverHeading}[4]{%
   \raggedright
-  \ifx\bqdReportNo\empty
-    \ifx\bqdDocKind\empty\else{\sffamily\fontsize{14pt}{20pt}\selectfont\color{#1}\bqdDocKind\par\vspace{14pt}}\fi
-  \else
+  % 類別（doc-template.labels.types）不印：標題已寫明文件性質，再印一次就重複。技術報告照印類別與編號。
+  \ifx\bqdReportNo\empty\else
     {\sffamily\large\color{#1}\bqdCoverReportKind\par\vspace{0.3em}%
      \normalsize\bqdCoverReportNo　\bqdReportNo\par\vspace{1em}}%
   \fi
