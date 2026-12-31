@@ -264,8 +264,24 @@ local function bold_table_head(tbl)
   return tbl
 end
 
+local function wrap_inline_code(el)
+  local text = el.text
+  -- 長路徑或識別碼在狹窄表格欄內無法自然斷行時容易溢到紙外；
+  -- 在 /、_、.、- 後插入 \allowbreak{}，保留 \texttt 字型與特殊字元跳脫。
+  if #text < 18 or not text:find("[/_%.%-]") then
+    return nil
+  end
+  local escaped = latex_escape(text)
+  escaped = escaped:gsub("/", "/\\allowbreak{}")
+  escaped = escaped:gsub("\\_", "\\_\\allowbreak{}")
+  escaped = escaped:gsub("%.", ".\\allowbreak{}")
+  escaped = escaped:gsub("%-", "-\\allowbreak{}")
+  return pandoc.RawInline("latex", "\\texttt{" .. escaped .. "}")
+end
+
 return {
   {
+    Code = wrap_inline_code,
     Table = bold_table_head,
     Meta = function(meta)
       define_colors()
