@@ -148,11 +148,23 @@ EOF
   grep -q 'R\\&D' "$proj/docs/full.tex" || { echo "FAIL: frontmatter 特殊字元沒有跳脫" >&2; exit 1; }
   grep -q 'def\\bqdDocOrg{Central Org}' "$proj/docs/full.tex" || { echo "FAIL: doc-template.org 覆寫未生效" >&2; exit 1; }
   grep -q 'def\\bqdDocKind{操作手冊}' "$proj/docs/full.tex" || { echo "FAIL: doc-template.labels.types 覆寫未生效" >&2; exit 1; }
+  grep -q 'def\\bqdDocStatusNotable{}' "$proj/docs/full.tex" || { echo "FAIL: active 狀態不應列入現代封面" >&2; exit 1; }
   grep -q 'def\\bqdCoverAuthor{撰寫者}' "$proj/docs/full.tex" || { echo "FAIL: doc-template.labels.cover.author 覆寫未生效" >&2; exit 1; }
   grep -q 'def\\bqdTocContents{內容目錄}' "$proj/docs/full.tex" || { echo "FAIL: doc-template.labels.toc.contents 覆寫未生效" >&2; exit 1; }
   grep -q 'def\\bqdPagePrefix{P.}' "$proj/docs/full.tex" || { echo "FAIL: doc-template.labels.page.prefix 覆寫未生效" >&2; exit 1; }
   grep -q 'allowbreak{}' "$proj/docs/full.tex" || { echo "FAIL: doc-template.inline-code.min-length 覆寫未生效" >&2; exit 1; }
-  rm "$proj/docs/full.qmd" "$proj/docs/full.tex"
+  # 現代封面的兩個版型都要編得過
+  for style in lines display; do
+    sed "s/^  org: \"Central Org\"/&\\
+  layout: { cover-style: $style }/" "$proj/docs/full.qmd" > "$proj/docs/cover.qmd"
+    (cd "$proj" && quarto render docs/cover.qmd --quiet) || { echo "FAIL: 封面版型 $style 編不過" >&2; exit 1; }
+    grep -q "def\\\\bqdCoverStyle{$style}" "$proj/docs/cover.tex" || { echo "FAIL: cover-style $style 未生效" >&2; exit 1; }
+  done
+  # 寫作模板要能直接編過
+  { sed -n '1p' "$SKILL/assets/templates/reference.qmd"; sed -n '/^format:/,/^---$/p' "$proj/docs/full.qmd" | sed '$d'
+    sed '1d' "$SKILL/assets/templates/reference.qmd"; } > "$proj/docs/tpl.qmd"
+  (cd "$proj" && quarto render docs/tpl.qmd --quiet) || { echo "FAIL: 寫作模板編不過" >&2; exit 1; }
+  rm "$proj/docs/full.qmd" "$proj/docs/full.tex" "$proj/docs/cover.qmd" "$proj/docs/cover.tex" "$proj/docs/tpl.qmd" "$proj/docs/tpl.tex"
   # 沒有中文字型（不載 xeCJK）的文件也要編得過：節點的中文字距設定只在有 xeCJK 時生效
   printf -- '---\ntitle: Latin\nformat:\n  pdf:\n    CJKmainfont: ""\n    CJKsansfont: ""\n    CJKmonofont: ""\n---\n\n```{=latex}\n\\begin{tikzpicture}[diagram/layout]\\node[box-system] {System};\\end{tikzpicture}\n```\n' > "$proj/docs/latin.qmd"
   (cd "$proj" && quarto render docs/latin.qmd --quiet) || { echo "FAIL: 不載 xeCJK 的文件編不過" >&2; exit 1; }
