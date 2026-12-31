@@ -89,17 +89,34 @@ else
   grep -q 'setmainfont\[BoldFont=\* Bold\]{Noto Serif CJK TC}' "$tex" || { echo "FAIL: 單一字型組的英數粗體沒有指名 Bold" >&2; exit 1; }
   grep -q 'def\\bqdDocKind{規格與附錄}' "$tex" || { echo "FAIL: 濾鏡沒有寫出 bqdDocKind" >&2; exit 1; }
   [ -s "$proj/_output/docs/a.pdf" ] || { echo "FAIL: 沒有產出 PDF" >&2; exit 1; }
-  # 通用版面模板：doc-preamble.tex + doc-packages.tex + \makecover + Markdown 表格 + 程式碼區塊
+  # 確認通用 LaTeX 模板不含任何寫死的 hex 色碼
+  if grep -En 'HTML\}\{[0-9A-Fa-f]{3,6}\}|#[0-9A-Fa-f]{6}' "$SKILL/assets/latex/doc-preamble.tex" "$SKILL/assets/latex/doc-packages.tex"; then
+    echo "FAIL: doc-preamble.tex / doc-packages.tex 不應寫死色碼" >&2; exit 1
+  fi
+  # 通用版面模板：doc-preamble.tex + doc-packages.tex + doc-template 集中配置覆寫 + \makecover + 表格 + 長行內程式碼
   cat > "$proj/docs/full.qmd" <<'EOF'
 ---
 title: 操作手冊測試
 subtitle: "R&D 系統"
-org: "AI Gateway Team"
 author: "測試作者"
 type: runbook
 version: "1.0.0"
 updated: "2026-12-31"
 status: active
+doc-template:
+  org: "Central Org"
+  labels:
+    types:
+      runbook: "操作手冊"
+    cover:
+      author: "撰寫者"
+    toc:
+      contents: "內容目錄"
+    page:
+      prefix: "P."
+      suffix: ""
+  inline-code:
+    min-length: 12
 format:
   pdf:
     documentclass: scrartcl
@@ -119,7 +136,7 @@ format:
 
 | 項目 | 說明 |
 | :--- | :--- |
-| 狀態 | 正常 |
+| 路徑 | `services/a/b/c.toml` |
 
 ```bash
 echo "hello world"
@@ -129,6 +146,12 @@ EOF
   [ -s "$proj/_output/docs/full.pdf" ] || { echo "FAIL: 通用版面模板沒有產出 PDF" >&2; exit 1; }
   grep -q 'textbf{項目}' "$proj/docs/full.tex" || { echo "FAIL: Markdown 表頭沒有自動加粗" >&2; exit 1; }
   grep -q 'R\\&D' "$proj/docs/full.tex" || { echo "FAIL: frontmatter 特殊字元沒有跳脫" >&2; exit 1; }
+  grep -q 'def\\bqdDocOrg{Central Org}' "$proj/docs/full.tex" || { echo "FAIL: doc-template.org 覆寫未生效" >&2; exit 1; }
+  grep -q 'def\\bqdDocKind{操作手冊}' "$proj/docs/full.tex" || { echo "FAIL: doc-template.labels.types 覆寫未生效" >&2; exit 1; }
+  grep -q 'def\\bqdCoverAuthor{撰寫者}' "$proj/docs/full.tex" || { echo "FAIL: doc-template.labels.cover.author 覆寫未生效" >&2; exit 1; }
+  grep -q 'def\\bqdTocContents{內容目錄}' "$proj/docs/full.tex" || { echo "FAIL: doc-template.labels.toc.contents 覆寫未生效" >&2; exit 1; }
+  grep -q 'def\\bqdPagePrefix{P.}' "$proj/docs/full.tex" || { echo "FAIL: doc-template.labels.page.prefix 覆寫未生效" >&2; exit 1; }
+  grep -q 'allowbreak{}' "$proj/docs/full.tex" || { echo "FAIL: doc-template.inline-code.min-length 覆寫未生效" >&2; exit 1; }
   rm "$proj/docs/full.qmd" "$proj/docs/full.tex"
   # 沒有中文字型（不載 xeCJK）的文件也要編得過：節點的中文字距設定只在有 xeCJK 時生效
   printf -- '---\ntitle: Latin\nformat:\n  pdf:\n    CJKmainfont: ""\n    CJKsansfont: ""\n    CJKmonofont: ""\n---\n\n```{=latex}\n\\begin{tikzpicture}[diagram/layout]\\node[box-system] {System};\\end{tikzpicture}\n```\n' > "$proj/docs/latin.qmd"
