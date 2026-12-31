@@ -12,6 +12,7 @@
 | [`build-project-schedule`](skills/build-project-schedule) | 宣告式 YAML 專案時程（進度總覽、甘特圖 Excel 與 Markdown） |
 | [`build-quarto-docs`](skills/build-quarto-docs) | Quarto＋XeLaTeX 引擎：品牌、TikZ、doclint、環境檢查 |
 | [`clean-merged-branches`](skills/clean-merged-branches) | 清理遠端已刪、或從未推上已進主幹的本機分支與 worktree（含租約檢查） |
+| [`design-editorial-visuals`](skills/design-editorial-visuals) | 編輯式視覺設計與審查：留白、網格、細線與字級階層，去除色塊、膠囊標籤與 AI 範本味 |
 | [`dispatch-skill-hooks`](skills/dispatch-skill-hooks) | 每個事件一條宿主掛鉤，依各技能宣告分派 |
 | [`draw-layered-diagrams`](skills/draw-layered-diagrams) | YAML 分層架構圖 → 高解析 PNG（品牌、溢位檢查） |
 | [`draw-mermaid-diagrams`](skills/draw-mermaid-diagrams) | 深淺色自動切換的 Mermaid 圖與離線 lint |

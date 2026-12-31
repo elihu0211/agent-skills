@@ -56,6 +56,14 @@
       ]
     },
     {
+      "name": "design-editorial-visuals",
+      "description": "以瑞士平面設計、Bringhurst、Butterick 與 Tufte 的主流編輯排版原則設計與審查文件、PDF 封面、簡報與報表的視覺，去除色塊、膠囊標籤與 AI 範本味。用於設計或審查技術手冊、報告、專論或簡報的版面與封面，使用者說不要色塊、不要 AI 味、太花俏、要耐看或像正式出版品，或需要統一留白、細線、字級階層與色彩節制時。",
+      "source": "./",
+      "skills": [
+        "./skills/design-editorial-visuals"
+      ]
+    },
+    {
       "name": "dispatch-skill-hooks",
       "description": "以單一派發器取代逐項接線：每個事件只留一條宿主掛鉤，讀各份 host-hook.json 分派，並提供 --check 供 pre-commit／CI 整批檢查。用於替專案或全域接上派發器、停用某個技能或事件的掛鉤（skip／enable／args），或掛鉤重複觸發、未觸發時；不處理技能本體的新增、移除、更新與指示檔維護。",
       "source": "./",
