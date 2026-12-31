@@ -3,17 +3,15 @@
 % 由專案根的 _quarto.yml 以 include-in-header 載入，排在 tikz-layout.tex 之後、
 % doc-packages.tex 之前。
 %
-% 原則：不寫死機關名稱、字型名稱或色碼。
-%   - 色票讀自品牌（brand-latex.lua → tikz-styles.tex 的 cBlue/cSlate；未載入時自動退回預設）。
-%   - 文件資訊讀自 frontmatter（brand-latex.lua 輸出 \bqdDoc*）。
+% 原則：不寫死機關名稱、字型、色碼、標籤字串或版面間距。
+%   - 色票讀自品牌（brand-latex.lua → tikz-styles.tex 的 cBlue/cSlate）。
+%   - 文件資訊、標籤與版面參數讀自 doc-template（brand-latex.lua 輸出 \bqd*）。
 % =====================================================================
 
 % ---------- 章節標題的中文字型 ----------
-% 章節標題英數走 KOMA 預設的無襯線（品牌 headings），中文用正文的明體（品牌 base 的中文字型）。
-% \CJKrmdefault 由濾鏡 brand-latex 填進 CJKmainfont；不載 xeCJK 時不做切換。
 \newcommand*{\HeadingCJK}{\ifdefined\CJKrmdefault\CJKfamily{\CJKrmdefault}\fi}
 
-% ---------- 封面與頁首資訊（由 brand-latex.lua 寫出；無濾鏡時為空）----------
+% ---------- 封面、標籤與版面參數（由 brand-latex.lua 寫出；無濾鏡時套預設）----------
 \ifdefined\bqdDocOrg\else\def\bqdDocOrg{}\fi
 \ifdefined\bqdDocKind\else\def\bqdDocKind{}\fi
 \ifdefined\bqdDocVersion\else\def\bqdDocVersion{}\fi
@@ -23,29 +21,49 @@
 \ifdefined\bqdDocSubtitle\else\def\bqdDocSubtitle{}\fi
 \ifdefined\bqdDocTitle\else\def\bqdDocTitle{}\fi
 
-% 品牌色安全取得（未載入 tikz-styles.tex 時也不炸）
+\providecommand*{\bqdCoverAuthor}{作者}
+\providecommand*{\bqdCoverUpdated}{修訂日期}
+\providecommand*{\bqdCoverVersion}{版次}
+\providecommand*{\bqdCoverStatus}{狀態}
+\providecommand*{\bqdCoverReportKind}{技術報告 Technical Report}
+\providecommand*{\bqdCoverReportNo}{報告編號}
+\providecommand*{\bqdTocContents}{目錄}
+\providecommand*{\bqdTocFigures}{圖目錄}
+\providecommand*{\bqdTocTables}{表目錄}
+\providecommand*{\bqdPagePrefix}{第}
+\providecommand*{\bqdPageSuffix}{頁}
+
+\providecommand*{\bqdParIndent}{2em}
+\providecommand*{\bqdParSkip}{3pt}
+\providecommand*{\bqdHeadRuleWidth}{0.4pt}
+\providecommand*{\bqdFootRuleWidth}{0.4pt}
+\providecommand*{\bqdCoverRuleWidth}{2.4pt}
+
+% 品牌色安全取得（不寫死任何色碼；未載入 tikz-styles.tex 時退回中性灰階）
 \makeatletter
 \AtBeginDocument{%
-  \@ifundefinedcolor{cBlue}{\definecolor{bqdAccent}{HTML}{2563EB}}{\colorlet{bqdAccent}{cBlue}}%
-  \@ifundefinedcolor{cSlate}{\definecolor{bqdMuted}{HTML}{475569}}{\colorlet{bqdMuted}{cSlate}}%
+  \@ifundefinedcolor{cBlue}{\colorlet{bqdAccent}{black!85}}{\colorlet{bqdAccent}{cBlue}}%
+  \@ifundefinedcolor{cSlate}{\colorlet{bqdMuted}{black!55}}{\colorlet{bqdMuted}{cSlate}}%
 }
 \makeatother
 
 % ---------- 頁首 / 頁尾（scrlayer-scrpage，KOMA 原生）----------
-% 不用 fancyhdr：\fancypagestyle{plain} 裡的 \fancyhf{} 不是區域性的，
-% \makecover 為目錄頁下 \pagestyle{plain} 時會把頁首內容永久抹掉。
-\usepackage[headsepline=0.4pt, footsepline=0.4pt, plainfootsepline]{scrlayer-scrpage}
+\usepackage[headsepline=\bqdHeadRuleWidth, footsepline=\bqdFootRuleWidth, plainfootsepline]{scrlayer-scrpage}
 \clearpairofpagestyles
 \chead[]{\small\ifx\bqdDocOrg\empty\bqdDocTitle\else\bqdDocOrg\fi}
-\cfoot[\small 第 \thepage\ 頁]{\small 第 \thepage\ 頁}
-% KOMA 預設把頁首頁尾排成斜體：中文沒有斜體，只有英數與頁碼被傾斜。
+\newcommand*{\bqdFormatPage}{%
+  \ifx\bqdPagePrefix\empty\else\bqdPagePrefix\ \fi%
+  \thepage%
+  \ifx\bqdPageSuffix\empty\else\ \bqdPageSuffix\fi%
+}
+\cfoot[\small \bqdFormatPage]{\small \bqdFormatPage}
 \setkomafont{pageheadfoot}{\normalfont\small}
 \setkomafont{pagenumber}{\normalfont\small}
 \pagestyle{scrheadings}
 
-% ---------- 段落縮排 ----------
-\setlength{\parindent}{2em}
-\setlength{\parskip}{3pt}
+% ---------- 段落縮排與間距 ----------
+\setlength{\parindent}{\bqdParIndent}
+\setlength{\parskip}{\bqdParSkip}
 
 % ---------- 章節樣式（KOMA-Script 原生，避免 titlesec 衝突）----------
 \setkomafont{section}{\bfseries\HeadingCJK\fontsize{14pt}{18pt}\selectfont}
@@ -83,11 +101,11 @@
 % ---------- 長表隨文跨頁排版 ----------
 \usepackage{xltabular}
 
-% ---------- 目錄標題在地化（繁體中文）----------
+% ---------- 目錄標題在地化 ----------
 \AddToHook{begindocument/end}{%
-  \renewcommand*{\contentsname}{目錄}%
-  \renewcommand*{\listfigurename}{圖目錄}%
-  \renewcommand*{\listtablename}{表目錄}%
+  \renewcommand*{\contentsname}{\bqdTocContents}%
+  \renewcommand*{\listfigurename}{\bqdTocFigures}%
+  \renewcommand*{\listtablename}{\bqdTocTables}%
 }
 
 % ---------- 抑制 Pandoc 自動注入的 \maketitle（消除雙封面）----------
@@ -117,16 +135,16 @@
   \begin{titlepage}%
     \thispagestyle{empty}%
     \setlength{\parindent}{0pt}%
-    {\color{bqdAccent}\rule{\linewidth}{2.4pt}\par}%
+    {\color{bqdAccent}\rule{\linewidth}{\bqdCoverRuleWidth}\par}%
     \vspace{0.8em}%
     \ifx\bqdDocOrg\empty\else{\normalsize \bqdDocOrg\par}\fi%
     \ifx\bqdReportNo\empty\vspace*{5.0cm}\else\vspace*{3.8cm}\fi%
     \ifx\bqdReportNo\empty%
       \ifx\bqdDocKind\empty\else{\large\color{bqdAccent}\bqdDocKind\par}\vspace{0.8em}\fi%
     \else%
-      {\large\color{bqdAccent}技術報告　Technical Report\par}%
+      {\large\color{bqdAccent}\bqdCoverReportKind\par}%
       \vspace{0.4em}%
-      {\normalsize 報告編號　\bqdReportNo\par}%
+      {\normalsize \bqdCoverReportNo　\bqdReportNo\par}%
       \vspace{0.8em}%
     \fi%
     {\fontsize{24pt}{34pt}\selectfont\bfseries\raggedright #2\par}%
@@ -139,14 +157,14 @@
       {\large\raggedright \bqdReportEn\par}%
     \fi%
     \vfill%
-    {\color{bqdMuted}\rule{\linewidth}{0.4pt}\par}%
+    {\color{bqdMuted}\rule{\linewidth}{\bqdFootRuleWidth}\par}%
     \vspace{0.6em}%
     {\normalsize\renewcommand{\arraystretch}{1.15}%
     \begin{tabular}{@{}l@{\hspace{2em}}l@{}}%
-      \bqdCoverRow{作者}{\bqdDocAuthor}%
-      \bqdCoverRow{修訂日期}{\bqdDocUpdated}%
-      \bqdCoverRow{版次}{\bqdDocVersion}%
-      \bqdCoverRow{狀態}{\bqdDocStatus}%
+      \bqdCoverRow{\bqdCoverAuthor}{\bqdDocAuthor}%
+      \bqdCoverRow{\bqdCoverUpdated}{\bqdDocUpdated}%
+      \bqdCoverRow{\bqdCoverVersion}{\bqdDocVersion}%
+      \bqdCoverRow{\bqdCoverStatus}{\bqdDocStatus}%
     \end{tabular}\par}%
   \end{titlepage}%
   \pagestyle{plain}%

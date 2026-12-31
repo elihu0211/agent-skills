@@ -178,28 +178,100 @@ if not quarto.doc.is_format("latex") then
   return {}
 end
 
-local DOC_KIND = {
-  business = "業務規格",
-  architecture = "系統架構",
-  manual = "使用手冊",
-  runbook = "維運手冊",
-  report = "評估與驗收報告",
-  paper = "學術論文",
-  spec = "規格與附錄",
-  reference = "總覽參考",
-  techreport = "技術報告",
-  guide = "操作指南",
+local DEFAULT_DOC_LABELS = {
+  types = {
+    business = "業務規格",
+    architecture = "系統架構",
+    manual = "使用手冊",
+    runbook = "維運手冊",
+    report = "評估與驗收報告",
+    paper = "學術論文",
+    spec = "規格與附錄",
+    reference = "總覽參考",
+    techreport = "技術報告",
+    guide = "操作指南",
+  },
+  status = {
+    active = "現行",
+    draft = "草稿",
+    deprecated = "已停用",
+  },
+  cover = {
+    author = "作者",
+    updated = "修訂日期",
+    version = "版次",
+    status = "狀態",
+    ["report-kind"] = "技術報告 Technical Report",
+    ["report-no"] = "報告編號",
+  },
+  toc = {
+    contents = "目錄",
+    figures = "圖目錄",
+    tables = "表目錄",
+  },
+  page = {
+    prefix = "第",
+    suffix = "頁",
+  },
+  floats = {
+    figure = "圖",
+    table = "表",
+    algorithm = "演算法",
+    ["algorithm-list"] = "演算法目錄",
+    ["alg-in"] = "輸入",
+    ["alg-out"] = "輸出",
+    proposition = "命題",
+    lemma = "引理",
+    theorem = "定理",
+    ["section-prefix"] = "第",
+  },
+  conjunctions = {
+    range = "至",
+    pair = "與",
+    middle = "、",
+    last = "與",
+  },
 }
 
-local DOC_STATUS = {
-  active = "現行",
-  draft = "草稿",
-  deprecated = "已停用",
+local DEFAULT_INLINE_CODE = {
+  enabled = true,
+  ["min-length"] = 18,
+}
+
+local DEFAULT_LAYOUT = {
+  parindent = "2em",
+  parskip = "3pt",
+  ["head-rule"] = "0.4pt",
+  ["foot-rule"] = "0.4pt",
+  ["cover-rule"] = "2.4pt",
+  emergencystretch = "3em",
 }
 
 local function meta_text(meta, key)
-  local val = meta[key]
+  local val = meta and meta[key]
   return val and pandoc.utils.stringify(val) or ""
+end
+
+local function table_get(tbl, key)
+  if type(tbl) ~= "table" and pandoc.utils.type(tbl) ~= "table" then
+    return nil
+  end
+  return tbl[key]
+end
+
+local function merge_str_map(defaults, override)
+  local out = {}
+  for k, v in pairs(defaults) do
+    out[k] = v
+  end
+  if override and pandoc.utils.type(override) == "table" then
+    for k, v in pairs(override) do
+      if v ~= nil then
+        out[k] = pandoc.utils.stringify(v)
+      end
+    end
+  end
+  return out
 end
 
 local function latex_escape(s)
@@ -221,11 +293,55 @@ local function latex_escape(s)
   return (s:gsub("[\\&%%$#_{}~^]", map))
 end
 
+local function safe_dimen(val, fallback)
+  if type(val) ~= "string" then
+    return fallback
+  end
+  if val:match("^%d+%.?%d*%a+$") then
+    return val
+  end
+  return fallback
+end
+
+local inline_code_cfg = {
+  enabled = DEFAULT_INLINE_CODE.enabled,
+  min_length = DEFAULT_INLINE_CODE["min-length"],
+}
+
 local function define_doc_meta(meta)
+  local tpl = meta["doc-template"]
+  local labels_cfg = table_get(tpl, "labels")
+  local types_map = merge_str_map(DEFAULT_DOC_LABELS.types, table_get(labels_cfg, "types"))
+  local status_map = merge_str_map(DEFAULT_DOC_LABELS.status, table_get(labels_cfg, "status"))
+  local cover_map = merge_str_map(DEFAULT_DOC_LABELS.cover, table_get(labels_cfg, "cover"))
+  local toc_map = merge_str_map(DEFAULT_DOC_LABELS.toc, table_get(labels_cfg, "toc"))
+  local page_map = merge_str_map(DEFAULT_DOC_LABELS.page, table_get(labels_cfg, "page"))
+  local floats_map = merge_str_map(DEFAULT_DOC_LABELS.floats, table_get(labels_cfg, "floats"))
+  local conj_map = merge_str_map(DEFAULT_DOC_LABELS.conjunctions, table_get(labels_cfg, "conjunctions"))
+
+  local code_cfg = table_get(tpl, "inline-code")
+  if code_cfg then
+    if code_cfg.enabled == false then
+      inline_code_cfg.enabled = false
+    elseif code_cfg.enabled == true then
+      inline_code_cfg.enabled = true
+    end
+    local min_len = tonumber(meta_text(code_cfg, "min-length"))
+    if min_len and min_len > 0 then
+      inline_code_cfg.min_length = math.floor(min_len)
+    end
+  end
+
+  local layout_map = merge_str_map(DEFAULT_LAYOUT, table_get(tpl, "layout"))
+
   local org = meta_text(meta, "org")
   if org == "" then
     org = meta_text(meta, "organization")
   end
+  if org == "" and tpl then
+    org = meta_text(tpl, "org")
+  end
+
   local kind_raw = meta_text(meta, "type")
   local status_raw = meta_text(meta, "status")
   local fields = {
@@ -233,15 +349,60 @@ local function define_doc_meta(meta)
     { "Subtitle", meta_text(meta, "subtitle") },
     { "Author", meta_text(meta, "author") },
     { "Org", org },
-    { "Kind", DOC_KIND[kind_raw] or "" },
+    { "Kind", types_map[kind_raw] or "" },
     { "Version", meta_text(meta, "version") },
     { "Updated", meta_text(meta, "updated") },
-    { "Status", DOC_STATUS[status_raw] or status_raw },
+    { "Status", status_map[status_raw] or status_raw },
   }
-  local lines = { "% brand-latex：frontmatter 文件資訊（由 Quarto 濾鏡產生，不手改）" }
+
+  local lines = { "% brand-latex：集中配置與 frontmatter 文件資訊（由 Quarto 濾鏡產生，不手改）" }
   for _, pair in ipairs(fields) do
     lines[#lines + 1] = string.format("\\def\\bqdDoc%s{%s}", pair[1], latex_escape(pair[2]))
   end
+
+  local label_defs = {
+    { "CoverAuthor", cover_map.author },
+    { "CoverUpdated", cover_map.updated },
+    { "CoverVersion", cover_map.version },
+    { "CoverStatus", cover_map.status },
+    { "CoverReportKind", cover_map["report-kind"] },
+    { "CoverReportNo", cover_map["report-no"] },
+    { "TocContents", toc_map.contents },
+    { "TocFigures", toc_map.figures },
+    { "TocTables", toc_map.tables },
+    { "PagePrefix", page_map.prefix },
+    { "PageSuffix", page_map.suffix },
+    { "LabelFigure", floats_map.figure },
+    { "LabelTable", floats_map.table },
+    { "LabelAlgorithm", floats_map.algorithm },
+    { "LabelAlgorithmList", floats_map["algorithm-list"] },
+    { "LabelAlgIn", floats_map["alg-in"] },
+    { "LabelAlgOut", floats_map["alg-out"] },
+    { "LabelProposition", floats_map.proposition },
+    { "LabelLemma", floats_map.lemma },
+    { "LabelTheorem", floats_map.theorem },
+    { "LabelSectionPrefix", floats_map["section-prefix"] },
+    { "ConjRange", conj_map.range },
+    { "ConjPair", conj_map.pair },
+    { "ConjMiddle", conj_map.middle },
+    { "ConjLast", conj_map.last },
+  }
+  for _, pair in ipairs(label_defs) do
+    lines[#lines + 1] = string.format("\\def\\bqd%s{%s}", pair[1], latex_escape(pair[2]))
+  end
+
+  local dimen_defs = {
+    { "ParIndent", safe_dimen(layout_map.parindent, DEFAULT_LAYOUT.parindent) },
+    { "ParSkip", safe_dimen(layout_map.parskip, DEFAULT_LAYOUT.parskip) },
+    { "HeadRuleWidth", safe_dimen(layout_map["head-rule"], DEFAULT_LAYOUT["head-rule"]) },
+    { "FootRuleWidth", safe_dimen(layout_map["foot-rule"], DEFAULT_LAYOUT["foot-rule"]) },
+    { "CoverRuleWidth", safe_dimen(layout_map["cover-rule"], DEFAULT_LAYOUT["cover-rule"]) },
+    { "EmergencyStretch", safe_dimen(layout_map.emergencystretch, DEFAULT_LAYOUT.emergencystretch) },
+  }
+  for _, pair in ipairs(dimen_defs) do
+    lines[#lines + 1] = string.format("\\def\\bqd%s{%s}", pair[1], pair[2])
+  end
+
   quarto.doc.include_text("in-header", table.concat(lines, "\n"))
 end
 
@@ -265,10 +426,13 @@ local function bold_table_head(tbl)
 end
 
 local function wrap_inline_code(el)
+  if not inline_code_cfg.enabled then
+    return nil
+  end
   local text = el.text
   -- 長路徑或識別碼在狹窄表格欄內無法自然斷行時容易溢到紙外；
   -- 在 /、_、.、- 後插入 \allowbreak{}，保留 \texttt 字型與特殊字元跳脫。
-  if #text < 18 or not text:find("[/_%.%-]") then
+  if #text < inline_code_cfg.min_length or not text:find("[/_%.%-]") then
     return nil
   end
   local escaped = latex_escape(text)
@@ -279,14 +443,17 @@ local function wrap_inline_code(el)
   return pandoc.RawInline("latex", "\\texttt{" .. escaped .. "}")
 end
 
+-- 分兩階段執行：Meta 先寫出 doc-template 設定，Code / Table 才讀得到覆寫值
 return {
   {
-    Code = wrap_inline_code,
-    Table = bold_table_head,
     Meta = function(meta)
       define_colors()
       define_doc_meta(meta)
       return set_fonts(meta)
     end,
+  },
+  {
+    Code = wrap_inline_code,
+    Table = bold_table_head,
   },
 }

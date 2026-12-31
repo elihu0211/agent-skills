@@ -70,8 +70,32 @@ doc-lint:
 
 ## 專案自己的前置
 
-通用封面、頁首頁尾、`scrlayer-scrpage`、中文目錄與表格外觀已內建在 `assets/latex/doc-preamble.tex` 與 `assets/latex/doc-packages.tex`：
-- 濾鏡 `brand-latex.lua` 會把 frontmatter 的 `title`、`subtitle`、`author`、`org`（或 `organization`）、`type`、`version`、`updated`、`status` 轉成 `\bqdDoc*` 巨集，並自動加粗 Markdown 管線表表頭。
+通用封面、頁首頁尾、`scrlayer-scrpage`、中文目錄與表格外觀已內建在 `assets/latex/doc-preamble.tex` 與 `assets/latex/doc-packages.tex`，不寫死色碼、標籤字串或機關名稱：
+- 所有預設值都集中在 `_quarto.yml` 的 `doc-template:` 區塊覆寫（可於 `_metadata.yml` 或單篇 frontmatter 再覆寫）：
+
+  ```yaml
+  doc-template:
+    org: "My Team"
+    labels:
+      types: { runbook: 維運手冊 }
+      status: { active: 現行 }
+      cover: { author: 作者, updated: 修訂日期, version: 版次, status: 狀態 }
+      toc: { contents: 目錄, figures: 圖目錄, tables: 表目錄 }
+      page: { prefix: "第", suffix: "頁" }
+      floats: { figure: 圖, table: 表, algorithm: 演算法 }
+    inline-code:
+      enabled: true
+      min-length: 18
+    layout:
+      parindent: 2em
+      parskip: 3pt
+      head-rule: 0.4pt
+      foot-rule: 0.4pt
+      cover-rule: 2.4pt
+      emergencystretch: 3em
+  ```
+
+- 濾鏡 `brand-latex.lua` 採兩階段執行：先由 `Meta` 輸出 `\bqdDoc*`／標籤／版面巨集，再由 `Code`／`Table` 處理長行內程式碼自動斷行與 Markdown 管線表表頭加粗。
 - 一般文件在開頭呼叫 `\makecover{標題}`（可選 `\makecover[tocdepth]{標題}`）；技術報告先呼叫 `\reportcover{編號}{英文題名}` 再接 `\makecover{標題}`，摘要後呼叫 `\makereportlists`。
 - 只有需要專案客製封面或額外套件時，才在 `doc-packages.tex` 之後掛專案自己的 `shared/preamble.tex`。標題字型用 `\sffamily`（對應品牌的 `headings`），不要另外宣告字型家族。
 
