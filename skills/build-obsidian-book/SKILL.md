@@ -25,7 +25,7 @@ metadata:
 1. **放範本**：知識庫還沒有範本時，先照上一節放。
 2. **排章**：先懂哪一章才看得懂下一章，就照那個順序排。已有散落筆記時，先列出每篇回答的問題，再分章；同一個問題只留一篇。把章名與順序給使用者確認後才建檔。
 3. **建骨架**：`uv run scripts/scaffold_book.py scaffold-book <知識庫>/<分區>/<主題> --chapters "章一,章二" --with-glossary`，再從總入口連到主題 MOC。同一分區已有別的書時加 `--topic-order N`，N 是這本的次序。
-4. **寫內容**：依 [references/templates.md](references/templates.md) 選範本、依 [references/style-and-lint.md](references/style-and-lint.md)〈寫作〉下筆，把 `%% 填：… %%` 逐一換成內容，用不到的章節刪掉。每寫一篇就在章入口的「筆記索引」加一列。寫完才把 `status` 從 `seed` 改掉。
+4. **寫內容**：依 [references/templates.md](references/templates.md) 選範本，並照 [references/style-and-lint.md](references/style-and-lint.md)〈寫作〉下筆。把 `%% 填：… %%` 逐一換成內容，用不到的章節刪掉。每寫一篇就在章入口的「筆記索引」加一列，寫完才把 `status` 從 `seed` 改掉。
 5. **檢查**：三項都要通過。
    - 單篇排版：`uv run scripts/lint_notes.py <主題目錄> --all`
    - 連結、欄位、必備章節、章節順序與章入口漏列：用 `audit-obsidian-vault` 稽核整個知識庫，加上 `--strict`：欄位與章節順序的問題是警告，不加就不算失敗。還沒有稽核設定時，先以 `uv run scripts/scaffold_book.py audit-config <知識庫>` 產生與範本一致的設定，存成 `.obsidian-audit.json`。

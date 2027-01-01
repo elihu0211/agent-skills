@@ -36,7 +36,7 @@ metadata:
    - `uv run deckstyle doctor` 確認品牌字型已安裝、能匯出 PDF；換一台機器也先跑。PPTX 不內嵌字型，缺字型就先裝好。
 2. **建立簡報目錄**：`uv run deckstyle new deck/` 複製提案範本；流程說明用 `--template flowchart`，系統架構用 `--template architecture`。範本裡的內容全部換掉，用不到的頁刪掉。`--template gallery` 是每種區塊的寫法圖鑑，查寫法用，不拿來交付。讓版控忽略 `_output/`；專案要統一的根 `README.md` 說明時（使用者要求或已有標記）才跑 `uv run deckstyle readme --write`。
 3. **寫故事線**：先只寫封面標題、副標與每頁的 `ref`、`title`，跑 `uv run deckstyle outline --titles deck/`。只讀這份清單就講得完整個論證，才往下填（[storyline.md](references/storyline.md)）。
-4. **填主圖**：每頁依要證明的結論選一張圖、表或圖解（[storyline.md](references/storyline.md)〈依分析問題選展圖〉），區塊欄位與字數上限查 [patterns.md](references/patterns.md)，最上層與每頁的欄位查 [deck-yml.md](references/deck-yml.md)，用色與圖表寫法查 [style.md](references/style.md)。缺的數字問使用者，不編造。
+4. **填主圖**：每頁依結論選一張圖、表或圖解，選法見 [storyline.md](references/storyline.md)〈依分析問題選展圖〉。區塊欄位與字數上限查 [patterns.md](references/patterns.md)，最上層與每頁欄位查 [deck-yml.md](references/deck-yml.md)，用色與圖表寫法查 [style.md](references/style.md)。缺的數字問使用者，不編造。
 5. **建置**：`uv run deckstyle build deck/`（`--pdf` 另匯出 PDF）。規格寫錯會指出頁碼與區塊；排版後檢查折行、文字互壓、代碼名稱與生成式套路。有違規就改文字，重跑到通過。既有的 `.pptx`（不限本引擎建的）用 `uv run <技能路徑>/scripts/lint.py x.pptx --deny 倉庫名,服務代號`。
 6. **複查**：再跑一次 `outline --titles`，逐一處理行尾的 ⚠，留下的要說得出理由。`uv run deckstyle preview deck/` 轉成逐頁圖片，逐頁確認：視線先落在證明標題的那一處、沒有溢出與重疊、沒有大片空白。lint 以估計的字寬判斷，不能代替目視。
 

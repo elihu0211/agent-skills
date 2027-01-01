@@ -9,7 +9,7 @@ metadata:
 
 # 清理已合併的分支
 
-判定由內附腳本唯讀完成，不在對話裡即興。只清兩類本機分支與它們的 worktree：upstream 已不存在的，以及從未推上遠端、tip 已在預設分支 first-parent 主線上的（直接 `git push origin HEAD:main` 留下的）。
+判定由內附腳本唯讀完成，不在對話裡即興。只清兩類本機分支與它們的 worktree：一種是 upstream 已不存在的；另一種從未推上遠端，但 tip 已在預設分支 first-parent 主線上（直接 `git push origin HEAD:main` 留下的）。
 
 ## 先讀
 
