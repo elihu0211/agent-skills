@@ -3,7 +3,7 @@ name: skill-name
 description: >-
   一句話說明技能做什麼。用於「應該觸發它的情境、檔案類型或使用者說法」。
 license: MIT
-# compatibility: 含 scripts/ 或外部工具依賴時必填（例如：需要 python3 >= 3.11 與 git）。
+# compatibility: 含 scripts/ 或外部工具依賴時必填（例如：需要 uv，Python 3.11+）。
 metadata:
   author: <author>
 ---
@@ -15,8 +15,8 @@ metadata:
 ## 先讀
 
 - 消費端 repo 的 `AGENTS.md`：它的指令、結構與慣例優先於本技能。
-- 條件成立時讀 [references/REFERENCE.md](references/REFERENCE.md)。技能不需要參考檔時，刪掉這一行。
-- 要接上自動檢查時讀 [references/integration.md](references/integration.md)。技能沒有 `scripts/hook.py` 與 `host-hook.json` 時，刪掉這一行。
+- 條件成立時讀 [references/REFERENCE.md](references/REFERENCE.md)。不需要參考檔時刪掉這一行。
+- 要接上自動檢查時讀 [references/integration.md](references/integration.md)。沒有 `scripts/hook.py` 與 `host-hook.json` 時刪掉 `scripts/hook.py`、`host-hook.json` 與這一行。
 
 ## 步驟
 

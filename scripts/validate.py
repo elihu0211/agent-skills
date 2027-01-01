@@ -325,10 +325,52 @@ def check_repo_identity() -> None:
             errors.append(f"{rel(path)}: marketplace 名稱 {market!r} 應為 {MARKETPLACE_NAME!r}")
 
 
+def check_template() -> None:
+    """`template/` 是新技能與本地 hook 的起點；用與正式技能相同的規則驗證，避免範本腐爛。"""
+    tpl = ROOT / "template"
+    if not tpl.is_dir():
+        return
+    for path in skill_files(tpl):
+        if path.suffix == ".md":
+            text = path.read_text(encoding="utf-8", errors="replace")
+            for target in LINK.findall(FENCE.sub("", text)):
+                target_path = target.split("#", 1)[0]
+                if target_path and not (path.parent / target_path).exists():
+                    errors.append(f"{rel(path)}: 連結失效 {target}")
+    hook = tpl / "scripts" / "hook.py"
+    manifest_path = tpl / "host-hook.json"
+    if not hook.is_file():
+        return
+    check_hook_source(hook)
+    with tempfile.TemporaryDirectory() as tmp:
+        copy = Path(tmp) / "template"
+        shutil.copytree(tpl, copy, ignore=shutil.ignore_patterns(".*", "__pycache__"))
+        shutil.copy2(LIB / "hook_runtime.py", copy / "scripts" / "_hook_runtime.py")
+        shutil.copy2(LIB / "hook_runtime.toml", copy / "scripts" / "_hook_runtime.toml")
+        r = _run_help(copy / "scripts" / "hook.py", Path(tmp))
+    if r.returncode != 0:
+        tail = (r.stderr.strip().splitlines() or ["（沒有輸出）"])[-1]
+        errors.append(f"{rel(hook)}: 搭配 _hook_runtime.* 執行 --help 失敗（結束碼 {r.returncode}）：{tail}")
+        return
+    if "--adapter" not in r.stdout:
+        errors.append(f"{rel(hook)}: 缺少跨宿主 --adapter 參數（用 _hook_runtime.add_host_args）")
+        return
+    if manifest_path.is_file():
+        try:
+            data = json.loads(manifest_path.read_text(encoding="utf-8"))
+            hooks = [h for user in (False, True) for h in dispatcher.parse_manifest("template", data, user=user)]
+        except ValueError as e:
+            errors.append(f"{rel(manifest_path)}: {e}")
+            return
+        known = set(re.findall(r"--[a-z][a-z-]*", r.stdout))
+        for flag in sorted({a.split("=")[0] for h in hooks for a in h.args if a.startswith("--")} - known):
+            errors.append(f"{rel(manifest_path)}: scripts/hook.py 沒有 {flag} 這個參數")
+
+
 def check_min_python() -> None:
     """每支腳本與 pyproject.toml 的 requires-python 都等於 `scripts/_repo.py` 宣告的最低版本，CI 才測得到它。"""
     expected = f">={MIN_PYTHON}"
-    for path in (p for top in (LIB, ROOT / "scripts", SKILLS) for p in skill_files(top)):
+    for path in (p for top in (LIB, ROOT / "scripts", ROOT / "template", SKILLS) for p in skill_files(top)):
         if path.name == "pyproject.toml":
             declared = tomllib.loads(path.read_text(encoding="utf-8")).get("project", {})
         elif path.suffix == ".py" and (block := INLINE_METADATA.search(path.read_text(encoding="utf-8"))):
@@ -349,7 +391,7 @@ def check_subprocess_encoding() -> None:
 
     讀寫檔案的部分由 CI 的 ruff PLW1514 查。
     """
-    for path in sorted(p for top in ("lib", "scripts", "skills") for p in (ROOT / top).rglob("*.py")):
+    for path in sorted(p for top in ("lib", "scripts", "template", "skills") for p in (ROOT / top).rglob("*.py")):
         if any(part.startswith(".") or part == "node_modules" for part in path.relative_to(ROOT).parts):
             continue
         for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
@@ -379,6 +421,7 @@ def main() -> int:
     check_readme_catalog(names)
     check_repo_identity()
     check_min_python()
+    check_template()
     check_generated()
     for w in warnings:
         print(f"警告：{w}")
