@@ -2,9 +2,9 @@
 title: 訂單服務 API 參考
 subtitle: 串接步驟、端點、資料格式與錯誤處理
 type: reference
-version: "1.0.0"
-updated: "2026-01-01"
 status: active
+updated: "2027-01-01"
+version: "1.0.0"
 ---
 
 ```{=latex}
