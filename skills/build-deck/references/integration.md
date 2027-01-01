@@ -24,7 +24,7 @@
 
 檢查的時機宣告在 [`../host-hook.json`](../host-hook.json)，接線見 [SKILL.md](../SKILL.md)〈接上 hook〉。
 
-整次檢查的上限照 `host-hook.json` 宣告的時限，hook 提早幾秒收工、自己回報逾時，不會被砍掉；直接執行（pre-commit、命令列）時是 240 秒。`--timeout` 只能再縮短。
+整次檢查的上限照 `host-hook.json` 宣告的時限，hook 提早幾秒收工、自己回報逾時，不會被砍掉；直接執行（pre-commit、命令列）時是 600 秒。`--timeout` 只能再縮短。
 
 ## pre-commit 與 CI
 

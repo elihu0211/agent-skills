@@ -46,7 +46,7 @@ doc-lint:                         # 專案層的守門設定，全部可省略
   short-code: '\d{2}-(?:\d{2}|A\d)'   # 文件短代號，預設即此
 ```
 
-- Quarto 會把 `include-in-header` 的內容串在一起，`_metadata.yml` 寫的會接在專案的後面，不會取代它。把技能的兩個檔放在根 `_quarto.yml`，各庫只加自己需要的套件。
+- Quarto 會把 `include-in-header` 的內容串在一起，`_metadata.yml` 寫的會接在專案的後面，不會取代它。把技能的四個檔放在根 `_quarto.yml`，各庫只加自己需要的套件。
 - `_metadata.yml` 裡的相對路徑以那個目錄為基準解析。所以技能資產的路徑寫在根 `_quarto.yml`，各庫不再寫一次。
 - `pdf-engine: xelatex` 要明寫：Quarto 沒寫時用的不是 XeLaTeX，而品牌濾鏡、TikZ 樣式與 `glyph-coverage` 都照 XeLaTeX＋xeCJK 做。
 - 書目樣式 `assets/csl/` 逐位元取自 [citation-style-language/styles](https://github.com/citation-style-language/styles)（CC BY-SA 3.0），2026-12-22 核對與 master 相同。重查：`curl -fsSL https://raw.githubusercontent.com/citation-style-language/styles/master/apa.csl | cmp - <技能目錄>/assets/csl/apa.csl`（另一份換檔名）；要改樣式就複製到專案裡改，`csl` 指向自己的那份。
@@ -136,7 +136,7 @@ doc-lint:
    - 看 `.qmd`、`.md`、`.bib` 與 Quarto、文件庫、品牌的設定檔；改到 `.bib` 或專案設定時檢查整個專案的文件庫。
    - 只跑來源層；產物層留給 `post-render`。
    - 有檢查查到違規就擋下，即使另有檢查跑不起來；只有跑不起來而沒有違規時改為提醒。
-   - 整次檢查的上限照 `host-hook.json` 宣告的時限（直接執行時 60 秒），`--timeout SEC` 只能再縮短；文件庫大到編輯後查不完時，在派發器停用編輯後那一條，只留收尾。
+   - 整次檢查的上限照 `host-hook.json` 宣告的時限（直接執行時 600 秒），`--timeout SEC` 只能再縮短；文件庫大到編輯後查不完時，在派發器停用編輯後那一條，只留收尾。
 
 ## Windows 與換電腦
 
