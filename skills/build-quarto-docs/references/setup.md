@@ -92,12 +92,12 @@ doc-lint:
       head-rule: 0.4pt
       foot-rule: 0.4pt
       cover-rule: 2.4pt
-      cover-style: classic   # classic、lines、display
+      cover-style: classic   # classic、lines、display、spec
       emergencystretch: 3em
   ```
 
 - 濾鏡 `brand-latex.lua` 採兩階段執行：先由 `Meta` 輸出 `\bqdDoc*`／標籤／版面巨集，再由 `Code`／`Table` 處理長行內程式碼自動斷行與 Markdown 管線表表頭加粗。
-- 封面版型由 `doc-template.layout.cover-style` 選，空欄位不印：`classic`（預設，上下色線）、`lines`（上緣細線幾何，不填色）、`display`（超大標題與留白）。`lines` 與 `display` 不用任何色塊，不另印文件類別（標題已寫明；技術報告的類別與編號照印），版次資訊排成一行，狀態只在不是 `active` 時印出。這兩款的內文也一併改成全部靠左：不縮排首行、表格靠左不鋪底色、程式碼區塊不鋪底色、章節標題與頁首頁尾不畫線。
+- 封面版型由 `doc-template.layout.cover-style` 選，空欄位不印：`classic`（預設，上下色線）、`lines`（上緣細線幾何，不填色）、`display`（超大標題與留白）、`spec`（編輯式規格書：單條 `0.6pt` 頂線、光學中心標題、頁底水平多欄中繼資料）。`lines`、`display`、`spec` 都不用色塊，不另印文件類別（標題已寫明；技術報告的類別與編號照印），狀態只在不是 `active` 時印出，內文全部靠左：不縮排首行、表格靠左不鋪底色、程式碼區塊不鋪底色。`spec` 另外在章節標題下加 `0.4pt` 淡灰底線、頁首右端印版次（`v<version>`）、圖表標題靠左，並把 TikZ 節點改成白底細框的編輯式塗裝（不動座標與尺寸）。
 - 一般文件在開頭呼叫 `\makecover{標題}`（可選 `\makecover[tocdepth]{標題}`）；技術報告先呼叫 `\reportcover{編號}{英文題名}` 再接 `\makecover{標題}`，摘要後呼叫 `\makereportlists`。
 - 只有需要專案客製封面或額外套件時，才在 `doc-packages.tex` 之後掛專案自己的 `shared/preamble.tex`。標題字型用 `\sffamily`（對應品牌的 `headings`），不要另外宣告字型家族。
 

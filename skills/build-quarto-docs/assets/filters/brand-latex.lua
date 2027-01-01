@@ -248,7 +248,7 @@ local DEFAULT_LAYOUT = {
   ["cover-style"] = "classic",
 }
 
-local COVER_STYLES = { classic = true, lines = true, display = true }
+local COVER_STYLES = { classic = true, lines = true, display = true, spec = true }
 
 local function meta_text(meta, key)
   local val = meta and meta[key]
@@ -337,8 +337,8 @@ local function define_doc_meta(meta)
 
   local layout_map = merge_str_map(DEFAULT_LAYOUT, table_get(tpl, "layout"))
 
-  -- 現代版型的內文不縮排首行、以段距分段；doc-template.layout 自己寫了就照它的
-  if layout_map["cover-style"] == "lines" or layout_map["cover-style"] == "display" then
+  -- 現代版型（lines、display、spec）的內文不縮排首行、以段距分段；doc-template.layout 自己寫了就照它的
+  if layout_map["cover-style"] == "lines" or layout_map["cover-style"] == "display" or layout_map["cover-style"] == "spec" then
     local own = table_get(tpl, "layout")
     layout_map.parindent = table_get(own, "parindent") and layout_map.parindent or "0pt"
     layout_map.parskip = table_get(own, "parskip") and layout_map.parskip or "6pt"
@@ -416,7 +416,7 @@ local function define_doc_meta(meta)
 
   local style = layout_map["cover-style"]
   if not COVER_STYLES[style] then
-    quarto.log.warning("brand-latex：cover-style 只有 classic、lines、display，「" .. style .. "」改用 classic")
+    quarto.log.warning("brand-latex：cover-style 只有 classic、lines、display、spec，「" .. style .. "」改用 classic")
     style = "classic"
   end
   lines[#lines + 1] = string.format("\\def\\bqdCoverStyle{%s}", style)

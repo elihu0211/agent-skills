@@ -119,7 +119,23 @@
 % --- 寬表格容忍度 ---
 \setlength{\emergencystretch}{\bqdEmergencyStretch}
 
-% ---------- 現代版型（cover-style 為 lines、display）的內文：全部靠左、不用色塊與橫線 ----------
+% ---------- 規格書共用微元件（各版型皆可用；零色塊、無膠囊標籤）----------
+% 規則識別碼：等寬小字，方便掃讀與對照追溯表。
+\newcommand{\SpecRule}[1]{\texttt{\small #1}}
+% 編輯式重點提示框：只用上下 0.4pt 細線，不鋪底色、不加粗左條。
+\newenvironment{speccallout}[1][]{%
+  \par\addvspace{10pt}\noindent
+  {\color{bqdMuted!45}\hrule height 0.4pt}\vspace{6pt}%
+  \if\relax\detokenize{#1}\relax\else
+    {\noindent\sffamily\bfseries\small\color{bqdInk}#1\par}\vspace{3pt}%
+  \fi
+  \begingroup\small\setlength{\parindent}{0pt}\setlength{\parskip}{4pt}%
+}{%
+  \par\endgroup\vspace{6pt}%
+  {\color{bqdMuted!45}\hrule height 0.4pt}\par\addvspace{10pt}%
+}
+
+% ---------- 現代版型（cover-style 為 lines、display、spec）的內文 ----------
 \providecommand*{\bqdCoverStyle}{classic}
 \makeatletter
 \newcommand{\bqdModernBody}{%
@@ -146,6 +162,75 @@
   \let\bqdOrigToc\tableofcontents
   \renewcommand{\tableofcontents}{{\ifdefined\hypersetup\hypersetup{linkcolor=bqdInk}\fi\bqdOrigToc}}%
 }
+% spec 版型：瑞士網格編輯式規格書（左對齊、無色塊表頭、細線節界、頁首帶版次、編輯式 TikZ 塗裝）
+\newcommand{\bqdSpecTikzPaint}{%
+  \@ifundefinedcolor{cSlate}{}{%
+    \tikzset{
+      box/.append style={fill=white, draw=cSlate, line width=0.6pt, rounded corners=2pt},
+      box-system/.append style={fill=white, draw=cBlue, line width=0.65pt},
+      box-auth/.append style={fill=white, draw=cIndigo, line width=0.65pt},
+      box-internal/.append style={fill=white, draw=cGreen, line width=0.65pt},
+      box-external/.append style={fill=white, draw=cAmber, line width=0.65pt},
+      box-warn/.append style={fill=white, draw=cRose, line width=0.65pt},
+      decision/.append style={fill=white, draw=cSlate, line width=0.6pt},
+      db-node/.append style={fill=white, draw=cSlate, line width=0.6pt},
+      cloud-node/.append style={fill=white, draw=cSlate, line width=0.6pt},
+      terminal/.append style={fill=cSlateLite!45, draw=cInk, line width=0.6pt, rounded corners=8pt},
+      group/.append style={fill=cSlateLite!28, fill opacity=0.6, draw=cSlate!60, densely dashed, line width=0.45pt, rounded corners=2pt},
+      diagram/region/.append style={fill=cSlateLite!24, fill opacity=0.55, draw=cSlate!55, densely dashed, line width=0.45pt, rounded corners=2pt},
+      diagram/region-system/.append style={draw=cBlue!60, fill=cBlueLite!22},
+      diagram/region-auth/.append style={draw=cIndigo!60, fill=cIndigoLite!22},
+      diagram/region-internal/.append style={draw=cGreen!60, fill=cGreenLite!22},
+      diagram/region-external/.append style={draw=cAmber!60, fill=cAmberLite!22},
+      diagram/region-warn/.append style={draw=cRose!60, fill=cRoseLite!22},
+      actor/.append style={fill=white, draw=cInk, line width=0.6pt, rounded corners=2pt},
+      notebox/.append style={fill=white, draw=cSlate!70, line width=0.4pt},
+      failbox/.append style={fill=cRoseLite!20, draw=cRose!70, line width=0.45pt},
+      runbook-step/.append style={fill=white, draw=cSlate, line width=0.6pt, rounded corners=2pt},
+    }%
+  }%
+}
+\newcommand{\bqdSpecBody}{%
+  \setlength{\parindent}{\bqdParIndent}%
+  \setlength{\parskip}{\bqdParSkip}%
+  % 表格靠左、純三線表、無表頭色塊、充裕垂直呼吸感
+  \setlength{\LTleft}{0pt}\setlength{\LTright}{\fill}%
+  \let\toprule\bqdTopRule \let\bottomrule\bqdBottomRule
+  \setlength{\aboverulesep}{0.45ex}\setlength{\belowrulesep}{0.65ex}%
+  % 圖表標題靠左、標籤加粗、說明次要灰
+  \captionsetup{justification=raggedright,singlelinecheck=false,font={small,sf},labelfont={bf,color=bqdInk},textfont={color=bqdMuted},skip=6pt}%
+  % 章節標題：明確字級階層＋極細 0.4pt 底線（不搶戲但便於長規格書掃讀）
+  \setkomafont{section}{\sffamily\bfseries\fontsize{15.5pt}{21pt}\selectfont\color{bqdInk}}%
+  \setkomafont{subsection}{\sffamily\bfseries\fontsize{12.5pt}{17pt}\selectfont\color{bqdInk}}%
+  \setkomafont{subsubsection}{\sffamily\bfseries\fontsize{11.5pt}{16pt}\selectfont\color{bqdInk}}%
+  \renewcommand{\sectionlinesformat}[4]{%
+    \@hangfrom{\hskip ##2##3}{##4}%
+    \Ifstr{##1}{section}{\par\nobreak\vspace{3pt}{\color{bqdMuted!38}\hrule height 0.4pt}\vspace{2pt}}{}%
+  }%
+  % 頁首頁尾：極細 0.4pt 灰線；頁首右端帶版次，利於審閱與印出版本追溯
+  \KOMAoptions{headsepline=0.4pt,footsepline=0.4pt,plainfootsepline=true}%
+  \setkomafont{headsepline}{\color{bqdMuted!35}}%
+  \setkomafont{footsepline}{\color{bqdMuted!35}}%
+  \clearpairofpagestyles
+  \ihead{\small\color{bqdMuted}\ifx\bqdDocOrg\empty\bqdDocTitle\else\bqdDocOrg\fi}%
+  \ohead{\small\color{bqdMuted}\ifx\bqdDocVersion\empty\else v\bqdDocVersion\fi}%
+  \ifoot*{\small\color{bqdMuted}\ifx\bqdDocOrg\empty\else\bqdDocTitle\fi}%
+  \ofoot*{\small\color{bqdMuted}\bqdFormatPage}%
+  % 防止孤懸與表格斷開；目錄連結用內文深色
+  \AddToHook{env/longtable/before}{\Needspace{8\baselineskip}}%
+  \AddToHook{cmd/section/before}{\Needspace{10\baselineskip}}%
+  % 程式碼區塊：去底色，改以極淡上下間距留白區隔
+  \ifdefined\Shaded\renewenvironment{Shaded}{\par\addvspace{6pt}}{\par\addvspace{6pt}}\fi
+  % TikZ 編輯式塗裝（只改色彩與填底，不改幾何尺寸與定位）
+  \bqdSpecTikzPaint
+  % 連結低調克制；目錄統一內文深色
+  \ifdefined\hypersetup\hypersetup{linkcolor=bqdInk,urlcolor=bqdAccent,citecolor=bqdInk}\fi
+  \let\bqdOrigToc\tableofcontents
+  \renewcommand{\tableofcontents}{{\ifdefined\hypersetup\hypersetup{linkcolor=bqdInk}\fi\bqdOrigToc}}%
+}
 \AddToHook{begindocument/end}{%
-  \ifnum\strcmp{\bqdCoverStyle}{classic}=0 \else\expandafter\bqdModernBody\fi}
+  \ifnum\strcmp{\bqdCoverStyle}{classic}=0 \else
+    \ifnum\strcmp{\bqdCoverStyle}{spec}=0 \expandafter\bqdSpecBody
+    \else\expandafter\bqdModernBody\fi
+  \fi}
 \makeatother

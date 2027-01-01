@@ -153,17 +153,67 @@ EOF
   grep -q 'def\\bqdTocContents{內容目錄}' "$proj/docs/full.tex" || { echo "FAIL: doc-template.labels.toc.contents 覆寫未生效" >&2; exit 1; }
   grep -q 'def\\bqdPagePrefix{P.}' "$proj/docs/full.tex" || { echo "FAIL: doc-template.labels.page.prefix 覆寫未生效" >&2; exit 1; }
   grep -q 'allowbreak{}' "$proj/docs/full.tex" || { echo "FAIL: doc-template.inline-code.min-length 覆寫未生效" >&2; exit 1; }
-  # 現代封面的兩個版型都要編得過
-  for style in lines display; do
+  # 現代與規格書封面的三個版型都要編得過
+  for style in lines display spec; do
     sed "s/^  org: \"Central Org\"/&\\
   layout: { cover-style: $style }/" "$proj/docs/full.qmd" > "$proj/docs/cover.qmd"
     (cd "$proj" && quarto render docs/cover.qmd --quiet) || { echo "FAIL: 封面版型 $style 編不過" >&2; exit 1; }
     grep -q "def\\\\bqdCoverStyle{$style}" "$proj/docs/cover.tex" || { echo "FAIL: cover-style $style 未生效" >&2; exit 1; }
   done
+  # 規格書微元件（\SpecRule、speccallout）與編輯式 TikZ 塗裝也要編得過
+  cat > "$proj/docs/spec-full.qmd" <<'EOF'
+---
+title: 規格書版型測試
+subtitle: "雙模規格引擎驗證"
+type: business
+version: "2027.01"
+updated: "2027-01-01"
+status: draft
+doc-template:
+  org: "Spec Org"
+  layout:
+    cover-style: spec
+format:
+  pdf:
+    documentclass: scrartcl
+    classoption: [pagesize]
+    papersize: a4
+    include-in-header:
+      - file: ../.agents/skills/build-quarto-docs/assets/latex/tikz-styles.tex
+      - file: ../.agents/skills/build-quarto-docs/assets/latex/tikz-layout.tex
+      - file: ../.agents/skills/build-quarto-docs/assets/latex/doc-preamble.tex
+      - file: ../.agents/skills/build-quarto-docs/assets/latex/doc-packages.tex
+---
+
+```{=latex}
+\makecover[1]{規格書版型測試}
+```
+
+## 範圍與領域邊界
+
+規則 \SpecRule{EX-001} 驗證編輯式規格書版型。
+
+```{=latex}
+\begin{speccallout}[不變式]
+未通過前置檢查不得輸出。
+\end{speccallout}
+\begin{tikzpicture}[diagram/layout]
+\node[box-system] (a) {核心};
+\node[box-external, right=of a] (b) {外部};
+\draw[flow] (a) -- (b);
+\DiagramFit{r}{diagram/region-system}{(a)}
+\end{tikzpicture}
+```
+EOF
+  (cd "$proj" && quarto render docs/spec-full.qmd --quiet) || { echo "FAIL: spec 版型含 TikZ 與 speccallout 編不過" >&2; exit 1; }
+  grep -q 'bqdSpecBody' "$proj/docs/spec-full.tex" || { echo "FAIL: spec 版型未載入 bqdSpecBody" >&2; exit 1; }
+  rm "$proj/docs/spec-full.qmd" "$proj/docs/spec-full.tex"
   # 寫作模板要能直接編過
-  { sed -n '1p' "$SKILL/assets/templates/reference.qmd"; sed -n '/^format:/,/^---$/p' "$proj/docs/full.qmd" | sed '$d'
-    sed '1d' "$SKILL/assets/templates/reference.qmd"; } > "$proj/docs/tpl.qmd"
-  (cd "$proj" && quarto render docs/tpl.qmd --quiet) || { echo "FAIL: 寫作模板編不過" >&2; exit 1; }
+  for tplname in reference business-spec architecture-spec; do
+    { sed -n '1p' "$SKILL/assets/templates/$tplname.qmd"; sed -n '/^format:/,/^---$/p' "$proj/docs/full.qmd" | sed '$d'
+      sed '1d' "$SKILL/assets/templates/$tplname.qmd"; } > "$proj/docs/tpl.qmd"
+    (cd "$proj" && quarto render docs/tpl.qmd --quiet) || { echo "FAIL: 寫作模板 $tplname 編不過" >&2; exit 1; }
+  done
   rm "$proj/docs/full.qmd" "$proj/docs/full.tex" "$proj/docs/cover.qmd" "$proj/docs/cover.tex" "$proj/docs/tpl.qmd" "$proj/docs/tpl.tex"
   # 沒有中文字型（不載 xeCJK）的文件也要編得過：節點的中文字距設定只在有 xeCJK 時生效
   printf -- '---\ntitle: Latin\nformat:\n  pdf:\n    CJKmainfont: ""\n    CJKsansfont: ""\n    CJKmonofont: ""\n---\n\n```{=latex}\n\\begin{tikzpicture}[diagram/layout]\\node[box-system] {System};\\end{tikzpicture}\n```\n' > "$proj/docs/latin.qmd"
