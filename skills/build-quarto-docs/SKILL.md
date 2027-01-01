@@ -1,11 +1,9 @@
 ---
 name: build-quarto-docs
-description: "Quarto＋XeLaTeX 報告、論文與專論文件庫的共用引擎：品牌濾鏡讓 PDF 與 TikZ 的字型、色碼讀 _brand.yml，\
-  doclint 守來源層與 PDF 產物層，另附書目樣式與跨平台環境檢查。\
-  用於新建或整併 Quarto 文件庫，讓 PDF 字型與色碼改讀品牌，\
-  修正 doclint 或 push 前文件守門回報的死連結、章節跳號、書目沒有的引用鍵、表格欄被壓扁，\
-  修正 PDF 上原樣印出的 Markdown 記號、演算法多出的空行號、中文字之間多出的空白，\
-  修正 PDF 缺字（外文字母不見、重音錯位、上標印成空白），在 Windows 或新電腦確認編得出文件，或把專案自己的文件檢查接到同一套介面時。"
+description: "Quarto＋XeLaTeX 文件庫引擎：品牌濾鏡讀 _brand.yml，doclint 守來源與 PDF，doctor.py 檢查環境與字型。\
+  用於換電腦或 Windows 遇到論文／報告 PDF 編不出來、找不到字型或缺字（外文、重音、上標），\
+  修正 doclint 或 push 前文件守門回報的死連結、章節跳號、書目引用、表格欄壓扁、原樣印出的 Markdown、演算法空行號與中文多餘空白，\
+  新建或整併 Quarto 文件庫，或把專案自己的文件檢查接到同一介面時。"
 license: MIT
 compatibility: 需要 uv（pyyaml、fonttools 由腳本的 PEP 723 宣告安裝）；編譯需要 Quarto 1.7 以上（品牌濾鏡用到 1.7 起的 quarto.brand 介面）與 XeLaTeX（TinyTeX、TeX Live 或 MiKTeX）；`--stage pdf` 需要 poppler 的 pdftotext（doctor 視其為選用，缺時來源層仍可過）。macOS、Windows、Linux 皆可。
 metadata:
