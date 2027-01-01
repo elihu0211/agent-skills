@@ -9,7 +9,7 @@ metadata:
 
 # Obsidian Canvas 版面守門
 
-`scripts/check.py` 依照 JSON Canvas 1.0 規格與 Obsidian 實際渲染幾何，量測每個節點**包含外部浮動標題的真實外框**、群組包覆留白、三次貝茲連線軌跡與中點標籤膠囊，抓出單靠「節點矩形不重疊」漏掉的壓疊並以非零結束碼擋下。
+`scripts/check.py` 依照 JSON Canvas 1.0 規格與 Obsidian 實際渲染幾何檢查畫布。它量測每個節點**包含外部浮動標題的真實外框**、群組包覆留白、三次貝茲連線軌跡與中點標籤膠囊，抓出單靠「節點矩形不重疊」漏掉的壓疊，並以非零結束碼擋下。
 
 ## 先讀
 
@@ -21,7 +21,7 @@ metadata:
 
 1. **先規劃群組拓樸與走向，再程式化產生 `.canvas`**：照下一節〈怎麼畫才不會壓疊〉配好欄位、走廊與錨點；一律透過 JSON 序列化器寫檔，不手拼含 `\n` 與跳脫引號的字串。完成：初步產出 `.canvas`。
 2. **執行幾何守門檢查**：`uv run <技能目錄>/scripts/check.py <檔案或目錄>`（只測純幾何可加 `--no-file-check`）。結束碼：`0` 通過、`1` 有結構或壓疊問題、`2` 路徑或參數錯誤；其他旗標見 `--help`。完成：結束碼 `0`。
-3. **逐條改版面，不放寬門檻**：依 [references/rules.md](references/rules.md) 拉開間距、調整 `fromSide`/`toSide` 走群組走廊或收斂成群組連線，用預設門檻重跑到結束碼 `0`，不把 `--min-gap` 或標題高度調成 `0`；另有「提示」時，大畫布在全覽會更擠，能調就一起調。完成：結束碼 `0`。
+3. **逐條改版面，不放寬門檻**：依 [references/rules.md](references/rules.md) 拉開間距，調整 `fromSide`/`toSide` 走群組走廊或改連群組邊界。以預設門檻重跑到結束碼 `0`，不把 `--min-gap` 或標題高度調成 `0`；另有「提示」時，大畫布全覽會更擠，能調就一起調。完成：結束碼 `0`。
 4. **選用實機縮放目視**：若本機開著 Obsidian 且裝有 `obsidian` CLI，把畫布縮放到全覽（`zoomToFit()`）並以 `dev:screenshot` 截圖，檢查閱讀動線與標籤擁擠度。完成：目視確認無壓疊。
 5. **接上守門**（每個知識庫一次）：照 [references/integration.md](references/integration.md) 接入編輯器 hook 與 `pre-commit`。
 

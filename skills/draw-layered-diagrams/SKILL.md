@@ -12,7 +12,7 @@ metadata:
 
 # 畫分層架構圖
 
-一張分層圖寫成一份 YAML 規格，由 `scripts/draw.py` 畫成固定風格的 PNG：尺寸與字級取自 [assets/design.yml](assets/design.yml)，顏色與字型讀專案的 `_brand.yml`，任何主題畫出來都像同一系列，也和同專案的文件、簡報同色同字。規格是圖的唯一來源，PNG 隨時由它重建。
+一張分層圖寫成一份 YAML 規格，由 `scripts/draw.py` 畫成固定風格的 PNG。尺寸與字級取自 [assets/design.yml](assets/design.yml)，顏色與字型讀專案的 `_brand.yml`；任何主題畫出來都像同一系列，也和同專案的文件、簡報一致。規格是圖的唯一來源，PNG 隨時由它重建。
 
 ## 先讀
 

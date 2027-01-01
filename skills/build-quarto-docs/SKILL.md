@@ -20,7 +20,7 @@ metadata:
 
 ## 流程
 
-1. **接線**（一次）：用 skills CLI 裝進專案。在根 `_quarto.yml` 加品牌濾鏡（`filters`）、TikZ 樣式與佈局、通用版面與套件（`include-in-header`：`tikz-styles.tex` → `tikz-layout.tex` → `doc-preamble.tex` → `doc-packages.tex`）、書目樣式（`csl`）與原生 `project.post-render`；在品牌檔寫色票與 `typography`；各文件庫在 `_metadata.yml` 宣告 `doc-lint`。單層專案接線、Git hook 與編輯器 hook 見 [references/setup.md](references/setup.md)。
+1. **接線**（一次）：用 skills CLI 裝進專案。在根 `_quarto.yml` 補齊 `filters` 品牌濾鏡、`include-in-header` 四檔（依序為 `tikz-styles.tex` → `tikz-layout.tex` → `doc-preamble.tex` → `doc-packages.tex`）、`csl` 書目樣式與 `project.post-render`。品牌檔寫色票與 `typography`，各文件庫在 `_metadata.yml` 宣告 `doc-lint`。單層專案、Git hook 與編輯器 hook 接法見 [references/setup.md](references/setup.md)。
 2. **換電腦先檢查環境**：`uv run <技能目錄>/scripts/doctor.py`。它從目前目錄往上找專案，逐項回報 Quarto、XeLaTeX、pdftotext 與品牌字型（含中文字型的 Bold 字重）裝了沒，缺的照它列的指令裝。缺必要項結束碼 1；找不到專案或品牌檔讀不懂結束碼 2；加 `--json` 給程式讀。
    寫 API 參考、業務規格或架構規格從 [references/writing-template.md](references/writing-template.md) 的模板起手。
 3. **寫文件時守來源層**：`uv run <技能目錄>/scripts/doclint.py [路徑…]`（或接跨宿主 `scripts/hook.py`）。給檔案或目錄都行，它會找到所屬的文件庫再整庫檢查。push 前跑一次；可掛在 [pre-commit 框架](https://pre-commit.com) 的 `stages: [pre-push]`，或 `.githooks/pre-push`（見 [setup.md](references/setup.md)）。
@@ -29,7 +29,7 @@ metadata:
 
 ## 規則
 
-- **品牌是唯一來源**：字型名稱與色碼只寫在品牌檔，`_quarto.yml`、`_metadata.yml` 與文件都不寫（`brand-source` 檢查守）。濾鏡會把每個色票寫成 LaTeX 的 `brand-<名稱>`，把 `base`、`headings`、`monospace` 的字型組依位置（英數, 中文）填進正文、標題（sans）與等寬字型欄位，並把中文粗體指名為「<家族> Bold」。XeLaTeX 沒有逐字後備，品牌字型沒有的字元會印成方框、消失或重音跑位（`glyph-coverage` 檢查照 xeCJK 的分類逐字比對）。
+- **品牌是唯一來源**：字型名稱與色碼只寫在品牌檔，`_quarto.yml`、`_metadata.yml` 與文件都不寫，由 `brand-source` 檢查守。濾鏡把每個色票寫成 LaTeX 的 `brand-<名稱>`，依「英數, 中文」位置把 `base`、`headings`、`monospace` 填進正文、無襯線標題與等寬字型欄位，並將中文粗體指名為「<家族> Bold」。XeLaTeX 沒有逐字後備，缺字會印成方框、消失或重音跑位；`glyph-coverage` 會照 xeCJK 分類逐字比對。
 - **TikZ 用語意色與相對定位**：節點與連線只用 `tikz-styles.tex` 的樣式與 `cBlue`、`cGreen` 這類語意色，每張圖掛 `diagram/layout`，外框用 `\DiagramFit`，不寫數值絕對座標。圖裡的元件互壓由技能 `draw-tikz-diagrams` 量測後擋下。品牌與 TikZ 的對應見 [references/brand.md](references/brand.md)。
 - **書目寫在書目檔**：`bibliography` 寫在設定裡（Quarto 把專案、各層與文件的書目串在一起），正文以 `[@key]` 引用，不手寫「（作者, 年）」。raw LaTeX 區塊裡的 `[@key]` 不會被處理。
 - **範圍由庫自己宣告**：新增文件庫只要放一份帶 `doc-lint` 的 `_metadata.yml`，不必改 hook 或清單。沒宣告的目錄層設定（如共用作者）不算文件庫。
