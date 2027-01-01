@@ -131,7 +131,7 @@
 
 \newcommand{\bqdCoverRow}[2]{\if\relax\detokenize\expandafter{#2}\relax\else #1 & #2 \\\fi}
 
-% ---------- 現代封面（doc-template.layout.cover-style：lines、display；預設 classic）----------
+% ---------- 現代封面（doc-template.layout.cover-style：lines、display、spec；預設 classic）----------
 % 不用色塊，只靠細線與字級；只用品牌主色、深色與次要灰；資訊由上往下排、每項只出現一次，空欄位不佔位。
 \usepackage{tikz}
 \usetikzlibrary{calc}
@@ -207,11 +207,49 @@
     at ($(current page.north west)+(\bqdCoverLeft,-0.27\paperheight)$)
     {\bqdCoverHeading{bqdAccent}{bqdInk}{bqdMuted}{#1}};}
 
+% spec：編輯式規格書封面（瑞士網格 × 公文可讀性）
+% 單條 0.5pt 頂線、零色塊、零重複資訊、光學中心標題、頁底水平多欄中繼資料。
+\newcommand{\bqdSpecMetaCell}[2]{%
+  \if\relax\detokenize\expandafter{#2}\relax\else
+    \begin{minipage}[t]{0.23\textwidth}
+      \raggedright\sffamily
+      {\fontsize{8.5pt}{12pt}\selectfont\color{bqdMuted}#1\par}
+      \vspace{3pt}
+      {\fontsize{10.5pt}{15pt}\selectfont\color{bqdInk}#2\par}
+    \end{minipage}\hskip 0.02\textwidth\relax
+  \fi}
+\newcommand{\bqdCoverSpecFooter}{%
+  \node[anchor=south west, inner sep=0pt, text width=\textwidth]
+    at ($(current page.south west)+(\bqdCoverLeft,\bqdCoverLeft)$)
+    {{\color{bqdMuted!45}\rule{\textwidth}{0.5pt}\par}\vspace{10pt}%
+     \noindent
+     \bqdSpecMetaCell{\bqdCoverAuthor}{\bqdDocAuthor}%
+     \bqdSpecMetaCell{\bqdCoverVersion}{\bqdDocVersion}%
+     \bqdSpecMetaCell{\bqdCoverUpdated}{\bqdDocUpdated}%
+     \bqdSpecMetaCell{\bqdCoverStatus}{\bqdDocStatusNotable}\par};}
+\newcommand{\bqdCoverSpec}[1]{%
+  \renewcommand*{\bqdCoverTitleSize}{\fontsize{32pt}{44pt}}%
+  \node[anchor=north west, inner sep=0pt, text width=\textwidth]
+    at ($(current page.north west)+(\bqdCoverLeft,-\bqdCoverLeft)$)
+    {{\color{bqdAccent}\rule{\textwidth}{0.6pt}\par}\vspace{10pt}%
+     \raggedright\sffamily\fontsize{11pt}{16pt}\selectfont\color{bqdMuted}%
+     \ifx\bqdDocOrg\empty\else\bqdDocOrg\fi\par};
+  \node[anchor=north west, inner sep=0pt, text width=\textwidth]
+    at ($(current page.north west)+(\bqdCoverLeft,-0.28\paperheight)$)
+    {\bqdCoverHeading{bqdAccent}{bqdInk}{bqdMuted}{#1}};}
+
 \newcommand{\bqdCoverModern}[2]{% {版型巨集}{標題}
   \setlength{\bqdCoverLeft}{\dimexpr 1in+\hoffset+\oddsidemargin\relax}%
   \begin{tikzpicture}[remember picture, overlay]
     #1{#2}
     \bqdCoverFooter
+  \end{tikzpicture}\null}
+
+\newcommand{\bqdCoverSpecPage}[1]{%
+  \setlength{\bqdCoverLeft}{\dimexpr 1in+\hoffset+\oddsidemargin\relax}%
+  \begin{tikzpicture}[remember picture, overlay]
+    \bqdCoverSpec{#1}
+    \bqdCoverSpecFooter
   \end{tikzpicture}\null}
 
 \newcommand{\bqdCoverClassic}[1]{%
@@ -256,7 +294,8 @@
     \setlength{\parindent}{0pt}%
     \ifnum\strcmp{\bqdCoverStyle}{lines}=0 \bqdCoverModern{\bqdCoverLines}{#2}%
     \else\ifnum\strcmp{\bqdCoverStyle}{display}=0 \bqdCoverModern{\bqdCoverDisplay}{#2}%
-    \else\bqdCoverClassic{#2}\fi\fi
+    \else\ifnum\strcmp{\bqdCoverStyle}{spec}=0 \bqdCoverSpecPage{#2}%
+    \else\bqdCoverClassic{#2}\fi\fi\fi
   \end{titlepage}%
   \pagestyle{plain}%
   \ifx\bqdReportNo\empty%

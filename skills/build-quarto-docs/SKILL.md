@@ -22,7 +22,7 @@ metadata:
 
 1. **接線**（一次）：用 skills CLI 裝進專案。在根 `_quarto.yml` 加品牌濾鏡（`filters`）、TikZ 樣式與佈局、通用版面與套件（`include-in-header`：`tikz-styles.tex` → `tikz-layout.tex` → `doc-preamble.tex` → `doc-packages.tex`）、書目樣式（`csl`）與原生 `project.post-render`；在品牌檔寫色票與 `typography`；各文件庫在 `_metadata.yml` 宣告 `doc-lint`。單層專案接線、Git hook 與編輯器 hook 見 [references/setup.md](references/setup.md)。
 2. **換電腦先檢查環境**：`uv run <技能目錄>/scripts/doctor.py`。它從目前目錄往上找專案，逐項回報 Quarto、XeLaTeX、pdftotext 與品牌字型（含中文字型的 Bold 字重）裝了沒，缺的照它列的指令裝。缺必要項結束碼 1；找不到專案或品牌檔讀不懂結束碼 2；加 `--json` 給程式讀。
-   寫 API 參考文件從 [references/writing-template.md](references/writing-template.md) 的模板起手。
+   寫 API 參考、業務規格或架構規格從 [references/writing-template.md](references/writing-template.md) 的模板起手。
 3. **寫文件時守來源層**：`uv run <技能目錄>/scripts/doclint.py [路徑…]`（或接跨宿主 `scripts/hook.py`）。給檔案或目錄都行，它會找到所屬的文件庫再整庫檢查。push 前跑一次；可掛在 [pre-commit 框架](https://pre-commit.com) 的 `stages: [pre-push]`，或 `.githooks/pre-push`（見 [setup.md](references/setup.md)）。
 4. **編完守產物層**：`quarto render` 之後跑 `doclint.py --stage pdf`。它從 PDF 讀出被壓扁的表格欄、印到紙外的內容與和導入段落分頁的浮動體；接在 `post-render` 的執行細節與略過規則見 [references/checks.md](references/checks.md)。
 5. **照提示修**：每支檢查違規時會附修法。改內容，不改門檻；確定不適用的檢查，在該庫的 `doc-lint.skip` 寫明，理由寫在同一行註解。各檢查守什麼與設定鍵見 [checks.md](references/checks.md)。
