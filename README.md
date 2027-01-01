@@ -2,7 +2,68 @@
 
 與廠商無關的 [Agent Skills](https://agentskills.io/specification) 集合。
 
-## 技能
+## 架構
+
+共用模組與宿主清單只在 `lib/` 維護，經 `scripts/sync.py` 單向同步至各技能副本與 marketplace 索引；消費端以專案或全域層安裝後，所有編輯與收尾檢查統一由 `dispatch-skill-hooks` 依 `host-hook.json` 分派。
+
+```mermaid
+flowchart TB
+    subgraph Source["單一來源"]
+        direction LR
+        Lib["lib/ 共用模組與宿主清單"] ~~~ SkillDef["skills/*/SKILL.md 與腳本"] ~~~ HookSpec["host-hook.json 掛鉤宣告"]
+    end
+
+    subgraph Sync["同步與驗證"]
+        direction LR
+        SyncPy["scripts/sync.py 同步副本"] ~~~ ValidatePy["scripts/validate.py 規格守門"] ~~~ EvalsPy["scripts/run_evals.py 觸發實測"]
+    end
+
+    subgraph Dist["安裝與派發"]
+        direction LR
+        Market["marketplace.json"] ~~~ SkillsDir[".agents/skills/ 安裝層"] ~~~ Dispatcher["dispatch-skill-hooks 派發器"]
+    end
+
+    subgraph Host["宿主與自動化"]
+        direction LR
+        Agents["Claude / Grok / Gemini / Antigravity"] ~~~ Checks["pre-commit / CI --check"]
+    end
+
+    Source --> Sync
+    Sync --> Dist
+    Dist --> Host
+
+    style Source fill:transparent,stroke:#2563EB,stroke-width:1.5px
+    style Sync fill:transparent,stroke:#D97706,stroke-width:1.5px
+    style Dist fill:transparent,stroke:#7C3AED,stroke-width:1.5px
+    style Host fill:transparent,stroke:#059669,stroke-width:1.5px
+```
+
+```mermaid
+flowchart LR
+    Event["宿主事件"] --> Entry["dispatch-skill-hooks"]
+    Entry --> Config[".agents/dispatch-hooks.json"]
+    Entry --> Parallel["平行執行適用的 hook.py"]
+    Parallel --> Result["合併結果與回報"]
+
+    style Event fill:transparent,stroke:#D97706,stroke-width:1.5px
+    style Entry fill:transparent,stroke:#2563EB,stroke-width:1.5px
+    style Parallel fill:transparent,stroke:#7C3AED,stroke-width:1.5px
+    style Result fill:transparent,stroke:#059669,stroke-width:1.5px
+```
+
+## 技能分群
+
+| 領域 | 包含技能 | 核心分工 |
+|------|----------|----------|
+| 掛鉤、脈絡與 Git 協作（4） | `dispatch-skill-hooks`、`maintain-agent-context`、`open-pull-request`、`clean-merged-branches` | 單一掛鉤派發、指示檔與技能同步、PR 流程、安全清理分支與 worktree |
+| 文件、報告與中文潤稿（5） | `build-quarto-docs`、`structure-docs`、`name-files`、`write-professional-report`、`refine-chinese-prose` | Quarto＋XeLaTeX 編譯與守門、Diátaxis 結構、可攜命名、報告寫作方法、中文論述精簡 |
+| 簡報、時程與視覺設計（3） | `build-deck`、`build-project-schedule`、`design-editorial-visuals` | 宣告式 YAML 簡報與時程引擎、編輯式排版與去 AI 味原則 |
+| 圖表繪製與版面檢查（3） | `draw-layered-diagrams`、`draw-mermaid-diagrams`、`draw-tikz-diagrams` | 分層架構 PNG、深淺色 Mermaid 與離線 lint、TikZ PDF 幾何壓疊守門 |
+| Obsidian 知識庫（3） | `audit-obsidian-vault`、`build-obsidian-book`、`guard-obsidian-canvas` | 唯讀健康稽核、專書範本與骨架、Canvas 幾何壓疊守門 |
+
+## 技能總覽
+
+以下清單依技能名稱字母排序，與 [`scripts/validate.py`](scripts/validate.py) 校驗保持一致：
 
 | 技能 | 用途 |
 |------|------|
