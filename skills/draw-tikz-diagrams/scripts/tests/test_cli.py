@@ -120,3 +120,12 @@ def test_bare_tikzpicture_in_qmd_warns(capsys, tmp_path):
     src.write_text(text, encoding="utf-8")
     rc, report = run_json(capsys, src, "--static-only")
     assert rc == 0 and report["figures"] == 0 and len(report["warnings"]) == 1
+
+
+def test_unfilled_figure_template_is_not_compiled(capsys, tmp_path):
+    """帶 <<key>> 的 .tex 是由程式填值的圖範本，填值後的圖在產出的文件裡檢查；靜態規則照跑。"""
+    src = tmp_path / "template.tex"
+    src.write_text("\\begin{tikzpicture}\n\\node (a) {<<n_days>> 天};\n\\end{tikzpicture}\n", encoding="utf-8")
+    rc, report = run_json(capsys, src, "--engine", "no-such-engine", "--no-cache")
+    assert rc == 0 and report["compiled"] == 0, report
+    assert any("圖範本" in w for w in report["warnings"])

@@ -40,5 +40,5 @@ metadata:
 
 - **修圖，不放寬容差**：守門擋下就改圖。容差與依據在 [assets/tolerances.yml](assets/tolerances.yml)；專案可用 `.tikz-guard.yml` 覆寫（如 `max-width`），但那是使用者對全部圖的要求，不為了讓一張圖過關而改。
 - **放行要寫在圖上**：只有刻意的疊放才在 `\begin{tikzpicture}` 上方或圖裡加 `% tikz-guard: allow <規則>  % <原因>`（只放行該圖該規則，格式見 [references/rules.md](references/rules.md)）。
-- **圖要能單獨編譯**：守門把每張圖抽出來單獨編，圖依賴的樣式、顏色與巨集都要在前置檔裡；回報 `compile` 而文件本身編得過，就是這個原因。
+- **圖要能單獨編譯**：守門把每張圖抽出來單獨編，圖依賴的樣式、顏色與巨集都要在前置檔裡；回報 `compile` 而文件本身編得過，就是這個原因。帶 `<<佔位符>>` 的 `.tex` 視為由程式填值的圖範本，只跑靜態規則。
 - 驗證本技能的腳本：`bash scripts/test.sh`。
