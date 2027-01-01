@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -42,6 +43,9 @@ from tikz_guard.scene import classify
 from tikz_guard.settings import PROJECT_FILE, Length, tolerances
 from tikz_guard.source import Figure, find_sources, scan_file
 from tikz_guard.toolchain import EnvError
+
+#: 由程式填值的圖範本寫的佔位符；`<<->>` 這類箭頭寫法不算
+PLACEHOLDER = re.compile(r"<<[A-Za-z_]\w*>>")
 
 
 def length(text: str) -> Length:
@@ -69,6 +73,9 @@ def measure(sources: list[Path], args) -> tuple[list[Figure], dict, list[str], i
         warnings += notes
         figures += found
         if not found or args.static_only:
+            continue
+        if src.suffix == ".tex" and PLACEHOLDER.search(src.read_text(encoding="utf-8", errors="replace")):
+            warnings.append(f"{src}：圖範本帶未填的 <<佔位符>>，只跑靜態規則；填值後的圖在產出的文件裡檢查")
             continue
         if args.from_pdf:
             if not args.from_pdf.is_file():
