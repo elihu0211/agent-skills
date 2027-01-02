@@ -50,6 +50,7 @@ metadata:
 
 - PR 內文用檔案（`--body-file`）或加引號的 heredoc（`<<'EOF'`）；未加引號時，反引號與 `$` 會被 shell 展開。
 - hook 擋下時照訊息改做法；不替使用者開放行設定，也不換寫法繞過。
+- PR 合併後要安全清理已合併的本機分支與 worktree，交給 `clean-merged-branches`。
 
 ## 驗證腳本
 

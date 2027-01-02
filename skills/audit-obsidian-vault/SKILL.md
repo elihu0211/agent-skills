@@ -9,7 +9,7 @@ metadata:
 
 # 稽核 Obsidian 知識庫
 
-檢查知識庫的連結、屬性與結構。腳本唯讀，修復由你依下方順序動手。
+檢查知識庫的跨筆記連結、屬性與結構。腳本唯讀，修復由你依下方順序動手。單篇排版與成書範本交給 `build-obsidian-book`；`.canvas` 幾何壓疊交給 `guard-obsidian-canvas`。
 
 ## 選版面
 

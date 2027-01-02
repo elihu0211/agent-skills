@@ -37,7 +37,7 @@
 
 ## 改成知識庫自己的慣例
 
-在知識庫放 `.agents/knowledge-book.json`，只寫要改的鍵；預設值在技能的 `assets/book.json`：
+在知識庫放 `.agents/obsidian-book.json`（舊名 `.agents/knowledge-book.json` 仍相容），只寫要改的鍵；預設值在技能的 `assets/book.json`：
 
 | 鍵 | 預設 | 作用 |
 | :--- | :--- | :--- |

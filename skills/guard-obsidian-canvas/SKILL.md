@@ -16,6 +16,7 @@ metadata:
 - 消費端 repo 的 `AGENTS.md`：該庫的目錄慣例、檔案命名與稽核指令優先於本技能。
 - 各規則的幾何模型與修法：[references/rules.md](references/rules.md)；數值與來源：[assets/canvas-geometry.toml](assets/canvas-geometry.toml)。
 - 接上 Git pre-commit、CI 與跨宿主 hook：[references/integration.md](references/integration.md)。
+- 跨筆記斷鏈、孤兒與 frontmatter 稽核交給 `audit-obsidian-vault`；單篇筆記成書範本與排版交給 `build-obsidian-book`。
 
 ## 步驟
 

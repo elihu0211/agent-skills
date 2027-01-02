@@ -18,6 +18,7 @@ metadata:
 - 消費端 repo 的 `AGENTS.md`：它的建置指令、前置檔與圖的慣例優先於本技能。
 - 各規則的量法、例外與修法：[references/rules.md](references/rules.md)；每種壓疊與修法成對的 TikZ 範例：[assets/fixtures/rules.tex](assets/fixtures/rules.tex)。
 - 接上建置檢查、pre-push、跨宿主 hook，或需要 CLI 旗標與 JSON 合約：[references/integration.md](references/integration.md)。
+- Quarto 專案的 TikZ 品牌樣式與佈局巨集（`tikz-styles.tex`、`tikz-layout.tex`）由 `build-quarto-docs` 提供；非 TikZ 的 Markdown 圖交給 `draw-mermaid-diagrams`，分層 PNG 交給 `draw-layered-diagrams`。
 
 ## 步驟
 

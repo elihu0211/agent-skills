@@ -38,6 +38,6 @@
     ".kt", ".kts", ".lua", ".mjs", ".php", ".ps1", ".py", ".pyi", ".rb", ".rs", ".scala", ".svelte",
     ".swift", ".ts", ".tsx", ".vue"
   ],
-  "ignore_dirs": ["__pycache__", "_extensions", "_output", "_site", "build", "dist", "node_modules", "target", "venv"],
+  "ignore_dirs": ["__pycache__", "_book", "_extensions", "_freeze", "_manuscript", "_output", "_site", "build", "dist", "node_modules", "site_libs", "target", "venv"],
   "max_path_length": 200
 }

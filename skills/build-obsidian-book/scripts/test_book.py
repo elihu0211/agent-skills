@@ -122,7 +122,11 @@ def test_front_matter_group_sorts_before_chapters():
 def test_project_overrides_conventions():
     with folder() as d:
         (d / ".agents").mkdir()
-        config = d / ".agents" / "knowledge-book.json"
+        legacy = d / ".agents" / "knowledge-book.json"
+        legacy.write_text(json.dumps({"index": "LegacyHome", "chapter_step": 20}), encoding="utf-8")
+        assert json.loads(run(SCRIPT, "audit-config", d).stdout)["index"] == "LegacyHome.md"
+
+        config = d / ".agents" / "obsidian-book.json"
         overrides = {"index": "Home", "chapter_step": 10, "chapter_name": "{topic} {chapter} (Overview)"}
         config.write_text(json.dumps(overrides), encoding="utf-8")
         topic = make_book(d)
