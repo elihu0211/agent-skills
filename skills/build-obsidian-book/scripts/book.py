@@ -1,6 +1,6 @@
 """成書慣例的單一來源：命名與編號讀 `assets/book.json`，範本清單與骨架由 `assets/templates/` 推得。
 
-知識庫要改命名或編號時，在 `.agents/knowledge-book.json` 只寫要改的鍵。
+知識庫要改命名或編號時，在 `.agents/obsidian-book.json`（舊名 `.agents/knowledge-book.json` 仍相容）只寫要改的鍵。
 """
 
 from __future__ import annotations
@@ -14,7 +14,7 @@ import _doc_checker as dc
 
 ASSETS = Path(__file__).resolve().parent.parent / "assets"
 TEMPLATES = ASSETS / "templates"
-CONFIG = Path(".agents") / "knowledge-book.json"
+CONFIGS = (Path(".agents") / "obsidian-book.json", Path(".agents") / "knowledge-book.json")
 SCHEMA = {
     "index": "str",
     "layer": "str",
@@ -31,10 +31,10 @@ TYPE = re.compile(r"^type: (\S+)$", re.MULTILINE)
 
 
 def load_book(start: Path) -> dict[str, Any]:
-    """內建慣例，加上 `start` 往上第一個 `.agents/knowledge-book.json` 的覆寫。"""
+    """內建慣例，加上 `start` 往上第一個 `.agents/obsidian-book.json`（或舊名 `knowledge-book.json`）的覆寫。"""
     book = dc.load_json_config(ASSETS / "book.json", SCHEMA, required=True)
     here = start.resolve()
-    path = next((p / CONFIG for p in (here, *here.parents) if (p / CONFIG).is_file()), None)
+    path = next((p / cfg for p in (here, *here.parents) for cfg in CONFIGS if (p / cfg).is_file()), None)
     if path:
         book |= dc.load_json_config(path, SCHEMA)
     if book["chapter_step"] < 2:

@@ -46,3 +46,4 @@ metadata:
 - **禁寫死主題與填色**：`classDef`／`style` 不寫 `transparent`／`none` 以外的 `fill`，也不寫任何 `color:`；寫死的一邊在另一個主題會變成黑字配黑底。層級改用語意 `stroke` 區分，且邊框色在深、淺底上都要看得見（見 patterns.md〈語意邊框色票〉）。
 - **節點標籤含特殊字元時加雙引號**：標籤含括號、方括號、冒號或全形符號時以 `"..."` 包裹，避免解析失敗。
 - **時序圖不加 `rect` 色塊**：`rect rgb(...)` 在暗黑模式會形成破碎色塊；步驟編號用 `autonumber`，分支用 `alt`／`else`。
+- **選型分工**：要輸出品牌高解析分層架構 PNG 交給 `draw-layered-diagrams`；LaTeX／Quarto 的 TikZ 圖交給 `draw-tikz-diagrams`。

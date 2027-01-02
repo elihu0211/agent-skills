@@ -1,6 +1,6 @@
 """Quarto `_brand.yml` 的尋找、色碼正規化、混色換算與字型堆疊解析（只用標準函式庫）。
 
-由 repo 的 `scripts/sync.py` 複製成各技能的 `_brand_common.py`（目前是 build-quarto-docs、build-deck、draw-layered-diagrams）。
+由 repo 的 `scripts/sync.py` 單向複製到用到它的各技能成為 `_brand_common.py`。
 """
 
 from __future__ import annotations

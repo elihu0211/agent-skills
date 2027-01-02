@@ -45,6 +45,7 @@ metadata:
 - `git branch -d` 對 squash 合併的分支回報「未完全合併」是常態，不代表內容沒進主幹，也不是改用 `-D` 的理由。
 - 稽核與刪除分成兩次指令，中間照步驟 2 列出並取得同意。
 - 要長期保留的 worktree，讓它停在保護分支或 detached HEAD，或把分支寫進 `PROTECTED_BRANCHES_RE`（整條取代預設，要連預設的名稱一起寫）。
+- 分支提交、推送與開 PR 交給 `open-pull-request`。
 
 ## 設定
 

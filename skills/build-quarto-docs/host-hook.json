@@ -1,6 +1,21 @@
 {
   "hooks": [
-    { "event": "post_tool", "tool": "edit", "timeout_seconds": 60 },
+    {
+      "event": "post_tool",
+      "tool": "edit",
+      "files": [
+        "*.qmd",
+        "*.md",
+        "*.bib",
+        "_quarto.yml",
+        "_quarto.yaml",
+        "_metadata.yml",
+        "_metadata.yaml",
+        "_brand.yml",
+        "_brand.yaml"
+      ],
+      "timeout_seconds": 60
+    },
     { "event": "stop", "args": ["--stop"], "timeout_seconds": 60 }
   ]
 }
